@@ -98,7 +98,7 @@ For new users, it is recommended to use the local HTML builder at `tools/epicc-b
    **Option B — edit the bundled template in place (git-clone only):**
    Edit `profiles/slurm/config.yaml` directly and pass `--profile profiles/slurm` to `epicc run`. Convenient for single-user setups; not portable across conda-installed instances.
 
-   The SLURM profile defaults to 16 parallel jobs (`jobs: 16`). Per-rule resource overrides go in `set-resources:` within the profile. Memory units are in MB.
+   The SLURM profile defaults to 16 parallel jobs (`jobs: 16`). Per-rule resource overrides go in `set-resources:` (and thread counts in `set-threads:`) within the profile, e.g. `runtime: "4d"` or `slurm_partition: "long"` for one rule. `epicc` merges them over the shipped per-rule defaults (`profiles/default`) key by key, so the rule's other resources keep their defaults. Memory units are in MB.
 
 4. Default options: 
    - Full analysis: By default, a full analysis is performed form raw data to analysis plots. Change `full_analysis` in the options file ([see below](#main-output-options)).

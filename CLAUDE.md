@@ -21,6 +21,8 @@ epicc validate --build-envs --samples your_samples.tsv        # pre-create rule 
 
 `epicc init-profile TYPE [NAME]` copies a bundled cluster profile template (`slurm` or `uge`) to `~/.config/snakemake/NAME/config.yaml` — the XDG path Snakemake searches when `--profile NAME` is used. Recommended setup for conda-install users and the standard path when sharing a profile across multiple projects. Use `--force` to overwrite an existing profile.
 
+Per-rule `set-resources:` / `set-threads:` in the `--profile` in use (given, or the auto-detected `profiles/slurm`) are merged by `epicc` into a copy of the workflow profile (`_workflow_profile_with_user_rules`; `epicc_wprofile_*` under the run directory's `.snakemake/epicc/`, removed at exit and pruned like the merged options file), user keys winning per rule and per resource, and that copy is passed as `--workflow-profile` (run, validate, output). Snakemake itself takes an option set in both profiles whole from the workflow profile, and `profiles/default` sets every rule, so without the merge a user profile's per-rule block was silently ignored (#131). Raw `snakemake --profile X --workflow-profile profiles/default` still has that behaviour.
+
 `run` and `validate` accept named overrides for commonly-tuned settings (all override the options YAML):
 - `--chip-aligner {bowtie2,chromap}`, `--atac-aligner`, `--chip/atac-mapping-strategy`
 - `--[no-]full-analysis`, `--[no-]te-analysis`, `--[no-]go`, `--[no-]rna-deduplicate`, `--methylation-contexts CG,CHG,CHH`
