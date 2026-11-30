@@ -597,6 +597,23 @@ def _analysis_name(value):
     return value
 
 
+def _parse_matrix_kinds(s):
+    """--heatmaps / --profiles: 'all', 'none', or a comma list of matrix kinds
+    (regions, tss, tes) -> the list for plot_heatmaps / plot_profiles."""
+    kinds = ("regions", "tss", "tes")
+    value = s.strip().lower()
+    if value == "all":
+        return list(kinds)
+    if value == "none":
+        return []
+    parts = [p.strip() for p in value.split(",")]
+    bad = [p for p in parts if p not in kinds]
+    if bad or not parts:
+        raise argparse.ArgumentTypeError(
+            f"{s!r}: use 'all', 'none' or a comma-separated list of {', '.join(kinds)}")
+    return [k for k in kinds if k in parts]
+
+
 def _parse_dmr_min_diff(s):
     """Argument type for --dmr-min-diff.
 
@@ -731,6 +748,11 @@ def _collect_nested_overrides(args):
     # Heatmap colours, entry by entry, so the options file's other entries stay.
     for key, value in (getattr(args, "heatmap_colors", None) or {}).items():
         nested.append((("plot_theme_overrides", "heatmap_colors", key), value))
+
+    # Heatmaps / profiles of a full run: lists, which --config can't carry.
+    for key in ("plot_heatmaps", "plot_profiles"):
+        if getattr(args, key, None) is not None:
+            nested.append(((key,), getattr(args, key)))
 
     # Browser extra tracks (epicc output): a list of mappings, which --config
     # can't express, so it goes through the merged options file too.
@@ -2294,6 +2316,19 @@ def add_analysis_options(parser):
         help="Disable mRNA-seq read deduplication (the default).",
     )
     parser.set_defaults(rna_deduplicate=None)
+
+    # --- Heatmaps and profiles of a full run (#130) ---
+    parser.add_argument(
+        "--heatmaps", dest="plot_heatmaps", type=_parse_matrix_kinds, metavar="KINDS",
+        help="Heatmaps a full run draws: 'all' (default), 'none', or a comma list "
+             "of regions, tss, tes (overrides plot_heatmaps). Matrices no plot "
+             "needs are not computed.",
+    )
+    parser.add_argument(
+        "--profiles", dest="plot_profiles", type=_parse_matrix_kinds, metavar="KINDS",
+        help="Metaplots (profiles) a full run draws: 'all' (default), 'none', or a "
+             "comma list of regions, tss, tes (overrides plot_profiles).",
+    )
 
     # --- Methylation contexts ---
     parser.add_argument(
