@@ -714,10 +714,11 @@ def _collect_nested_overrides(args):
 
     # Differential expression (RNA-seq genes; sRNA follows unless
     # srna_deg_options sets its own)
-    for key in ("test", "fdr", "min_log2fc"):
-        val = getattr(args, f"deg_{key}", None)
-        if val is not None:
-            nested.append((f"deg_options.{key}", val))
+    for dest, block in (("deg", "deg_options"), ("srna_deg", "srna_deg_options")):
+        for key in ("test", "fdr", "min_log2fc"):
+            val = getattr(args, f"{dest}_{key}", None)
+            if val is not None:
+                nested.append((f"{block}.{key}", val))
 
     # Peak calling
     if getattr(args, "chip_callpeaks_params", None) is not None:
@@ -1393,7 +1394,11 @@ OUTPUT_TYPES = {
         "format": "bed",
     },
     "srna-clusters": {
-        "target": "{output_dir}/sRNA/clusters/{analysis_name}__{ref_genome}__on_{label}/Counts.txt",
+        # The differential-cluster checkpoint, not ShortStack's Counts.txt:
+        # it needs the counts, so one target runs ShortStack and then edgeR
+        # (FC/DEG tables and volcano plots; settings from srna_deg_options /
+        # --srna-deg-*).
+        "target": "{output_dir}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_{label}.done",
         "inputs": [
             ("srna_target_file", "input_file"),
             ("srna_target_file_label", "label"),
@@ -2032,6 +2037,37 @@ def add_plot_options(parser):
     )
 
 
+def add_deg_options(parser):
+    """edgeR DEG settings: --deg-* (deg_options, RNA-seq genes) and
+    --srna-deg-* (srna_deg_options, sRNA clusters). Shared by run, validate
+    and output, since the expression histograms and GO of `epicc output` are
+    built on the DEG calls. sRNA follows the RNA settings for any key neither
+    srna_deg_options nor a --srna-deg-* flag sets."""
+    for prefix, block, what, extra in (
+        ("deg", "deg_options", "DEGs (RNA-seq genes)",
+         " sRNA clusters follow unless srna_deg_options or --srna-deg-test sets their own."),
+        ("srna-deg", "srna_deg_options", "differential sRNA clusters", ""),
+    ):
+        dest = prefix.replace("-", "_")
+        parser.add_argument(
+            f"--{prefix}-test", dest=f"{dest}_test", choices=["qlf", "treat", "exact"],
+            metavar="{qlf,treat,exact}",
+            help=f"edgeR test for {what} (overrides {block}.test). "
+                 "qlf: quasi-likelihood F-test, then the |log2FC| cutoff (default); "
+                 "treat: glmTreat against the |log2FC| cutoff; "
+                 "exact: exactTest (EPICC's earlier method)." + extra,
+        )
+        parser.add_argument(
+            f"--{prefix}-fdr", dest=f"{dest}_fdr", type=float, metavar="FDR",
+            help=f"FDR cutoff for {what} (overrides {block}.fdr; default: 0.05).",
+        )
+        parser.add_argument(
+            f"--{prefix}-min-log2fc", dest=f"{dest}_min_log2fc", type=float, metavar="L",
+            help=f"Minimum |log2 fold change| for {what} "
+                 f"(overrides {block}.min_log2fc; default: 1).",
+        )
+
+
 def add_analysis_options(parser):
     """Add analysis configuration overrides for run/validate.
 
@@ -2178,26 +2214,6 @@ def add_analysis_options(parser):
              "only used when --dmr-min-diff auto).",
     )
 
-    # --- Differential expression (edgeR) ---
-    parser.add_argument(
-        "--deg-test", dest="deg_test", choices=["qlf", "treat", "exact"],
-        metavar="{qlf,treat,exact}",
-        help="edgeR test for DEGs (overrides deg_options.test; default: qlf). "
-             "qlf: quasi-likelihood F-test, then the |log2FC| cutoff; "
-             "treat: glmTreat against the |log2FC| cutoff; "
-             "exact: exactTest (EPICC's earlier method). sRNA clusters "
-             "follow unless srna_deg_options sets its own.",
-    )
-    parser.add_argument(
-        "--deg-fdr", dest="deg_fdr", type=float, metavar="FDR",
-        help="FDR cutoff for DEGs (overrides deg_options.fdr; default: 0.05).",
-    )
-    parser.add_argument(
-        "--deg-min-log2fc", dest="deg_min_log2fc", type=float, metavar="L",
-        help="Minimum |log2 fold change| for DEGs "
-             "(overrides deg_options.min_log2fc; default: 1).",
-    )
-
     # --- Peak calling ---
     parser.add_argument(
         "--chip-callpeaks-params", dest="chip_callpeaks_params", metavar="STR",
@@ -2239,6 +2255,7 @@ def build_parser():
     add_lock_options(p_run)
     add_analysis_options(p_run)
     add_plot_options(p_run)
+    add_deg_options(p_run)
 
     # --- validate ---
     p_val = subparsers.add_parser(
@@ -2251,6 +2268,7 @@ def build_parser():
     add_graph_options(p_val)
     add_analysis_options(p_val)
     add_plot_options(p_val)
+    add_deg_options(p_val)
     p_val.add_argument(
         "--build-envs", action="store_true",
         help="After validation passes, pre-build all rule conda envs "
@@ -2268,6 +2286,7 @@ def build_parser():
     )
     add_common_options(p_out)
     add_plot_options(p_out)
+    add_deg_options(p_out)
     p_out.add_argument(
         "--plot-type", required=True, choices=sorted(OUTPUT_TYPES.keys()),
         help="Output product to generate.",

@@ -847,6 +847,41 @@ def get_env(assay):
     return env
 
 
+def sample_set_digest(names):
+    """A short, stable name for a set of libraries: the first 10 hex digits of
+    the SHA-1 of their sorted, de-duplicated names, one per line.
+
+    Keys an output that is computed jointly over several libraries (the
+    ShortStack run over every sRNA library of a genome) on what it was
+    computed from, rather than on the analysis name, so analyses over the same
+    libraries share it and analyses over different ones never overwrite each
+    other's.
+    """
+    import hashlib
+    text = "\n".join(sorted(set(str(n) for n in names)))
+    return hashlib.sha1(text.encode()).hexdigest()[:10]
+
+
+TRIMMING_KEYS = ("quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2")
+
+
+def trimming_setting(config, key, assay, env):
+    """A fastp setting for one sample: its assay's entry, else its data type's.
+
+    ``config[key]`` maps data types (``ChIP``, ``RNA``, ``mC``, ``sRNA``,
+    ``ATAC``) to values and may also name an assay (``CUT_RUN``, ``CUT_TAG``,
+    ``PBAT``, ...), which then wins for that assay's samples. ``assay`` may be
+    the combined token (``CUT_TAG_broad``); the peak type is ignored. CUT&RUN
+    and CUT&Tag share the ChIP data type, so without an entry of their own
+    they are trimmed like ChIP -- but CUT&Tag libraries carry Tn5 adapters.
+    """
+    block = config[key]
+    base = _strip_peak_type(assay or "")
+    if base and base != env and base in block and block[base] is not None:
+        return block[base]
+    return block[env]
+
+
 def get_peaktype(assay, config_override=None):
     """Get peak type (broad/narrow) for a given Assay.
 

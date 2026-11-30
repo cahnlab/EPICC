@@ -37,7 +37,7 @@ from scripts.sample_sheet import (
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
     parse_levels, levels_to_label, levels_to_factors,
     parse_read_files, get_seq_id_and_path,
-    read_sample_sheet, restrict_to_genome,
+    read_sample_sheet, restrict_to_genome, trimming_setting, sample_set_digest,
     build_analysis_key, build_analysis_name,
     build_analysis_to_replicates, get_replicate_sample_ids,
     identify_control_samples, is_peak_call_target, peak_callable_rows,
@@ -449,6 +449,13 @@ def get_sample_info_from_name(sname, df, field):
     if match.empty:
         return None
     return match[field].iloc[0]
+
+def trimming_param(sname, key):
+    """fastp setting `key` for a (bare) sample: its assay's entry in the
+    options block, else its data type's (sample_sheet.trimming_setting)."""
+    return trimming_setting(config, key,
+                            get_sample_info_from_name(sname, samples, "Assay"),
+                            get_sample_info_from_name(sname, samples, "env"))
 
 def get_sample_names_by_env(env, df):
     """Get all bare sample_names for a given env (pre-alignment paths)."""

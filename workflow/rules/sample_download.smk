@@ -314,11 +314,11 @@ rule process_fastq_pe:
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         data_type = lambda wildcards: wildcards.data_type,
-        adapter1 = lambda wildcards: config['adapter1'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        adapter2 = lambda wildcards: config['adapter2'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        quality_threshold = lambda wildcards: config['quality_threshold'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        min_read_length = lambda wildcards: config['min_read_length'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        trim_front = lambda wildcards: config['trim_front'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
+        adapter1 = lambda wildcards: trimming_param(wildcards.sample_name, 'adapter1'),
+        adapter2 = lambda wildcards: trimming_param(wildcards.sample_name, 'adapter2'),
+        quality_threshold = lambda wildcards: trimming_param(wildcards.sample_name, 'quality_threshold'),
+        min_read_length = lambda wildcards: trimming_param(wildcards.sample_name, 'min_read_length'),
+        trim_front = lambda wildcards: trimming_param(wildcards.sample_name, 'trim_front'),
         trimmed_fastqs = config['trimmed_fastqs']
     log:
         temp(return_log_sample("{data_type}","{sample_name}", "trimming", "PE"))
@@ -363,10 +363,10 @@ rule process_fastq_se:
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         data_type = lambda wildcards: wildcards.data_type,
-        adapter1 = lambda wildcards: config['adapter1'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        quality_threshold = lambda wildcards: config['quality_threshold'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        min_read_length = lambda wildcards: config['min_read_length'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
-        trim_front = lambda wildcards: config['trim_front'][get_sample_info_from_name(wildcards.sample_name, samples, 'env')],
+        adapter1 = lambda wildcards: trimming_param(wildcards.sample_name, 'adapter1'),
+        quality_threshold = lambda wildcards: trimming_param(wildcards.sample_name, 'quality_threshold'),
+        min_read_length = lambda wildcards: trimming_param(wildcards.sample_name, 'min_read_length'),
+        trim_front = lambda wildcards: trimming_param(wildcards.sample_name, 'trim_front'),
         trimmed_fastqs = config['trimmed_fastqs']
     log:
         temp(return_log_sample("{data_type}","{sample_name}", "trimming", "SE"))

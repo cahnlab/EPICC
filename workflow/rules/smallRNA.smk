@@ -53,6 +53,22 @@ def define_input_for_grouped_analysis(ref_genome):
     
     return bamfiles
     
+def srna_libraries(ref_genome):
+    """Genome-qualified names of the sRNA libraries mapped to ref_genome."""
+    return sorted(samples.loc[(samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome),
+                              'mapped_name'].unique())
+
+def shortstack_dir(ref_genome, target_name):
+    """Where ShortStack runs over every sRNA library of ref_genome on a target.
+
+    Keyed on the genome, the target and the set of libraries -- not on the
+    analysis name -- so a new analysis name over the same libraries reuses the
+    run (epicc output trying other DEG settings), a different set of libraries
+    gets a run of its own, and a change to the dicer sizes or the loci file
+    reruns it in place (Snakemake's params / input triggers)."""
+    return (f"{RESULTS_DIR}/sRNA/shortstack/{ref_genome}__on_{target_name}__"
+            f"{sample_set_digest(srna_libraries(ref_genome))}")
+
 def define_srna_target_file(wildcards):
     tname = config['srna_target_file_label']
     if wildcards.target_name == "new_clusters":
@@ -472,33 +488,62 @@ rule analyze_all_srna_samples_on_target_file:
         fasta = lambda wildcards: f"{GENOMES_DIR}/{wildcards.ref_genome}/{wildcards.ref_genome}.fa",
         target_file = lambda wildcards: define_srna_target_file(wildcards)
     output:
-        count_file = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/Counts.txt"
+        count_file = f"{RESULTS_DIR}/sRNA/shortstack/{{ref_genome}}__on_{{target_name}}__{{sample_set}}/Counts.txt"
     wildcard_constraints:
-        ref_genome = r"[^/]+"
+        ref_genome = r"[^/]+",
+        sample_set = r"[0-9a-f]{10}"
     params:
-        analysis_name = config['analysis_name'],
+        outdir = lambda wildcards, output: os.path.dirname(output.count_file),
+        libraries = lambda wildcards: srna_libraries(wildcards.ref_genome),
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
         srna_min = config['srna_min_size'],
         srna_max = config['srna_max_size']
     log:
-        temp(return_log_smallrna("{ref_genome}", "{analysis_name}_analysis", "{target_name}"))
+        temp(return_log_smallrna("{ref_genome}", "shortstack_{sample_set}", "{target_name}"))
     conda: CONDA_ENV_SRNA
     shell:
         """
         {{
-        rm -rf {config[output_dir]}/sRNA/clusters/{params.analysis_name}__{params.ref_genome}__on_{params.target_name}
+        rm -rf "{params.outdir}"
         if [[ "{params.target_name}" == "new_clusters" ]]; then
-            printf "\nAnalyszing all samples from {params.analysis_name} on {params.ref_genome} with Shortstack version:\n"
+            printf "\nAnalyzing all sRNA samples on {params.ref_genome} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --outdir {config[output_dir]}/sRNA/clusters/{params.analysis_name}__{params.ref_genome}__on_{params.target_name}
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --outdir "{params.outdir}"
         else
-            printf "\nAnalyszing all samples from {params.analysis_name} on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
+            printf "\nAnalyzing all sRNA samples on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --locifile {input.target_file} --outdir {config[output_dir]}/sRNA/clusters/{params.analysis_name}__{params.ref_genome}__on_{params.target_name}
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --locifile {input.target_file} --outdir "{params.outdir}"
         fi
         if [[ ! -e {output.count_file} ]]; then
             touch {output.count_file}
+        fi
+        printf "%s\n" {params.libraries} > "{params.outdir}/libraries.txt"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule collect_srna_target_results:
+    # The analysis's copy of the shared ShortStack run: its edgeR inputs and
+    # outputs live beside it, under the analysis name.
+    input:
+        count_file = lambda wildcards: f"{shortstack_dir(wildcards.ref_genome, wildcards.target_name)}/Counts.txt"
+    output:
+        count_file = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/Counts.txt",
+        results_file = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/Results.txt"
+    wildcard_constraints:
+        ref_genome = r"[^/]+"
+    params:
+        shortstack_dir = lambda wildcards, input: os.path.dirname(input.count_file)
+    log:
+        temp(return_log_smallrna("{ref_genome}", "{analysis_name}_collect", "{target_name}"))
+    shell:
+        """
+        {{
+        cp "{input.count_file}" "{output.count_file}"
+        if [[ -e "{params.shortstack_dir}/Results.txt" ]]; then
+            cp "{params.shortstack_dir}/Results.txt" "{output.results_file}"
+        else
+            touch "{output.results_file}"
         fi
         }} 2>&1 | tee -a "{log}"
         """
