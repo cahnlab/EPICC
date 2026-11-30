@@ -26,7 +26,7 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "structuralRnaClasses", "degToConfig", "degFromConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "heatmapColorMarks", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -180,6 +180,18 @@ test("DEG import fills both blocks and clears unset sRNA fields", () => {
   assert.strictEqual(st.srna_deg_fdr, "");
   const back = plain(H("degToConfig")(Object.assign({ deg_min_log2fc: 1, deg_prior_count: 2 }, st)));
   assert.deepStrictEqual(back.srna_deg_options, { test: "exact" });
+});
+
+// --- heatmaps / profiles drawn ------------------------------------------------------
+
+test("matrix kinds: missing = all, [] = none, pipeline order", () => {
+  const from = H("matrixKindsFromConfig"), to = H("matrixKindsToConfig");
+  assert.deepStrictEqual(plain(from(undefined)), ["regions", "tss", "tes"]);
+  assert.deepStrictEqual(plain(from(null)), ["regions", "tss", "tes"]);
+  assert.deepStrictEqual(plain(from([])), []);
+  assert.deepStrictEqual(plain(from(["tes", "regions", "genes"])), ["regions", "tes"]);
+  assert.deepStrictEqual(plain(to(["tes", "tss"])), ["tss", "tes"]);
+  assert.deepStrictEqual(plain(to([])), []);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

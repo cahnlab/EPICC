@@ -586,11 +586,13 @@ def define_final_combined_output(ref_genome):
         profile_envs.append("most")
     if len(mc_analysis_samples) >= 1:
         profile_envs.append("mC")
-    for mp in ("regions", "tss", "tes"):
+    # plot_heatmaps / plot_profiles pick the matrix kinds ([] = none); a
+    # matrix no plot asks for is never computed.
+    for mp in PLOT_HEATMAPS:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Heatmap__{mp}__all__{analysis_name}__{ref_genome}__all_genes.pdf")
         te_plots.append(f"{RESULTS_DIR}/combined/plots/Heatmap__{mp}__all__{analysis_name}__{ref_genome}__{te_target}.pdf")
     for env in profile_envs:
-        for mp in ("regions", "tss", "tes"):
+        for mp in PLOT_PROFILES:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__{env}__{analysis_name}__{ref_genome}__all_genes.pdf")
             te_plots.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__{env}__{analysis_name}__{ref_genome}__{te_target}.pdf")
 

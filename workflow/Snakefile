@@ -15,6 +15,7 @@ from scripts.config_validation import (
     format_quoted_params_error,
     plot_theme_spec,
     unmatched_theme_entries,
+    plot_matrix_kinds,
 )
 from scripts.rfam_classes import (
     validate_structural_rna_classes,
@@ -177,6 +178,14 @@ if _quoted_params:
 # Plot theme for the R plotting scripts (workflow/scripts/plot_theme.R).
 # Plot rules take it as a param, so changing it reruns plots only. An option
 # of the old deeptools plots (heatmaps_plot_params, ...) stops the run.
+# Heatmaps and profiles of a full run, by matrix kind (plot_heatmaps,
+# plot_profiles; [] = none).
+try:
+    PLOT_HEATMAPS = plot_matrix_kinds(config, "plot_heatmaps")
+    PLOT_PROFILES = plot_matrix_kinds(config, "plot_profiles")
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
 except ValueError as e:

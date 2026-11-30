@@ -3417,6 +3417,9 @@ var configState = {
   srna_heatmap_sizes: "21, 22, 24",
   // Plotting
   plot_allreps: false,
+  // Heatmaps / profiles of a full run, by matrix kind ([] = none)
+  plot_heatmaps: ["regions", "tss", "tes"],
+  plot_profiles: ["regions", "tss", "tes"],
   upset_allreps: false,
   heatmaps_scales: "type",
   stranded_heatmaps: true,
@@ -3571,6 +3574,29 @@ function buildInheritRow(label, key, fromKey, numeric, fromLabel) {
   refreshPlaceholder();
   inp.addEventListener("focus", refreshPlaceholder);
   row.appendChild(inp);
+  return row;
+}
+
+// Checkboxes over fixed choices ([value, label] pairs); configState[key] is
+// the list of ticked values.
+function buildChoiceChecklist(label, key, choices, help) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { textContent: label }));
+  var box = el("div", { className: "class-checklist" });
+  choices.forEach(function(c) {
+    var id = "cfg-" + key + "-" + c[0];
+    var cb = el("input", { type: "checkbox", id: id });
+    cb.checked = (configState[key] || []).indexOf(c[0]) !== -1;
+    cb.addEventListener("change", function() {
+      var cur = (configState[key] || []).filter(function(x) { return x !== c[0]; });
+      if (this.checked) cur.push(c[0]);
+      configState[key] = cur;
+    });
+    box.appendChild(el("span", { className: "class-check" }, [
+      cb, el("label", { htmlFor: id, textContent: c[1] })]));
+  });
+  row.appendChild(box);
+  if (help) row.appendChild(el("div", { className: "cfg-help", textContent: help }));
   return row;
 }
 
@@ -4026,6 +4052,14 @@ function buildConfigForm() {
   plotBody.appendChild(buildToggleRow("Use all replicates for Upset plots", "upset_allreps",
     "All individual replicates for Upset plots!",
     "Merged replicates for Upset plots."));
+  plotBody.appendChild(buildChoiceChecklist("Heatmaps drawn:", "plot_heatmaps",
+    [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
+    "Heatmaps a full run draws on all genes (and TEs with TE analysis). Untick all for none. "
+    + "Their matrices, the slow part on large genomes, are only computed for what is drawn; "
+    + "any single plot can still be made later with epicc output."));
+  plotBody.appendChild(buildChoiceChecklist("Profiles drawn:", "plot_profiles",
+    [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
+    "Metaplots a full run draws, likewise."));
   plotBody.appendChild(buildSelectRow("Heatmap scales:", "heatmaps_scales",
     ["type", "sample", "default", "shared"]));
   plotBody.appendChild(buildToggleRow("Stranded heatmaps", "stranded_heatmaps",
@@ -4217,6 +4251,18 @@ function trimmingFromConfig(cfg, state) {
 
 // deg_options (RNA-seq genes) and srna_deg_options (sRNA clusters), whose
 // blank fields follow deg_options and are not exported.
+// plot_heatmaps / plot_profiles: the ticked matrix kinds, in the pipeline's
+// order. A value that isn't a list (or a missing key) means all three.
+function matrixKindsFromConfig(value) {
+  var kinds = ["regions", "tss", "tes"];
+  if (!Array.isArray(value)) return kinds.slice();
+  return kinds.filter(function(k) { return value.indexOf(k) !== -1; });
+}
+
+function matrixKindsToConfig(list) {
+  return ["regions", "tss", "tes"].filter(function(k) { return (list || []).indexOf(k) !== -1; });
+}
+
 function degToConfig(state) {
   var keys = ["test", "fdr", "min_log2fc", "prior_count"];
   var rna = {}, srna = {};
@@ -4487,6 +4533,8 @@ function configStateToYAML() {
 
   // Plotting
   cfg.plot_allreps = configState.plot_allreps;
+  cfg.plot_heatmaps = matrixKindsToConfig(configState.plot_heatmaps);
+  cfg.plot_profiles = matrixKindsToConfig(configState.plot_profiles);
   cfg.heatmaps_scales = configState.heatmaps_scales;
   cfg.stranded_heatmaps = configState.stranded_heatmaps;
   cfg.heatmaps_sort_options = configState.heatmaps_sort_options;
@@ -4602,6 +4650,8 @@ function handleYAMLImport(text) {
       ? cfg.srna_heatmap_sizes.join(", ") : String(cfg.srna_heatmap_sizes);
   }
   if (cfg.plot_allreps != null) configState.plot_allreps = !!cfg.plot_allreps;
+  if ("plot_heatmaps" in cfg) configState.plot_heatmaps = matrixKindsFromConfig(cfg.plot_heatmaps);
+  if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
   if (cfg.upset_allreps != null) configState.upset_allreps = !!cfg.upset_allreps;
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
   if (cfg.stranded_heatmaps != null) configState.stranded_heatmaps = !!cfg.stranded_heatmaps;
@@ -4718,7 +4768,7 @@ function handleYAMLImport(text) {
       "heatmap_target_file","browser_target_file_label","browser_target_file",
       "low_resources","standard_resources","heavy_resources","heavier_resources",
       "max_resources","single_thread","resources","plot_theme","plot_theme_overrides",
-      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller"]);
+      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller","plot_heatmaps","plot_profiles"]);
 
     // First pass: collect species blocks
     for (var key in cfg) {

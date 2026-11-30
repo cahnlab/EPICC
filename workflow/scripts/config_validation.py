@@ -154,3 +154,33 @@ def unmatched_theme_entries(config, marks):
             for key in _TYPE_MAPS
             for entry in (overrides.get(key) or {})
             if entry not in known]
+
+
+# --- which heatmaps and profiles a full run draws (#130) ----------------------
+
+MATRIX_KINDS = ("regions", "tss", "tes")
+PLOT_SELECTION_KEYS = ("plot_heatmaps", "plot_profiles")
+
+
+def plot_matrix_kinds(config, key):
+    """The matrix kinds (regions, tss, tes) whose `key` plots a full run draws.
+
+    `plot_heatmaps` / `plot_profiles` list them; [] draws none, and a missing
+    or null key draws all three (the behaviour before the option existed).
+    The matrices behind a plot are built only when a plot asks for them, so a
+    kind no heatmap or profile names costs no computeMatrix run either.
+    Returned in MATRIX_KINDS order. Raises ValueError on anything else.
+    """
+    value = config.get(key)
+    if value is None:
+        return list(MATRIX_KINDS)
+    if isinstance(value, str) or not isinstance(value, (list, tuple)):
+        raise ValueError(
+            f"{key} must be a list of matrix kinds ({', '.join(MATRIX_KINDS)}), or [] for none; "
+            f"got {value!r}")
+    unknown = [v for v in value if v not in MATRIX_KINDS]
+    if unknown:
+        raise ValueError(
+            f"{key}: unknown matrix kind(s) {', '.join(map(repr, unknown))}; "
+            f"choose from {', '.join(MATRIX_KINDS)}")
+    return [k for k in MATRIX_KINDS if k in value]
