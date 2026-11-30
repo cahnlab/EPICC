@@ -84,7 +84,12 @@ default-resources:
 
 # Per-rule cluster-specific overrides go here if any rule needs different
 # resources/threads on this cluster than profiles/default/config.yaml
-# specifies. Uncomment and adapt as needed.
+# specifies. Uncomment and adapt as needed. epicc merges these entries over
+# profiles/default key by key (a rule's other resources keep their defaults);
+# with raw `snakemake --profile ... --workflow-profile profiles/default` the
+# workflow profile's set-resources / set-threads would replace them whole.
+# Any resource the executor takes goes here, e.g. runtime: "4d" or
+# slurm_partition: "long".
 #
 # slurm_extra:
 #   Forwarded verbatim to sbatch by snakemake-executor-plugin-slurm.

@@ -845,6 +845,107 @@ def _resolve_te_genome(args, config):
 MERGED_CONFIG_MAX_AGE_H = 6.0
 
 
+# --- per-rule resources from --profile (#131) --------------------------------
+#
+# Snakemake reads --profile, then --workflow-profile, and an option set in
+# both is taken whole from the workflow profile. epicc always passes the
+# shipped profiles/default as the workflow profile, and it sets resources and
+# threads for every rule, so a `set-resources:` / `set-threads:` block in the
+# user's --profile was silently dropped. These are merged into a copy of the
+# workflow profile instead, rule by rule and key by key, the user's winning.
+PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
+
+
+def _profile_config_path(profile):
+    """The config file Snakemake reads for ``--profile PROFILE``: PROFILE as a
+    directory, else a profile name under $XDG_CONFIG_HOME/snakemake (default
+    ~/.config/snakemake) or /etc/xdg/snakemake; config.v8+.yaml before
+    config.yaml, as Snakemake 8+ does. None if there is none."""
+    candidates = [Path(profile)]
+    if os.sep not in profile:
+        xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        candidates += [Path(xdg) / "snakemake" / profile, Path("/etc/xdg/snakemake") / profile]
+    for c in candidates:
+        if c.is_dir():
+            for name in ("config.v8+.yaml", "config.yaml"):
+                if (c / name).is_file():
+                    return c / name
+    return None
+
+
+def _per_rule_entries(value, key):
+    """A profile's set-resources / set-threads as {rule: {resource: value}} or
+    {rule: threads}. Accepts the mapping form and the CLI-style list form
+    ('rule:mem_mb=1000', 'rule=4')."""
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return {str(r): (dict(v) if isinstance(v, dict) else v) for r, v in value.items()}
+    out = {}
+    for item in value:
+        item = str(item)
+        if key == "set-threads":
+            rule, _, threads = item.partition("=")
+            out[rule.strip()] = threads.strip()
+        else:
+            rule, _, res = item.partition(":")
+            name, _, val = res.partition("=")
+            out.setdefault(rule.strip(), {})[name.strip()] = val.strip()
+    return out
+
+
+def _merge_per_rule(base, user):
+    """``user``'s per-rule entries over ``base``'s: resources key by key,
+    threads rule by rule."""
+    merged = {}
+    if base.get("set-resources") or user.get("set-resources"):
+        res = {r: dict(v or {}) for r, v in _per_rule_entries(base.get("set-resources"), "set-resources").items()}
+        for rule, v in _per_rule_entries(user.get("set-resources"), "set-resources").items():
+            res.setdefault(rule, {}).update(v or {})
+        merged["set-resources"] = res
+    if base.get("set-threads") or user.get("set-threads"):
+        threads = _per_rule_entries(base.get("set-threads"), "set-threads")
+        threads.update(_per_rule_entries(user.get("set-threads"), "set-threads"))
+        merged["set-threads"] = threads
+    return merged
+
+
+def _workflow_profile_with_user_rules(workflow_profile, profile):
+    """The --workflow-profile to pass: ``workflow_profile`` itself, or, when
+    the --profile in use sets per-rule resources or threads, a copy with them
+    merged in (written under the run directory's .snakemake/epicc/ and removed
+    at exit, like the merged options file)."""
+    import atexit
+    import tempfile
+    if not profile:
+        return workflow_profile
+    user_cfg = _profile_config_path(profile)
+    if user_cfg is None:
+        return workflow_profile
+    try:
+        import yaml
+    except ImportError:
+        return workflow_profile
+    user = yaml.safe_load(user_cfg.read_text()) or {}
+    if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
+        return workflow_profile
+    base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
+    base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
+    merged = dict(base)
+    merged.update(_merge_per_rule(base, user))
+    merged_dir = (Path.cwd() / ".snakemake" / "epicc").resolve()
+    merged_dir.mkdir(parents=True, exist_ok=True)
+    _prune_stale_merged_configs(merged_dir)
+    out_dir = Path(tempfile.mkdtemp(prefix="epicc_wprofile_", dir=str(merged_dir)))
+    (out_dir / "config.yaml").write_text(yaml.safe_dump(merged, sort_keys=False))
+    atexit.register(lambda d=out_dir: shutil.rmtree(d, ignore_errors=True))
+    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
+                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
+    print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
+          f"profile for: {', '.join(rules)}", file=sys.stderr)
+    return str(out_dir)
+
+
 def _prune_stale_merged_configs(merged_dir, max_age_h=MERGED_CONFIG_MAX_AGE_H):
     """Remove merged options files left behind by a killed epicc.
 
@@ -865,6 +966,12 @@ def _prune_stale_merged_configs(merged_dir, max_age_h=MERGED_CONFIG_MAX_AGE_H):
             try:
                 if f.stat().st_mtime < cutoff:
                     f.unlink()
+            except OSError:
+                pass
+        for d in merged_dir.glob("epicc_wprofile_*"):
+            try:
+                if d.stat().st_mtime < cutoff:
+                    shutil.rmtree(d)
             except OSError:
                 pass
     except OSError:
@@ -933,6 +1040,32 @@ def _prepare_options_file(args):
     return tmp.name
 
 
+def _split_passthrough_config(extra_args):
+    """Split the -- passthrough into (--config key=value entries, the rest).
+
+    Snakemake keeps only the LAST --config block (issue #31), so a user's
+    `-- --config key=value` emitted as a second block would silently drop
+    every override epicc put in its own (sample_file, output_dir, and for
+    `epicc output` the target file, its label and only_genome -- #121). The
+    callers merge these entries into their single block instead.
+    """
+    config_entries, rest = [], []
+    i = 0
+    while i < len(extra_args):
+        if extra_args[i] == "--config":
+            i += 1
+            while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
+                config_entries.append(extra_args[i])
+                i += 1
+        elif extra_args[i].startswith("--config="):
+            config_entries.append(extra_args[i][len("--config="):])
+            i += 1
+        else:
+            rest.append(extra_args[i])
+            i += 1
+    return config_entries, rest
+
+
 def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """Construct the snakemake command line from parsed arguments.
 
@@ -962,11 +1095,10 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     workflow_profile = getattr(args, "workflow_profile", None) or str(
         repo / DEFAULT_WORKFLOW_PROFILE
     )
-    if Path(workflow_profile).is_dir():
-        cmd += ["--workflow-profile", workflow_profile]
-
     # Execution mode
     profile, cores = detect_execution_mode(args)
+    if Path(workflow_profile).is_dir():
+        cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]
     if profile:
         cmd += ["--profile", profile]
     else:
@@ -1017,20 +1149,8 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # the entire config lives in a single --config block. Snakemake's last
     # --config wins, so if we emitted ours first and the user's --config
     # follows in the passthrough, keys like sample_file get silently dropped.
-    filtered_extra = []
-    i = 0
-    while i < len(extra_args):
-        if extra_args[i] == "--config":
-            i += 1
-            while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
-                config_overrides.append(extra_args[i])
-                i += 1
-        elif extra_args[i].startswith("--config="):
-            config_overrides.append(extra_args[i][len("--config="):])
-            i += 1
-        else:
-            filtered_extra.append(extra_args[i])
-            i += 1
+    passthrough_config, filtered_extra = _split_passthrough_config(extra_args)
+    config_overrides += passthrough_config
 
     # Passthrough args (positional targets + extra Snakemake flags) must be
     # emitted BEFORE the --config block. --config uses nargs="*" and greedily
@@ -1631,9 +1751,9 @@ def cmd_output(args, extra_args):
     workflow_profile = getattr(args, "workflow_profile", None) or str(
         repo / DEFAULT_WORKFLOW_PROFILE
     )
-    if Path(workflow_profile).is_dir():
-        cmd += ["--workflow-profile", workflow_profile]
     profile, cores = detect_execution_mode(args)
+    if Path(workflow_profile).is_dir():
+        cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]
     if profile:
         cmd += ["--profile", profile]
     else:
@@ -1648,8 +1768,11 @@ def cmd_output(args, extra_args):
         config_overrides.append(f"genome_dir={args.genome_dir}")
     if getattr(args, "use_node_tmpdir", False):
         config_overrides.append("use_node_tmpdir=true")
-    if config_overrides:
-        cmd += ["--config"] + config_overrides
+    # A --config in the passthrough joins this one block (a second block
+    # would replace it, dropping the target's input wiring: #121); entries
+    # after ours win on a shared key.
+    passthrough_config, extra_args = _split_passthrough_config(extra_args)
+    config_overrides += passthrough_config
     if not getattr(args, "no_rerun_incomplete", False):
         cmd.append("--rerun-incomplete")
     if args.verbose:
@@ -1660,6 +1783,10 @@ def cmd_output(args, extra_args):
         cmd.append("--dry-run")
     if extra_args:
         cmd += extra_args
+    # --config takes every key=value token that follows it, so it goes after
+    # the other flags and is closed by the -- before the target.
+    if config_overrides:
+        cmd += ["--config"] + config_overrides
     # Use -- separator to prevent Snakemake from interpreting the target as an option
     cmd.append("--")
     cmd.append(target)
@@ -2020,7 +2147,7 @@ def add_plot_options(parser):
     """Heatmap/profile look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap and profile plots")
     group.add_argument(
-        "--heatmap-colors", dest="heatmap_colors", type=_parse_heatmap_colors,
+        "--heatmap-colors", "--heatmap-colours", dest="heatmap_colors", type=_parse_heatmap_colors,
         metavar="KEY=VALUE[,...]",
         help="Heatmap colours per data type (ChIP, ATAC, RNA, RNA_RAMPAGE, sRNA, "
              "mCG, ...) or per mark (an IP_target such as H3K9me2, RAMPAGE, "
@@ -2347,7 +2474,7 @@ def build_parser():
              "file's name without extension).",
     )
     browser.add_argument(
-        "--extra-tracks-colors", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
+        "--extra-tracks-colors", "--extra-tracks-colours", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
         type=lambda s: [p.strip() for p in s.split(",")],
         help="Fill colours for --extra-tracks, one per file: hex (#RRGGBB) "
              "or R colour names (default: a fixed palette).",
