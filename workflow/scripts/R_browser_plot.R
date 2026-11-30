@@ -5,6 +5,13 @@ library(GenomicFeatures)
 library(rtracklayer)
 library(txdbmaker)
 
+# Before any track is made: with Gviz's default (TRUE) a track renames its
+# chromosomes UCSC-style when it is built -- Chr1 becomes chr1, and names like
+# I, scaffold_1 or NC_064034.1 are refused. Set only before plotting, every
+# track made earlier (the extra BED tracks, #116) sat on a chromosome the plot
+# never shows, and was drawn empty.
+options(ucscChromosomeNames=FALSE)
+
 args = commandArgs(trailingOnly=TRUE)
 # 1 track table, 2 genes GFF, 3 TEs BED, 4 title, 5 output PDF,
 # 6 highlight starts, 7 highlight widths (both may be empty files),
@@ -54,7 +61,6 @@ if ( nonempty(8) ) {
 	}
 }
 
-options(ucscChromosomeNames=FALSE)
 
 tracksize<-c(1,1,0.5,rep(0.5,length(extratracks)))
 tracklist<-list()

@@ -1,0 +1,108 @@
+"""Browser extra tracks are drawn on the plot's own chromosome (#116).
+
+Gviz renames a track's chromosomes UCSC-style when the track is built, unless
+options(ucscChromosomeNames=FALSE) is already set: Chr1 becomes chr1, and
+names like scaffold_1 are refused. R_browser_plot.R set the option only
+after building the extra BED tracks, so on a Chr1-named genome they sat on
+chr1 while the plot showed Chr1, and were drawn empty.
+"""
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "workflow" / "scripts" / "R_browser_plot.R"
+
+
+def test_option_set_before_any_track():
+    text = SCRIPT.read_text()
+    opt = text.index("options(ucscChromosomeNames=FALSE)")
+    for call in ("AnnotationTrack(", "DataTrack(", "GeneRegionTrack", "GenomeAxisTrack("):
+        assert opt < text.index(call), call
+
+
+def _load_epicc():
+    loader = SourceFileLoader("epicc_cli_browser", str(REPO / "epicc"))
+    spec = importlib.util.spec_from_loader("epicc_cli_browser", loader)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("epicc_cli_browser", mod)
+    loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("flag", ["--extra-tracks-colors", "--extra-tracks-colours",
+                                  "--extra-tracks-color", "--extra-tracks-colour"])
+def test_colour_spellings(flag):
+    epicc = _load_epicc()
+    args = epicc.build_parser().parse_args(
+        ["output", "--plot-type", "browser", "--input-file", "r.bed",
+         "--extra-tracks", "a.bed", flag, "red"])
+    assert args.extra_tracks_colors == ["red"]
+
+
+def _rscript_with_gviz():
+    candidates = [shutil.which("Rscript")]
+    conda = REPO / ".snakemake" / "conda"
+    if conda.is_dir():
+        candidates += [str(p / "bin" / "Rscript") for p in sorted(conda.iterdir())
+                       if (p / "lib" / "R" / "library" / "Gviz").is_dir()]
+    for rs in candidates:
+        if rs and os.path.exists(rs) and subprocess.run(
+                [rs, "-e", "suppressMessages({library(Gviz); library(txdbmaker)})"],
+                capture_output=True).returncode == 0:
+            return rs
+    return None
+
+
+RSCRIPT = _rscript_with_gviz()
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
+@pytest.mark.parametrize("chrom", ["Chr1", "scaffold_1"])
+def test_extra_track_features_reach_the_plot(tmp_path, chrom):
+    """Plot a locus with one extra BED track and check, from the Gviz track
+    list the script draws, that its features are on the plotted chromosome."""
+    probe = tmp_path / "probe.R"
+    probe.write_text(f"""
+suppressMessages(library(rtracklayer))
+gr <- GenomicRanges::GRanges("{chrom}", IRanges::IRanges(seq(1000, 9950, by = 50), width = 50), score = 1)
+GenomeInfoDb::seqlengths(gr) <- c({chrom} = 20000)
+export.bw(gr, "{tmp_path}/s.bw")
+# Record what plotTracks is handed, then let it draw.
+orig <- Gviz::plotTracks
+assignInNamespace("plotTracks", function(trackList, ...) {{
+  ex <- Filter(function(t) names(t) == "My peaks", trackList)[[1]]
+  writeLines(c(as.character(unique(GenomicRanges::seqnames(ranges(ex)))), length(ranges(ex))),
+             "{tmp_path}/probe.txt")
+  orig(trackList, ...)
+}}, ns = "Gviz")
+plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
+""")
+    (tmp_path / "tracks.txt").write_text(
+        "Name\tPath\tBackcolor\tTrackcolor\tFillcolorplus\tFillcolorminus\tYmin\tYmax\n"
+        f"WT\t{tmp_path}/s.bw\tblue\tblue\tblue\tblue\t0\t2\n")
+    (tmp_path / "tes.bed").write_text(f"{chrom}\t4000\t6000\tTE1\t0\t+\n")
+    (tmp_path / "extra.bed").write_text(f"{chrom}\t2000\t3500\tpeakA\n{chrom}\t7000\t8000\tpeakB\n")
+    (tmp_path / "extras.txt").write_text(f"Label\tColor\tPath\nMy peaks\t#d62728\t{tmp_path}/extra.bed\n")
+    for f in ("genes.gff", "hs.txt", "hw.txt"):
+        (tmp_path / f).write_text("")
+    # Run the browser script after the probe, in one R session.
+    runner = tmp_path / "run.R"
+    runner.write_text(
+        f'source("{probe}")\n'
+        f'commandArgs <- function(trailingOnly = FALSE) c("{tmp_path}/tracks.txt", "{tmp_path}/genes.gff", '
+        f'"{tmp_path}/tes.bed", "t", "{tmp_path}/out.pdf", "{tmp_path}/hs.txt", "{tmp_path}/hw.txt", '
+        f'"{tmp_path}/extras.txt")\n'
+        f'source("{SCRIPT}")\n')
+    proc = subprocess.run([RSCRIPT, str(runner)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    seqname, n = (tmp_path / "probe.txt").read_text().split()
+    assert seqname == chrom and int(n) == 2
+    assert "differ" not in proc.stderr
