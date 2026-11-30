@@ -59,22 +59,14 @@ mat$Category<-factor(mat$Category, levels=c("Distal_downstream","Terminator","Ge
 
 type_cols<-upset_type_cols(types, label_types, sampleslist)
 
-## To create queries to color when the same mark is shared in the intersection matrix
+## Colours by type, and queries colouring the shown intersections that a
+## single type makes up (upset_type_queries)
 qual_col_pals<-brewer.pal.info[brewer.pal.info$category == 'qual',]
 colorlist<-unlist(mapply(brewer.pal, qual_col_pals$maxcolors, rownames(qual_col_pals)))
-i<-1
-queries<-c()
-listcolor<-c()
-for (sampletype in types) {
-	setcols<-type_cols[[sampletype]]
-	combos<-map(seq_along(setcols), ~ combn(setcols, ., FUN = c, simplify = FALSE)) %>% 
-			unlist(recursive = FALSE)
-	tmpqueries<-map(combos, ~ upset_query(intersect = .x, color = colorlist[i], 
-                               fill = colorlist[i], only = TRUE, only_components = c('intersections_matrix')))
-	queries<-append(queries, tmpqueries)
-	listcolor<-append(listcolor, colorlist[i])
-	i<-i+1
-}
+listcolor<-colorlist[seq_along(types)]
+n_intersections<-30
+shown<-upset_shown(mat, sampleslist, n_intersections)
+queries<-upset_type_queries(shown$shown, sampleslist, type_cols, setNames(listcolor, types))
 colmarks<-setNames(listcolor, types)
 
 ## To add a exclusive_mark column when all the sample of a the set contains the same mark in the violin plot
@@ -90,9 +82,13 @@ colmarks["Mix"] <- "black"
 
 ## Make the Plot
 
+# Only the rows of the shown intersections go to upset(); the set-size bars
+# still count every row (upset_shown / upset_set_sizes in upset_common.R).
+mat<-mat[shown$keep, , drop=FALSE]
+
 plot<-upset(mat, sampleslist, name="TSS", 
       mode='exclusive_intersection',
-      n_intersections=30, 
+      n_intersections=n_intersections, 
       sort_sets=FALSE,
       height_ratio = 0.75,
       base_annotations = list(
@@ -111,7 +107,7 @@ plot<-upset(mat, sampleslist, name="TSS",
             scale_fill_manual(values=colmarks, name="Exclusive marks"))
       ),
       queries = queries,
-	  set_sizes = (upset_set_size() + ylab("Total TSS") +
+	  set_sizes = (upset_set_sizes(mat, sampleslist, shown$totals, n_intersections, "Total TSS") +
         theme(axis.text.x = element_text(angle = 45))),
       matrix = (intersection_matrix(geom = geom_point(shape = "circle", size = 3),
           segment = geom_segment(linewidth = 1.5),
