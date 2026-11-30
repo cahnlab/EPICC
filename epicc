@@ -955,6 +955,32 @@ def _prepare_options_file(args):
     return tmp.name
 
 
+def _split_passthrough_config(extra_args):
+    """Split the -- passthrough into (--config key=value entries, the rest).
+
+    Snakemake keeps only the LAST --config block (issue #31), so a user's
+    `-- --config key=value` emitted as a second block would silently drop
+    every override epicc put in its own (sample_file, output_dir, and for
+    `epicc output` the target file, its label and only_genome -- #121). The
+    callers merge these entries into their single block instead.
+    """
+    config_entries, rest = [], []
+    i = 0
+    while i < len(extra_args):
+        if extra_args[i] == "--config":
+            i += 1
+            while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
+                config_entries.append(extra_args[i])
+                i += 1
+        elif extra_args[i].startswith("--config="):
+            config_entries.append(extra_args[i][len("--config="):])
+            i += 1
+        else:
+            rest.append(extra_args[i])
+            i += 1
+    return config_entries, rest
+
+
 def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """Construct the snakemake command line from parsed arguments.
 
@@ -1039,20 +1065,8 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # the entire config lives in a single --config block. Snakemake's last
     # --config wins, so if we emitted ours first and the user's --config
     # follows in the passthrough, keys like sample_file get silently dropped.
-    filtered_extra = []
-    i = 0
-    while i < len(extra_args):
-        if extra_args[i] == "--config":
-            i += 1
-            while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
-                config_overrides.append(extra_args[i])
-                i += 1
-        elif extra_args[i].startswith("--config="):
-            config_overrides.append(extra_args[i][len("--config="):])
-            i += 1
-        else:
-            filtered_extra.append(extra_args[i])
-            i += 1
+    passthrough_config, filtered_extra = _split_passthrough_config(extra_args)
+    config_overrides += passthrough_config
 
     # Passthrough args (positional targets + extra Snakemake flags) must be
     # emitted BEFORE the --config block. --config uses nargs="*" and greedily
@@ -1670,8 +1684,11 @@ def cmd_output(args, extra_args):
         config_overrides.append(f"genome_dir={args.genome_dir}")
     if getattr(args, "use_node_tmpdir", False):
         config_overrides.append("use_node_tmpdir=true")
-    if config_overrides:
-        cmd += ["--config"] + config_overrides
+    # A --config in the passthrough joins this one block (a second block
+    # would replace it, dropping the target's input wiring: #121); entries
+    # after ours win on a shared key.
+    passthrough_config, extra_args = _split_passthrough_config(extra_args)
+    config_overrides += passthrough_config
     if not getattr(args, "no_rerun_incomplete", False):
         cmd.append("--rerun-incomplete")
     if args.verbose:
@@ -1682,6 +1699,10 @@ def cmd_output(args, extra_args):
         cmd.append("--dry-run")
     if extra_args:
         cmd += extra_args
+    # --config takes every key=value token that follows it, so it goes after
+    # the other flags and is closed by the -- before the target.
+    if config_overrides:
+        cmd += ["--config"] + config_overrides
     # Use -- separator to prevent Snakemake from interpreting the target as an option
     cmd.append("--")
     cmd.append(target)
@@ -2042,7 +2063,7 @@ def add_plot_options(parser):
     """Heatmap/profile look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap and profile plots")
     group.add_argument(
-        "--heatmap-colors", dest="heatmap_colors", type=_parse_heatmap_colors,
+        "--heatmap-colors", "--heatmap-colours", dest="heatmap_colors", type=_parse_heatmap_colors,
         metavar="KEY=VALUE[,...]",
         help="Heatmap colours per data type (ChIP, ATAC, RNA, RNA_RAMPAGE, sRNA, "
              "mCG, ...) or per mark (an IP_target such as H3K9me2, RAMPAGE, "
@@ -2382,7 +2403,7 @@ def build_parser():
              "file's name without extension).",
     )
     browser.add_argument(
-        "--extra-tracks-colors", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
+        "--extra-tracks-colors", "--extra-tracks-colours", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
         type=lambda s: [p.strip() for p in s.split(",")],
         help="Fill colours for --extra-tracks, one per file: hex (#RRGGBB) "
              "or R colour names (default: a fixed palette).",
