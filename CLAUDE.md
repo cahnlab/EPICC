@@ -17,7 +17,7 @@ epicc validate --build-envs --samples your_samples.tsv        # pre-create rule 
                                                               # SLURM allocation)
 ```
 
-`epicc` is a thin argparse wrapper around snakemake; subcommands are `run`, `validate`, `output`, `unlock`, `perf`, `clean`, `init-profile`. Anything after `--` is forwarded verbatim to snakemake. Raw `snakemake ...` invocations still work but bypass `epicc`'s placeholder-detection and TMPDIR routing.
+`epicc` is a thin argparse wrapper around snakemake; subcommands are `run`, `validate`, `output`, `unlock`, `perf`, `clean`, `init-profile`. Anything after `--` is forwarded to snakemake, except that `--config key=value` entries there are merged into `epicc`'s own single `--config` block (`_split_passthrough_config`, used by `run`/`validate` and `output`): Snakemake keeps only the last `--config`, so a second block silently dropped `epicc`'s keys, which for `output` meant the target file, its label and `only_genome` (#121, after #31). Raw `snakemake ...` invocations still work but bypass `epicc`'s placeholder-detection and TMPDIR routing.
 
 `epicc init-profile TYPE [NAME]` copies a bundled cluster profile template (`slurm` or `uge`) to `~/.config/snakemake/NAME/config.yaml` — the XDG path Snakemake searches when `--profile NAME` is used. Recommended setup for conda-install users and the standard path when sharing a profile across multiple projects. Use `--force` to overwrite an existing profile.
 
