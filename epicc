@@ -2020,7 +2020,7 @@ def add_plot_options(parser):
     """Heatmap/profile look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap and profile plots")
     group.add_argument(
-        "--heatmap-colors", dest="heatmap_colors", type=_parse_heatmap_colors,
+        "--heatmap-colors", "--heatmap-colours", dest="heatmap_colors", type=_parse_heatmap_colors,
         metavar="KEY=VALUE[,...]",
         help="Heatmap colours per data type (ChIP, ATAC, RNA, RNA_RAMPAGE, sRNA, "
              "mCG, ...) or per mark (an IP_target such as H3K9me2, RAMPAGE, "
@@ -2347,7 +2347,7 @@ def build_parser():
              "file's name without extension).",
     )
     browser.add_argument(
-        "--extra-tracks-colors", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
+        "--extra-tracks-colors", "--extra-tracks-colours", dest="extra_tracks_colors", metavar="COLOR[,COLOR...]",
         type=lambda s: [p.strip() for p in s.split(",")],
         help="Fill colours for --extra-tracks, one per file: hex (#RRGGBB) "
              "or R colour names (default: a fixed palette).",
