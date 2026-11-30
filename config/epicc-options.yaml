@@ -259,7 +259,7 @@ diffpeaks_params:
   chip_se: "-w 2000"
   TF_pe: "-w 1000 --pe"
   TF_se: "-w 1000"
-  ATAC_pe: "-w 1000 --s1 75 --s2 75"
+  ATAC_pe: "-w 1000 --pe"   # PE pairs always run with --pe (fragment centres); without it MAnorm counts no paired reads
   ATAC_se: "-w 1000 --s1 75 --s2 75"
 
 upset_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates). Only affects Upset for peaks and TSS, not sRNA clusters (always allreps).
