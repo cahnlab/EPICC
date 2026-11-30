@@ -378,6 +378,22 @@ dmr_thresholds:
     CHG: -1
     CHH: 10000    # cap CHH to avoid OOM on dense plant data
 
+# Differential expression (edgeR) between every pair of sample groups.
+# deg_options applies to RNA-seq genes; srna_deg_options to sRNA clusters,
+# where every key left out follows deg_options.
+deg_options:
+  # qlf:   quasi-likelihood F-test (glmQLFit + glmQLFTest), then the
+  #        |log2FC| cutoff below. Recommended; needs replicates.
+  # treat: glmTreat, which tests against min_log2fc itself, so the FDR
+  #        already accounts for the fold-change cutoff (fewer, firmer DEGs).
+  # exact: exactTest with classic dispersions (the method EPICC used before).
+  test: "qlf"
+  fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
+  min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
+  prior_count: 2     # prior count for the shrunk log2FC drawn on volcano
+                     # plots (edgeR predFC); tables keep the tested logFC
+srna_deg_options: {} # e.g. {test: "exact", min_log2fc: 2}
+
 # Whether to use the custom version of the script to call DMRs
 custom_script_dmrs: false # true will use workflow/scripts/R_call_DMRs_custom.R which explore different options to call DMRs (more time and resource intensive)
 

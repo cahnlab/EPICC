@@ -594,7 +594,8 @@ rule call_all_DEGs:
     params:
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_DEGs.R"),
         analysis_name = config['analysis_name'],
-        ref_genome = lambda wildcards: wildcards.ref_genome
+        ref_genome = lambda wildcards: wildcards.ref_genome,
+        deg = DEG_ARGS_RNA
     log:
         temp(return_log_rna("{ref_genome}", "call_DEGs", "{analysis_name}"))
     conda: CONDA_ENV_RNA
@@ -602,7 +603,7 @@ rule call_all_DEGs:
         """
         {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.region_file}" "{config[output_dir]}"
+        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.region_file}" "{config[output_dir]}" {params.deg}
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """

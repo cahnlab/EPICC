@@ -38,6 +38,12 @@ ref_genes$GID<-str_remove_all(ref_genes$GID, pattern = "_.$")
 
 output_dir<-args[6]
 
+# Test and cutoffs from deg_options (args 7-10: test fdr min_log2fc prior_count)
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "deg_common.R"))
+deg<-deg_settings_from_args(args, 7)
+cat(paste0("Calling DEGs with ", deg_describe(deg), "\n"))
+
 # EdgeR analysis
 
 y<-DGEList(counts=filtered, group = samples)
@@ -59,49 +65,35 @@ pdf(paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,"
 plotMDS(y, col=color_samples, labels=reps, dim.plot=c(2,3))
 dev.off()
 
-y<-estimateCommonDisp(y, verbose = TRUE)
-y<-estimateTagwiseDisp(y)
+prep<-deg_prepare(y, samples, deg)
+y<-prep$y
 
 pdf(paste0(output_dir,"/combined/plots/BCV_RNAseq_",analysisname,"_",refgenome,".pdf"),10,8)
 plotBCV(y)
 dev.off()
 
-#### Function to create a fold change table for all genes between a pair of samples
+#### For every pair of samples: fold changes for all genes, the DEGs among them, and a volcano plot
 
-create.FC.table<-function(sample1, sample2, table) {
-  et<-exactTest(table, pair = c(sample2,sample1))
-  out<-topTags(et, n=Inf, adjust.method="BH")
-  table<-as.data.frame(out)
-  table$GID<-rownames(table)
-  table<-mutate(table, Sample=paste0(sample1,"_vs_",sample2))
-  table
-}
-
-#### Function to create a table of DEGs between a pair of samples
-
-create.DEG.table<-function(sample1, sample2, y) {
-  et<-exactTest(y, pair = c(sample2,sample1))
-  out<-topTags(et, n=Inf, adjust.method="BH")
-  table<-filter(out$table, FDR<=0.05, logFC<=-2 | logFC>=2)
-  table$GID<-rownames(table)
-  table<-mutate(table, DEG=as.factor(ifelse(logFC<0, "DOWN", "UP")),Sample=paste0(sample1,"_vs_",sample2))
-  table
-}
-
-#### Applying above function to all possible pairs of samples, and creating temp files for unique DEGs
-
+dir.create(paste0(output_dir,"/RNA/plots"), recursive=TRUE, showWarnings=FALSE)
 allDEG<-data.frame()
 for (i in seq_len(length(genotypes)-1)) {
   sample1<-genotypes[i]
   for (j in (i+1):length(genotypes)) {
 	sample2<-genotypes[j]
-	FCtable<-create.FC.table(sample1,sample2,y)
-	FCtable<-merge(ref_genes,FCtable,by=c("GID")) %>%
+	pair<-deg_pair_table(prep, sample1, sample2)
+	calls<-deg_calls(pair, deg)
+	pdf(paste0(output_dir,"/RNA/plots/Volcano__",analysisname,"__",refgenome,"__",sample1,"_vs_",sample2,".pdf"),6,6.5)
+	print(deg_volcano(prep, pair, calls, sample1, sample2, "genes"))
+	dev.off()
+	pair$GID<-rownames(pair)
+	pair$Sample<-paste0(sample1,"_vs_",sample2)
+	FCtable<-merge(ref_genes,pair,by=c("GID")) %>%
 		select(Chr,Start,Stop,GID,logFC,Strand,logCPM,PValue,FDR,Sample) %>%
 		arrange(Chr,Start)
 	write.table(FCtable,paste0(output_dir,"/RNA/DEG/FC_",analysisname,"__",refgenome,"__",sample1,"_vs_",sample2,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
-	DEGtable<-create.DEG.table(sample1,sample2,y)
-	DEGtable<-merge(ref_genes,DEGtable,by=c("GID")) %>%
+	pair$DEG<-calls
+	DEGtable<-merge(ref_genes,pair[pair$DEG != "No",],by=c("GID")) %>%
+		mutate(DEG=as.factor(DEG)) %>%
 		select(Chr,Start,Stop,GID,logFC,Strand,logCPM,PValue,FDR,Sample,DEG) %>%
 		arrange(DEG,Chr,Start)
 	write.table(DEGtable,paste0(output_dir,"/RNA/DEG/DEG_",analysisname,"__",refgenome,"__",sample1,"_vs_",sample2,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)

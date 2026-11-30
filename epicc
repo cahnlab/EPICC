@@ -712,6 +712,13 @@ def _collect_nested_overrides(args):
     if getattr(args, "dmr_sigma_n", None) is not None:
         nested.append(("dmr_thresholds.sigma_n", args.dmr_sigma_n))
 
+    # Differential expression (RNA-seq genes; sRNA follows unless
+    # srna_deg_options sets its own)
+    for key in ("test", "fdr", "min_log2fc"):
+        val = getattr(args, f"deg_{key}", None)
+        if val is not None:
+            nested.append((f"deg_options.{key}", val))
+
     # Peak calling
     if getattr(args, "chip_callpeaks_params", None) is not None:
         nested.append(("chip_callpeaks.params", args.chip_callpeaks_params))
@@ -2169,6 +2176,26 @@ def add_analysis_options(parser):
         help="Noise-floor sigma multiplier for data-driven min_diff calibration "
              "(overrides dmr_thresholds.sigma_n; default: 3.0; "
              "only used when --dmr-min-diff auto).",
+    )
+
+    # --- Differential expression (edgeR) ---
+    parser.add_argument(
+        "--deg-test", dest="deg_test", choices=["qlf", "treat", "exact"],
+        metavar="{qlf,treat,exact}",
+        help="edgeR test for DEGs (overrides deg_options.test; default: qlf). "
+             "qlf: quasi-likelihood F-test, then the |log2FC| cutoff; "
+             "treat: glmTreat against the |log2FC| cutoff; "
+             "exact: exactTest (EPICC's earlier method). sRNA clusters "
+             "follow unless srna_deg_options sets its own.",
+    )
+    parser.add_argument(
+        "--deg-fdr", dest="deg_fdr", type=float, metavar="FDR",
+        help="FDR cutoff for DEGs (overrides deg_options.fdr; default: 0.05).",
+    )
+    parser.add_argument(
+        "--deg-min-log2fc", dest="deg_min_log2fc", type=float, metavar="L",
+        help="Minimum |log2 fold change| for DEGs "
+             "(overrides deg_options.min_log2fc; default: 1).",
     )
 
     # --- Peak calling ---

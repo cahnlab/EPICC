@@ -1,0 +1,120 @@
+# edgeR testing shared by R_call_DEGs.R (genes) and R_call_srna_DEGs.R
+# (sRNA clusters). The settings come from deg_options / srna_deg_options
+# (workflow/scripts/deg_options.py) as four trailing script arguments:
+# test fdr min_log2fc prior_count.
+#
+#   qlf    glmQLFit + glmQLFTest; a DEG has FDR <= fdr and |logFC| >= min_log2fc
+#   treat  glmQLFit + glmTreat(lfc = min_log2fc); a DEG has FDR <= fdr (the
+#          test already asks for |logFC| above the cutoff)
+#   exact  classic dispersions + exactTest; filtered like qlf
+#
+# Every pair is sample1 vs sample2: a positive logFC is higher in sample1.
+
+suppressPackageStartupMessages({
+  library(edgeR)
+  library(ggplot2)
+})
+
+deg_settings_from_args <- function(args, first) {
+  if (length(args) < first + 3) {
+    stop("expected the DEG settings (test fdr min_log2fc prior_count) from argument ", first)
+  }
+  s <- list(test = args[first], fdr = as.numeric(args[first + 1]),
+            min_log2fc = as.numeric(args[first + 2]),
+            prior_count = as.numeric(args[first + 3]))
+  if (!s$test %in% c("qlf", "treat", "exact")) stop("unknown DEG test: ", s$test)
+  if (anyNA(unlist(s[-1]))) stop("DEG settings must be numbers: ", paste(args[first + 1:3], collapse = " "))
+  s
+}
+
+deg_describe <- function(s) {
+  test <- c(qlf = "glmQLFTest", treat = "glmTreat", exact = "exactTest")[[s$test]]
+  paste0(test, ", FDR <= ", s$fdr,
+         if (s$test == "treat") ", tested against |log2FC| > " else ", |log2FC| >= ",
+         s$min_log2fc)
+}
+
+# Dispersions (and the QL fit) for every pair at once. `y` is a normalised
+# DGEList whose group is `samples`.
+deg_prepare <- function(y, samples, s) {
+  design <- model.matrix(~ 0 + samples)
+  colnames(design) <- levels(samples)
+  if (s$test == "exact") {
+    y <- estimateCommonDisp(y, verbose = TRUE)
+    y <- estimateTagwiseDisp(y)
+    fit <- NULL
+  } else {
+    if (ncol(y) <= ncol(design)) {
+      stop("the ", s$test, " test needs replicates (", ncol(y), " libraries in ",
+           ncol(design), " groups); add replicates or set test: exact")
+    }
+    y <- estimateDisp(y, design, robust = TRUE)
+    fit <- glmQLFit(y, design, robust = TRUE)
+  }
+  # Shrunk group log2 means, for volcano x axes only.
+  pred <- predFC(y, design, prior.count = s$prior_count,
+                 dispersion = y$tagwise.dispersion)
+  list(y = y, design = design, fit = fit, pred = pred, settings = s)
+}
+
+# All features for one pair, ordered by p-value: logFC logCPM PValue FDR
+# (row names are the feature IDs).
+deg_pair_table <- function(prep, sample1, sample2) {
+  s <- prep$settings
+  sample1 <- as.character(sample1)
+  sample2 <- as.character(sample2)
+  if (s$test == "exact") {
+    res <- exactTest(prep$y, pair = c(sample2, sample1))
+  } else {
+    con <- setNames(numeric(ncol(prep$design)), colnames(prep$design))
+    con[[sample1]] <- 1
+    con[[sample2]] <- -1
+    res <- if (s$test == "treat") {
+      glmTreat(prep$fit, contrast = con, lfc = s$min_log2fc)
+    } else {
+      glmQLFTest(prep$fit, contrast = con)
+    }
+  }
+  out <- as.data.frame(topTags(res, n = Inf, adjust.method = "BH", sort.by = "PValue"))
+  out[, c("logFC", "logCPM", "PValue", "FDR")]
+}
+
+# UP / DOWN / No for every row of a deg_pair_table.
+deg_calls <- function(table, s) {
+  sig <- table$FDR <= s$fdr
+  if (s$test != "treat") sig <- sig & abs(table$logFC) >= s$min_log2fc
+  ifelse(!sig, "No", ifelse(table$logFC > 0, "UP", "DOWN"))
+}
+
+deg_shrunk_log2fc <- function(prep, sample1, sample2, ids) {
+  d <- prep$pred[, as.character(sample1)] - prep$pred[, as.character(sample2)]
+  unname(d[ids])
+}
+
+# One volcano plot: shrunk log2FC against -log10(FDR), coloured by the call.
+deg_volcano <- function(prep, table, calls, sample1, sample2, feature = "genes") {
+  s <- prep$settings
+  d <- data.frame(x = deg_shrunk_log2fc(prep, sample1, sample2, rownames(table)),
+                  y = -log10(pmax(table$FDR, .Machine$double.xmin)),
+                  call = factor(calls, levels = c("No", "DOWN", "UP")))
+  d <- d[order(d$call), ]   # significant points on top
+  n_up <- sum(calls == "UP")
+  n_down <- sum(calls == "DOWN")
+  ggplot(d, aes(x, y, colour = call)) +
+    geom_point(size = 1.1, alpha = 0.7, stroke = 0) +
+    scale_colour_manual(values = c(No = "grey70", DOWN = "#2166ac", UP = "#b2182b"),
+                        labels = c(No = "not significant",
+                                   DOWN = paste0("down (", n_down, ")"),
+                                   UP = paste0("up (", n_up, ")")),
+                        drop = FALSE, name = NULL) +
+    geom_vline(xintercept = c(-1, 1) * s$min_log2fc, linewidth = 0.3,
+               colour = "grey40", linetype = 2) +
+    geom_hline(yintercept = -log10(s$fdr), linewidth = 0.3, colour = "grey40", linetype = 2) +
+    labs(title = paste0(sample1, " vs ", sample2),
+         subtitle = paste0(nrow(table), " ", feature, "; ", deg_describe(s)),
+         x = paste0("log2 fold change, shrunk (prior.count = ", s$prior_count, ")"),
+         y = "-log10(FDR)") +
+    guides(colour = guide_legend(override.aes = list(size = 2, alpha = 1))) +
+    theme_bw(base_size = 10) +
+    theme(legend.position = "bottom", panel.grid.minor = element_blank())
+}

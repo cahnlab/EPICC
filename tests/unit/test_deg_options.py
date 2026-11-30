@@ -1,0 +1,249 @@
+"""DEG settings: deg_options / srna_deg_options resolution, the epicc flags,
+how the rules pass them on, and the edgeR helpers (deg_common.R) where R
+with edgeR is available."""
+
+import argparse
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPTS = REPO / "workflow" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from deg_options import DEG_DEFAULTS, deg_args, deg_settings  # noqa: E402
+
+
+class TestSettings:
+    def test_defaults(self):
+        assert deg_settings({}) == {"test": "qlf", "fdr": 0.05, "min_log2fc": 1.0,
+                                    "prior_count": 2.0}
+        assert deg_settings({}, "sRNA") == deg_settings({})
+
+    def test_shipped_options_are_the_defaults(self):
+        cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
+        assert deg_settings(cfg) == deg_settings({}, "RNA")
+        assert deg_settings(cfg, "sRNA") == deg_settings({})
+        assert set(cfg["deg_options"]) == set(DEG_DEFAULTS)
+
+    def test_srna_follows_rna(self):
+        cfg = {"deg_options": {"test": "treat", "min_log2fc": 0.5}}
+        assert deg_settings(cfg, "sRNA") == deg_settings(cfg, "RNA")
+
+    def test_srna_overrides_key_by_key(self):
+        cfg = {"deg_options": {"test": "treat", "fdr": 0.1},
+               "srna_deg_options": {"test": "exact", "min_log2fc": 2}}
+        assert deg_settings(cfg, "sRNA") == {"test": "exact", "fdr": 0.1,
+                                             "min_log2fc": 2.0, "prior_count": 2.0}
+        assert deg_settings(cfg, "RNA")["test"] == "treat"
+
+    def test_empty_and_null_blocks(self):
+        assert deg_settings({"deg_options": None, "srna_deg_options": None}, "sRNA") == \
+            deg_settings({})
+        assert deg_settings({"srna_deg_options": {"fdr": None}}, "sRNA")["fdr"] == 0.05
+
+    def test_test_name_is_case_insensitive(self):
+        assert deg_settings({"deg_options": {"test": "QLF"}})["test"] == "qlf"
+
+    @pytest.mark.parametrize("block,msg", [
+        ({"test": "wald"}, "test must be one of"),
+        ({"fdr": 0}, "fdr must be >"),
+        ({"fdr": 1.5}, "at most 1"),
+        ({"fdr": "x"}, "must be a number"),
+        ({"min_log2fc": -1}, "min_log2fc must be >="),
+        ({"prior_count": 0}, "prior_count must be >"),
+        ({"min_log2fc": True}, "must be a number"),
+        ({"logfc": 1}, "unknown key"),
+    ])
+    def test_rejects(self, block, msg):
+        with pytest.raises(ValueError, match=msg):
+            deg_settings({"deg_options": block})
+
+    def test_srna_errors_name_its_block(self):
+        with pytest.raises(ValueError, match="srna_deg_options.test"):
+            deg_settings({"srna_deg_options": {"test": "wald"}}, "sRNA")
+
+    def test_not_a_mapping(self):
+        with pytest.raises(ValueError, match="must be a mapping"):
+            deg_settings({"deg_options": "qlf"})
+
+    def test_zero_log2fc_allowed(self):
+        assert deg_settings({"deg_options": {"min_log2fc": 0}})["min_log2fc"] == 0.0
+
+    def test_args_order(self):
+        assert deg_args(deg_settings({})) == ["qlf", "0.05", "1.0", "2.0"]
+
+
+class TestRules:
+    @pytest.mark.parametrize("smk,rule,var", [
+        ("RNAseq.smk", "call_all_DEGs", "DEG_ARGS_RNA"),
+        ("smallRNA.smk", "call_all_differential_srna_clusters", "DEG_ARGS_SRNA"),
+    ])
+    def test_rule_passes_settings_last(self, smk, rule, var):
+        text = (REPO / "workflow" / "rules" / smk).read_text()
+        block = text[text.index(f"rule {rule}:"):]
+        block = block[:block.index("\nrule ", 1)]
+        assert f"deg = {var}" in block
+        assert "{params.deg}\n" in block
+
+    def test_snakefile_resolves_both(self):
+        text = (REPO / "workflow" / "Snakefile").read_text()
+        assert 'DEG_ARGS_RNA = deg_args(deg_settings(config, "RNA"))' in text
+        assert 'DEG_ARGS_SRNA = deg_args(deg_settings(config, "sRNA"))' in text
+
+    @pytest.mark.parametrize("script,first", [("R_call_DEGs.R", 7), ("R_call_srna_DEGs.R", 9)])
+    def test_scripts_read_settings_after_their_arguments(self, script, first):
+        text = (SCRIPTS / script).read_text()
+        assert f"deg_settings_from_args(args, {first})" in text
+        assert "exactTest(" not in text and "FDR<=0.05" not in text
+
+
+# --- epicc flags -------------------------------------------------------------
+
+_EPICC_SRC = REPO / "epicc"
+
+
+def _load_epicc():
+    loader = SourceFileLoader("epicc_cli_deg", str(_EPICC_SRC))
+    spec = importlib.util.spec_from_loader("epicc_cli_deg", loader)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("epicc_cli_deg", mod)
+    loader.exec_module(mod)
+    return mod
+
+
+epicc = _load_epicc()
+
+
+def _parse(*argv):
+    p = argparse.ArgumentParser()
+    epicc.add_analysis_options(p)
+    return p.parse_args(list(argv))
+
+
+class TestCli:
+    def test_unset_by_default(self):
+        args = _parse()
+        assert (args.deg_test, args.deg_fdr, args.deg_min_log2fc) == (None, None, None)
+        assert not [k for k, _ in epicc._collect_nested_overrides(args)
+                    if str(k).startswith("deg_options")]
+
+    def test_choices(self):
+        assert _parse("--deg-test", "treat").deg_test == "treat"
+        with pytest.raises(SystemExit):
+            _parse("--deg-test", "wald")
+
+    def test_merge_keeps_sibling_keys(self, tmp_path, monkeypatch):
+        opts = tmp_path / "opts.yaml"
+        opts.write_text(yaml.safe_dump({"deg_options": {"test": "qlf", "fdr": 0.05,
+                                                        "min_log2fc": 1, "prior_count": 3},
+                                        "srna_deg_options": {"test": "exact"}}))
+        monkeypatch.chdir(tmp_path)
+        args = _parse("--deg-test", "treat", "--deg-min-log2fc", "0.58")
+        args.options = str(opts)
+        args.te_file = None
+        merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
+        assert merged["deg_options"] == {"test": "treat", "fdr": 0.05,
+                                         "min_log2fc": 0.58, "prior_count": 3}
+        assert merged["srna_deg_options"] == {"test": "exact"}
+
+
+# --- deg_common.R, where R and edgeR are installed ---------------------------
+
+def _rscript_with_edger():
+    candidates = [shutil.which("Rscript")]
+    conda = REPO / ".snakemake" / "conda"
+    if conda.is_dir():
+        candidates += [str(p / "bin" / "Rscript") for p in sorted(conda.iterdir())
+                       if (p / "lib" / "R" / "library" / "edgeR").is_dir()
+                       and (p / "lib" / "R" / "library" / "ggplot2").is_dir()]
+    for rs in candidates:
+        if rs and os.path.exists(rs) and subprocess.run(
+                [rs, "-e", "suppressMessages(library(edgeR)); library(ggplot2)"],
+                capture_output=True).returncode == 0:
+            return rs
+    return None
+
+
+RSCRIPT = _rscript_with_edger()
+needs_edger = pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with edgeR and ggplot2")
+
+R_CHECK = r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(args[1], "deg_common.R"))
+set.seed(1)
+n <- 2000
+mu <- rgamma(n, 2, 0.02)
+fc <- rep(1, n); fc[1:100] <- 8; fc[101:200] <- 1/8; fc[201:260] <- 1.6
+grp <- factor(rep(c("WT", "mut", "dbl"), each = 3), levels = c("WT", "mut", "dbl"))
+counts <- sapply(seq_along(grp), function(k)
+  rnbinom(n, mu = mu * (if (grp[k] == "mut") fc else 1), size = 10))
+rownames(counts) <- paste0("g", 1:n)
+colnames(counts) <- paste0(grp, "_", rep(1:3, 3))
+out <- list()
+for (test in c("qlf", "treat", "exact")) {
+  s <- deg_settings_from_args(c("x", test, "0.05", "1", "2"), 2)
+  y <- calcNormFactors(DGEList(counts, group = grp))
+  prep <- deg_prepare(y, grp, s)
+  tab <- deg_pair_table(prep, "mut", "WT")
+  calls <- deg_calls(tab, s)
+  up <- rownames(tab)[calls == "UP"]; down <- rownames(tab)[calls == "DOWN"]
+  stopifnot(identical(colnames(tab), c("logFC", "logCPM", "PValue", "FDR")))
+  stopifnot(all(tab$logFC[calls == "UP"] > 0), all(tab$logFC[calls == "DOWN"] < 0))
+  if (test != "treat") stopifnot(all(abs(tab$logFC[calls != "No"]) >= 1))
+  stopifnot(all(tab$FDR[calls != "No"] <= 0.05))
+  shr <- deg_shrunk_log2fc(prep, "mut", "WT", rownames(tab))
+  stopifnot(cor(shr, tab$logFC) > 0.9, mean(abs(shr)) < mean(abs(tab$logFC)))
+  pdf(file.path(args[2], paste0("volcano_", test, ".pdf")))
+  print(deg_volcano(prep, tab, calls, "mut", "WT"))
+  dev.off()
+  true_up <- sum(up %in% paste0("g", 1:100)); true_down <- sum(down %in% paste0("g", 101:200))
+  # g201-g260 are 1.6-fold (log2 0.68): some cross |log2FC| >= 1 by chance
+  null_calls <- sum(c(up, down) %in% paste0("g", 261:n))
+  cat(test, length(up), length(down), true_up, true_down, null_calls, "\n")
+}
+"""
+
+
+@needs_edger
+def test_edger_helpers(tmp_path):
+    script = tmp_path / "check.R"
+    script.write_text(R_CHECK)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    rows = {ln.split()[0]: list(map(int, ln.split()[1:]))
+            for ln in proc.stdout.splitlines() if ln.split() and ln.split()[0] in
+            ("qlf", "treat", "exact")}
+    assert set(rows) == {"qlf", "treat", "exact"}
+    for test, (n_up, n_down, true_up, true_down, null_calls) in rows.items():
+        # the 8-fold genes are found, in the right direction, and unchanged
+        # genes make up about the FDR of the calls (0.05; allow for chance)
+        assert true_up >= 90 and true_down >= 90, (test, rows[test])
+        assert null_calls <= 0.1 * (n_up + n_down), (test, rows[test])
+    # treat demands more than the post-hoc cutoff, never less
+    assert rows["treat"][0] <= rows["qlf"][0] and rows["treat"][1] <= rows["qlf"][1]
+    for test in rows:
+        assert (tmp_path / f"volcano_{test}.pdf").stat().st_size > 0
+
+
+@needs_edger
+def test_qlf_without_replicates_names_the_fix(tmp_path):
+    script = tmp_path / "norep.R"
+    script.write_text(r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(args[1], "deg_common.R"))
+grp <- factor(c("WT", "mut"))
+y <- calcNormFactors(DGEList(matrix(rpois(200, 50), ncol = 2), group = grp))
+deg_prepare(y, grp, deg_settings_from_args(c("qlf", "0.05", "1", "2"), 1))
+""")
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS)], capture_output=True, text=True)
+    assert proc.returncode != 0
+    assert "needs replicates" in proc.stderr and "test: exact" in proc.stderr

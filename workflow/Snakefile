@@ -24,6 +24,7 @@ from scripts.rfam_classes import (
     selection_label as rfam_selection_label,
 )
 from scripts.heatmap_memory import heatmap_mem_mb
+from scripts.deg_options import deg_settings, deg_args
 from scripts.samplefile_validation import (
     check_table, check_genome_config, check_extra_output_files, resolve_data_path,
 )
@@ -193,6 +194,16 @@ for _w in structural_rna_warnings(config):
     print(f"WARNING: {_w}", file=sys.stderr)
 STRUCTURAL_RNA_DEPLETION = structural_rna_depletion_enabled(config)
 STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(config))
+
+# ---------------------------------------------------------------------------
+# Differential expression (edgeR): deg_options for genes, srna_deg_options for
+# sRNA clusters (each key it leaves out follows deg_options)
+# ---------------------------------------------------------------------------
+try:
+    DEG_ARGS_RNA = deg_args(deg_settings(config, "RNA"))
+    DEG_ARGS_SRNA = deg_args(deg_settings(config, "sRNA"))
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
 
 # ---------------------------------------------------------------------------
 # Intermediate file retention
