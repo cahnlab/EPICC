@@ -559,14 +559,15 @@ rule call_all_differential_srna_clusters:
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
-        region_file = lambda wildcards: f"{RESULTS_DIR}/sRNA/clusters/{analysis_name}__{wildcards.ref_genome}__on_{wildcards.target_name}/Results.txt" if define_srna_target_file(wildcards) == [] else define_srna_target_file(wildcards)
+        region_file = lambda wildcards: f"{RESULTS_DIR}/sRNA/clusters/{analysis_name}__{wildcards.ref_genome}__on_{wildcards.target_name}/Results.txt" if define_srna_target_file(wildcards) == [] else define_srna_target_file(wildcards),
+        deg = DEG_ARGS_SRNA
     log:
         temp(return_log_smallrna("{ref_genome}", "{analysis_name}_cluster_degs", "{target_name}"))
     conda: CONDA_ENV_SRNA
     shell:
         """
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}"
+        Rscript "{params.script}" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
         touch {output.touch}
         """
 
