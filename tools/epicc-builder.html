@@ -355,11 +355,18 @@
     font-size: 13px;
   }
   .cfg-row input::placeholder { color: var(--text-dim); }
-  .cfg-row .cfg-help {
+  .cfg-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
     font-size: 12px;
     color: var(--text-dim);
     flex-basis: 100%;
   }
+  .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help { margin: -4px 0 10px; }
+  .cfg-row .cfg-error { font-size: 12px; color: var(--err); flex-basis: 100%; }
+  .cfg-row .cfg-error:empty { display: none; }
+  .cfg-subhead { font-size: 12px; font-weight: 600; color: var(--text-dim); margin: 10px 0 6px; }
+  .class-checklist { display: flex; flex-wrap: wrap; gap: 4px 14px; flex: 1; min-width: 200px; }
+  .class-check { display: inline-flex; align-items: center; gap: 4px; }
+  .cfg-row .class-check label { min-width: 0; cursor: pointer; }
   /* Toggle switch */
   .cfg-toggle-row {
     display: flex;
@@ -3339,6 +3346,20 @@ var configState = {
   // broad → epic2, narrow → SEACR; macs2 available as a fallback.
   cut_callpeaks_broad_caller: "epic2",
   cut_callpeaks_narrow_caller: "seacr",
+  cut_epic2_params: "--bin-size 150 --gaps-allowed 2",
+  cut_seacr_norm: "non",
+  cut_seacr_threshold: "stringent",
+  cut_macs2_params_pe: "--keep-dup all --nomodel",
+  cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
+  // CUT&RUN / CUT&Tag trimming: "" = same as ChIP-seq (no entry exported, so
+  // the pipeline falls back to the ChIP value).
+  quality_threshold_CUT_RUN: "", min_read_length_CUT_RUN: "", trim_front_CUT_RUN: "",
+  adapter1_CUT_RUN: "", adapter2_CUT_RUN: "",
+  quality_threshold_CUT_TAG: "", min_read_length_CUT_TAG: "", trim_front_CUT_TAG: "",
+  adapter1_CUT_TAG: "", adapter2_CUT_TAG: "",
+  // Other assay entries of the trimming blocks (e.g. PBAT) from an imported
+  // YAML: not editable here, but exported unchanged.
+  trimming_extra: {},
   // ATAC advanced
   quality_threshold_ATAC: 10,
   min_read_length_ATAC: 20,
@@ -3354,6 +3375,10 @@ var configState = {
   adapter1_RNA: "auto",
   adapter2_RNA: "auto",
   rna_strandedness: "reverse",
+  // Differential expression (edgeR): deg_options for genes; the srna_* fields
+  // are srna_deg_options, "" = same as RNA-seq (no entry exported).
+  deg_test: "qlf", deg_fdr: 0.05, deg_min_log2fc: 1, deg_prior_count: 2,
+  srna_deg_test: "", srna_deg_fdr: "", srna_deg_min_log2fc: "", srna_deg_prior_count: "",
   rna_multimap: "multiple",
   rampage_strandedness: "forward",
   rampage_multimap: "multiple",
@@ -3399,6 +3424,13 @@ var configState = {
   profiles_scale: "mean",
   browser_TE_file: true,
   browser_scales: "sample",
+  // Heatmap colour maps by data type or mark: key -> "name" or "c1:c2:..."
+  // (exported as plot_theme_overrides.heatmap_colors). Blank = theme default.
+  heatmap_colors: {},
+  // plot_theme and the other plot_theme_overrides keys of an imported YAML,
+  // exported unchanged.
+  plot_theme: "",
+  plot_theme_overrides_extra: {},
   // Target files for outputs & plots (per-output-type region/gene lists)
   rnaseq_target_file_label: "target_genes",
   rnaseq_target_file: "data/target_genes.txt",
@@ -3490,6 +3522,18 @@ function buildNumberRow(label, key, min, max) {
   return row;
 }
 
+function buildNumberInputRow(label, key, min, max, step, help) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
+  row.appendChild(el("input", {
+    type: "number", id: "cfg-" + key, min: String(min), max: String(max), step: step || "any",
+    value: String(configState[key]),
+    oninput: function() { var v = parseFloat(this.value); if (!isNaN(v)) configState[key] = v; }
+  }));
+  if (help) row.appendChild(el("div", { className: "cfg-help", textContent: help }));
+  return row;
+}
+
 function buildToggleRow(label, key, msgOn, msgOff) {
   var wrap = el("div", { className: "cfg-toggle-row" });
   var sw = el("label", { className: "toggle-switch" });
@@ -3508,6 +3552,100 @@ function buildToggleRow(label, key, msgOn, msgOff) {
   });
   wrap.appendChild(msgEl);
   return wrap;
+}
+
+// A field that may be left blank to take another field's value (CUT&RUN /
+// CUT&Tag trimming falls back to ChIP-seq). The placeholder shows the value
+// it would take; the state holds the typed string, "" when blank.
+function buildInheritRow(label, key, fromKey, numeric, fromLabel) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
+  var inp = el("input", {
+    type: numeric ? "number" : "text", id: "cfg-" + key,
+    value: configState[key] == null ? "" : String(configState[key]),
+    oninput: function() { configState[key] = this.value; }
+  });
+  function refreshPlaceholder() {
+    inp.placeholder = "same as " + (fromLabel || "ChIP-seq") + " (" + configState[fromKey] + ")";
+  }
+  refreshPlaceholder();
+  inp.addEventListener("focus", refreshPlaceholder);
+  row.appendChild(inp);
+  return row;
+}
+
+// Checkboxes for the Rfam classes; configState[key] is the list ticked.
+// Classes from an imported YAML that the builder doesn't list are kept, ticked.
+function buildClassChecklist(label, key) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { textContent: label }));
+  var box = el("div", { className: "class-checklist" });
+  var classes = structuralRnaClasses();
+  var listed = classes.map(function(c) { return c[0]; });
+  (configState[key] || []).forEach(function(c) {
+    if (listed.indexOf(c) === -1) classes.push([c, "(not a known Rfam class)"]);
+  });
+  classes.forEach(function(c) {
+    var id = "cfg-" + key + "-" + c[0];
+    var cb = el("input", { type: "checkbox", id: id });
+    cb.checked = (configState[key] || []).indexOf(c[0]) !== -1;
+    cb.addEventListener("change", function() {
+      var cur = (configState[key] || []).filter(function(x) { return x !== c[0]; });
+      if (this.checked) cur.push(c[0]);
+      configState[key] = cur;
+    });
+    box.appendChild(el("span", { className: "class-check", title: c[1] }, [
+      cb, el("label", { htmlFor: id, textContent: c[0] })]));
+  });
+  row.appendChild(box);
+  return row;
+}
+
+// One row per data type, then one per mark of the sample sheet (and any
+// entry of an imported YAML that is neither). Rebuilt on each Options-tab
+// visit and after an import, since the marks follow the sample sheet.
+function refreshHeatmapColorRows() {
+  var host = document.getElementById("heatmap-color-rows");
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  var names = heatmapColormapNames();
+  var colors = configState.heatmap_colors = configState.heatmap_colors || {};
+  function addRow(key, deflt) {
+    var row = el("div", { className: "cfg-row" });
+    row.appendChild(el("label", { htmlFor: "cfg-hc-" + key, textContent: key + ":" }));
+    var err = el("div", { className: "cfg-error" });
+    var inp = el("input", { type: "text", id: "cfg-hc-" + key, list: "heatmap-colormap-names",
+      placeholder: deflt, value: colors[key] || "" });
+    function check() {
+      var r = parseHeatmapColorSpec(inp.value, names);
+      err.textContent = r.error || "";
+    }
+    inp.addEventListener("input", function() {
+      if (this.value.trim() === "") delete colors[key]; else colors[key] = this.value;
+      check();
+    });
+    check();
+    row.appendChild(inp);
+    row.appendChild(err);
+    host.appendChild(row);
+  }
+  var types = heatmapThemeTypes();
+  var typeKeys = types.map(function(t) { return t[0]; });
+  host.appendChild(el("div", { className: "cfg-subhead", textContent: "Data types" }));
+  types.forEach(function(t) { addRow(t[0], t[1]); });
+  var marks = heatmapColorMarks(table.getData(), configState.srna_heatmap_sizes)
+    .filter(function(m) { return typeKeys.indexOf(m) === -1; });
+  host.appendChild(el("div", { className: "cfg-subhead", textContent:
+    marks.length ? "Marks in the sample sheet" : "Marks in the sample sheet (none yet)" }));
+  marks.forEach(function(m) { addRow(m, "as its data type"); });
+  var other = Object.keys(colors).filter(function(k) {
+    return typeKeys.indexOf(k) === -1 && marks.indexOf(k) === -1;
+  });
+  if (other.length) {
+    host.appendChild(el("div", { className: "cfg-subhead", textContent:
+      "Not in the sample sheet (kept in the export)" }));
+    other.forEach(function(k) { addRow(k, ""); });
+  }
 }
 
 function buildBoundTextRow(label, stateObj, key, placeholder, ariaHint) {
@@ -3674,18 +3812,35 @@ function buildConfigForm() {
     "Alignment coming right up! \uD83D\uDECE\uFE0F"));
   container.appendChild(inSec);
 
-  // --- Advanced: ChIP ---
+  // --- Advanced: ChIP-seq / CUT&RUN / CUT&Tag ---
+  // The three pulldown assays share the ChIP data type; each block below says
+  // which of them it applies to.
   var chipDet = el("details", { className: "cfg-details" });
-  chipDet.appendChild(el("summary", { textContent: "\u2699\uFE0F ChIP-seq Advanced Options" }));
+  chipDet.appendChild(el("summary", { textContent: "⚙️ ChIP-seq / CUT&RUN / CUT&Tag Advanced Options" }));
   var chipBody = el("div", { className: "cfg-details-body" });
+  chipBody.appendChild(el("h3", { textContent: "Trimming: ChIP-seq" }));
+  chipBody.appendChild(el("div", { className: "cfg-help",
+    textContent: "Also used for CUT&RUN and CUT&Tag wherever their own fields below are left blank." }));
   chipBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_ChIP", 0, 40));
   chipBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ChIP", 1, 500));
   chipBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_ChIP", 0, 100));
   chipBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_ChIP", "auto"));
   chipBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_ChIP", "auto"));
-  chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
-    "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
-  chipBody.appendChild(buildTextRow("Fingerprint samples (auto or integer):", "fingerprint_samples", "auto"));
+  [["CUT_RUN", "CUT&RUN", ""],
+   ["CUT_TAG", "CUT&Tag", "CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from "
+     + "ChIP-seq's (Nextera read-through: CTGTCTCTTATACACATCT); \"auto\" lets fastp detect them."]
+  ].forEach(function(a) {
+    chipBody.appendChild(el("h3", { textContent: "Trimming: " + a[1] }));
+    chipBody.appendChild(el("div", { className: "cfg-help",
+      textContent: "Blank = same as ChIP-seq. " + a[2] }));
+    chipBody.appendChild(buildInheritRow("Quality threshold:", "quality_threshold_" + a[0], "quality_threshold_ChIP", true));
+    chipBody.appendChild(buildInheritRow("Min read length:", "min_read_length_" + a[0], "min_read_length_ChIP", true));
+    chipBody.appendChild(buildInheritRow("Trim front (bp):", "trim_front_" + a[0], "trim_front_ChIP", true));
+    chipBody.appendChild(buildInheritRow("Adapter 1:", "adapter1_" + a[0], "adapter1_ChIP", false));
+    chipBody.appendChild(buildInheritRow("Adapter 2:", "adapter2_" + a[0], "adapter2_ChIP", false));
+  });
+
+  chipBody.appendChild(el("h3", { textContent: "Mapping, tracks and QC (ChIP-seq, CUT&RUN and CUT&Tag)" }));
   chipBody.appendChild(buildSelectRow("Aligner:", "chip_aligner",
     ["bowtie2", "chromap"],
     "\"bowtie2\" (default) is accurate for both SE and PE and handles repeats. \"chromap\" is ~10x faster but appropriate only for SE data — on PE it maps mates independently and loses most proper pairs over repeats. A repeat/repeatall mapping strategy forces bowtie2 regardless."));
@@ -3695,14 +3850,33 @@ function buildConfigForm() {
   chipBody.appendChild(buildNumberRow("Bigwig bin size:", "chip_tracks_binsize", 1, 1000000));
   chipBody.appendChild(buildTextRow("Bigwig parameters:", "chip_tracks_params",
     "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"));
-  chipBody.appendChild(buildTextRow("Peak calling parameters:", "chip_callpeaks_params",
-    "--keep-dup all --nomodel"));
-  chipBody.appendChild(buildSelectRow("CUT&RUN/CUT&Tag broad caller:", "cut_callpeaks_broad_caller",
+  chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
+    "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
+  chipBody.appendChild(buildTextRow("Fingerprint samples (auto or integer):", "fingerprint_samples", "auto",
+    "How many 500-bp genomic bins plotFingerprint samples to draw each sample's enrichment curve "
+    + "against its control. \"auto\" (default) takes half of the genome's bins, from its "
+    + "effective size; an integer sets the number directly. Fewer bins run faster but give "
+    + "noisier curves (deeptools' own default is 500000)."));
+
+  chipBody.appendChild(el("h3", { textContent: "Peak calling: ChIP-seq" }));
+  chipBody.appendChild(buildTextRow("MACS2 parameters:", "chip_callpeaks_params",
+    "--keep-dup all --nomodel", "ChIP-seq samples are always called with MACS2."));
+
+  chipBody.appendChild(el("h3", { textContent: "Peak calling: CUT&RUN and CUT&Tag" }));
+  chipBody.appendChild(buildSelectRow("Broad caller:", "cut_callpeaks_broad_caller",
     ["epic2", "seacr", "macs2"],
-    "Peak caller for CUT&RUN/CUT&Tag broad-mark assays (histone domains). \"epic2\" (default) calls broad enriched domains; \"seacr\" suits sparse, low-background CUT& data; \"macs2\" is the general fallback. ChIP assays always use MACS2."));
-  chipBody.appendChild(buildSelectRow("CUT&RUN/CUT&Tag narrow caller:", "cut_callpeaks_narrow_caller",
+    "Peak caller for CUT&RUN/CUT&Tag broad marks (histone domains). \"epic2\" (default) calls broad enriched domains; \"seacr\" suits sparse, low-background CUT& data; \"macs2\" is the general fallback."));
+  chipBody.appendChild(buildSelectRow("Narrow caller:", "cut_callpeaks_narrow_caller",
     ["seacr", "macs2"],
-    "Peak caller for CUT&RUN/CUT&Tag narrow-mark assays (TFs, sharp marks). \"seacr\" (default) is tuned for the low background of CUT& data; \"macs2\" is the general fallback."));
+    "Peak caller for CUT&RUN/CUT&Tag narrow marks (TFs, sharp marks). \"seacr\" (default) is tuned for the low background of CUT& data; \"macs2\" is the general fallback."));
+  chipBody.appendChild(buildTextRow("epic2 parameters:", "cut_epic2_params", "--bin-size 150 --gaps-allowed 2"));
+  chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm", ["non", "norm"],
+    "\"non\" (default) when an IgG control is supplied; \"norm\" normalises target and control first."));
+  chipBody.appendChild(buildSelectRow("SEACR threshold:", "cut_seacr_threshold", ["stringent", "relaxed"]));
+  chipBody.appendChild(buildTextRow("MACS2 parameters (PE):", "cut_macs2_params_pe", "--keep-dup all --nomodel",
+    "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
+  chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se",
+    "--keep-dup all --nomodel --shift -75 --extsize 150"));
   chipDet.appendChild(chipBody);
   container.appendChild(chipDet);
 
@@ -3744,6 +3918,16 @@ function buildConfigForm() {
     "Strand orientation for the RAMPAGE assay's 5'-end coverage tracks. \"forward\" (default) fits standard directional RAMPAGE; use \"unstranded\" if the library keeps no strand information. Separate from the RNAseq setting above."));
   rnaBody.appendChild(buildSelectRow("RAMPAGE mapped reads for bigwigs:", "rampage_multimap", ["multiple", "unique"],
     "\"multiple\" counts multi-mapping reads in RAMPAGE coverage tracks (default); \"unique\" restricts to uniquely-mapped reads."));
+  rnaBody.appendChild(el("h3", { textContent: "Differential expression (edgeR)" }));
+  rnaBody.appendChild(buildSelectRow("Test:", "deg_test", ["qlf", "treat", "exact"],
+    "\"qlf\" (default): quasi-likelihood F-test, then the fold-change cutoff. \"treat\": glmTreat, "
+    + "which tests against the fold-change cutoff itself, so the FDR accounts for it (fewer, firmer "
+    + "DEGs). \"exact\": exactTest, EPICC's earlier method. qlf and treat need replicates."));
+  rnaBody.appendChild(buildNumberInputRow("FDR cutoff:", "deg_fdr", 0, 1, "any"));
+  rnaBody.appendChild(buildNumberInputRow("Min |log2 fold change|:", "deg_min_log2fc", 0, 20, "any",
+    "1 = 2-fold. Genes must pass both cutoffs."));
+  rnaBody.appendChild(buildNumberInputRow("Volcano shrinkage (prior count):", "deg_prior_count", 0, 100, "any",
+    "Shrinks the log2 fold changes drawn on the volcano plots only; the tables keep the tested values."));
   rnaDet.appendChild(rnaBody);
   container.appendChild(rnaDet);
 
@@ -3786,9 +3970,22 @@ function buildConfigForm() {
   srnaBody.appendChild(buildToggleRow("Nextflex V3 deduplication", "nextflex_v3_deduplication",
     "Going old school, eh! \uD83D\uDC75\uD83D\uDC74",
     "Standard deduplication."));
-  srnaBody.appendChild(buildToggleRow("Structural RNA depletion", "structural_rna_depletion",
+  var srToggle = buildToggleRow("Structural RNA depletion", "structural_rna_depletion",
     "Depletion of structural RNA will be performed! Good riddance! \uD83E\uDDF9",
-    "No structural RNA depletion. rRNAs, here we come! \uD83E\uDEA1"));
+    "No structural RNA depletion. rRNAs, here we come! \uD83E\uDEA1");
+  srnaBody.appendChild(srToggle);
+  var srPanel = el("div", { id: "structural-rna-classes", style: "margin-left:1.5em" });
+  srPanel.appendChild(el("div", { className: "cfg-help", textContent:
+    "Rfam classes removed from sRNA libraries before analysis. Recommended for most sRNA "
+    + "analyses: rRNA, tRNA and snRNA (the default; snRNA includes the snoRNAs, which Rfam files "
+    + "under it). A class ticked under \"Exempt\" is never removed, even when a broader class "
+    + "above includes it (e.g. remove Gene, exempt miRNA)." }));
+  srPanel.appendChild(buildClassChecklist("Remove:", "structural_rna_filter"));
+  srPanel.appendChild(buildClassChecklist("Exempt:", "structural_rna_keep"));
+  srnaBody.appendChild(srPanel);
+  function syncSrPanel() { srPanel.style.display = configState.structural_rna_depletion ? "block" : "none"; }
+  srToggle.querySelector("input").addEventListener("change", syncSrPanel);
+  syncSrPanel();
   srnaBody.appendChild(buildTextRow("Infernal threshold:", "infernal_threshold",
     "ga", 'Rfam gathering threshold ("ga", recommended) or numeric E-value (e.g. 1e-5)'));
   srnaBody.appendChild(buildTextRow("Mapping parameters:", "srna_mapping_params",
@@ -3799,6 +3996,23 @@ function buildConfigForm() {
   srnaBody.appendChild(buildNumberRow("Min sRNA size:", "srna_min_size", 15, 100));
   srnaBody.appendChild(buildNumberRow("Max sRNA size:", "srna_max_size", 15, 100));
   srnaBody.appendChild(buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24"));
+  srnaBody.appendChild(el("h3", { textContent: "Differential sRNA clusters (edgeR)" }));
+  srnaBody.appendChild(el("div", { className: "cfg-help",
+    textContent: "Blank = same as RNA-seq (RNA-seq Advanced Options)." }));
+  var srnaTestRow = el("div", { className: "cfg-row" });
+  srnaTestRow.appendChild(el("label", { htmlFor: "cfg-srna_deg_test", textContent: "Test:" }));
+  var srnaTestSel = el("select", { id: "cfg-srna_deg_test",
+    onchange: function() { configState.srna_deg_test = this.value; } });
+  [["", "same as RNA-seq"], ["qlf", "qlf"], ["treat", "treat"], ["exact", "exact"]].forEach(function(o) {
+    var opt = el("option", { value: o[0], textContent: o[1] });
+    if ((configState.srna_deg_test || "") === o[0]) opt.selected = true;
+    srnaTestSel.appendChild(opt);
+  });
+  srnaTestRow.appendChild(srnaTestSel);
+  srnaBody.appendChild(srnaTestRow);
+  srnaBody.appendChild(buildInheritRow("FDR cutoff:", "srna_deg_fdr", "deg_fdr", true, "RNA-seq"));
+  srnaBody.appendChild(buildInheritRow("Min |log2 fold change|:", "srna_deg_min_log2fc", "deg_min_log2fc", true, "RNA-seq"));
+  srnaBody.appendChild(buildInheritRow("Volcano shrinkage (prior count):", "srna_deg_prior_count", "deg_prior_count", true, "RNA-seq"));
   srnaDet.appendChild(srnaBody);
   container.appendChild(srnaDet);
 
@@ -3824,6 +4038,17 @@ function buildConfigForm() {
   plotBody.appendChild(buildToggleRow("Include TE track in browser", "browser_TE_file",
     "Wait, it's all repeats?! \uD83D\uDD2B",
     "No TE track in browser."));
+  plotBody.appendChild(el("h3", { textContent: "Heatmap colours" }));
+  plotBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "Each data type, or a single mark, can have its own colour map: a colour-map name "
+    + "(viridis, Reds, RdBu_r; _r reverses one) or two or more colours separated by ':' "
+    + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown. A mark's entry wins "
+    + "over its data type's; colour scales stay per data type either way. The marks listed are "
+    + "those of the sample sheet, and refresh each time you open the Options tab." }));
+  var hcDl = el("datalist", { id: "heatmap-colormap-names" });
+  heatmapColormapNames().forEach(function(n) { hcDl.appendChild(el("option", { value: n })); });
+  plotBody.appendChild(hcDl);
+  plotBody.appendChild(el("div", { id: "heatmap-color-rows" }));
   plotDet.appendChild(plotBody);
   container.appendChild(plotDet);
 
@@ -3884,6 +4109,7 @@ function buildConfigForm() {
     el("span", { style: "font-style: normal", textContent: "\uD83E\uDD13" })
   ]));
   _configFormBuilt = true;
+  refreshHeatmapColorRows();
 }
 
 // Get unique genome names from sample sheet data
@@ -3933,11 +4159,193 @@ function updateConfigDynamicSections() {
     buildConfigForm();
   }
   refreshMotifGenomeOptions();
+  refreshHeatmapColorRows();
 }
 
 // ===========================================================================
 // YAML Export / Import
 // ===========================================================================
+
+// ===========================================================================
+// Option helpers shared by the form, export and import (pure; tested in node)
+// ===========================================================================
+
+// fastp settings map data types to values; an Assay entry (CUT_RUN, CUT_TAG,
+// PBAT, ...) wins for that assay's samples (sample_sheet.trimming_setting).
+// CUT&RUN/CUT&Tag entries are exported only when set; other assay entries of
+// an imported YAML are kept in state.trimming_extra and exported unchanged.
+function trimmingToConfig(state) {
+  var keys = ["quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2"];
+  var envs = ["ChIP", "RNA", "mC", "sRNA", "ATAC"];
+  var assays = ["CUT_RUN", "CUT_TAG"];
+  var numeric = { quality_threshold: true, min_read_length: true, trim_front: true };
+  var out = {};
+  keys.forEach(function(key) {
+    var block = {};
+    envs.forEach(function(env) { block[env] = state[key + "_" + env]; });
+    var extra = (state.trimming_extra || {})[key] || {};
+    Object.keys(extra).forEach(function(k) { block[k] = extra[k]; });
+    assays.forEach(function(a) {
+      var raw = state[key + "_" + a];
+      var v = String(raw == null ? "" : raw).trim();
+      if (v === "") return;
+      block[a] = numeric[key] && !isNaN(Number(v)) ? Number(v) : v;
+    });
+    out[key] = block;
+  });
+  return out;
+}
+
+function trimmingFromConfig(cfg, state) {
+  var keys = ["quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2"];
+  var envs = ["ChIP", "RNA", "mC", "sRNA", "ATAC"];
+  var assays = ["CUT_RUN", "CUT_TAG"];
+  state.trimming_extra = {};
+  keys.forEach(function(key) {
+    assays.forEach(function(a) { state[key + "_" + a] = ""; });
+    var block = cfg[key];
+    if (!block || typeof block !== "object" || Array.isArray(block)) return;
+    Object.keys(block).forEach(function(k) {
+      var v = block[k];
+      if (v == null) return;
+      if (envs.indexOf(k) !== -1) state[key + "_" + k] = v;
+      else if (assays.indexOf(k) !== -1) state[key + "_" + k] = String(v);
+      else (state.trimming_extra[key] = state.trimming_extra[key] || {})[k] = v;
+    });
+  });
+}
+
+// deg_options (RNA-seq genes) and srna_deg_options (sRNA clusters), whose
+// blank fields follow deg_options and are not exported.
+function degToConfig(state) {
+  var keys = ["test", "fdr", "min_log2fc", "prior_count"];
+  var rna = {}, srna = {};
+  keys.forEach(function(k) {
+    var v = state["deg_" + k];
+    rna[k] = k === "test" ? String(v) : Number(v);
+    var sv = String(state["srna_deg_" + k] == null ? "" : state["srna_deg_" + k]).trim();
+    if (sv !== "") srna[k] = k === "test" || isNaN(Number(sv)) ? sv : Number(sv);
+  });
+  return { deg_options: rna, srna_deg_options: srna };
+}
+
+function degFromConfig(cfg, state) {
+  var keys = ["test", "fdr", "min_log2fc", "prior_count"];
+  var rna = cfg.deg_options, srna = cfg.srna_deg_options;
+  keys.forEach(function(k) {
+    if (rna && typeof rna === "object" && rna[k] != null) state["deg_" + k] = rna[k];
+    state["srna_deg_" + k] = srna && typeof srna === "object" && srna[k] != null ? String(srna[k]) : "";
+  });
+}
+
+// Colour-map names the R heatmaps know (workflow/scripts/plot_colormaps.json;
+// a _r suffix reverses one).
+function heatmapColormapNames() {
+  return [
+  "Accent", "Blues", "BrBG", "BuGn", "BuPu", "CMRmap", "Dark2", "GnBu", "Grays", "Greens",
+  "Greys", "OrRd", "Oranges", "PRGn", "Paired", "Pastel1", "Pastel2", "PiYG", "PuBu", "PuBuGn",
+  "PuOr", "PuRd", "Purples", "RdBu", "RdGy", "RdPu", "RdYlBu", "RdYlGn", "Reds", "Set1",
+  "Set2", "Set3", "Spectral", "Wistia", "YlGn", "YlGnBu", "YlOrBr", "YlOrRd", "afmhot", "autumn",
+  "berlin", "binary", "bone", "brg", "bwr", "cividis", "cool", "coolwarm", "copper", "cubehelix",
+  "flag", "gist_earth", "gist_gray", "gist_grey", "gist_heat", "gist_ncar", "gist_rainbow", "gist_stern", "gist_yarg", "gist_yerg",
+  "gnuplot", "gnuplot2", "gray", "grey", "hot", "hsv", "inferno", "jet", "magma", "managua",
+  "nipy_spectral", "ocean", "okabe_ito", "pink", "plasma", "prism", "rainbow", "seismic", "spring", "summer",
+  "tab10", "tab20", "tab20b", "tab20c", "terrain", "turbo", "twilight", "twilight_shifted", "vanimo", "viridis",
+  "winter"
+  ];
+}
+
+// Data types of the plot theme (THEME_TYPES in config_validation.py) and the
+// colour map each gets by default (plot_theme.R).
+function heatmapThemeTypes() {
+  return [
+    ["default", "seismic"], ["ChIP", "seismic"], ["TF", "seismic"], ["ATAC", "seismic"],
+    ["RNA", "seismic"], ["RNA_RAMPAGE", "PRGn"], ["sRNA", "seismic"], ["mC", "Oranges"],
+    ["mCG", "as mC"], ["mCHG", "as mC"], ["mCHH", "as mC"]
+  ];
+}
+
+// A heatmap_colors entry as typed: a colour-map name, or two or more colours
+// separated by ':' (the epicc --heatmap-colors syntax). Blank = no entry.
+function parseHeatmapColorSpec(spec, names) {
+  var s = String(spec == null ? "" : spec).trim();
+  if (s === "") return { value: null, error: null };
+  if (s.indexOf(":") !== -1) {
+    var parts = s.split(":").map(function(x) { return x.trim(); });
+    if (parts.length < 2 || parts.some(function(x) { return x === ""; })) {
+      return { value: null, error: "give two or more colours separated by ':' (e.g. white:darkgreen)" };
+    }
+    return { value: parts, error: null };
+  }
+  if (names.indexOf(s.replace(/_r$/, "")) === -1) {
+    return { value: null, error: "'" + s + "' is not a known colour map (e.g. viridis, Reds, RdBu_r) "
+      + "nor colours separated by ':'" };
+  }
+  return { value: s, error: null };
+}
+
+function heatmapColorsToConfig(colors, names) {
+  var map = {}, errors = {};
+  Object.keys(colors || {}).forEach(function(key) {
+    var r = parseHeatmapColorSpec(colors[key], names);
+    if (r.error) errors[key] = r.error;
+    else if (r.value !== null) map[key] = r.value;
+  });
+  return { map: map, errors: errors };
+}
+
+function heatmapColorsFromConfig(map) {
+  var out = {};
+  Object.keys(map || {}).forEach(function(key) {
+    var v = map[key];
+    out[key] = Array.isArray(v) ? v.join(":") : String(v);
+  });
+  return out;
+}
+
+// Marks of the sample sheet a heatmap column can be coloured by, as the
+// pipeline names them: the IP_target of each peak-called pulldown row, the
+// RNA assay (RNAseq, RAMPAGE) and each sRNA heatmap size (sRNA_24nt).
+function heatmapColorMarks(rows, srnaSizes) {
+  var marks = [], seen = {};
+  function add(m) { if (m && !seen[m]) { seen[m] = true; marks.push(m); } }
+  var active = (rows || []).filter(function(r) { return !r._commented && !r._example; });
+  active.forEach(function(r) {
+    var a = String(r.Assay || "").trim();
+    if (["ChIP", "CUT_RUN", "CUT_TAG"].indexOf(a) !== -1 && String(r.Control || "").trim()) {
+      add(String(r.IP_target || "").trim());
+    }
+  });
+  active.forEach(function(r) {
+    var a = String(r.Assay || "").trim();
+    if (a === "RNAseq" || a === "RAMPAGE") add(a);
+  });
+  if (active.some(function(r) { return String(r.Assay || "").trim() === "sRNA"; })) {
+    String(srnaSizes || "").split(",").forEach(function(x) {
+      var n = parseInt(x.trim(), 10);
+      if (!isNaN(n)) add("sRNA_" + n + "nt");
+    });
+  }
+  return marks;
+}
+
+// Rfam classes for structural RNA depletion (KNOWN_CLASSES in
+// rfam_classes.py), with what each covers.
+function structuralRnaClasses() {
+  return [
+    ["rRNA", "ribosomal RNA"], ["tRNA", "transfer RNA"],
+    ["snRNA", "small nuclear RNA, snoRNAs included (Rfam files them under snRNA)"],
+    ["snoRNA", "small nucleolar RNA (CD-box, HACA-box, scaRNA)"],
+    ["CD-box", "C/D-box snoRNA"], ["HACA-box", "H/ACA-box snoRNA"], ["scaRNA", "small Cajal body RNA"],
+    ["splicing", "spliceosomal snRNA"], ["miRNA", "microRNA precursors"], ["sRNA", "bacterial small RNA"],
+    ["lncRNA", "long non-coding RNA"], ["antisense", "antisense RNA"], ["ribozyme", "ribozymes"],
+    ["CRISPR", "CRISPR repeats"], ["antitoxin", "antitoxin RNA"],
+    ["Gene", "every Gene class above"], ["Cis-reg", "cis-regulatory elements (riboswitch, leader, IRES, ...)"],
+    ["riboswitch", "riboswitches"], ["leader", "leader sequences"], ["thermoregulator", "RNA thermometers"],
+    ["IRES", "internal ribosome entry sites"], ["frameshift_element", "frameshift elements"],
+    ["Intron", "self-splicing introns"]
+  ];
+}
 
 function configStateToYAML() {
   var cfg = {};
@@ -3995,42 +4403,14 @@ function configStateToYAML() {
     cfg.keep_dmc_intermediates = configState.keep_dmc_intermediates;
   }
 
-  // Trimming (fastp)
-  cfg.quality_threshold = {
-    ChIP: configState.quality_threshold_ChIP,
-    RNA: configState.quality_threshold_RNA,
-    mC: configState.quality_threshold_mC,
-    sRNA: configState.quality_threshold_sRNA,
-    ATAC: configState.quality_threshold_ATAC
-  };
-  cfg.min_read_length = {
-    ChIP: configState.min_read_length_ChIP,
-    RNA: configState.min_read_length_RNA,
-    mC: configState.min_read_length_mC,
-    sRNA: configState.min_read_length_sRNA,
-    ATAC: configState.min_read_length_ATAC
-  };
-  cfg.trim_front = {
-    ChIP: configState.trim_front_ChIP,
-    RNA: configState.trim_front_RNA,
-    mC: configState.trim_front_mC,
-    sRNA: configState.trim_front_sRNA,
-    ATAC: configState.trim_front_ATAC
-  };
-  cfg.adapter1 = {
-    ChIP: configState.adapter1_ChIP,
-    RNA: configState.adapter1_RNA,
-    mC: configState.adapter1_mC,
-    sRNA: configState.adapter1_sRNA,
-    ATAC: configState.adapter1_ATAC
-  };
-  cfg.adapter2 = {
-    ChIP: configState.adapter2_ChIP,
-    RNA: configState.adapter2_RNA,
-    mC: configState.adapter2_mC,
-    sRNA: configState.adapter2_sRNA,
-    ATAC: configState.adapter2_ATAC
-  };
+  // Differential expression (edgeR)
+  var deg = degToConfig(configState);
+  cfg.deg_options = deg.deg_options;
+  cfg.srna_deg_options = deg.srna_deg_options;
+
+  // Trimming (fastp); CUT&RUN / CUT&Tag entries only when set
+  var trim = trimmingToConfig(configState);
+  for (var tk in trim) cfg[tk] = trim[tk];
 
   cfg.chip_fingerprint_plots = configState.chip_fingerprint_plots;
   cfg.fingerprint_samples = configState.fingerprint_samples;
@@ -4047,7 +4427,12 @@ function configStateToYAML() {
   };
   cfg.cut_callpeaks = {
     broad_caller: configState.cut_callpeaks_broad_caller,
-    narrow_caller: configState.cut_callpeaks_narrow_caller
+    narrow_caller: configState.cut_callpeaks_narrow_caller,
+    epic2_params: configState.cut_epic2_params,
+    seacr_norm: configState.cut_seacr_norm,
+    seacr_threshold: configState.cut_seacr_threshold,
+    macs2_params_pe: configState.cut_macs2_params_pe,
+    macs2_params_se: configState.cut_macs2_params_se
   };
   cfg.upset_allreps = configState.upset_allreps;
 
@@ -4108,6 +4493,13 @@ function configStateToYAML() {
   cfg.profiles_scale = configState.profiles_scale;
   cfg.browser_TE_file = configState.browser_TE_file;
   cfg.browser_scales = configState.browser_scales;
+  if (configState.plot_theme) cfg.plot_theme = configState.plot_theme;
+  var themeOv = {};
+  var extraOv = configState.plot_theme_overrides_extra || {};
+  for (var ok in extraOv) themeOv[ok] = extraOv[ok];
+  var hc = heatmapColorsToConfig(configState.heatmap_colors, heatmapColormapNames());
+  if (Object.keys(hc.map).length) themeOv.heatmap_colors = hc.map;
+  if (Object.keys(themeOv).length) cfg.plot_theme_overrides = themeOv;
 
   // Target files for outputs & plots
   cfg.rnaseq_target_file_label = configState.rnaseq_target_file_label;
@@ -4127,6 +4519,13 @@ function configStateToYAML() {
 }
 
 function exportYAML() {
+  var hcErr = heatmapColorsToConfig(configState.heatmap_colors, heatmapColormapNames()).errors;
+  var bad = Object.keys(hcErr);
+  if (bad.length) {
+    alert("Fix these heatmap colours (Plotting Options) before exporting:\n"
+      + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
+    return;
+  }
   var cfg = configStateToYAML();
   var yamlStr = jsyaml.dump(cfg, { sortKeys: false, lineWidth: -1, noRefs: true });
   downloadBlob(yamlStr, "application/x-yaml", "epicc-options.yaml");
@@ -4210,6 +4609,15 @@ function handleYAMLImport(text) {
   if (cfg.profiles_scale != null) configState.profiles_scale = cfg.profiles_scale;
   if (cfg.browser_TE_file != null) configState.browser_TE_file = !!cfg.browser_TE_file;
   if (cfg.browser_scales != null) configState.browser_scales = cfg.browser_scales;
+  if (cfg.plot_theme != null) configState.plot_theme = String(cfg.plot_theme);
+  if (cfg.plot_theme_overrides && typeof cfg.plot_theme_overrides === "object") {
+    configState.plot_theme_overrides_extra = {};
+    for (var pk in cfg.plot_theme_overrides) {
+      if (pk === "heatmap_colors") continue;
+      configState.plot_theme_overrides_extra[pk] = cfg.plot_theme_overrides[pk];
+    }
+    configState.heatmap_colors = heatmapColorsFromConfig(cfg.plot_theme_overrides.heatmap_colors);
+  }
 
   // Target files for outputs & plots
   if (cfg.rnaseq_target_file_label != null) configState.rnaseq_target_file_label = cfg.rnaseq_target_file_label;
@@ -4225,42 +4633,10 @@ function handleYAMLImport(text) {
   if (cfg.browser_target_file_label != null) configState.browser_target_file_label = cfg.browser_target_file_label;
   if (cfg.browser_target_file != null) configState.browser_target_file = cfg.browser_target_file;
 
-  // Trimming/adapter nested objects (fastp)
-  if (cfg.quality_threshold) {
-    if (cfg.quality_threshold.ChIP != null) configState.quality_threshold_ChIP = cfg.quality_threshold.ChIP;
-    if (cfg.quality_threshold.RNA != null) configState.quality_threshold_RNA = cfg.quality_threshold.RNA;
-    if (cfg.quality_threshold.mC != null) configState.quality_threshold_mC = cfg.quality_threshold.mC;
-    if (cfg.quality_threshold.sRNA != null) configState.quality_threshold_sRNA = cfg.quality_threshold.sRNA;
-    if (cfg.quality_threshold.ATAC != null) configState.quality_threshold_ATAC = cfg.quality_threshold.ATAC;
-  }
-  if (cfg.min_read_length) {
-    if (cfg.min_read_length.ChIP != null) configState.min_read_length_ChIP = cfg.min_read_length.ChIP;
-    if (cfg.min_read_length.RNA != null) configState.min_read_length_RNA = cfg.min_read_length.RNA;
-    if (cfg.min_read_length.mC != null) configState.min_read_length_mC = cfg.min_read_length.mC;
-    if (cfg.min_read_length.sRNA != null) configState.min_read_length_sRNA = cfg.min_read_length.sRNA;
-    if (cfg.min_read_length.ATAC != null) configState.min_read_length_ATAC = cfg.min_read_length.ATAC;
-  }
-  if (cfg.trim_front) {
-    if (cfg.trim_front.ChIP != null) configState.trim_front_ChIP = cfg.trim_front.ChIP;
-    if (cfg.trim_front.RNA != null) configState.trim_front_RNA = cfg.trim_front.RNA;
-    if (cfg.trim_front.mC != null) configState.trim_front_mC = cfg.trim_front.mC;
-    if (cfg.trim_front.sRNA != null) configState.trim_front_sRNA = cfg.trim_front.sRNA;
-    if (cfg.trim_front.ATAC != null) configState.trim_front_ATAC = cfg.trim_front.ATAC;
-  }
-  if (cfg.adapter1) {
-    if (cfg.adapter1.ChIP != null) configState.adapter1_ChIP = cfg.adapter1.ChIP;
-    if (cfg.adapter1.RNA != null) configState.adapter1_RNA = cfg.adapter1.RNA;
-    if (cfg.adapter1.mC != null) configState.adapter1_mC = cfg.adapter1.mC;
-    if (cfg.adapter1.sRNA != null) configState.adapter1_sRNA = cfg.adapter1.sRNA;
-    if (cfg.adapter1.ATAC != null) configState.adapter1_ATAC = cfg.adapter1.ATAC;
-  }
-  if (cfg.adapter2) {
-    if (cfg.adapter2.ChIP != null) configState.adapter2_ChIP = cfg.adapter2.ChIP;
-    if (cfg.adapter2.RNA != null) configState.adapter2_RNA = cfg.adapter2.RNA;
-    if (cfg.adapter2.mC != null) configState.adapter2_mC = cfg.adapter2.mC;
-    if (cfg.adapter2.sRNA != null) configState.adapter2_sRNA = cfg.adapter2.sRNA;
-    if (cfg.adapter2.ATAC != null) configState.adapter2_ATAC = cfg.adapter2.ATAC;
-  }
+  degFromConfig(cfg, configState);
+
+  // Trimming/adapter nested objects (fastp), CUT&RUN / CUT&Tag entries included
+  trimmingFromConfig(cfg, configState);
 
   // ChIP tracks
   if (cfg.chip_tracks) {
@@ -4273,6 +4649,11 @@ function handleYAMLImport(text) {
   if (cfg.cut_callpeaks) {
     if (cfg.cut_callpeaks.broad_caller != null) configState.cut_callpeaks_broad_caller = String(cfg.cut_callpeaks.broad_caller);
     if (cfg.cut_callpeaks.narrow_caller != null) configState.cut_callpeaks_narrow_caller = String(cfg.cut_callpeaks.narrow_caller);
+    if (cfg.cut_callpeaks.epic2_params != null) configState.cut_epic2_params = String(cfg.cut_callpeaks.epic2_params);
+    if (cfg.cut_callpeaks.seacr_norm != null) configState.cut_seacr_norm = String(cfg.cut_callpeaks.seacr_norm);
+    if (cfg.cut_callpeaks.seacr_threshold != null) configState.cut_seacr_threshold = String(cfg.cut_callpeaks.seacr_threshold);
+    if (cfg.cut_callpeaks.macs2_params_pe != null) configState.cut_macs2_params_pe = String(cfg.cut_callpeaks.macs2_params_pe);
+    if (cfg.cut_callpeaks.macs2_params_se != null) configState.cut_macs2_params_se = String(cfg.cut_callpeaks.macs2_params_se);
   }
 
   // RNA
@@ -4336,7 +4717,8 @@ function handleYAMLImport(text) {
       "srna_target_file_label","srna_target_file","heatmap_target_file_label",
       "heatmap_target_file","browser_target_file_label","browser_target_file",
       "low_resources","standard_resources","heavy_resources","heavier_resources",
-      "max_resources","single_thread","resources"]);
+      "max_resources","single_thread","resources","plot_theme","plot_theme_overrides",
+      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller"]);
 
     // First pass: collect species blocks
     for (var key in cfg) {

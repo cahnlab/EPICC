@@ -1,0 +1,152 @@
+"""Builder options from issue #128, and the pipeline side of one of them.
+
+- fastp settings by assay: an entry for CUT_RUN / CUT_TAG (or any Assay) in
+  quality_threshold, min_read_length, trim_front, adapter1, adapter2 wins over
+  the data type's (sample_sheet.trimming_setting), and the trimming rules
+  look settings up through it.
+- the builder: CUT&RUN / CUT&Tag trimming fields, heatmap colours by data
+  type and mark, structural RNA classes as checkboxes, fingerprint help.
+  Its helpers run in node (tests/unit/js/builder_options_test.js), skipped
+  where node is absent.
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+BUILDER = REPO / "tools" / "epicc-builder.html"
+sys.path.insert(0, str(REPO / "workflow" / "scripts"))
+
+from sample_sheet import TRIMMING_KEYS, trimming_setting  # noqa: E402
+
+CONFIG = {
+    "adapter1": {"ChIP": "auto", "ATAC": "NEXTERA", "mC": "auto",
+                 "CUT_TAG": "CTGTCTCTTATACACATCT", "PBAT": "PBATAD"},
+    "trim_front": {"ChIP": 0, "mC": 0, "CUT_RUN": 3, "CUT_TAG": None},
+}
+
+
+class TestTrimmingSetting:
+    @pytest.mark.parametrize("assay,env,key,want", [
+        ("ChIP_broad", "ChIP", "adapter1", "auto"),
+        ("CUT_TAG_narrow", "ChIP", "adapter1", "CTGTCTCTTATACACATCT"),
+        ("CUT_TAG", "ChIP", "adapter1", "CTGTCTCTTATACACATCT"),  # control row: no peak type
+        ("CUT_RUN_broad", "ChIP", "adapter1", "auto"),           # no entry: ChIP's
+        ("CUT_RUN_broad", "ChIP", "trim_front", 3),
+        ("CUT_TAG_broad", "ChIP", "trim_front", 0),              # null entry: ChIP's
+        ("PBAT", "mC", "adapter1", "PBATAD"),
+        ("WGBS", "mC", "adapter1", "auto"),
+        ("ATAC", "ATAC", "adapter1", "NEXTERA"),
+    ])
+    def test_assay_entry_wins(self, assay, env, key, want):
+        assert trimming_setting(CONFIG, key, assay, env) == want
+
+    def test_missing_data_type_still_fails(self):
+        with pytest.raises(KeyError):
+            trimming_setting(CONFIG, "adapter1", "RNAseq", "RNA")
+
+    def test_shipped_options_unchanged_for_every_assay(self):
+        """No assay entries ship, so every assay gets its data type's value
+        and existing runs see the same trimming params (nothing reruns)."""
+        cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
+        envs = {"ChIP", "RNA", "mC", "sRNA", "ATAC"}
+        for key in TRIMMING_KEYS:
+            assert set(cfg[key]) == envs, key
+        pairs = [("ChIP_broad", "ChIP"), ("CUT_RUN_narrow", "ChIP"), ("CUT_TAG_broad", "ChIP"),
+                 ("RAMPAGE", "RNA"), ("PBAT", "mC"), ("sRNA", "sRNA"), ("ATAC", "ATAC")]
+        for key in TRIMMING_KEYS:
+            for assay, env in pairs:
+                assert trimming_setting(cfg, key, assay, env) == cfg[key][env]
+
+    def test_trimming_rules_use_it(self):
+        smk = (REPO / "workflow" / "rules" / "sample_download.smk").read_text()
+        for key in TRIMMING_KEYS:
+            assert f"config['{key}'][" not in smk
+        assert smk.count("trimming_param(wildcards.sample_name, ") == 9
+        snakefile = (REPO / "workflow" / "Snakefile").read_text()
+        assert "def trimming_param(sname, key):" in snakefile
+
+
+@pytest.fixture(scope="module")
+def html():
+    return BUILDER.read_text()
+
+
+class TestBuilderSource:
+    def test_section_names_all_three_pulldown_assays(self, html):
+        assert "ChIP-seq / CUT&RUN / CUT&Tag Advanced Options" in html
+        assert '"Peak calling: ChIP-seq"' in html
+        assert '"Peak calling: CUT&RUN and CUT&Tag"' in html
+
+    def test_cut_trimming_fields_fall_back_to_chip(self, html):
+        for key in TRIMMING_KEYS:
+            assert f'"{key}_" + a[0], "{key}_ChIP"' in html
+
+    def test_fingerprint_samples_is_explained(self, html):
+        row = re.search(r'buildTextRow\("Fingerprint samples.*?\)\);', html, re.S).group(0)
+        assert "500-bp genomic bins" in row and "half of the genome's bins" in row
+
+    def test_cut_callpeaks_fields_round_trip(self, html):
+        for key in ("epic2_params", "seacr_norm", "seacr_threshold",
+                    "macs2_params_pe", "macs2_params_se"):
+            assert f"{key}: configState.cut_{key}" in html
+            assert f"cfg.cut_callpeaks.{key} != null" in html
+
+    def test_structural_rna_classes_are_checkboxes(self, html):
+        assert 'buildClassChecklist("Remove:", "structural_rna_filter")' in html
+        assert 'buildClassChecklist("Exempt:", "structural_rna_keep")' in html
+        assert "rRNA, tRNA and snRNA" in html
+
+    def test_heatmap_colours_export_under_theme_overrides(self, html):
+        assert "themeOv.heatmap_colors = hc.map" in html
+        assert "cfg.plot_theme_overrides = themeOv" in html
+        assert "refreshHeatmapColorRows();" in html
+
+    def test_export_refuses_bad_colours(self, html):
+        body = html[html.index("function exportYAML() {"):]
+        body = body[:body.index("\n}\n")]
+        assert "heatmapColorsToConfig(configState.heatmap_colors" in body
+        assert body.index("alert(") < body.index("configStateToYAML()")
+
+
+class TestBuilderDeg:
+    def test_fields_and_round_trip(self, html):
+        for key in ("deg_test", "deg_fdr", "deg_min_log2fc", "deg_prior_count"):
+            assert f'"{key}"' in html
+        for key in ("srna_deg_fdr", "srna_deg_min_log2fc", "srna_deg_prior_count"):
+            assert f'"{key}", "{key[5:]}", true, "RNA-seq"' in html
+        assert '["", "same as RNA-seq"]' in html
+        assert "cfg.deg_options = deg.deg_options;" in html
+        assert "degFromConfig(cfg, configState);" in html
+
+    def test_builder_keys_match_the_pipeline(self, html):
+        from deg_options import DEG_DEFAULTS, DEG_TESTS
+        m = re.search(r'buildSelectRow\("Test:", "deg_test", (\[.*?\])', html)
+        assert tuple(eval(m.group(1))) == DEG_TESTS
+        m = re.search(r'deg_test: "(\w+)", deg_fdr: ([\d.]+), deg_min_log2fc: ([\d.]+), '
+                      r'deg_prior_count: ([\d.]+)', html)
+        assert (m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))) == \
+            (DEG_DEFAULTS["test"], DEG_DEFAULTS["fdr"], DEG_DEFAULTS["min_log2fc"],
+             DEG_DEFAULTS["prior_count"])
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_builder_helpers_in_node():
+    proc = subprocess.run(["node", str(REPO / "tests" / "unit" / "js" / "builder_options_test.js")],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_builder_script_parses(tmp_path):
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", BUILDER.read_text())
+    js = tmp_path / "page.js"
+    js.write_text("\n".join(scripts))
+    proc = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr

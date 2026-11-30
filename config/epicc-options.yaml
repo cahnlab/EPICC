@@ -125,7 +125,14 @@ keep_dmc_intermediates: false # dmC aligned modBAMs and bedMethyl pileup files (
 # --temp_dir under results/mC/mapped/<sample>/.
 use_node_tmpdir: false
 
-# Trimming and processing parameters (fastp):
+# Trimming and processing parameters (fastp), by data type: ChIP (which also
+# covers CUT&RUN and CUT&Tag), RNA, mC, sRNA, ATAC. Any block may also name an
+# Assay (CUT_RUN, CUT_TAG, PBAT, RAMPAGE, ...); that entry then wins for the
+# assay's samples, and the others keep their data type's value. E.g. CUT&Tag
+# libraries are Tn5-tagmented, so their adapters can differ from ChIP's:
+#   adapter1:
+#     ChIP: "auto"
+#     CUT_TAG: "CTGTCTCTTATACACATCT"
 quality_threshold: # 3' quality trimming (Phred score)
   ChIP: 10
   RNA: 10
@@ -163,8 +170,10 @@ adapter2:
 
 # Fingerprint plots (deeptools plotFingerprint): QC diagnostic for ChIP enrichment.
 # Set to false to skip entirely (saves ~15 min per-sample on large genomes).
-# fingerprint_samples controls the number of genomic bins sampled (default: "auto"
-# scales to genome size, capped at 100000; deeptools default is 500000).
+# fingerprint_samples is the number of genomic 500-bp bins plotFingerprint
+# samples: "auto" takes half of the genome's bins (from its effective size); an
+# integer sets it (fewer bins = faster, noisier curves; deeptools' default is
+# 500000).
 chip_fingerprint_plots: true
 fingerprint_samples: "auto" # "auto" or integer (e.g. 100000)
 

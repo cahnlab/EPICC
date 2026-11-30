@@ -124,7 +124,7 @@ epicc = _load_epicc()
 
 def _parse(*argv):
     p = argparse.ArgumentParser()
-    epicc.add_analysis_options(p)
+    epicc.add_deg_options(p)
     return p.parse_args(list(argv))
 
 
@@ -153,6 +153,44 @@ class TestCli:
         assert merged["deg_options"] == {"test": "treat", "fdr": 0.05,
                                          "min_log2fc": 0.58, "prior_count": 3}
         assert merged["srna_deg_options"] == {"test": "exact"}
+
+    def test_srna_flags_write_their_own_block(self, tmp_path, monkeypatch):
+        opts = tmp_path / "opts.yaml"
+        opts.write_text(yaml.safe_dump({"deg_options": {"test": "qlf"},
+                                        "srna_deg_options": {"min_log2fc": 2}}))
+        monkeypatch.chdir(tmp_path)
+        args = _parse("--srna-deg-test", "exact", "--srna-deg-fdr", "0.1", "--deg-fdr", "0.01")
+        args.options = str(opts)
+        args.te_file = None
+        merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
+        assert merged["srna_deg_options"] == {"min_log2fc": 2, "test": "exact", "fdr": 0.1}
+        assert merged["deg_options"] == {"test": "qlf", "fdr": 0.01}
+        # and sRNA keeps following RNA for the key neither sets
+        assert deg_settings(merged, "sRNA")["prior_count"] == deg_settings(merged, "RNA")["prior_count"]
+
+    def test_srna_flags_unset_by_default(self):
+        args = _parse()
+        assert (args.srna_deg_test, args.srna_deg_fdr, args.srna_deg_min_log2fc) == (None, None, None)
+        with pytest.raises(SystemExit):
+            _parse("--srna-deg-test", "wald")
+
+    @pytest.mark.parametrize("parser", ["p_run", "p_val", "p_out"])
+    def test_run_validate_and_output_take_them(self, parser):
+        assert f"add_deg_options({parser})" in _EPICC_SRC.read_text()
+
+    def test_output_parser_accepts_them(self):
+        args = epicc.build_parser().parse_args([
+            "output", "--plot-type", "go", "--input-file", "genes.txt",
+            "--deg-test", "treat", "--srna-deg-min-log2fc", "2"])
+        assert args.deg_test == "treat" and args.srna_deg_min_log2fc == 2.0
+
+    def test_srna_clusters_output_runs_the_differential_step(self):
+        target = epicc.OUTPUT_TYPES["srna-clusters"]["target"]
+        assert target.endswith(
+            "sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_{label}.done")
+        smk = (REPO / "workflow" / "rules" / "smallRNA.smk").read_text()
+        assert ("calling_differential_sRNA_clusters__{{analysis_name}}__{{ref_genome}}"
+                "__on_{{target_name}}.done") in smk
 
 
 # --- deg_common.R, where R and edgeR are installed ---------------------------
