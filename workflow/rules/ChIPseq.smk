@@ -371,6 +371,17 @@ def define_input_manorm(wildcards, string):
         return params
     elif string == "format":
         return peaktype
+    elif string == "layout":
+        # MAnorm's --pe applies to both read files, and without it every
+        # paired read is skipped; so a pair runs as "pe" only when both
+        # samples are PE, and a PE/SE pair is "mixed" (read as BED, below).
+        if paired1 == "PE" and paired2 == "PE":
+            return "pe"
+        return "se" if paired1 != "PE" and paired2 != "PE" else "mixed"
+    elif string == "paired1":
+        return paired1
+    elif string == "paired2":
+        return paired2
 
 def define_logs_final_input(wildcards):
     """Collect all log files needed for peak stats summary."""
@@ -410,6 +421,30 @@ def define_logs_final_input(wildcards):
     log_files.append(return_log_chip(env, sname, "selecting_best_peaks", ""))
 
     return log_files
+
+def diffpeak_pairs(env, ref_genome):
+    """(sample1, sample2) analysis names compared by MAnorm for env on
+    ref_genome: ChIP pairs share an IP target and a peak type; every ATAC
+    pair is compared."""
+    group = analysis_samples[(analysis_samples["env"] == env) & (analysis_samples["ref_genome"] == ref_genome)]
+    pairs = []
+    if env == "ChIP":
+        for _, same_target in group.groupby("sample_type"):
+            for a, b in combinations(same_target.itertuples(index=False), 2):
+                if _peaktype_for_assay(a.Assay) == _peaktype_for_assay(b.Assay):
+                    pairs.append((a.sample_name, b.sample_name))
+    elif env == "ATAC":
+        for a, b in combinations(group.itertuples(index=False), 2):
+            pairs.append((a.sample_name, b.sample_name))
+    return pairs
+
+def diffpeak_targets(env, ref_genome):
+    """Each pair's MAnorm table, plus the summary over them (if any pair)."""
+    files = [f"{RESULTS_DIR}/{env}/peaks/{s1}_vs_{s2}/{s1}_vs_{s2}_all_MAvalues.xls"
+             for s1, s2 in diffpeak_pairs(env, ref_genome)]
+    if files:
+        files.append(f"{RESULTS_DIR}/{env}/reports/summary_diffpeaks__{config['analysis_name']}__{ref_genome}.txt")
+    return files
 
 def define_final_chip_output(ref_genome):
     qc_option = config["QC_option"]
@@ -511,19 +546,8 @@ def define_final_chip_output(ref_genome):
         pe = "pe" if row['paired'] == "PE" else "se"
         allrep_files.append(f"{RESULTS_DIR}/{env}/chkpts/motifs__peaks_{pe}__final__{mname}_peaks.done")
 
-    # Pairwise differential peaks (MAnorm) for ChIP
-    chip_analysis_samples = analysis_samples[(analysis_samples["env"] == "ChIP") & (analysis_samples["ref_genome"] == ref_genome)].copy()
-    for ip_target, group in chip_analysis_samples.groupby("sample_type"):
-        if len(group) >= 2:
-            for a, b in combinations(group.itertuples(index=False), 2):
-                sample1 = a.sample_name
-                sample2 = b.sample_name
-                assay1 = a.Assay
-                assay2 = b.Assay
-                peaktype1 = _peaktype_for_assay(assay1)
-                peaktype2 = _peaktype_for_assay(assay2)
-                if peaktype1 == peaktype2:
-                    peak_files.append(f"{RESULTS_DIR}/ChIP/peaks/{sample1}_vs_{sample2}/{sample1}_vs_{sample2}_all_MAvalues.xls")
+    # Pairwise differential peaks (MAnorm) for ChIP, and their summary
+    peak_files += diffpeak_targets("ChIP", ref_genome)
 
     results = map_files + bigwig_files
 
@@ -1429,6 +1453,9 @@ rule perform_pairwise_diff_peaks:
     params:
         diffpeaks = lambda wildcards: define_input_manorm(wildcards, "params"),
         peakformat = lambda wildcards: define_input_manorm(wildcards, "format"),
+        layout = lambda wildcards: define_input_manorm(wildcards, "layout"),
+        paired1 = lambda wildcards: define_input_manorm(wildcards, "paired1"),
+        paired2 = lambda wildcards: define_input_manorm(wildcards, "paired2"),
         output_folder = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/peaks/{wildcards.sample1}_vs_{wildcards.sample2}"
     log:
         temp(return_log_chip("{env}","{sample1}_vs_{sample2}", "diff_peaks", ""))
@@ -1458,11 +1485,33 @@ rule perform_pairwise_diff_peaks:
             fi
             printf "\nComparing {wildcards.sample1} with {wildcards.sample2} with .%sPeak files with MAnorm version:\n" "{params.peakformat}"
             manorm --version
+            # Read layout. MAnorm skips every paired read unless --pe is given,
+            # and --pe covers both read files: without it a PE sample counted
+            # no reads at all (every M and A value 0; #123). Both PE: count
+            # fragments (--pe, added if the options file lacks it). A PE/SE
+            # pair: both as single-end BED reads, the PE sample by its first
+            # mates, shifted like SE reads (--pe dropped).
+            diffargs="{params.diffpeaks}"
+            r1="{input.read_file1}"; r2="{input.read_file2}"; rf="bam"
+            if [[ "{params.layout}" == "pe" ]]; then
+                [[ " $diffargs " == *" --pe "* || " $diffargs " == *" --paired-end "* ]] || diffargs="$diffargs --pe"
+            else
+                diffargs=$(printf "%s" " $diffargs " | sed -E 's/ --(pe|paired-end) / /g')
+            fi
+            if [[ "{params.layout}" == "mixed" ]]; then
+                printf "Mixed layouts ({params.paired1}/{params.paired2}): comparing single-end reads (first mates of the PE sample)\n"
+                for side in 1 2; do
+                    if [[ $side == 1 ]]; then bam="$r1"; lay="{params.paired1}"; else bam="$r2"; lay="{params.paired2}"; fi
+                    mate=""; [[ "$lay" == "PE" ]] && mate="-f 64"
+                    samtools view -u -F 0x904 $mate "$bam" | bedtools bamtobed -i stdin > "$TMPDIR/reads${{side}}.bed"
+                done
+                r1="$TMPDIR/reads1.bed"; r2="$TMPDIR/reads2.bed"; rf="bed"
+            fi
             # MAnorm's Huber regressor can fail when the two peak sets have
             # too few overlapping regions (e.g. sparse low-coverage ChIP).
             # That's an analytical outcome, not a pipeline bug — catch it and
             # emit a placeholder so downstream rules still succeed.
-            if ! manorm --p1 {input.peak_file1} --p2 {input.peak_file2} --r1 {input.read_file1} --r2 {input.read_file2} --n1 {wildcards.sample1} --n2 {wildcards.sample2} -o {params.output_folder} --rf "bam" --pf "$pf" {params.diffpeaks}; then
+            if ! manorm --p1 {input.peak_file1} --p2 {input.peak_file2} --r1 "$r1" --r2 "$r2" --n1 {wildcards.sample1} --n2 {wildcards.sample2} -o {params.output_folder} --rf "$rf" --pf "$pf" $diffargs; then
                 printf "\n========================================================================\n"
                 printf "WARNING: MAnorm failed for {wildcards.sample1} vs {wildcards.sample2}\n"
                 printf "(likely insufficient overlapping peaks for Huber regression).\n"
@@ -1474,6 +1523,24 @@ rule perform_pairwise_diff_peaks:
         fi
         }} 2>&1 | tee -a "{log}"
         """
+
+rule summarize_diff_peaks:
+    # One row per MAnorm pair: peaks higher in each sample and unbiased,
+    # counted from MAnorm's own output_filters (diffpeaks_summary.py).
+    input:
+        mavalues = lambda wildcards: [f"{RESULTS_DIR}/{wildcards.env}/peaks/{s1}_vs_{s2}/{s1}_vs_{s2}_all_MAvalues.xls"
+                                      for s1, s2 in diffpeak_pairs(wildcards.env, wildcards.ref_genome)]
+    output:
+        summary = f"{RESULTS_DIR}/{{env}}/reports/summary_diffpeaks__{{analysis_name}}__{{ref_genome}}.txt"
+    wildcard_constraints:
+        env = "ChIP|ATAC"
+    params:
+        pairs = lambda wildcards: diffpeak_pairs(wildcards.env, wildcards.ref_genome)
+    localrule: True
+    run:
+        from scripts.diffpeaks_summary import write_summary
+        write_summary([(s1, s2, path) for (s1, s2), path in zip(params.pairs, input.mavalues)],
+                      output.summary)
 
 rule all_chip:
     input:

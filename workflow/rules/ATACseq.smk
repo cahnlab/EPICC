@@ -52,10 +52,8 @@ def define_final_atac_output(ref_genome):
             bigwig_files.append(f"{RESULTS_DIR}/ATAC/tracks/coverage__merged__{row['mapped_name']}.bw")
             stat_files.append(f"{RESULTS_DIR}/ATAC/chkpts/idr__{spname}.done")
             
-    for a, b in combinations(filtered_analysis_samples.itertuples(index=False), 2):
-        sample1 = a._asdict()['sample_name']
-        sample2 = b._asdict()['sample_name']
-        peak_files.append(f"{RESULTS_DIR}/ATAC/peaks/{sample1}_vs_{sample2}/{sample1}_vs_{sample2}_all_MAvalues.xls")
+    # Pairwise differential peaks (MAnorm), and their summary
+    peak_files += diffpeak_targets("ATAC", ref_genome)
 
     # Motif discovery. ATAC peaks are point-source (open-chromatin summits), so
     # motif-around-summit is meaningful when peaks are called narrow. The
