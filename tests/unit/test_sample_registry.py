@@ -1,0 +1,351 @@
+"""Sample registration (dev/docs/sample-uid-cache.md, step 2): UIDs from
+input data, the manifest, probes and their failure modes. No network: the
+probes are replaced, or urllib is."""
+
+import email.message
+import io
+import json
+import os
+import re
+import sys
+import urllib.error
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "workflow" / "scripts"))
+
+import sample_registry as reg  # noqa: E402
+from sample_registry import RegistrationError, register  # noqa: E402
+
+
+def fake_probe(table):
+    """A probe_fn serving remote records from a dict, local files for real."""
+    calls = []
+
+    def probe(token):
+        calls.append(token)
+        if reg.kind(token) == "local":
+            return reg.probe(token)
+        if token not in table:
+            raise RegistrationError(f"{token}: HTTP 404")
+        return {"kind": reg.kind(token), **table[token]}
+    probe.calls = calls
+    return probe
+
+
+SRA = {f"SRR{i}": {"key": f"sra:SRR{i}", "library_layout": "PAIRED"} for i in range(1, 6)}
+
+
+def manifest(out):
+    return json.loads((Path(out) / ".epicc" / "manifest.json").read_text())
+
+
+# --- UIDs -----------------------------------------------------------------------
+
+class TestUid:
+    def test_name_does_not_matter(self, tmp_path):
+        p = fake_probe(SRA)
+        a, _ = register([("WT_RNA_rep1", "SRR1", "PE")], tmp_path / "a", probe_fn=p)
+        b, _ = register([("mutant_RNA_rep1", "SRR1", "PE")], tmp_path / "b", probe_fn=p)
+        assert a["WT_RNA_rep1"] == b["mutant_RNA_rep1"]
+        assert len(a["WT_RNA_rep1"]) == 9
+
+    def test_merge_order_does_not_matter_but_mate_order_does(self, tmp_path):
+        p = fake_probe(SRA)
+        u, _ = register([("a", "SRR1+SRR2", "PE"), ("b", "SRR2+SRR1", "PE")],
+                        tmp_path, probe_fn=p)
+        assert u["a"] == u["b"]
+        r1, r2 = tmp_path / "r1.fq.gz", tmp_path / "r2.fq.gz"
+        r1.write_text("x")
+        r2.write_text("yy")
+        u, _ = register([("c", f"{r1},{r2}", "PE"), ("d", f"{r2},{r1}", "PE")],
+                        tmp_path, probe_fn=p)
+        assert u["c"] != u["d"]
+
+    def test_different_inputs_differ(self, tmp_path):
+        u, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], tmp_path,
+                        probe_fn=fake_probe(SRA))
+        assert u["a"] != u["b"]
+
+    def test_local_key_is_real_path_and_size(self, tmp_path):
+        f = tmp_path / "reads.fq.gz"
+        f.write_text("abc")
+        link = tmp_path / "link.fq.gz"
+        link.symlink_to(f)
+        u, _ = register([("a", str(f), "SE"), ("b", str(link), "SE")], tmp_path / "o")
+        assert u["a"] == u["b"]
+        f.write_text("abcd")                       # new size: new UID
+        u2, notes = register([("a", str(f), "SE")], tmp_path / "o")
+        assert u2["a"] != u["a"]
+        assert any("new UID" in n for n in notes)
+
+    def test_prefix_length(self, tmp_path):
+        u, _ = register([("a", "SRR1", "PE")], tmp_path, prefix=12, probe_fn=fake_probe(SRA))
+        assert len(u["a"]) == 13 and u["a"].startswith("s")
+        assert manifest(tmp_path)["uid_prefix_length"] == 12
+
+
+class TestUidForm:
+    def test_crockford_base32(self):
+        assert reg._base32(bytes(32)) == "0" * 52
+        # 0xff.. -> all ones, the last character carrying 1 data bit + 4 padding
+        assert reg._base32(b"\xff" * 32) == "z" * 51 + "g"
+        assert reg._base32(b"\x08" + bytes(31)) == "1" + "0" * 51
+
+    def test_uids_are_lowercase_alphanumeric_starting_with_s(self, tmp_path):
+        rows = [(f"x{i}", f"SRR{i}", "PE") for i in range(1, 200)]
+        table = {f"SRR{i}": {"key": f"sra:SRR{i}"} for i in range(1, 200)}
+        u, _ = register(rows, tmp_path, probe_fn=fake_probe(table))
+        for uid in u.values():
+            assert re.fullmatch(r"s[0-9a-hjkmnp-tv-z]{8}", uid), uid
+
+
+# --- the manifest -----------------------------------------------------------------
+
+class TestManifest:
+    def test_contents(self, tmp_path):
+        register([("a", "SRR1+SRR2", "PE")], tmp_path, probe_fn=fake_probe(SRA))
+        m = manifest(tmp_path)
+        assert m["schema"] == reg.SCHEMA
+        assert set(m["sources"]) == {"SRR1", "SRR2"}
+        e = m["samples"]["a"]
+        assert e["read_files"] == "SRR1+SRR2" and e["inputs"] == [["SRR1"], ["SRR2"]]
+        assert e["uid"] == "s" + e["digest"][:8]
+
+    def test_remote_inputs_are_probed_once(self, tmp_path):
+        p = fake_probe(SRA)
+        register([("a", "SRR1", "PE")], tmp_path, probe_fn=p)
+        register([("renamed", "SRR1", "PE"), ("b", "SRR2", "PE")], tmp_path, probe_fn=p)
+        assert p.calls == ["SRR1", "SRR2"]
+
+    def test_unchanged_run_does_not_write(self, tmp_path):
+        p = fake_probe(SRA)
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        register([("a", "SRR1", "PE"), ("b", str(f), "SE")], tmp_path, probe_fn=p)
+        path = tmp_path / ".epicc" / "manifest.json"
+        before = path.stat().st_mtime_ns
+        os.utime(path, ns=(before - 10**9, before - 10**9))
+        _, notes = register([("a", "SRR1", "PE"), ("b", str(f), "SE")], tmp_path, probe_fn=p)
+        assert path.stat().st_mtime_ns == before - 10**9
+        assert notes == []
+
+    def test_old_samples_are_kept(self, tmp_path):
+        p = fake_probe(SRA)
+        register([("a", "SRR1", "PE")], tmp_path, probe_fn=p)
+        register([("b", "SRR2", "PE")], tmp_path, probe_fn=p)
+        assert set(manifest(tmp_path)["samples"]) == {"a", "b"}
+
+    def test_local_mtime_change_is_reported_not_keyed(self, tmp_path):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        u, _ = register([("a", str(f), "SE")], tmp_path)
+        os.utime(f, (1, 1))
+        u2, notes = register([("a", str(f), "SE")], tmp_path)
+        assert u == u2
+        assert any("modified since it was registered" in n for n in notes)
+        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime"] == 1
+
+    def test_schema_mismatch(self, tmp_path):
+        (tmp_path / ".epicc").mkdir()
+        (tmp_path / ".epicc" / "manifest.json").write_text('{"schema": 99}')
+        with pytest.raises(RegistrationError, match="schema 99"):
+            register([("a", "SRR1", "PE")], tmp_path, probe_fn=fake_probe(SRA))
+
+    def test_off_does_nothing(self, tmp_path):
+        assert register([("a", "SRR1", "PE")], tmp_path, mode="off") == ({}, [])
+        assert not (tmp_path / ".epicc").exists()
+
+
+# --- failures -----------------------------------------------------------------------
+
+class TestFailures:
+    def test_missing_local_file(self, tmp_path):
+        with pytest.raises(RegistrationError, match="No such file"):
+            register([("a", str(tmp_path / "nope.fq.gz"), "SE")], tmp_path)
+
+    def test_every_failure_is_listed(self, tmp_path):
+        with pytest.raises(RegistrationError) as e:
+            register([("a", "SRR9", "PE"), ("b", "https://h/x.fq.gz", "SE"),
+                      ("c", "SRR1", "PE")], tmp_path, probe_fn=fake_probe(SRA))
+        assert "SRR9" in str(e.value) and "https://h/x.fq.gz" in str(e.value)
+        assert not (tmp_path / ".epicc" / "manifest.json").exists()
+
+    def test_offline_needs_remote_inputs_registered(self, tmp_path):
+        p = fake_probe(SRA)
+        register([("a", "SRR1", "PE")], tmp_path, probe_fn=p)
+        u, _ = register([("a", "SRR1", "PE")], tmp_path, mode="offline", probe_fn=p)
+        assert "a" in u
+        with pytest.raises(RegistrationError, match="never registered:\n  SRR2"):
+            register([("b", "SRR2", "PE")], tmp_path, mode="offline", probe_fn=p)
+        assert p.calls == ["SRR1"]
+
+    def test_offline_still_checks_local_files(self, tmp_path):
+        with pytest.raises(RegistrationError, match="No such file"):
+            register([("a", str(tmp_path / "gone.fq"), "SE")], tmp_path, mode="offline")
+
+    def test_collision_is_an_error(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(reg, "sample_digest",
+                            lambda keys: "SAMEPREFIX" + keys[0][0][-1])
+        with pytest.raises(RegistrationError) as e:
+            register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], tmp_path,
+                     probe_fn=fake_probe(SRA))
+        msg = str(e.value)
+        assert "UID sSAMEPREF is shared" in msg
+        assert "a: SRR1 (digest SAMEPREFIX1)" in msg and "b: SRR2 (digest SAMEPREFIX2)" in msg
+        assert "uid_prefix_length" in msg
+        # a longer prefix tells them apart
+        u, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], tmp_path,
+                        prefix=11, probe_fn=fake_probe(SRA))
+        assert u == {"a": "sSAMEPREFIX1", "b": "sSAMEPREFIX2"}
+
+    def test_layout_disagreement_is_reported(self, tmp_path):
+        _, notes = register([("a", "SRR1", "SE")], tmp_path, probe_fn=fake_probe(SRA))
+        assert any("Read_layout is SE, ENA lists the run as PAIRED" in n for n in notes)
+
+
+class TestSettings:
+    @pytest.mark.parametrize("value,mode", [
+        (None, "on"), ("on", "on"), (True, "on"), (False, "off"),
+        ("offline", "offline"), ("OFF", "off"),
+    ])
+    def test_modes(self, value, mode):
+        cfg = {} if value is None else {"sample_registration": value}
+        assert reg.registration_settings(cfg) == (mode, 8)
+
+    @pytest.mark.parametrize("cfg", [
+        {"sample_registration": "sometimes"}, {"uid_prefix_length": 5}, {"uid_prefix_length": 53},
+        {"uid_prefix_length": "8"}, {"uid_prefix_length": True},
+    ])
+    def test_bad(self, cfg):
+        with pytest.raises(RegistrationError):
+            reg.registration_settings(cfg)
+
+    def test_shipped_options(self):
+        import yaml
+        cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
+        assert reg.registration_settings(cfg) == ("on", 8)
+
+
+# --- probes, with urllib replaced ---------------------------------------------------
+
+class FakeNet:
+    """urlopen stand-in: url -> list of responses (status, headers, body) or
+    exceptions, consumed in order; the last one repeats."""
+
+    def __init__(self, routes):
+        self.routes = routes
+        self.seen = []
+
+    def __call__(self, req, timeout=None):
+        url = req.full_url
+        self.seen.append((req.get_method(), url, dict(req.header_items())))
+        for prefix, responses in self.routes.items():
+            if url.startswith(prefix):
+                r = responses.pop(0) if len(responses) > 1 else responses[0]
+                if isinstance(r, Exception):
+                    raise r
+                status, headers, body = r
+                msg = email.message.Message()
+                for k, v in headers.items():
+                    msg[k] = v
+                if status >= 400:
+                    raise urllib.error.HTTPError(url, status, "err", msg, io.BytesIO())
+                resp = io.BytesIO(body)
+                resp.status, resp.headers = status, msg
+                return _Ctx(resp)
+        raise AssertionError(f"unexpected request {url}")
+
+
+class _Ctx:
+    def __init__(self, resp):
+        self.resp = resp
+
+    def __enter__(self):
+        return self.resp
+
+    def __exit__(self, *a):
+        return False
+
+
+@pytest.fixture
+def net(monkeypatch):
+    monkeypatch.setattr(reg.time, "sleep", lambda s: None)
+
+    def install(routes):
+        fake = FakeNet(routes)
+        monkeypatch.setattr(reg.urllib.request, "urlopen", fake)
+        return fake
+    return install
+
+
+ENA_ROW = (b"run_accession\tfastq_md5\tfastq_bytes\tread_count\tlibrary_layout\n"
+           b"SRR1\taa;bb\t10;20\t5\tPAIRED\n")
+
+
+class TestProbes:
+    def test_sra_from_ena(self, net):
+        net({"https://www.ebi.ac.uk/": [(200, {}, ENA_ROW)]})
+        rec = reg.probe("SRR1")
+        assert rec["key"] == "sra:SRR1"
+        assert rec["fastq_md5"] == ["aa", "bb"] and rec["fastq_bytes"] == [10, 20]
+        assert rec["read_count"] == 5 and rec["library_layout"] == "PAIRED"
+
+    def test_sra_ncbi_fallback(self, net):
+        net({"https://www.ebi.ac.uk/": [(200, {}, b"run_accession\tfastq_md5\n")],
+             "https://eutils.ncbi.nlm.nih.gov/": [
+                 (200, {}, b'{"esearchresult": {"count": "1"}}')]})
+        rec = reg.probe("SRR1")
+        assert rec["method"] == "ncbi-esearch" and rec["key"] == "sra:SRR1"
+
+    def test_sra_unknown(self, net):
+        net({"https://www.ebi.ac.uk/": [(200, {}, b"run_accession\n")],
+             "https://eutils.ncbi.nlm.nih.gov/": [
+                 (200, {}, b'{"esearchresult": {"count": "0"}}')]})
+        with pytest.raises(RegistrationError, match="no such run"):
+            reg.probe("SRR1")
+
+    def test_retries_then_gives_up(self, net):
+        fake = net({"https://www.ebi.ac.uk/": [urllib.error.URLError("down")],
+                    "https://eutils.ncbi.nlm.nih.gov/": [urllib.error.URLError("down")]})
+        with pytest.raises(RegistrationError, match="could not reach"):
+            reg.probe("SRR1")
+        assert len(fake.seen) == 2 * reg.ATTEMPTS
+
+    def test_retry_recovers(self, net):
+        net({"https://www.ebi.ac.uk/": [(503, {}, b""), (200, {}, ENA_ROW)]})
+        assert reg.probe("SRR1")["method"] == "ena-filereport"
+
+    def test_s3_keyed_on_etag(self, net):
+        fake = net({"https://bucket.s3.amazonaws.com/k/r.fq.gz": [
+            (200, {"Content-Length": "42", "ETag": '"abc"', "x-amz-version-id": "v1"}, b"")]})
+        rec = reg.probe("s3://bucket/k/r.fq.gz")
+        assert rec["key"] == "s3:abc:42" and rec["version_id"] == "v1"
+        assert fake.seen[0][0] == "HEAD"
+
+    def test_http_keyed_on_url_and_size(self, net):
+        net({"https://h/r.fq.gz": [(200, {"Content-Length": "7", "ETag": '"1-2-3"'}, b"")]})
+        rec = reg.probe("https://h/r.fq.gz")
+        assert rec["key"] == "http:https://h/r.fq.gz:7" and rec["etag"] == "1-2-3"
+
+    def test_head_refused_uses_ranged_get(self, net):
+        fake = net({"https://h/r.fq.gz": [
+            (405, {}, b""), (206, {"Content-Range": "bytes 0-0/1234"}, b"x")]})
+        rec = reg.probe("https://h/r.fq.gz")
+        assert rec["size"] == 1234
+        method, _, headers = fake.seen[1]
+        assert method == "GET" and headers.get("Range") == "bytes=0-0"
+
+    def test_http_404(self, net):
+        net({"https://h/": [(404, {}, b"")]})
+        with pytest.raises(RegistrationError, match="HTTP 404"):
+            reg.probe("https://h/gone.fq.gz")
+
+
+def test_sheet_rows_collapse_genomes():
+    import pandas as pd
+    df = pd.DataFrame({"Sample_ID": ["a", "a", "b"], "Read_files": ["SRR1"] * 2 + ["SRR2"],
+                       "Read_layout": ["PE", "PE", "SE"], "Genome": ["G1", "G2", "G1"]})
+    assert sorted(reg.sheet_rows(df)) == [("a", "SRR1", "PE"), ("b", "SRR2", "SE")]

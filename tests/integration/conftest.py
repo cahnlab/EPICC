@@ -195,6 +195,11 @@ def _run_planning(mode_args, repo_root, options_file, target,
     """Run a no-exec Snakemake planning command in a hermetic output tree."""
     real_out, _ = _config_dirs(options_file)
     config_pairs, other = _split_config(extra_args)
+    # Each planning run gets a fresh output tree, so registration would probe
+    # every SRA run of the sheet over the network each time. Off unless a
+    # test asks for it (test_sample_registration.py).
+    if not any(p.startswith("sample_registration=") for p in config_pairs):
+        config_pairs.append("sample_registration=off")
     with tempfile.TemporaryDirectory(prefix="epicc_plan_") as tmp:
         tmp_out = os.path.join(tmp, "results")
         tmp_genomes = os.path.join(tmp, "genomes")

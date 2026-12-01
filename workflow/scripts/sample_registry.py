@@ -1,0 +1,395 @@
+"""Sample registration: a stable UID per sample, from its input data (step 2
+of dev/docs/sample-uid-cache.md).
+
+A sample's UID is derived from what its Read_files point at, never from its
+name, so renaming a level or regrouping samples leaves it unchanged. Each
+input is probed cheaply (no download) and the probe is kept in a manifest,
+``<output_dir>/.epicc/manifest.json``; a later run probes only what is new.
+
+  SRA accession   keyed on the accession. ENA's filereport (MD5s, sizes,
+                  read count, layout) is recorded, not keyed: ENA and
+                  fasterq-dump give different bytes for one run, so an
+                  MD5 key would flip with the download route.
+  Public S3       keyed on the object's ETag and size (content-derived).
+  HTTP(S)         keyed on the URL and size; ETag and Last-Modified are
+                  recorded (an ETag from a generic server is opaque, e.g.
+                  Apache's inode-size-mtime).
+  Local file      keyed on its real path and size; mtime is recorded. A
+                  moved mtime at the same size is reported, not keyed: the
+                  content check that settles it needs the tier-2 hash.
+
+R1/R2 order counts; the order of '+'-merged parts does not. The digest is
+the SHA-256 of those keys in lowercase Crockford base32, and the UID is ``s``
+followed by its first ``uid_prefix_length`` characters (``s7k2m9qhx``): no
+case to fold, no character that could start an option, and never read as a
+number. The full digest is kept. Two samples whose different digests
+share a UID stop registration (raise uid_prefix_length).
+
+Nothing in the workflow uses the UID for a path yet (step 3). Stdlib only, so
+``epicc register`` can run it without snakemake.
+"""
+
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+try:                                    # as scripts.sample_registry (Snakefile)
+    from .sample_sheet import SRA_ACCESSION, s3_uri_to_https
+except ImportError:                     # by path (epicc register, tests)
+    from sample_sheet import SRA_ACCESSION, s3_uri_to_https
+
+SCHEMA = 1
+KEY_VERSION = 1
+MODES = ("on", "offline", "off")
+DEFAULT_PREFIX = 8
+MANIFEST = os.path.join(".epicc", "manifest.json")
+
+TIMEOUT = 20          # seconds per request
+ATTEMPTS = 3          # per request, backoff 1 s, 2 s
+WORKERS = 8           # parallel remote probes
+USER_AGENT = "epicc-registration"
+
+ENA_URL = ("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={acc}"
+           "&result=read_run&format=tsv"
+           "&fields=run_accession,fastq_md5,fastq_bytes,read_count,library_layout")
+NCBI_URL = ("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
+            "?db=sra&retmode=json&term={acc}%5BAccession%5D")
+
+
+class RegistrationError(Exception):
+    """Registration cannot finish; the message lists every cause."""
+
+
+# --- settings -----------------------------------------------------------------
+
+def registration_settings(config):
+    """(mode, prefix_length) from the options, or RegistrationError."""
+    mode = str(config.get("sample_registration", "on")).lower()
+    if mode in ("true", "false"):        # YAML on/off are booleans
+        mode = "on" if mode == "true" else "off"
+    if mode not in MODES:
+        raise RegistrationError(
+            f"sample_registration must be one of {', '.join(MODES)}; got {mode!r}")
+    prefix = config.get("uid_prefix_length", DEFAULT_PREFIX)
+    if not isinstance(prefix, int) or isinstance(prefix, bool) or not 6 <= prefix <= DIGEST_CHARS:
+        raise RegistrationError(
+            f"uid_prefix_length must be a whole number from 6 to {DIGEST_CHARS}; got {prefix!r}")
+    return mode, prefix
+
+
+def manifest_path(output_dir):
+    return os.path.join(output_dir, MANIFEST)
+
+
+# --- the inputs of one sample ---------------------------------------------------
+
+def kind(token):
+    if SRA_ACCESSION.match(token):
+        return "sra"
+    if token.startswith("s3://"):
+        return "s3"
+    if token.startswith(("http://", "https://")):
+        return "http"
+    return "local"
+
+
+def components(read_files):
+    """Read_files as a list of components, each a list of mates (R1[, R2])."""
+    return [[m.strip() for m in part.split(",") if m.strip()]
+            for part in read_files.split("+") if part.strip()]
+
+
+def location(token):
+    """Where a token's probe is kept: the real path for a local file."""
+    return os.path.realpath(token) if kind(token) == "local" else token
+
+
+# --- network ------------------------------------------------------------------
+
+def _request(url, method="GET", headers=None, read=True):
+    """(status, headers, body) with retries on network errors, 429 and 5xx.
+    Other HTTP errors come back as their status, not an exception."""
+    hdrs = {"User-Agent": USER_AGENT, **(headers or {})}
+    last = None
+    for attempt in range(ATTEMPTS):
+        if attempt:
+            time.sleep(2 ** (attempt - 1))
+        req = urllib.request.Request(url, method=method, headers=hdrs)
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                body = resp.read() if read else b""
+                return resp.status, resp.headers, body
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                last = f"HTTP {e.code}"
+                continue
+            return e.code, e.headers, b""
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            last = str(getattr(e, "reason", e))
+    raise RegistrationError(f"could not reach {url}: {last}")
+
+
+def _size_from(headers):
+    rng = headers.get("Content-Range") or ""
+    m = re.search(r"/(\d+)\s*$", rng)
+    if m:
+        return int(m.group(1))
+    length = headers.get("Content-Length")
+    return int(length) if length and length.isdigit() else None
+
+
+def probe_url(url):
+    """HEAD, or a one-byte ranged GET where HEAD is refused or gives no size."""
+    status, headers, _ = _request(url, "HEAD", read=False)
+    size = _size_from(headers) if status < 400 else None
+    if status in (403, 405, 501) or (status < 400 and size is None):
+        status, headers, _ = _request(url, "GET", {"Range": "bytes=0-0"}, read=False)
+        size = _size_from(headers) if status < 400 else None
+    if status >= 400:
+        raise RegistrationError(f"{url}: HTTP {status}")
+    return {
+        "size": size,
+        "etag": (headers.get("ETag") or "").strip('"') or None,
+        "last_modified": headers.get("Last-Modified"),
+        "version_id": headers.get("x-amz-version-id"),
+    }
+
+
+def probe_sra(acc):
+    """ENA filereport, then NCBI if ENA has no record of the run."""
+    rec = {"accession": acc}
+    ena_error = None
+    try:
+        status, _, body = _request(ENA_URL.format(acc=acc))
+        rows = body.decode().splitlines() if status == 200 else []
+        if len(rows) > 1:
+            fields = dict(zip(rows[0].split("\t"), rows[1].split("\t")))
+            rec.update(
+                method="ena-filereport",
+                fastq_md5=[x for x in fields.get("fastq_md5", "").split(";") if x],
+                fastq_bytes=[int(x) for x in fields.get("fastq_bytes", "").split(";") if x],
+                read_count=int(fields["read_count"]) if fields.get("read_count", "").isdigit() else None,
+                library_layout=fields.get("library_layout") or None,
+            )
+            return rec
+    except RegistrationError as e:
+        ena_error = str(e)
+    status, _, body = _request(NCBI_URL.format(acc=acc))
+    count = 0
+    if status == 200:
+        try:
+            count = int(json.loads(body)["esearchresult"]["count"])
+        except (ValueError, KeyError):
+            count = 0
+    if count:
+        rec.update(method="ncbi-esearch", ena=ena_error or "no ENA record")
+        return rec
+    raise RegistrationError(f"{acc}: no such run at ENA or NCBI")
+
+
+# --- probes -------------------------------------------------------------------
+
+def probe(token):
+    """The probe record of one input, with its identity key."""
+    k = kind(token)
+    if k == "local":
+        path = os.path.realpath(token)
+        try:
+            st = os.stat(path)
+        except OSError as e:
+            raise RegistrationError(f"{token}: {e.strerror}")
+        return {"kind": k, "method": "stat", "path": path, "size": st.st_size,
+                "mtime": int(st.st_mtime), "key": f"local:{path}:{st.st_size}"}
+    if k == "sra":
+        rec = probe_sra(token)
+        return {"kind": k, **rec, "key": f"sra:{token}"}
+    url = s3_uri_to_https(token)
+    rec = probe_url(url)
+    if k == "s3":
+        if not rec["etag"]:
+            raise RegistrationError(f"{token}: S3 returned no ETag")
+        key = f"s3:{rec['etag']}:{rec['size']}"
+    else:
+        key = f"http:{url}:{rec['size'] if rec['size'] is not None else 'unknown'}"
+    return {"kind": k, "method": "head", "url": url, **rec, "key": key}
+
+
+CROCKFORD = "0123456789abcdefghjkmnpqrstvwxyz"
+DIGEST_CHARS = 52  # 256 bits in 5-bit characters, padded to 260
+UID_LETTER = "s"
+
+
+def _base32(digest):
+    """Lowercase Crockford base32 of a 32-byte digest, most significant first."""
+    n = int.from_bytes(digest, "big") << (5 * DIGEST_CHARS - 8 * len(digest))
+    return "".join(CROCKFORD[(n >> (5 * i)) & 31] for i in reversed(range(DIGEST_CHARS)))
+
+
+def uid_for(digest, prefix):
+    return UID_LETTER + digest[:prefix]
+
+
+def sample_digest(keys_by_component):
+    """Full digest of a sample from its inputs' keys (component -> mates)."""
+    parts = sorted(
+        hashlib.sha256("\n".join(mates).encode()).hexdigest()
+        for mates in keys_by_component)
+    payload = json.dumps({"v": KEY_VERSION, "components": parts}, separators=(",", ":"))
+    return _base32(hashlib.sha256(payload.encode()).digest())
+
+
+# --- manifest -----------------------------------------------------------------
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_manifest(path):
+    if not os.path.exists(path):
+        return {"schema": SCHEMA, "sources": {}, "samples": {}}
+    with open(path) as fh:
+        data = json.load(fh)
+    if data.get("schema") != SCHEMA:
+        raise RegistrationError(
+            f"{path}: manifest schema {data.get('schema')!r}, this EPICC reads {SCHEMA}")
+    data.setdefault("sources", {})
+    data.setdefault("samples", {})
+    return data
+
+
+def _write_atomic(path, data):
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as fh:
+        json.dump(data, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def collisions(samples, prefix):
+    """Lines describing UIDs shared by different full digests."""
+    by_uid = {}
+    for sid, entry in samples.items():
+        by_uid.setdefault(uid_for(entry["digest"], prefix), []).append((sid, entry))
+    lines = []
+    for uid, entries in sorted(by_uid.items()):
+        if len({e["digest"] for _, e in entries}) > 1:
+            lines.append(f"UID {uid} is shared by samples with different inputs:")
+            lines += [f"  {sid}: {e['read_files']} (digest {e['digest']})"
+                      for sid, e in entries]
+    if lines:
+        lines.append(f"Raise uid_prefix_length (now {prefix}) in the options file.")
+    return lines
+
+
+# --- registration -------------------------------------------------------------
+
+def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe):
+    """Register the samples of a sheet in output_dir's manifest.
+
+    sheet: (Sample_ID, Read_files, Read_layout) tuples, one per sample.
+    Returns (uids, notes): Sample_ID -> UID, and lines worth printing.
+    Raises RegistrationError naming every input that could not be registered.
+    """
+    if mode == "off":
+        return {}, []
+    path = manifest_path(output_dir)
+    manifest = load_manifest(path)
+    known = manifest["sources"]
+
+    sheet = sorted({(s, r, l) for s, r, l in sheet})
+    tokens = {t for _, rf, _ in sheet for comp in components(rf) for t in comp}
+    # Local files are always looked at again (a stat is free); remote inputs
+    # only when not probed before.
+    todo = sorted(t for t in tokens if kind(t) == "local" or location(t) not in known)
+    errors, notes, probes = [], [], {}
+    remote = [t for t in todo if kind(t) != "local"]
+    if mode == "offline" and remote:
+        raise RegistrationError(
+            "sample_registration is offline, but these inputs were never registered:\n"
+            + "\n".join(f"  {t}" for t in remote)
+            + "\nRegister them where the network is reachable (epicc register), "
+              "or set sample_registration: off.")
+
+    def run(t):
+        try:
+            return t, probe_fn(t), None
+        except (RegistrationError, ValueError) as e:
+            return t, None, str(e)
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for t, rec, err in pool.map(run, todo):
+            if rec is None:
+                errors.append(err)
+                continue
+            loc = location(t)
+            old = known.get(loc)
+            if old and old.get("kind") == "local":
+                if (old["size"], old["mtime"]) == (rec["size"], rec["mtime"]):
+                    continue                     # unchanged: nothing to record
+                if old["size"] == rec["size"]:
+                    notes.append(f"{loc} was modified since it was registered "
+                                 "(same size, new mtime); its UID is unchanged.")
+            rec["probed"] = _now()
+            probes[loc] = rec
+    if errors:
+        raise RegistrationError("Sample inputs could not be registered:\n"
+                                + "\n".join(f"  {e}" for e in sorted(errors)))
+
+    sources = {**known, **probes}
+    now = _now()
+    entries = {}
+    for sid, rf, layout in sheet:
+        comps = components(rf)
+        keys = [[sources[location(t)]["key"] for t in comp] for comp in comps]
+        digest = sample_digest(keys)
+        lay = {sources[location(c[0])].get("library_layout") for c in comps} - {None}
+        want = {"PE": "PAIRED", "SE": "SINGLE"}.get(layout)
+        if want and lay and lay != {want}:
+            notes.append(f"{sid}: Read_layout is {layout}, ENA lists the run as "
+                         f"{'/'.join(sorted(lay))}.")
+        entries[sid] = {"read_files": rf, "read_layout": layout, "digest": digest,
+                        "inputs": [[location(t) for t in comp] for comp in comps]}
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.lockf(lock, fcntl.LOCK_EX)
+        current = load_manifest(path)      # another run may have written since
+        current["sources"].update(probes)
+        changed = bool(probes) or current.get("uid_prefix_length") != prefix
+        for sid, e in entries.items():
+            old = current["samples"].get(sid)
+            same = old is not None and old["digest"] == e["digest"]
+            if old is not None and not same:
+                notes.append(f"{sid}: its inputs changed, so it has a new UID.")
+            e["registered"] = old["registered"] if same else now
+            if old is None or {**old, "uid": None} != {**e, "uid": None}:
+                changed = True
+            current["samples"][sid] = e
+        lines = collisions(current["samples"], prefix)
+        if lines:
+            raise RegistrationError("\n".join(lines))
+        for e in current["samples"].values():
+            e["uid"] = uid_for(e["digest"], prefix)
+        current["uid_prefix_length"] = prefix
+        current["schema"] = SCHEMA
+        if changed:
+            _write_atomic(path, current)
+    new = sorted(loc for loc in probes if loc not in known)
+    if new:
+        notes.insert(0, f"Registered {len(new)} new input{'s' if len(new) != 1 else ''} "
+                        f"in {path}")
+    return {sid: current["samples"][sid]["uid"] for sid in entries}, notes
+
+
+def sheet_rows(samples):
+    """(Sample_ID, Read_files, Read_layout) per sample of a sample DataFrame
+    (genome-exploded rows collapse: inputs do not depend on the genome)."""
+    cols = samples[["Sample_ID", "Read_files", "Read_layout"]].drop_duplicates()
+    return [tuple(str(v) for v in row) for row in cols.itertuples(index=False)]

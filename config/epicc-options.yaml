@@ -132,6 +132,21 @@ keep_dmc_intermediates: false # dmC aligned modBAMs and bedMethyl pileup files (
 # --temp_dir under results/mC/mapped/<sample>/.
 use_node_tmpdir: false
 
+# Sample registration: each sample gets a UID derived from its input data
+# (SRA accession, S3 ETag, URL or file path and size), kept with the probe
+# results in <output_dir>/.epicc/manifest.json. Inputs are probed once,
+# without downloading, so an unreachable URL, a missing file or an unknown
+# accession stops the run at startup. A later run probes only new inputs.
+#   on       probe new inputs (default)
+#   offline  never use the network; every remote input must be registered
+#            already (epicc register, from a node with network access)
+#   off      no registration
+# Nothing uses the UID for an output path yet; see dev/docs/sample-uid-cache.md.
+sample_registration: "on"
+# UID length: characters after the leading "s" (6-52). Raise it only if registration reports two
+# samples sharing a UID.
+uid_prefix_length: 8
+
 # Trimming and processing parameters (fastp), by data type: ChIP (which also
 # covers CUT&RUN and CUT&Tag), RNA, mC, sRNA, ATAC. Any block may also name an
 # Assay (CUT_RUN, CUT_TAG, PBAT, RAMPAGE, ...); that entry then wins for the

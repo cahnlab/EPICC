@@ -33,6 +33,9 @@ from scripts.te_files import (
     ALT_TE_KEY, te_suffixes, te_source, te_bed_path, te_target_name,
     te_suffix_from_target,
 )
+from scripts.sample_registry import (
+    RegistrationError, registration_settings, register, sheet_rows,
+)
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
@@ -312,6 +315,22 @@ else:
 
     # Add backward-compatible columns derived from new-format fields
     samples = add_compat_columns(samples)
+
+    # Sample registration (dev/docs/sample-uid-cache.md, step 2): a UID per
+    # sample from its input data, kept in <output_dir>/.epicc/manifest.json.
+    # Only the main process registers: every cluster job parses the Snakefile
+    # again, and must neither probe the network nor write the manifest;
+    # --unlock needs neither. No path uses the UID yet.
+    if workflow.is_main_process and not UNLOCKING:
+        try:
+            _reg_mode, _uid_prefix = registration_settings(config)
+            _, _reg_notes = register(
+                sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix)
+        except RegistrationError as e:
+            sys.exit(f"Error: {e}\n(sample_registration: off, or epicc --registration off, "
+                     "skips registration.)")
+        for _note in _reg_notes:
+            print(f"EPICC: {_note}", file=sys.stderr)
 
 # Check for unknown envs
 unknowns = samples.loc[samples["env"].isna(), "Assay"].unique()

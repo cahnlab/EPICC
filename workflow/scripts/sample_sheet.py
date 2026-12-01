@@ -263,6 +263,10 @@ def derive_sample_id(row):
 # Read-file helpers
 # ---------------------------------------------------------------------------
 
+# An SRA/ENA/DDBJ run accession (SRR/ERR/DRR).
+SRA_ACCESSION = re.compile(r"^[SED]RR\d+$")
+
+
 def parse_read_files(read_files_str, read_layout):
     """Parse the Read_files field into structured information.
 
@@ -277,7 +281,7 @@ def parse_read_files(read_files_str, read_layout):
     """
     parts = [p.strip() for p in read_files_str.split("+")]
     # Check if any part looks like an SRA/ENA/DDBJ accession (SRR/ERR/DRR)
-    is_sra = bool(re.match(r"^[SED]RR\d+$", parts[0]))
+    is_sra = bool(SRA_ACCESSION.match(parts[0]))
     return parts, is_sra
 
 
