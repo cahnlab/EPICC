@@ -43,13 +43,17 @@
     - Perf (out of scope for this bug pass): CX report re-read 3x per replicate (`R_cache_mc_replicate_for_context.R` — see the existing mC-bigwig TODO); bowtie2 sort hardcoded `-@ 2` while chromap uses `{threads}` (`ChIPseq.smk`); structural-RNA cmscan thread math underutilizes cores (`environment_setup.smk`); `dispatch_final_bam` cp vs hardlink.
     - RPKM: `R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM — decide normalize vs rename. Decicion: Normalize.
     - Conversion-control chromosomes hardcoded to plastid names in `mC.smk` (no lambda/pUC spike-in support) — make a config key.
-    - Snakemake `--dag`/`--rulegraph` (and thus `epicc validate --dag`) crash with this snakemake version on checkpoint DAGs (`AttributeError: 'NoneType'.edit_notebook` in `printdag`); pre-existing, unrelated to pipeline content. The 3 failing pombe-dryrun `TestDAGStructure` tests are this.
+    - Snakemake `--dag`/`--rulegraph` (and thus `epicc validate --dag`) crash with this snakemake version on checkpoint DAGs (`AttributeError: 'NoneType'.edit_notebook` in `printdag`); pre-existing, unrelated to pipeline content. The 3 failing pombe-dryrun `TestDAGStructure` tests are this. **No longer reproduces** (2026-11-30): all 35 pombe-dryrun tests, `TestDAGStructure` included, pass.
 
-* [ ] Remove all functions/scripts used for backward compatibility with previous config. 
+* [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-11-30): the compat columns and "migration" helpers in `workflow/Snakefile` (`add_compat_columns`, the analysis-samples bridge), `sample_sheet.py`'s bridge columns and its `(seq_id, fastq_path)` accessor, and the deprecated `structural_rna_depletion` toggle in `rfam_classes.py`.
+
+### Per-sample caching
+
+* [ ] Per-sample caching via derived sample UIDs: download, trim and alignment outputs keyed on the sample's input data and the parameters that change their bytes, not on its name, so renaming a level or regrouping samples reruns nothing per-sample. Fully designed in `dev/docs/sample-uid-cache.md` (all choices settled in #69); nothing implemented. Next is its step 2 (registration pass, UIDs and `output_dir/.epicc/manifest.json`, no path changes), then step 3 (per-sample work into the UID tree behind a relative-symlink layer). Since #91 the Sample_ID is derived from Levels, so a level rename now renames the sample and reruns its download and trimming; the proposal predates #91 and its §1 should say so.
 
 ### Plotting (from the review of cahnlab/EPICC#125 and more)
 
-* [ ] Heatmap colour settings in `tools/epicc-builder.html`: in the plotting options, a colour for each data type the sheet produces, including each ChIP mark, each mC context and each selected sRNA size (writes `plot_theme_overrides.heatmap_colors`).
+* [x] Heatmap colour settings in `tools/epicc-builder.html`: in the plotting options, a colour for each data type the sheet produces, including each ChIP mark, each mC context and each selected sRNA size (writes `plot_theme_overrides.heatmap_colors`). **Done** (#134): a colour row per theme type and per mark of the sheet (`heatmapColorMarks`); export refuses an unknown colour-map name. `epicc run/validate/output --heatmap-colors` sets the same keys from the command line.
 * [ ] User-set heatmap ranges per type, e.g. `epicc output --heatmap-scales ATAC=0:1,RNA=-5:50`, accepted only by `epicc output` (heatmap, profile and browser).
 * [ ] An `epicc output` flag for a heatmap without the profiles above it, as `plotHeatmap --whatToShow` allowed.
 
@@ -144,7 +148,7 @@ To look for novel splicing changes that occurred within the mC reader mutants, t
 
 #### Differential peaks
 
-* [ ] **defer** Summaries differential peaks from MA norm.
+* [x] **defer** Summaries differential peaks from MA norm. **Done** (#140): `{env}/reports/summary_diffpeaks__{analysis}__{genome}.txt`, one row per pair (higher in each sample, unbiased, total; skipped pairs keep their reason). The same PR fixed paired-end pairs counting no reads (#123).
 
 * [ ] **defer** Replace MAnorm with more recent approaches (DiffBind) which can incorporate replicates and adapt the code to use them appropriately. Provide a toggle to choose beteen using selected peaks, idr peaks or replicated peaks for differential analysis.
 
@@ -174,7 +178,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [ ] **Defer** Add helper script, epicc command or a specific argument in epicc ouput to help generate input files for the different plot-type of epicc output from different output files of epicc run. For example, to make a files for --plot-type browser (bed-like with optional highlights) of the 24nt clusters DEG in one sample. Might be tricky to fully generalize, but should be relatively easy to do from main output (DMRs, peaks, RNAseq DEGs, sRNA clusters).
 
-* [ ]  **Defer** Improve cutomization of plots (colors, number of metaplots per line, tick labels, etc..) through CLI parameters; maybe exclusively for epicc output; mimicking all/most/some deeptools options (colors may be done through exisitng define_key_for_plots), adding options to pass deeptools parameters directly to epicc command (e.g. epicc output --plot-type metaplot --deeptools startLabel=Start endLabel="")
+* [ ]  **Defer** Improve cutomization of plots (colors, number of metaplots per line, tick labels, etc..) through CLI parameters; maybe exclusively for epicc output; mimicking all/most/some deeptools options (colors may be done through exisitng define_key_for_plots), adding options to pass deeptools parameters directly to epicc command (e.g. epicc output --plot-type metaplot --deeptools startLabel=Start endLabel=""). Partly done: heatmaps and profiles are now drawn in R with a theme (`plot_theme`, `plot_theme_overrides`), and `--heatmap-colors`, `--heatmaps-scales`, `--heatmaps` and `--profiles` exist; a pass-through of deeptools options no longer applies.
 
 ### Codebase Hygiene
 
