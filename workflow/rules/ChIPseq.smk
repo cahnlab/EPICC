@@ -761,7 +761,8 @@ rule make_mapping_stats_pe:
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
         replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        rm_logs = lambda wildcards, input: removable_stats_logs(wildcards.sample_name, input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -792,7 +793,7 @@ rule make_mapping_stats_pe:
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
         cat {input.logs} > "{output.log}"
-        rm -f {input.logs}
+        rm -f {params.rm_logs}
         """
 
 rule make_mapping_stats_se:
@@ -1332,7 +1333,11 @@ rule best_peaks_pseudoreps:
             idr=$(wc -l {input.peakfiles[3]} | cut -d" " -f1)
         fi
 		printf "Merged=${{merged}}\nPseudos=${{pseudos}}\nIDR=${{idr}}\nSelected=${{selected}}\n" > "{output.stats_pseudoreps}"
-        rm -f "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}"*
+        # By name: temp_<name>* also matched another analysis whose name starts
+        # with this one (a second genome, ColCEN vs ColCEN_v2).
+        for part in merged pseudo1 pseudo2 pseudos selected; do
+            rm -f "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}_${{part}}.bed"
+        done
         }} 2>&1 | tee -a "{log}"
         """
 

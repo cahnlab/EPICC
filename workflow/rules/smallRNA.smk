@@ -4,10 +4,18 @@ def return_log_smallrna(sample_name, step, size):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
 
 def define_input_file_for_structural(sample_name):
+    """Stem of the FASTQ the structural-RNA filter reads, for a mapped_name.
+
+    The filter is genome-specific (it aligns to the genome's structural RNA
+    index), so it is keyed on mapped_name; its input, the trimmed or
+    deduplicated reads, is shared by every reference and keyed on the bare
+    Sample_ID.
+    """
     paired = get_sample_info_from_name(sample_name, samples, 'paired')
     nextflex_v3 = config['nextflex_v3_deduplication']
+    base = base_sample(sample_name)
     if paired == "SE":
-        return "deduplicated__{sample_name}__R0" if nextflex_v3 else "trim__{sample_name}__R0"
+        return f"deduplicated__{base}__R0" if nextflex_v3 else f"trim__{base}__R0"
     elif paired == "PE":
         raise ValueError(
             "Small RNA libraries are single-end by nature (inserts are "
@@ -26,16 +34,22 @@ def get_bt1_indices(wildcards):
         return multiext(f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa", ".1.ebwt", ".2.ebwt",".3.ebwt",".4.ebwt",".rev.1.ebwt",".rev.2.ebwt")
         
 def define_input_file_for_shortstack(sample_name):
+    """Stem of the FASTQ that becomes clean__{mapped_name} for ShortStack.
+
+    The structural-RNA-depleted reads are genome-specific (mapped_name); the
+    deduplicated and trimmed reads are shared across references (Sample_ID).
+    """
     paired = get_sample_info_from_name(sample_name, samples, 'paired')
     rna_depletion = STRUCTURAL_RNA_DEPLETION
     nextflex_v3 = config['nextflex_v3_deduplication']
+    base = base_sample(sample_name)
     if paired == "SE":
         if rna_depletion:
-            return "filtered__{sample_name}__R0" 
+            return f"filtered__{sample_name}__R0"
         elif nextflex_v3:
-            return "deduplicated__{sample_name}__R0"
+            return f"deduplicated__{base}__R0"
         else:
-            return "trim__{sample_name}__R0"
+            return f"trim__{base}__R0"
     elif paired == "PE":
         raise ValueError(
             "Small RNA libraries are single-end by nature (inserts are "
@@ -119,7 +133,8 @@ def define_final_srna_output(ref_genome):
             if nextflex_v3:
                 qc_files.append(f"{RESULTS_DIR}/sRNA/reports/deduplicated__{sname}__R0_fastqc.html") # fastqc of deduplicated (after nextflex v3) fastq file
             if rna_depletion:
-                qc_files.append(f"{RESULTS_DIR}/sRNA/reports/filtered__{sname}__R0_fastqc.html") # fastqc of structural RNA depleted fastq file
+                # Depletion aligns to the genome's structural RNAs, so its reads are per genome.
+                qc_files.append(f"{RESULTS_DIR}/sRNA/reports/filtered__{mname}__R0_fastqc.html") # fastqc of structural RNA depleted fastq file
         
         for size in range(srna_min, srna_max + 1):
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
@@ -166,8 +181,7 @@ rule deduplicate_srna_nextflexv3:
         gzipped_fastq = temp(f"{RESULTS_DIR}/sRNA/fastq/deduplicated__{{sample_name}}__R0.fastq.gz"),
         report = f"{RESULTS_DIR}/sRNA/reports/deduplicated_sizes_stats__{{sample_name}}.txt"
     params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome']
+        sample_name = lambda wildcards: wildcards.sample_name
     log:
         temp(return_log_smallrna("{sample_name}", "deduplicate_srna_nextflexv3", "all"))
     conda: CONDA_ENV_SRNA
@@ -179,7 +193,7 @@ rule deduplicate_srna_nextflexv3:
 
         ### 2) Trimming the read-specific UMIs (first and last 4bp, and adding a minimum 15bp)
         seqtk trimfq -b 4 -e 4 {output.collapsed_fastq} | seqtk seq -L 15 > {output.deduplicated_fastq}
-        cat {output.deduplicated_fastq} | awk '{{if(NR%4==2) print length($1)}}' | sort -n | uniq -c | awk -v OFS="\t" -v n={params.sample_name} '{{print n,"deduplicated",$2,$1}}' >> "{output.report}"
+        cat {output.deduplicated_fastq} | awk '{{if(NR%4==2) print length($1)}}' | sort -n | uniq -c | awk -v OFS="\t" -v n={params.sample_name} '{{print n,"deduplicated",$2,$1}}' > "{output.report}"
         
         pigz -p {threads} -c {output.deduplicated_fastq} > {output.gzipped_fastq}
         }} 2>&1 | tee -a "{log}"
@@ -221,6 +235,9 @@ rule make_bt2_indices_for_structural_RNAs:
         }} 2>&1 | tee -a "{log}"
         """
 
+# Keyed on mapped_name, not the bare Sample_ID: the reads are filtered against
+# one genome's structural RNAs, so a sample mapped to several references gets
+# one filtered read set per reference.
 rule filter_structural_rna:
     input:
         fastq = lambda wildcards: f"{RESULTS_DIR}/sRNA/fastq/{define_input_file_for_structural(wildcards.sample_name)}.fastq.gz",
@@ -290,7 +307,7 @@ rule make_bowtie1_indices_large:
         
 rule shortstack_map:
     input:
-        fastq = lambda wildcards: f"{RESULTS_DIR}/sRNA/fastq/clean__{base_sample(wildcards.sample_name)}.fastq.gz",
+        fastq = f"{RESULTS_DIR}/sRNA/fastq/clean__{{sample_name}}.fastq.gz",
         fasta = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa",
         indices = get_bt1_indices
     output:
@@ -301,7 +318,6 @@ rule shortstack_map:
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        base = lambda wildcards: base_sample(wildcards.sample_name),
         srna_params = config['srna_mapping_params'],
         dn_mirna = "--dn_mirna" if config.get('shortstack_dn_mirna', True) else ""
     log:
@@ -314,12 +330,8 @@ rule shortstack_map:
         printf "\nMapping {params.sample_name} to {params.ref_genome} with Shortstack version:\n"
         ShortStack --version
         ShortStack --readfile {input.fastq} --genomefile {input.fasta} --threads {threads} {params.srna_params} {params.dn_mirna} --outdir {config[output_dir]}/sRNA/mapped/{params.sample_name}
-        # ShortStack names its outputs after the input FASTQ, which is
-        # genome-free (one clean read set serves every reference), while our
-        # paths carry the genome.
-        outdir="{config[output_dir]}/sRNA/mapped/{params.sample_name}"
-        mv "${{outdir}}/clean__{params.base}_condensed.bam" "{output.bam_file}"
-        mv "${{outdir}}/clean__{params.base}_condensed.bam.csi" "{output.bai_file}"
+        # ShortStack names its outputs after the input FASTQ; clean__ is keyed
+        # on mapped_name, so they already carry the genome and need no rename.
         touch {output.touch_file}
         }} 2>&1 | tee -a "{log}"
         """
@@ -345,8 +357,23 @@ rule make_cluster_bedfiles:
         }} 2>&1 | tee -a "{log}"
         """
         
+def srna_size_stats_reports(wildcards):
+    """Per-step size reports folded into sizes_stats__{mapped_name}.
+
+    Declared inputs, so the rows are there whenever the step ran: the
+    deduplication report is shared across references (Sample_ID), the
+    structural-RNA one is per genome (mapped_name).
+    """
+    reports = {}
+    if config['nextflex_v3_deduplication']:
+        reports["deduplicated"] = f"{RESULTS_DIR}/sRNA/reports/deduplicated_sizes_stats__{base_sample(wildcards.sample_name)}.txt"
+    if STRUCTURAL_RNA_DEPLETION:
+        reports["filtered"] = f"{RESULTS_DIR}/sRNA/reports/filtered_sizes_stats__{wildcards.sample_name}.txt"
+    return reports
+
 rule make_srna_size_stats:
     input:
+        unpack(srna_size_stats_reports),
         bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
         baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi",
         # Pre-alignment input on a genome-qualified rule: the trimmed FASTQ is
@@ -355,7 +382,9 @@ rule make_srna_size_stats:
     output:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
     params:
-        sample_name = lambda wildcards: wildcards.sample_name
+        sample_name = lambda wildcards: wildcards.sample_name,
+        deduplicated = lambda wildcards, input: input.get("deduplicated", ""),
+        filtered = lambda wildcards, input: input.get("filtered", "")
     log:
         temp(return_log_smallrna("{sample_name}", "make_srna_stats", "all"))
     conda: CONDA_ENV_SRNA
@@ -365,14 +394,17 @@ rule make_srna_size_stats:
         printf "\nGetting stats for {params.sample_name}\n"
         printf "Sample\tType\tSize\tCount\n" > {output.report}
         printf "\nGetting filtered stats for {params.sample_name}\n"
-        if [[ -s {config[output_dir]}/sRNA/reports/deduplicated_sizes_stats__{params.sample_name}.txt ]]; then
-            cat {config[output_dir]}/sRNA/reports/deduplicated_sizes_stats__{params.sample_name}.txt >> "{output.report}"
+        # The step reports are named by the reads they describe (the shared
+        # deduplication one by Sample_ID); relabel every row with this
+        # sample's name so the plot keeps one series per mapped sample.
+        if [[ -n "{params.deduplicated}" ]]; then
+            awk -F"\t" -v OFS="\t" -v n={params.sample_name} '{{$1=n; print}}' "{params.deduplicated}" >> "{output.report}"
             zcat {input.trimmed_fastq} | awk '{{if(NR%4==2) {{a=length($1)-8; if (a>=15) print a}}}}' | sort -n | uniq -c | awk -v OFS="\t" -v n={params.sample_name} '{{print n,"trimmed",$2,$1}}' >> "{output.report}"
         else
             zcat {input.trimmed_fastq} | awk '{{if(NR%4==2) print length($1)}}' | sort -n | uniq -c | awk -v OFS="\t" -v n={params.sample_name} '{{print n,"trimmed",$2,$1}}' >> "{output.report}"
         fi
-        if [[ -s {config[output_dir]}/sRNA/reports/filtered_sizes_stats__{params.sample_name}.txt ]]; then
-            cat {config[output_dir]}/sRNA/reports/filtered_sizes_stats__{params.sample_name}.txt >> "{output.report}"
+        if [[ -n "{params.filtered}" ]]; then
+            awk -F"\t" -v OFS="\t" -v n={params.sample_name} '{{$1=n; print}}' "{params.filtered}" >> "{output.report}"
         fi
         samtools view {input.bamfile} | awk '$2==0 || $2==16 {{print length($10)"_"$1}}' | sort -u | awk -F'_' '{{print $1,$NF}}' | sort -n | awk -v OFS="\t" -v n={params.sample_name} '{{sum[$1]+=$2}} END {{for (i in sum) print n,"mapped",i,sum[i]}}' >> "{output.report}"
         }} 2>&1 | tee -a "{log}"

@@ -453,13 +453,13 @@ class TestErrorHandling:
 
 
 class TestShortStackOutputNamesMatchAligner:
-    """ShortStack names its outputs from the genome-free input FASTQ.
+    """ShortStack names its outputs from the input FASTQ.
 
-    The rule declares them genome-qualified, so the shell must rename across
-    that gap; a dry-run cannot run ShortStack, so check the commands (#71).
+    That FASTQ, clean__{mapped_name}, already carries the genome (structural
+    RNA depletion is per genome), so the condensed BAM ShortStack writes is
+    the one the rule declares and needs no rename. A dry-run cannot run
+    ShortStack, so check the commands (#71).
     """
-
-    MV_RE = re.compile(r'mv "([^"]+)" "([^"]+)"')
 
     @pytest.fixture(scope="class")
     def shell_text(self, snakemake_available, repo_root, test_options):
@@ -470,38 +470,12 @@ class TestShortStackOutputNamesMatchAligner:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         return result.stdout + result.stderr
 
-    def _condensed_moves(self, text):
-        return [(a, b) for a, b in self.MV_RE.findall(text)
-                if a.endswith("_condensed.bam") or a.endswith("_condensed.bam.csi")]
+    def test_input_fastq_is_genome_qualified(self, shell_text):
+        fastqs = re.findall(r"--readfile (\S+)", shell_text)
+        assert fastqs, "no ShortStack call found"
+        for f in fastqs:
+            assert os.path.basename(f) == f"clean__WT_sRNA_rep1__{_G}.fastq.gz", f
 
-    def test_condensed_bam_is_renamed(self, shell_text):
-        moves = self._condensed_moves(shell_text)
-        assert moves, "no rename of the ShortStack condensed BAM found"
-        for src, dst in moves:
-            assert src != dst, f"pointless rename: {src}"
-
-    def test_rename_source_carries_no_genome(self, shell_text):
-        moves = self._condensed_moves(shell_text)
-        assert moves, "no rename of the ShortStack condensed BAM found"
-        for src, _ in moves:
-            assert "__test_genome" not in os.path.basename(src), (
-                f"rename source {src} is genome-qualified; ShortStack will not "
-                "write that name")
-
-    def test_rename_target_is_genome_qualified(self, shell_text):
-        moves = self._condensed_moves(shell_text)
-        assert moves, "no rename of the ShortStack condensed BAM found"
-        for _, dst in moves:
-            assert "__test_genome" in os.path.basename(dst), (
-                f"rename target {dst} is not genome-qualified")
-
-    def test_rename_source_matches_the_input_fastq_stem(self, shell_text):
-        moves = self._condensed_moves(shell_text)
-        assert moves, "no rename of the ShortStack condensed BAM found"
-        fastqs = re.findall(r"(\S+/sRNA/fastq/clean__\S+?\.fastq\.gz)", shell_text)
-        assert fastqs, "no clean FASTQ found in the shell commands"
-        stems = {os.path.basename(f)[: -len(".fastq.gz")] for f in fastqs}
-        for src, _ in moves:
-            base = os.path.basename(src)
-            assert any(base.startswith(stem) for stem in stems), (
-                f"{base} does not start with any input FASTQ stem {sorted(stems)}")
+    def test_condensed_bam_is_not_renamed(self, shell_text):
+        assert not re.search(r"mv \S*_condensed\.bam", shell_text), (
+            "ShortStack already writes clean__{mapped_name}_condensed.bam")
