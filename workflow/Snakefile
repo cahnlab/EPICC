@@ -395,6 +395,24 @@ def base_sample(token):
     return split_mapped_name(token)[0]
 
 
+def removable_stats_logs(mapped_name, logs):
+    """Logs a per-sample stats job may delete once it has concatenated them.
+
+    The download and trimming logs are keyed on the bare Sample_ID and shared
+    by every genome the sample is mapped to, and each genome's stats job reads
+    them. Deleting them in the first such job left the next one with missing
+    input, so they are deleted only when the sample has a single genome; the
+    genome-qualified logs are always this job's own. temp() on a log does not
+    make Snakemake delete it (it only removes temp outputs), so this is the
+    only cleanup they get.
+    """
+    sid = base_sample(mapped_name)
+    if (samples["sample_name"] == sid).sum() <= 1:
+        return list(logs)
+    own = f"tmp__{mapped_name}__"
+    return [log for log in logs if os.path.basename(log).startswith(own)]
+
+
 def _sample_row_dict(row, replicate=None):
     return {
         "data_type": row["data_type"],
@@ -490,12 +508,29 @@ def all_map_only_input(wildcards):
         map_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["ChIP", "ATAC"]])
     map_files += expand(f"{RESULTS_DIR}/combined/plots/srna_sizes_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["sRNA"]])
     
-    for _, row in samples.iterrows():
-        sname = row['sample_name']
-        env = row['env']
-        chkpt_files.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{sname}.done")
-    
+    chkpt_files += map_only_sample_targets(samples)
+
     return map_files + chkpt_files
+
+def map_only_sample_targets(df):
+    """Per-sample end of the mapping stage, one per (Sample_ID, Genome) row.
+
+    Alignment is genome-specific, so every producer of the map checkpoint is
+    keyed on mapped_name; a bare Sample_ID matched none of them, or planned a
+    second alignment under bare-name paths. dmC has no alignment checkpoint:
+    its per-sample stage ends in the CX report (convert_bedmethyl_to_cx_report),
+    which is temp unless keep_cx_reports, so the target is the per-sample stats
+    file built from it, which persists.
+    """
+    targets = []
+    for _, row in df.iterrows():
+        mname = row['mapped_name']
+        env = row['env']
+        if row['Assay'] == "dmC":
+            targets.append(f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{mname}.txt")
+        else:
+            targets.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{mname}.done")
+    return targets
         
 # Include all rule files
 include: "rules/environment_setup.smk"

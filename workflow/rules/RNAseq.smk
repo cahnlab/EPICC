@@ -59,7 +59,8 @@ def assign_rna_input(wildcards):
         (samples['levels_label'] == parsed['levels_label'])
     ]
     if len(same_name) == 1:
-        return f"final__{same_name.iloc[0]['sample_name']}"
+        # final__ BAMs are post-alignment, so keyed on mapped_name.
+        return f"final__{same_name.iloc[0]['mapped_name']}"
     elif len(same_name) >= 2:
         # Multiple replicates: find the merged analysis_name for this group
         for _, r in analysis_samples.iterrows():
@@ -360,7 +361,8 @@ rule make_rna_stats_pe:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        rm_logs = lambda wildcards, input: removable_stats_logs(wildcards.sample_name, input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -376,7 +378,7 @@ rule make_rna_stats_pe:
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
         cat {input.logs} > "{output.log}"
-        rm -f {input.logs}
+        rm -f {params.rm_logs}
         """
 
 rule make_rna_stats_se:
@@ -393,7 +395,8 @@ rule make_rna_stats_se:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        rm_logs = lambda wildcards, input: removable_stats_logs(wildcards.sample_name, input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -409,7 +412,7 @@ rule make_rna_stats_se:
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
         cat {input.logs} > "{output.log}"
-        rm -f {input.logs}
+        rm -f {params.rm_logs}
         """
 
 rule pe_or_se_rna_dispatch:
@@ -418,13 +421,14 @@ rule pe_or_se_rna_dispatch:
         countfile = lambda wildcards: assign_mapping_paired(wildcards, "STAR_map", "count_file")
     output:
         bam_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
+        bai_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
         count_file = f"{RESULTS_DIR}/RNA/DEG/counts__{{sample_name}}.tab",
         touch = f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{{sample_name}}.done"
     localrule: True
     shell:
         """
         mv {input.bamfile} {output.bam_file}
-        mv {input.bamfile}.bai {output.bam_file}.bai
+        mv {input.bamfile}.bai {output.bai_file}
         mv {input.countfile} {output.count_file}
         touch {output.touch}
         """
@@ -492,7 +496,9 @@ rule make_rna_stranded_bigwigs:
             bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_minus}"
             bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg" "{input.chrom_sizes}" "{output.bw_plus}"
         fi
-        rm -f {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_* {config[output_dir]}/RNA/tracks/{params.sample_name}_Signal*
+        # Anchored on the delimiter STAR puts after the prefix: bg_<name>_* also
+        # matched another sample named <name>_<more> (a second genome, say).
+        rm -rf {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Signal.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Log.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}__STARtmp {config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.*
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -526,7 +532,9 @@ rule make_rna_unstranded_bigwigs:
         fi
         bedSort ${{bed1}} "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg"
         bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_unstranded}"
-        rm -f {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_* {config[output_dir]}/RNA/tracks/{params.sample_name}_Signal*
+        # Anchored on the delimiter STAR puts after the prefix: bg_<name>_* also
+        # matched another sample named <name>_<more> (a second genome, say).
+        rm -rf {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Signal.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Log.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}__STARtmp {config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.*
         }} 2>&1 | tee -a "{log}"
         """
 
