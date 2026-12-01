@@ -541,7 +541,10 @@ motif_params:
   min_region_size: 8   # drop input regions shorter than this (bp); regions below
                        # the motif width make meme-chip error. Negative starts
                        # (peaks near a contig edge) are clamped to 0 first.
-  n_motifs: 10         # number of motifs to report (meme -meme-nmotifs / streme -streme-nmotifs)
+  meme_nmotifs: 3      # motifs MEME looks for (meme-chip -meme-nmotifs; MEME-ChIP's default).
+                       # MEME finds them one at a time, single-threaded, so each one adds
+                       # minutes per peak file; meme-chip merges similar motifs anyway.
+  n_motifs: 10         # motifs STREME looks for (meme-chip -streme-nmotifs)
   min_width: 6         # minimum motif width (meme-chip -minw)
   max_width: 20        # maximum motif width (meme-chip -maxw)
 

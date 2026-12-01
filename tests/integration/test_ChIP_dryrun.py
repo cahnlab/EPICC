@@ -320,3 +320,22 @@ class TestErrorHandling:
         target = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__nonexistent_sample.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode != 0, "Should fail for non-existent sample"
+
+
+class TestMotifs:
+    """meme-chip asks MEME for motif_params.meme_nmotifs (default 3, MEME-ChIP's
+    own default) and STREME for motif_params.n_motifs: MEME is serial and
+    each motif costs minutes, while STREME takes seconds."""
+
+    TARGET = f"{_OUTPUT_DIR}/ChIP/chkpts/motifs__selected_peaks__{NARROW_WT_ANALYSIS}.done"
+
+    def test_default_motif_counts(self, repo_root, test_options):
+        result = run_snakemake_dryrun(repo_root, test_options, self.TARGET, ["--printshellcmds"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "-meme-nmotifs 3 -streme-nmotifs 10" in result.stdout
+
+    def test_meme_nmotifs_option(self, repo_root, test_options):
+        result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
+                                      ["--printshellcmds", "--config", "motif_params={'meme_nmotifs': 5}"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "-meme-nmotifs 5 -streme-nmotifs 10" in result.stdout
