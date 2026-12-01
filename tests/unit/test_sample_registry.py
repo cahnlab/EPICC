@@ -382,6 +382,25 @@ class TestProbes:
         method, _, headers = fake.seen[1]
         assert method == "GET" and headers.get("Range") == "bytes=0-0"
 
+    def test_dropped_response_is_retried(self, net):
+        # IncompleteRead is an http.client.HTTPException, not an OSError
+        import http.client
+        net({"https://www.ebi.ac.uk/": [http.client.IncompleteRead(b"run_"), (200, {}, ENA_ROW)]})
+        assert reg.probe("SRR1")["method"] == "ena-filereport"
+
+    def test_dropped_responses_give_up_cleanly(self, net):
+        import http.client
+        net({"https://www.ebi.ac.uk/": [http.client.IncompleteRead(b"")],
+             "https://eutils.ncbi.nlm.nih.gov/": [http.client.BadStatusLine("x")]})
+        with pytest.raises(RegistrationError, match="could not reach"):
+            reg.probe("SRR1")
+
+    def test_ranged_get_of_unknown_total_has_no_size(self, net):
+        net({"https://h/r.fq.gz": [
+            (405, {}, b""), (206, {"Content-Range": "bytes 0-0/*", "Content-Length": "1"}, b"x")]})
+        rec = reg.probe("https://h/r.fq.gz")
+        assert rec["size"] is None and rec["key"] == "http:https://h/r.fq.gz:unknown"
+
     def test_http_404(self, net):
         net({"https://h/": [(404, {}, b"")]})
         with pytest.raises(RegistrationError, match="HTTP 404"):

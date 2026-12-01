@@ -32,6 +32,7 @@ Nothing in the workflow uses the UID for a path yet (step 3). Stdlib only, so
 import datetime
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -131,8 +132,11 @@ def _request(url, method="GET", headers=None, read=True):
                 last = f"HTTP {e.code}"
                 continue
             return e.code, e.headers, b""
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            last = str(getattr(e, "reason", e))
+        except (urllib.error.URLError, TimeoutError, OSError,
+                http.client.HTTPException) as e:
+            # HTTPException: a connection dropped mid-response (IncompleteRead,
+            # BadStatusLine), which is not an OSError
+            last = str(getattr(e, "reason", e)) or type(e).__name__
     raise RegistrationError(f"could not reach {url}: {last}")
 
 
@@ -141,6 +145,8 @@ def _size_from(headers):
     m = re.search(r"/(\d+)\s*$", rng)
     if m:
         return int(m.group(1))
+    if rng:                 # "bytes 0-0/*": a ranged reply of unknown total;
+        return None         # its Content-Length is the range's, not the file's
     length = headers.get("Content-Length")
     return int(length) if length and length.isdigit() else None
 
