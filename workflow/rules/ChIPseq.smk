@@ -24,19 +24,6 @@ def get_effective_aligner(env):
         return "bowtie2"
     return aligner
 
-def get_mapping_index(wildcards):
-    """Return the appropriate index path based on effective aligner."""
-    ref_genome = parse_sample_name(wildcards.sample_name)['ref_genome']
-    aligner = get_effective_aligner(wildcards.env)
-    if aligner == "chromap":
-        return f"{GENOMES_DIR}/{ref_genome}/chromap_index/{ref_genome}.index"
-    return f"{GENOMES_DIR}/{ref_genome}/bt2_index"
-
-def get_mapping_fasta(wildcards):
-    """Return FASTA path (needed by chromap; always available from environment_setup)."""
-    ref_genome = parse_sample_name(wildcards.sample_name)['ref_genome']
-    return f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa"
-
 def get_mapq_filter(env):
     """Extract MAPQ threshold from mapping strategy filter string."""
     import re
@@ -147,16 +134,6 @@ def assign_mapping_paired(wildcards, rulename, outputfile):
         rule_obj = getattr(rules, f"{rulename}_se")
 
     return getattr(rule_obj.output, outputfile).format(sample_name=sname, env=env)
-
-def assign_bam_file(wildcards):
-    sname = wildcards.sample_name
-    env = get_sample_info_from_name(sname, samples, 'env')
-    aligned_bams = config['aligned_bams']
-    new_bam = assign_mapping_paired(wildcards, "filter_bam", "bamfile")
-    if aligned_bams:
-        return f"{RESULTS_DIR}/{env}/mapped/copied__{sname}.bam"
-    else:
-        return new_bam
 
 def assign_chip_input(wildcards):
     """Get the control sample name for a ChIP sample.
@@ -599,157 +576,13 @@ rule make_chromap_index:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule filter_bam_pe:
-    input:
-        fastq1 = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/fastq/trim__{base_sample(wildcards.sample_name)}__R1.fastq.gz",
-        fastq2 = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/fastq/trim__{base_sample(wildcards.sample_name)}__R2.fastq.gz",
-        index = get_mapping_index,
-        fasta = get_mapping_fasta
-    output:
-        bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/mapped_pe__{{sample_name}}.bam"),
-        metrics_map = f"{RESULTS_DIR}/{{env}}/reports/bt2_pe__{{sample_name}}.txt",
-        metrics_dup = f"{RESULTS_DIR}/{{env}}/reports/markdup_pe__{{sample_name}}.txt",
-        metrics_flag = f"{RESULTS_DIR}/{{env}}/reports/flagstat_pe__{{sample_name}}.txt"
-    wildcard_constraints:
-        env = "ChIP|ATAC"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        env = lambda wildcards: wildcards.env,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        aligner = lambda wildcards: get_effective_aligner(wildcards.env),
-        map_option = lambda wildcards: get_mapping_strategy(wildcards.env),
-        mapping_params = lambda wildcards: config['bt2_mapping_strategy'][get_mapping_strategy(wildcards.env)]['map_pe'],
-        mapq_filter = lambda wildcards: get_mapq_filter(wildcards.env),
-        sort_mem = lambda wildcards, resources, threads: f"{max(768, int(resources.mem_mb * 0.75 / threads))}M",
-        chromap_extra = config.get('chromap_extra_flags', '')
-    log:
-        temp(return_log_chip("{env}","{sample_name}", "map_filter", "PE"))
-    conda: CONDA_ENV_CHIP
-    shell:
-        """
-        {{
-        set -o pipefail
-        aligner="{params.aligner}"
-        printf "\nMapping {params.sample_name} to {params.ref_genome} with $aligner ({params.map_option}) and filtering with samtools\n"
-        printf "samtools sort memory: {params.sort_mem} per thread\n"
-        samtools --version | head -1
-        # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
-        # samtools sort will not overwrite an existing temp chunk, yet exits 0
-        # and silently drops those reads, so a retry must never find one.
-        sorted_bam="$TMPDIR/sorted.bam"
-
-        # NOTE: samtools view -q (MAPQ filter) must run *after* fixmate, not
-        # before. fixmate requires name-collated input where mates are
-        # adjacent. Filtering on MAPQ first can drop one mate but keep the
-        # other, so fixmate then sees a stream where adjacent records are
-        # from different pairs and incorrectly pairs them — visible as
-        # large unexplained read loss on highly repetitive references
-        # (e.g. >90% loss on ColCEN PE).
-        if [[ "$aligner" == "chromap" ]]; then
-            chromap --version
-            chromap -t {threads} \
-                -l 2000 --SAM -q 0 \
-                {params.chromap_extra} \
-                -r "{input.fasta}" -x "{input.index}" \
-                -1 "{input.fastq1}" -2 "{input.fastq2}" \
-                -o /dev/stdout 2> "{output.metrics_map}" \
-            | samtools view -@ 2 -bh -F 256 \
-            | samtools fixmate -@ 2 -m - - \
-            | samtools view -@ 2 -bh -q {params.mapq_filter} \
-            | samtools sort -@ {threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
-        else
-            bowtie2 --version
-            bowtie2 -p {threads} {params.mapping_params} \
-                -x "{input.index}/{params.ref_genome}" \
-                -1 "{input.fastq1}" -2 "{input.fastq2}" \
-                2> "{output.metrics_map}" \
-            | samtools view -@ 2 -bh -F 256 \
-            | samtools fixmate -@ 2 -m - - \
-            | samtools view -@ 2 -bh -q {params.mapq_filter} \
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
-        fi
-
-        samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} \
-            "$sorted_bam" "{output.bamfile}"
-        printf "\nGetting some stats\n"
-        samtools flagstat -@ {threads} "{output.bamfile}" > "{output.metrics_flag}"
-        rm -f "$sorted_bam"
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule filter_bam_se:
-    input:
-        fastq = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/fastq/trim__{base_sample(wildcards.sample_name)}__R0.fastq.gz",
-        index = get_mapping_index,
-        fasta = get_mapping_fasta
-    output:
-        bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/mapped_se__{{sample_name}}.bam"),
-        metrics_map = f"{RESULTS_DIR}/{{env}}/reports/bt2_se__{{sample_name}}.txt",
-        metrics_dup = f"{RESULTS_DIR}/{{env}}/reports/markdup_se__{{sample_name}}.txt",
-        metrics_flag = f"{RESULTS_DIR}/{{env}}/reports/flagstat_se__{{sample_name}}.txt"
-    wildcard_constraints:
-        env = "ChIP|ATAC"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        env = lambda wildcards: wildcards.env,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        aligner = lambda wildcards: get_effective_aligner(wildcards.env),
-        map_option = lambda wildcards: get_mapping_strategy(wildcards.env),
-        mapping_params = lambda wildcards: config['bt2_mapping_strategy'][get_mapping_strategy(wildcards.env)]['map_se'],
-        mapq_filter = lambda wildcards: get_mapq_filter(wildcards.env),
-        sort_mem = lambda wildcards, resources, threads: f"{max(768, int(resources.mem_mb * 0.75 / threads))}M",
-        chromap_extra = config.get('chromap_extra_flags', '')
-    log:
-        temp(return_log_chip("{env}","{sample_name}", "map_filter", "SE"))
-    conda: CONDA_ENV_CHIP
-    shell:
-        """
-        {{
-        set -o pipefail
-        aligner="{params.aligner}"
-        printf "\nMapping {params.sample_name} to {params.ref_genome} with $aligner ({params.map_option}) and filtering with samtools\n"
-        printf "samtools sort memory: {params.sort_mem} per thread\n"
-        samtools --version | head -1
-        # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
-        # samtools sort will not overwrite an existing temp chunk, yet exits 0
-        # and silently drops those reads, so a retry must never find one.
-        sorted_bam="$TMPDIR/sorted.bam"
-
-        if [[ "$aligner" == "chromap" ]]; then
-            chromap --version
-            # No samtools fixmate here: this is the SE branch (single-end has
-            # no mates). markdup works on coord-sorted SE input directly.
-            chromap -t {threads} \
-                --SAM -q 0 \
-                {params.chromap_extra} \
-                -r "{input.fasta}" -x "{input.index}" \
-                -1 "{input.fastq}" \
-                -o /dev/stdout 2> "{output.metrics_map}" \
-            | samtools view -@ 2 -bh -q {params.mapq_filter} -F 256 \
-            | samtools sort -@ {threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
-        else
-            bowtie2 --version
-            bowtie2 -p {threads} {params.mapping_params} \
-                -x "{input.index}/{params.ref_genome}" \
-                -U "{input.fastq}" \
-                2> "{output.metrics_map}" \
-            | samtools view -@ 2 -bh -q {params.mapq_filter} -F 256 \
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
-        fi
-
-        samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} \
-            "$sorted_bam" "{output.bamfile}"
-        printf "\nGetting some stats\n"
-        samtools flagstat -@ {threads} "{output.bamfile}" > "{output.metrics_flag}"
-        rm -f "$sorted_bam"
-        }} 2>&1 | tee -a "{log}"
-        """
-
 rule make_mapping_stats_pe:
     input:
         metrics_trim = lambda wildcards: f"{RESULTS_DIR}/{{env}}/reports/trim_pe__{base_sample(wildcards.sample_name)}.json",
         metrics_map = f"{RESULTS_DIR}/{{env}}/reports/bt2_pe__{{sample_name}}.txt",
-        logs = lambda wildcards: [ return_log_chip(wildcards.env, (base_sample(wildcards.sample_name) if step in ("downloading", "trimming") else wildcards.sample_name), step, get_sample_info_from_name(wildcards.sample_name, samples, 'paired')) for step in ["downloading", "trimming", "map_filter"] ]
+        metrics_dup = f"{RESULTS_DIR}/{{env}}/reports/markdup_pe__{{sample_name}}.txt",
+        metrics_flag = f"{RESULTS_DIR}/{{env}}/reports/flagstat_pe__{{sample_name}}.txt",
+        logs = lambda wildcards: tree_logs(wildcards.sample_name)
     output:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_pe_sample__{{sample_name}}.log"
@@ -792,14 +625,15 @@ rule make_mapping_stats_pe:
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
         cat {input.logs} > "{output.log}"
-        rm -f {input.logs}
         """
 
 rule make_mapping_stats_se:
     input:
         metrics_trim = lambda wildcards: f"{RESULTS_DIR}/{{env}}/reports/trim_se__{base_sample(wildcards.sample_name)}.json",
         metrics_map = f"{RESULTS_DIR}/{{env}}/reports/bt2_se__{{sample_name}}.txt",
-        logs = lambda wildcards: [ return_log_chip(wildcards.env, (base_sample(wildcards.sample_name) if step in ("downloading", "trimming") else wildcards.sample_name), step, get_sample_info_from_name(wildcards.sample_name, samples, 'paired')) for step in ["downloading", "trimming", "map_filter"] ]
+        metrics_dup = f"{RESULTS_DIR}/{{env}}/reports/markdup_se__{{sample_name}}.txt",
+        metrics_flag = f"{RESULTS_DIR}/{{env}}/reports/flagstat_se__{{sample_name}}.txt",
+        logs = lambda wildcards: tree_logs(wildcards.sample_name)
     output:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_se_sample__{{sample_name}}.log"
@@ -840,20 +674,49 @@ rule make_mapping_stats_se:
         cat {input.logs} > "{output.log}"
         """
 
+def final_bam_source(wildcards):
+    """The replicate's BAM: its alignment in the UID tree, or with
+    aligned_bams the copy of the BAM the sample sheet gives."""
+    if config["aligned_bams"]:
+        return {"bam": f"{RESULTS_DIR}/{wildcards.env}/mapped/copied__{wildcards.sample_name}.bam"}
+    adir = tree_align_dir(wildcards.sample_name)
+    return {"bam": f"{adir}/final.bam", "bai": f"{adir}/final.bam.bai"}
+
+def tree_logs(mapped_name):
+    """The download, trim and alignment logs of a replicate, in the UID tree."""
+    adir = tree_align_dir(mapped_name)
+    tdir = tree_trim_dir(base_sample(mapped_name))
+    lay = get_sample_info_from_name(mapped_name, samples, "paired").lower()
+    return [f"{os.path.dirname(tdir)}/logs/fetch_{lay}.log",
+            f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
+
 rule dispatch_final_bam:
+    # A relative link into the UID tree. Under keep_final_bams: false the
+    # links are temp files; Snakemake removes only the link, and the
+    # Snakefile's onsuccess deletes the tree BAM behind it
+    # (release_alignments). The tree BAM itself can't be temp(): its only
+    # consumer is this job, so it would go before anything read the link.
     input:
-        assign_bam_file
+        unpack(final_bam_source)
     output:
         bam = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
         bai = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
         touch = f"{RESULTS_DIR}/{{env}}/chkpts/map_{{env}}__{{sample_name}}.done"
     wildcard_constraints:
         env = "ChIP|ATAC"
+    params:
+        bam = lambda wildcards, input, output: os.path.relpath(input.bam, os.path.dirname(output.bam)),
+        bai = lambda wildcards, input, output: os.path.relpath(input.get("bai", input.bam), os.path.dirname(output.bai))
     conda: CONDA_ENV_CHIP
     shell:
         """
-        cp {input} {output.bam}
-        samtools index -@ {threads} "{output.bam}"
+        if [[ "{config[aligned_bams]}" == "True" ]]; then
+            cp {input.bam} {output.bam}
+            samtools index -@ {threads} "{output.bam}"
+        else
+            ln -sfn "{params.bam}" "{output.bam}"
+            ln -sfn "{params.bai}" "{output.bai}"
+        fi
         touch {output.touch}
         """
 

@@ -290,17 +290,36 @@ def collisions(samples, prefix):
 
 # --- registration -------------------------------------------------------------
 
-def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe):
+def probe_declared(token):
+    """A probe without the network: a local file is still looked at, an SRA
+    run keeps its usual key, a URL or S3 object is keyed on the string."""
+    k = kind(token)
+    if k in ("local", "sra"):
+        return probe(token) if k == "local" else {"kind": k, "key": f"sra:{token}"}
+    return {"kind": k, "method": "declared", "key": f"declared:{s3_uri_to_https(token)}"}
+
+
+def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe,
+             write=True):
     """Register the samples of a sheet in output_dir's manifest.
 
     sheet: (Sample_ID, Read_files, Read_layout) tuples, one per sample.
     Returns (uids, notes): Sample_ID -> UID, and lines worth printing.
     Raises RegistrationError naming every input that could not be registered.
+
+    mode off uses no network and no manifest (probe_declared), so a URL
+    gets a different UID than under on. write=False reads the manifest and
+    writes nothing: cluster jobs, which parse the Snakefile again, take the
+    UIDs the main process registered.
     """
-    if mode == "off":
-        return {}, []
     path = manifest_path(output_dir)
-    manifest = load_manifest(path)
+    if mode == "off":
+        probe_fn, write = probe_declared, False
+        manifest = {"sources": {}}
+    else:
+        manifest = load_manifest(path)
+        if not write:
+            mode = "offline"
     known = manifest["sources"]
 
     sheet = sorted({(s, r, l) for s, r, l in sheet})
@@ -344,6 +363,8 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
 
     sources = {**known, **probes}
     now = _now()
+    if not write:
+        notes = []
     entries = {}
     for sid, rf, layout in sheet:
         comps = components(rf)
@@ -356,6 +377,12 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
                          f"{'/'.join(sorted(lay))}.")
         entries[sid] = {"read_files": rf, "read_layout": layout, "digest": digest,
                         "inputs": [[location(t) for t in comp] for comp in comps]}
+
+    if not write:
+        lines = collisions(entries, prefix)
+        if lines:
+            raise RegistrationError("\n".join(lines))
+        return {sid: uid_for(e["digest"], prefix) for sid, e in entries.items()}, notes
 
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".lock", "w") as lock:

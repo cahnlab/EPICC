@@ -42,14 +42,14 @@ _OUTPUT_DIR = load_output_dir("test_options_ChIP.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate bigwig targets (FC__final__{sample_name}.bw)
-BROAD_PE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep1.bw"
-BROAD_PE_REP2_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep2.bw"
-NARROW_SE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep1.bw"
-MUTANT_BROAD_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__mutant_ChIP_H3K9me2_rep1.bw"
+BROAD_PE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep1__test_genome.bw"
+BROAD_PE_REP2_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep2__test_genome.bw"
+NARROW_SE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep1__test_genome.bw"
+MUTANT_BROAD_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__mutant_ChIP_H3K9me2_rep1__test_genome.bw"
 
 # Per-replicate peak targets
-BROAD_PE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_ChIP_H3K9me2_rep1_peaks.broadPeak"
-NARROW_SE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_se__final__WT_ChIP_H3K4me3_rep1_peaks.narrowPeak"
+BROAD_PE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_ChIP_H3K9me2_rep1__test_genome_peaks.broadPeak"
+NARROW_SE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks.narrowPeak"
 
 # Analysis-level names (Assay__levels_label__IP_target__Genome)
 BROAD_WT_ANALYSIS = "ChIP_broad__WT__H3K9me2__test_genome"
@@ -109,14 +109,16 @@ class TestChIPBroadWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, BROAD_PE_BIGWIG)
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
-    def test_broad_pe_includes_filter_bam_pe(self, snakemake_available, repo_root, test_options):
-        """Test that ChIP_broad PE workflow includes filter_bam_pe rule."""
+    def test_broad_pe_trims_and_aligns_in_the_tree(self, snakemake_available, repo_root, test_options):
+        """Test that ChIP_broad PE workflow trims PE reads and aligns in the UID tree."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, BROAD_PE_BIGWIG, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_bam_pe" in output, "ChIP_broad PE should use filter_bam_pe rule"
+        assert "trim_reads_pe" in output and "align_chip" in output, \
+            "ChIP_broad PE should use trim_reads_pe and align_chip"
+        assert "/sample_cache/s" in output, "ChIP alignment should be in the UID tree"
 
     def test_broad_pe_peaks_dryrun_succeeds(self, snakemake_available, repo_root, test_options):
         """Test that dry-run succeeds for ChIP_broad PE peak target."""
@@ -140,14 +142,15 @@ class TestChIPNarrowWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, NARROW_SE_BIGWIG)
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
-    def test_narrow_se_includes_filter_bam_se(self, snakemake_available, repo_root, test_options):
-        """Test that ChIP_narrow SE workflow includes filter_bam_se rule."""
+    def test_narrow_se_trims_and_aligns_in_the_tree(self, snakemake_available, repo_root, test_options):
+        """Test that ChIP_narrow SE workflow trims SE reads and aligns in the UID tree."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, NARROW_SE_BIGWIG, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_bam_se" in output, "ChIP_narrow SE should use filter_bam_se rule"
+        assert "trim_reads_se" in output and "align_chip" in output, \
+            "ChIP_narrow SE should use trim_reads_se and align_chip"
 
     def test_narrow_se_peaks_dryrun_succeeds(self, snakemake_available, repo_root, test_options):
         """Test that dry-run succeeds for ChIP_narrow SE peak target."""
@@ -226,9 +229,9 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep1.bw",
-            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep2.bw",
-            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__mutant_ChIP_H3K9me2_rep1.bw",
+            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep1__test_genome.bw",
+            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep2__test_genome.bw",
+            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__mutant_ChIP_H3K9me2_rep1__test_genome.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -239,8 +242,8 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep1.bw",
-            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep2.bw",
+            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep1__test_genome.bw",
+            f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep2__test_genome.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -251,8 +254,8 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_ChIP_H3K9me2_rep1_peaks.broadPeak",
-            f"{_OUTPUT_DIR}/ChIP/peaks/peaks_se__final__WT_ChIP_H3K4me3_rep1_peaks.narrowPeak",
+            f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_ChIP_H3K9me2_rep1__test_genome_peaks.broadPeak",
+            f"{_OUTPUT_DIR}/ChIP/peaks/peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks.narrowPeak",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -294,7 +297,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, BROAD_PE_BIGWIG)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("filter_bam_pe", "dispatch_final_bam", "make_bigwig_chip"):
+        for rule in ("align_chip", "dispatch_final_bam", "make_bigwig_chip"):
             assert rule in dag_output, f"Rule '{rule}' not found in ChIP DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):

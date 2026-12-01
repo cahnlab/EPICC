@@ -51,11 +51,11 @@ class TestChipFilterIntermediate:
 
     def test_not_written_into_the_results_tree(self):
         path = os.path.join(os.path.dirname(__file__), "..", "..",
-                            "workflow", "rules", "ChIPseq.smk")
+                            "workflow", "rules", "sample_tree.smk")
         with open(path) as fh:
             text = fh.read()
         assert "sorted_{params.sample_name}" not in text
-        assert text.count('sorted_bam="$TMPDIR/sorted.bam"') == 2
+        assert text.count('sorted_bam="$TMPDIR/sorted.bam"') == 1
 
 
 @pytest.mark.skipif(shutil.which("samtools") is None, reason="samtools missing")

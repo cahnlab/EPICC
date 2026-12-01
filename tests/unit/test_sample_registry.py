@@ -154,9 +154,53 @@ class TestManifest:
         with pytest.raises(RegistrationError, match="schema 99"):
             register([("a", "SRR1", "PE")], tmp_path, probe_fn=fake_probe(SRA))
 
-    def test_off_does_nothing(self, tmp_path):
-        assert register([("a", "SRR1", "PE")], tmp_path, mode="off") == ({}, [])
+
+# --- off, and reading without writing -----------------------------------------------
+
+class TestOff:
+    def test_off_uses_no_network_and_writes_nothing(self, tmp_path):
+        def no_net(token):
+            raise AssertionError("off must not probe")
+        u, notes = register([("a", "SRR1", "PE"), ("b", "https://x.org/r.fq.gz", "SE")],
+                            tmp_path, mode="off", probe_fn=no_net)
+        assert set(u) == {"a", "b"} and notes == []
         assert not (tmp_path / ".epicc").exists()
+
+    def test_off_keeps_sra_and_local_uids(self, tmp_path):
+        fq = tmp_path / "r.fq.gz"
+        fq.write_bytes(b"@r\nA\n+\nI\n")
+        rows = [("a", "SRR1", "PE"), ("b", str(fq), "SE")]
+        on, _ = register(rows, tmp_path / "on", probe_fn=fake_probe(SRA))
+        off, _ = register(rows, tmp_path / "off", mode="off")
+        assert on == off
+
+    def test_off_keys_a_url_on_the_string(self, tmp_path):
+        url = "https://x.org/r.fq.gz"
+        on, _ = register([("a", url, "SE")], tmp_path,
+                         probe_fn=fake_probe({url: {"key": f"http:{url}:10"}}))
+        off, _ = register([("a", url, "SE")], tmp_path, mode="off")
+        assert on["a"] != off["a"]
+        assert reg.probe_declared("s3://b/k.fq.gz")["key"] == "declared:https://b.s3.amazonaws.com/k.fq.gz"
+
+
+class TestReadOnly:
+    def test_cluster_jobs_read_the_manifest(self, tmp_path):
+        url = "https://x.org/r.fq.gz"
+        rows = [("a", "SRR1", "PE"), ("b", url, "SE")]
+        main, _ = register(rows, tmp_path,
+                           probe_fn=fake_probe({**SRA, url: {"key": f"http:{url}:10"}}))
+        before = (tmp_path / ".epicc" / "manifest.json").stat().st_mtime_ns
+
+        def no_net(token):
+            raise AssertionError("a cluster job must not probe")
+        job, notes = register(rows, tmp_path, probe_fn=no_net, write=False)
+        assert job == main and notes == []
+        assert (tmp_path / ".epicc" / "manifest.json").stat().st_mtime_ns == before
+
+    def test_unregistered_input_is_an_error(self, tmp_path):
+        register([("a", "SRR1", "PE")], tmp_path, probe_fn=fake_probe(SRA))
+        with pytest.raises(RegistrationError, match="never registered"):
+            register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], tmp_path, write=False)
 
 
 # --- failures -----------------------------------------------------------------------

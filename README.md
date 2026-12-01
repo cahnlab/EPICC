@@ -212,7 +212,21 @@ epicc register --samples your_samples.tsv
 epicc run --samples your_samples.tsv --registration offline
 ```
 
-`--registration off` (or `sample_registration: off` in the options file) skips it. The UID is recorded but does not yet name any output; it is the first step of per-sample caching (`dev/docs/sample-uid-cache.md`), which will let a sample's download, trimming and alignment survive a rename of its levels.
+`--registration off` (or `sample_registration: off` in the options file) uses no network and writes no registration: an SRA run or a local file gets the same UID as under `on`, but a URL or S3 object is keyed on its string alone, so its UID differs from the one `on` gives.
+
+### The per-sample cache (`sample_cache/`)
+
+ChIP-seq, CUT&RUN, CUT&Tag and ATAC samples are downloaded, trimmed and aligned under `<output_dir>/sample_cache/`, in a directory named by the sample's UID, then by digests of the settings that change each step's output:
+
+```
+sample_cache/s7k2m9qhx/                    downloads (temporary), raw-read FastQC
+sample_cache/s7k2m9qhx/txpty6je0/          trimmed reads, fastp report, FastQC
+sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
+```
+
+The files under `results/ChIP/` and `results/ATAC/` with sample names (`mapped/final__…bam`, `reports/trim_pe__…json`, …) are relative links into this tree. Renaming a sample, changing its levels or regrouping samples therefore reruns nothing per-sample: the new names link to the same data. Changing a trimming or alignment setting gives a new digest, and only the steps it affects rerun. `epicc cache status` lists the tree: the size of each UID, the samples that use it, and the settings behind each digest.
+
+**The tree is the data.** Deleting `sample_cache/` (or a UID in it) deletes the alignments that `results/` links to. Apart from the `keep_final_bams: false` cleanup below, nothing removes entries automatically. When copying or archiving a results directory, keep `sample_cache/` (and `.epicc/`, which holds the registration manifest) with it, or follow the links: `rsync -L` / `cp -L` / `tar -h`. Cached reports keep the sample name of the run that made them in their command-line text (fastp, BAM `@PG` lines); the data itself carries no name. The per-sample BAMs here are what a later run reuses. With `keep_final_bams: false` (under `keep_intermediates: custom`, or `none`), the `final__` links in `results/` are removed once peaks, bigwigs and merging are done, and at the end of a successful run the BAMs behind them are deleted from `sample_cache/`; a renamed sample then realigns. A failed run deletes nothing; the next successful one does. RNA-seq, small RNA and methylation samples still download, trim and align by sample name; they move into the tree in later releases.
 
 ### Launching from a login node, not from inside a job
 

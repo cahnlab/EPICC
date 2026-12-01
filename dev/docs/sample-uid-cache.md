@@ -1,10 +1,12 @@
 # Per-sample caching via derived sample UIDs
 
 **Status:** step 2 of §10 (registration, manifest, UIDs) implemented in
-`workflow/scripts/sample_registry.py`; tier-2 content hashing and step 3 are not.
-All design choices are settled (reviewed in #69); §11 records the three that were
-open and how they were decided. §13 lists where the implementation departs from or
-adds to this text.
+`workflow/scripts/sample_registry.py`. Step 3 is implemented for ChIP, CUT&RUN,
+CUT&Tag and ATAC (`workflow/rules/sample_tree.smk`, `workflow/scripts/sample_cache.py`);
+RNA, sRNA, mC and dmC follow one at a time. Tier-2 content hashing is not
+implemented. All design choices are settled (reviewed in #69); §11 records the three
+that were open and how they were decided. §13 and §14 list where the implementation
+departs from or adds to this text.
 **Depends on:** the Genome/name split (#61, merged; closed #39)
 
 **Decisions taken:**
@@ -190,8 +192,8 @@ The UID identifies a *sample*. Per-sample outputs also depend on the *computatio
 so paths need both:
 
 ```
-<output_dir>/.epicc/samples/<UID>/<trim-digest>/trim__R1.fastq.gz
-<output_dir>/.epicc/samples/<UID>/<trim-digest>/<genome>/<align-digest>/final.bam
+<output_dir>/sample_cache/<UID>/<trim-digest>/trim__R1.fastq.gz
+<output_dir>/sample_cache/<UID>/<trim-digest>/<genome>/<align-digest>/final.bam
 ```
 
 Keyed on UID alone, changing `adapter1` or `quality_threshold` would silently reuse
@@ -499,3 +501,61 @@ nothing to ship.
 - **`epicc register`** runs the same code without snakemake (`--offline` checks
   only). `run`, `validate` and `output` take `--registration on|offline|off`.
 
+## 14. Implementation notes (step 3, ChIP and ATAC)
+
+- **Staged by env.** Step 3 moves one env at a time, starting with ChIP (which
+  covers CUT&RUN and CUT&Tag) and ATAC, which share their mapping rules. A
+  download-and-trim-only stage was rejected: raw and trimmed reads are `temp()`
+  by default, so after a rename the alignment, still named by Sample_ID, would
+  rerun and need the deleted reads again. Nothing survives a rename until the
+  alignment is in the tree too. The envs not yet moved download and trim by name
+  as before (`LEGACY_READ_ENVS`), through the same scripts
+  (`workflow/scripts/fetch_reads.sh`, `trim_reads.sh`).
+- **Layout.** `<UID>/raw__R1.fastq.gz` holds the download (no digest: it depends
+  only on the input) and `<UID>/qc/` the raw-read FastQC. `<UID>/<t…>/` holds the
+  trimmed reads, `trim_pe.json` / `.html` and FastQC; `<UID>/<t…>/<genome>/<a…>/`
+  holds `final.bam`, its index, `align.txt` (aligner stderr), `markdup.txt` and
+  `flagstat.txt`. Each step keeps its log in a `logs/` directory beside it.
+  Digests start with `t` (trim) or `a` (align), as UIDs start with `s`.
+- **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
+  fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
+  for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the
+  effective aligner (chromap falls back to bowtie2 for the repeat strategies),
+  the bowtie2 options of the mapping strategy or `chromap_extra_flags`, the MAPQ
+  filter, layout, genome and the genome's `fasta_file` string. The reference is
+  not probed yet: an index rebuilt from a changed FASTA is newer than the BAM,
+  and Snakemake's mtime trigger reruns the alignment.
+- **Links only for kept files.** The rule chain inside the tree reads tree paths;
+  only files that are kept cross into `results/` as links. A `temp()` file whose
+  only consumer was a link job would be deleted before anything read through the
+  link. So the tree BAM is never `temp()`. `keep_final_bams: false` makes the
+  `final__` links in `results/` temp instead; Snakemake removes only the link,
+  and the Snakefile's `onsuccess` deletes the tree BAM behind every link of the
+  run that is gone (`release_alignments`). Only after a successful run: after a
+  failure, a missing link may be one that was never made. Peak disk use is
+  higher than when each BAM went as soon as its consumers finished: every BAM
+  stays until the run ends. A missing tree BAM does not realign, since the align
+  job's other outputs still satisfy the report links. Trimmed reads kept with
+  `keep_trimmed_fastqs` stay in the tree, with no link.
+- **Links are made by rules, with `ln -sfn` to an `os.path.relpath` target.**
+  `ln -r` would be shorter but BSD/macOS `ln` lacks it. Snakemake treats a link
+  output like any other file, and a renamed sample's links are new outputs whose
+  input (the tree file) is up to date, so only the link jobs and what reads the
+  new names run.
+- **Cluster jobs read UIDs from the manifest.** Paths now depend on the UID, so
+  every process needs it. Cluster jobs call `register(..., write=False)`: no
+  probes, no write, local files stat'ed, and an input the manifest lacks is an
+  error.
+- **`sample_registration: off` now means "no network", not "no UID".** It keys SRA
+  runs and local files exactly as `on` does and a URL or S3 object on its string
+  alone, so only those inputs get a different UID than under `on`. It writes no
+  sample entries; the digests and each UID's Sample_IDs are still recorded, so
+  `epicc cache status` can name the samples.
+- **No migration.** An existing results tree is not adopted into the UID tree
+  (decided at implementation time to avoid a compatibility layer before the
+  bioconda release): its ChIP/ATAC samples realign once.
+- **Names in cached text.** fastp reports and BAM `@PG` lines record the command
+  line, and therefore the paths, of the run that made them. Tree paths carry no
+  sample name, so new outputs name only the UID and digests.
+- **`epicc cache status`** is the reporting of §11.3: size per UID, the samples
+  that have used it, and each digest's settings. Nothing is evicted.
