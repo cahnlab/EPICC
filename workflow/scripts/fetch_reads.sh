@@ -8,7 +8,6 @@
 #   SRA       SEQ_ID = comma-separated accessions, FASTQ_PATH = "SRA"
 #   URL       SEQ_ID = "URL", FASTQ_PATH = '+'-joined inputs (R1,R2 pairs if PE)
 #   EXPLICIT  SEQ_ID = "EXPLICIT", FASTQ_PATH = '+'-joined local files
-#   otherwise FASTQ_PATH is a directory searched for files naming SEQ_ID.
 # SCRATCH holds per-accession SRA downloads (ENA, fasterq-dump); LABEL names
 # the sample in messages. '+'-merged inputs are concatenated in order.
 set -euo pipefail
@@ -25,11 +24,6 @@ fetch_url() {  # fetch_url URL DEST
 
 gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly
     if [[ "$1" == *.gz ]]; then cat "$1" >> "$2"; else pigz -p "$threads" -c "$1" >> "$2"; fi
-}
-
-one() {  # one GLOB: the single file a glob names, or nothing
-    local m=( $1 )
-    [[ ${#m[@]} -eq 1 && -e "${m[0]}" ]] && printf '%s' "${m[0]}"
 }
 
 if [[ "$fastq_path" == "SRA" ]]; then
@@ -140,36 +134,10 @@ elif [[ "$seq_id" == "EXPLICIT" ]]; then
             gz_append "$part" "$out1"
         fi
     done
-elif [[ "$layout" == PE ]]; then
-    # A directory holding files that name seq_id.
-    found=false
-    for pat in "R1*f*q.gz R2*f*q.gz" "R1*f*q R2*f*q" "_1.f*q.gz _2.f*q.gz" "_1.f*q _2.f*q"; do
-        read -r s1 s2 <<< "$pat"
-        f1=$(one "$fastq_path/*${seq_id}*$s1" || true)
-        f2=$(one "$fastq_path/*${seq_id}*$s2" || true)
-        if [[ -n "$f1" && -n "$f2" ]]; then
-            printf "Copying PE fastq for %s (%s in %s)\n" "$label" "$seq_id" "$fastq_path"
-            : > "$out1"; : > "$out2"
-            gz_append "$f1" "$out1"
-            gz_append "$f2" "$out2"
-            found=true
-            break
-        fi
-    done
-    if [[ "$found" != true ]]; then
-        printf "Error: no single PE pair found for %s (%s in %s)\n" "$label" "$seq_id" "$fastq_path"
-        exit 1
-    fi
 else
-    f0=$(one "$fastq_path/*${seq_id}*q.gz" || true)
-    [[ -z "$f0" ]] && f0=$(one "$fastq_path/*${seq_id}*q" || true)
-    if [[ -z "$f0" ]]; then
-        printf "Error: no single SE fastq found for %s (%s in %s)\n" "$label" "$seq_id" "$fastq_path"
-        exit 1
-    fi
-    printf "Copying SE fastq for %s (%s in %s)\n" "$label" "$seq_id" "$fastq_path"
-    : > "$out1"
-    gz_append "$f0" "$out1"
+    # get_seq_id_and_path gives only SRA, URL or EXPLICIT for FASTQ inputs
+    printf "Error: unexpected read source for %s (seq_id %s, path %s)\n" "$label" "$seq_id" "$fastq_path"
+    exit 1
 fi
 
 # Every branch above must leave reads behind. An empty FASTQ is not a result:

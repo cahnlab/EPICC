@@ -36,7 +36,7 @@ from scripts.te_files import (
 from scripts.sample_registry import (
     RegistrationError, registration_settings, register, sheet_rows,
 )
-from scripts.sample_cache import TREE, record_digests, release_alignments, settings_digest
+from scripts.sample_cache import LINKED, TREE, record_digests, release_alignments, settings_digest
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
@@ -329,8 +329,8 @@ else:
                 sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix,
                 write=workflow.is_main_process)
         except RegistrationError as e:
-            sys.exit(f"Error: {e}\n(sample_registration: off registers nothing and "
-                     "keys URL inputs on the URL alone.)")
+            sys.exit(f"Error: {e}\n(sample_registration: off uses no network; a URL "
+                     "or S3 input not registered yet is then keyed on its string.)")
         for _note in _reg_notes:
             print(f"EPICC: {_note}", file=sys.stderr)
         samples["uid"] = samples["Sample_ID"].map(_uids)
@@ -664,11 +664,12 @@ def tree_read_qc(sample_name, step, read):
 onsuccess:
     # keep_final_bams: false makes the final__ links temp files, and
     # Snakemake deletes only the link. The tree BAM behind every link it
-    # removed goes here, once the run has succeeded: after a failure a
-    # missing link may be one that was never made. Snakemake runs this in
-    # the main process only, and not on a dry-run.
+    # removed goes here, once the run has succeeded (release_alignments:
+    # only where a link was made, and none is left, here or in another
+    # analysis). Snakemake runs this in the main process only, and not on a
+    # dry-run.
     if not config.get('keep_final_bams', True) and not config.get('aligned_bams', False):
-        for _f in release_alignments(TREE_LINKS):
+        for _f in release_alignments(TREE_LINKS, RESULTS_DIR):
             print(f"Removed {_f} (keep_final_bams: false)", file=sys.stderr)
     elapsed = time.time() - _start
     h, m = divmod(elapsed / 3600, 1)

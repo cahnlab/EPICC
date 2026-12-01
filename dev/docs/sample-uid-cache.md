@@ -530,9 +530,14 @@ nothing to ship.
   only consumer was a link job would be deleted before anything read through the
   link. So the tree BAM is never `temp()`. `keep_final_bams: false` makes the
   `final__` links in `results/` temp instead; Snakemake removes only the link,
-  and the Snakefile's `onsuccess` deletes the tree BAM behind every link of the
-  run that is gone (`release_alignments`). Only after a successful run: after a
-  failure, a missing link may be one that was never made. Peak disk use is
+  and the Snakefile's `onsuccess` deletes the tree BAM behind it
+  (`release_alignments`), only after a successful run and only where
+  `dispatch_final_bam` left its `linked` marker (a link was made: a BAM aligned
+  by a run that failed before linking it is kept for the next run), none of the
+  run's links to it is left, and no other `final__` link under `results/`
+  resolves to it (another analysis in the same output directory, a renamed
+  sample's old name). `dispatch_final_bam` is a local rule when it only links.
+  Peak disk use is
   higher than when each BAM went as soon as its consumers finished: every BAM
   stays until the run ends. A missing tree BAM does not realign, since the align
   job's other outputs still satisfy the report links. Trimmed reads kept with
@@ -543,14 +548,22 @@ nothing to ship.
   input (the tree file) is up to date, so only the link jobs and what reads the
   new names run.
 - **Cluster jobs read UIDs from the manifest.** Paths now depend on the UID, so
-  every process needs it. Cluster jobs call `register(..., write=False)`: no
-  probes, no write, local files stat'ed, and an input the manifest lacks is an
-  error.
+  every process needs it, and a job must get the one the main process planned
+  with. Cluster jobs call `register(..., write=False)`, which returns the UIDs
+  stored for the sheet's samples without looking at any input: a node may reach
+  a local file under another path (realpath differs across bind mounts), or the
+  file may have changed since. Only a sample the manifest lacks is worked out,
+  offline. Nothing is written.
+- **A registered local input may go missing.** Raw inputs are often deleted once
+  a run has used them; registration then keeps the record the file was
+  registered with and prints a note, in every mode. A missing file that was
+  never registered is still an error.
 - **`sample_registration: off` now means "no network", not "no UID".** It keys SRA
   runs and local files exactly as `on` does and a URL or S3 object on its string
-  alone, so only those inputs get a different UID than under `on`. It writes no
-  sample entries; the digests and each UID's Sample_IDs are still recorded, so
-  `epicc cache status` can name the samples.
+  alone, so only those inputs get a different UID than under `on`. Inputs the
+  manifest already holds keep their records, and the manifest is written as
+  under `on` (cluster jobs read the UIDs from it). Records made under `off` are
+  marked `declared`, and a later run under `on` probes them.
 - **No migration.** An existing results tree is not adopted into the UID tree
   (decided at implementation time to avoid a compatibility layer before the
   bioconda release): its ChIP/ATAC samples realign once.

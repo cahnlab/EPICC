@@ -691,11 +691,13 @@ def tree_logs(mapped_name):
             f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
 
 rule dispatch_final_bam:
-    # A relative link into the UID tree. Under keep_final_bams: false the
-    # links are temp files; Snakemake removes only the link, and the
-    # Snakefile's onsuccess deletes the tree BAM behind it
-    # (release_alignments). The tree BAM itself can't be temp(): its only
-    # consumer is this job, so it would go before anything read the link.
+    # A relative link into the UID tree, or with aligned_bams a copy of the
+    # sheet's BAM. Under keep_final_bams: false the outputs are temp files;
+    # for a link Snakemake removes only the link, and the Snakefile's
+    # onsuccess deletes the tree BAM behind it (release_alignments), which
+    # needs the LINKED marker this rule leaves. The tree BAM itself can't be
+    # temp(): its only consumer is this job, so it would go before anything
+    # read the link. Making links is local work, not a cluster job.
     input:
         unpack(final_bam_source)
     output:
@@ -705,17 +707,21 @@ rule dispatch_final_bam:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
+        mode = "copy" if config["aligned_bams"] else "link",
         bam = lambda wildcards, input, output: os.path.relpath(input.bam, os.path.dirname(output.bam)),
-        bai = lambda wildcards, input, output: os.path.relpath(input.get("bai", input.bam), os.path.dirname(output.bai))
+        bai = lambda wildcards, input, output: os.path.relpath(input.get("bai", input.bam), os.path.dirname(output.bai)),
+        marker = lambda wildcards, input: os.path.join(os.path.dirname(input.bam), LINKED)
+    localrule: not config["aligned_bams"]
     conda: CONDA_ENV_CHIP
     shell:
         """
-        if [[ "{config[aligned_bams]}" == "True" ]]; then
+        if [[ "{params.mode}" == copy ]]; then
             cp {input.bam} {output.bam}
             samtools index -@ {threads} "{output.bam}"
         else
             ln -sfn "{params.bam}" "{output.bam}"
             ln -sfn "{params.bai}" "{output.bai}"
+            touch "{params.marker}"
         fi
         touch {output.touch}
         """

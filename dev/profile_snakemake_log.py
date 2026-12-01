@@ -37,9 +37,11 @@ SLURM_SUBMIT_RE = re.compile(
 # Rule-name prefix → phase mapping (used for analysis and Gantt coloring)
 PHASE_MAP = {
     "get_fastq": "Download", "process_fastq": "Download",
+    "fetch_reads": "Download", "trim_reads": "Download",
     "get_available_bam": "Download", "get_modbam": "Download",
     "get_bedmethyl": "Download",
-    "filter_bam": "Alignment", "filter_rna": "Alignment",
+    "align_chip": "Alignment", "filter_rna": "Alignment",
+    "dispatch_final_bam": "Alignment", "link_": "Alignment",
     "STAR_map": "Alignment", "map_chromap": "Alignment",
     "bowtie2_map": "Alignment", "bismark_map": "Alignment",
     "align_modbam": "Alignment", "shortstack_map": "Alignment",
@@ -63,7 +65,7 @@ PHASE_MAP = {
     "make_fingerprint": "QC", "make_mapping_stats": "QC",
     "make_rna_stats": "QC", "make_mc_stats": "QC",
     "make_peak_stats": "QC", "make_srna_size": "QC",
-    "has_header": "QC", "is_stranded": "QC", "run_fastqc": "QC",
+    "has_header": "QC", "is_stranded": "QC", "run_fastqc": "QC", "fastqc_": "QC",
     "modkit_summary": "QC",
     "filter_size_srna": "sRNA", "analyze_all_srna": "sRNA",
     "make_cluster": "sRNA", "combine_cluster": "sRNA",

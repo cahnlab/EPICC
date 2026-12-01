@@ -15,6 +15,7 @@ Stdlib only, for ``epicc cache``.
 """
 
 import fcntl
+import glob
 import hashlib
 import json
 import os
@@ -81,25 +82,52 @@ def _size(path):
     return total
 
 
-def release_alignments(links):
+LINKED = "linked"   # in an alignment directory: a final__ link was made to it
+
+
+def _linked_bams(results_dir):
+    """Real paths of every final__*.bam link under results_dir/<env>/mapped/,
+    whichever sheet or analysis made it."""
+    out = set()
+    for f in glob.glob(os.path.join(results_dir, "*", "mapped", "final__*.bam")):
+        if os.path.islink(f):
+            out.add(os.path.realpath(f))
+    return out
+
+
+def release_alignments(links, results_dir):
     """Delete the tree BAM behind links Snakemake removed as temp files.
 
-    links maps an alignment directory in the tree to the results-side
-    links that point at its final.bam. A directory whose links are all
-    gone (``keep_final_bams: false`` let Snakemake delete them once their
-    consumers finished) loses final.bam and its index; logs and reports
-    stay. A directory with any link left is untouched. Returns the files
-    removed.
+    links maps an alignment directory in the tree to this run's results-side
+    links to its final.bam. A directory loses final.bam and its index (logs
+    and reports stay) only when
+      - a link to it was made at some point (dispatch_final_bam leaves the
+        LINKED marker), so a BAM aligned by a run that failed before linking
+        it is kept for the next run;
+      - none of this run's links to it exists any more (keep_final_bams:
+        false let Snakemake delete them once their consumers finished);
+      - no other final__ link in results_dir points at it, e.g. another
+        analysis's, or a renamed sample's old name.
+    Returns the files removed.
     """
     removed = []
-    for adir, paths in links.items():
+    elsewhere = None
+    for adir, paths in sorted(links.items()):
         if any(os.path.lexists(p) for p in paths):
             continue
-        for name in ("final.bam", "final.bam.bai"):
+        if not os.path.exists(os.path.join(adir, LINKED)):
+            continue
+        bam = os.path.join(adir, "final.bam")
+        if elsewhere is None:
+            elsewhere = _linked_bams(results_dir)
+        if os.path.realpath(bam) in elsewhere:
+            continue
+        for name in ("final.bam", "final.bam.bai", LINKED):
             f = os.path.join(adir, name)
             if os.path.lexists(f):
                 os.remove(f)
-                removed.append(f)
+                if name != LINKED:
+                    removed.append(f)
     return removed
 
 

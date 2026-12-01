@@ -76,11 +76,13 @@ class TestStatus:
 class TestRelease:
     """keep_final_bams: false — the tree BAM goes once every link to it has."""
 
-    def tree(self, tmp_path, names):
+    def tree(self, tmp_path, names, linked=True):
         adir = tmp_path / "sample_cache" / "sabc" / "t1" / "G" / "a1"
         adir.mkdir(parents=True)
         for f in ("final.bam", "final.bam.bai", "align.txt"):
             (adir / f).write_text("x")
+        if linked:
+            (adir / cache.LINKED).write_text("")
         links = []
         for n in names:
             link = tmp_path / "ChIP" / "mapped" / f"final__{n}.bam"
@@ -89,27 +91,44 @@ class TestRelease:
             links.append(link)
         return adir, links
 
+    def release(self, tmp_path, adir, links):
+        return cache.release_alignments({str(adir): [str(p) for p in links]}, str(tmp_path))
+
     def test_removes_bam_once_links_are_gone(self, tmp_path):
         adir, links = self.tree(tmp_path, ["a__G"])
         links[0].unlink()
-        removed = cache.release_alignments({str(adir): [str(links[0])]})
+        removed = self.release(tmp_path, adir, links)
         assert sorted(Path(f).name for f in removed) == ["final.bam", "final.bam.bai"]
         assert sorted(p.name for p in adir.iterdir()) == ["align.txt"]
 
     def test_keeps_bam_while_a_link_exists(self, tmp_path):
         adir, links = self.tree(tmp_path, ["a__G", "b__G"])
         links[0].unlink()
-        assert cache.release_alignments({str(adir): [str(p) for p in links]}) == []
+        assert self.release(tmp_path, adir, links) == []
         assert (adir / "final.bam").exists()
 
     def test_dangling_link_still_counts(self, tmp_path):
         # a link whose target is gone is still a link someone may rerun into
         adir, links = self.tree(tmp_path, ["a__G"])
         (adir / "final.bam").unlink()
-        assert cache.release_alignments({str(adir): [str(links[0])]}) == []
+        assert self.release(tmp_path, adir, links) == []
+
+    def test_keeps_bam_never_linked(self, tmp_path):
+        # aligned by a run that failed before its link job: the next run reuses it
+        adir, links = self.tree(tmp_path, ["a__G"], linked=False)
+        links[0].unlink()
+        assert self.release(tmp_path, adir, links) == []
+        assert (adir / "final.bam").exists()
+
+    def test_keeps_bam_another_analysis_links(self, tmp_path):
+        # this run's link is gone, but another sheet's (or an old name's) is not
+        adir, links = self.tree(tmp_path, ["a__G", "other__G"])
+        links[0].unlink()
+        assert self.release(tmp_path, adir, links[:1]) == []
+        assert (adir / "final.bam").exists()
 
     def test_already_released(self, tmp_path):
         adir, links = self.tree(tmp_path, ["a__G"])
         links[0].unlink()
-        cache.release_alignments({str(adir): [str(links[0])]})
-        assert cache.release_alignments({str(adir): [str(links[0])]}) == []
+        self.release(tmp_path, adir, links)
+        assert self.release(tmp_path, adir, links) == []

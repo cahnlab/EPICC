@@ -220,7 +220,7 @@ set-threads:
   align_chip: 8
   make_mapping_stats_pe: 1
   make_mapping_stats_se: 1
-  dispatch_final_bam: 4
+  dispatch_final_bam: 1   # links (a local job); with aligned_bams, a copy and index
   make_coverage_chip: 4
   make_bigwig_chip: 4
   make_fingerprint_plot: 4

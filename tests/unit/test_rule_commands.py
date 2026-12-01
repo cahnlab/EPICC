@@ -2,7 +2,7 @@
 Targeted rule tests that execute real samtools commands on synthetic SAM data.
 
 These tests validate the actual shell logic extracted from Snakemake rules
-(filter_bam_pe, filter_bam_se, filter_rna_se) using minimal synthetic
+(align_chip for PE and SE, filter_rna_se) using minimal synthetic
 inputs. bamCoverage tests are skipped by default (not in epicc env).
 
 Run with: pytest tests/unit/test_rule_commands.py -v
@@ -108,8 +108,8 @@ def _generate_se_sam(path, n_reads=100, n_dups=10, seed=42):
 # Helper functions: extracted shell logic from Snakemake rules
 # ---------------------------------------------------------------------------
 
-def run_filter_bam_pe(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, threads=1):
-    """Execute the filter_bam_pe pipeline: view -F → fixmate → view -q → sort → markdup → flagstat.
+def run_align_chip_pe(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, threads=1):
+    """Execute align_chip's PE pipeline: view -F → fixmate → view -q → sort → markdup → flagstat.
 
     Mirrors the rule order: MAPQ filtering must happen after fixmate so that
     dropping a low-MAPQ mate doesn't desync the name-collated stream feeding
@@ -133,8 +133,8 @@ def run_filter_bam_pe(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, thre
         assert result.returncode == 0, f"Command failed: {cmd}\nstderr: {result.stderr}"
 
 
-def run_filter_bam_se(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, threads=1):
-    """Execute the filter_bam_se pipeline: view → sort → markdup → flagstat."""
+def run_align_chip_se(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, threads=1):
+    """Execute align_chip's SE pipeline: view → sort → markdup → flagstat."""
     temp1 = tmpdir / "temp1.bam"
     temp2 = tmpdir / "temp2.bam"
 
@@ -167,7 +167,7 @@ def run_filter_rna_se(sam_path, out_bam, metrics_flag, threads=1):
 
 @pytest.fixture(scope="class")
 def pe_chip_outputs():
-    """Run filter_bam_pe on synthetic PE SAM and return output paths."""
+    """Run align_chip's PE samtools stages on synthetic PE SAM and return output paths."""
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = Path(tmpdir)
         sam = tmpdir / "pe_input.sam"
@@ -176,7 +176,7 @@ def pe_chip_outputs():
         metrics_flag = tmpdir / "flagstat.txt"
 
         _generate_pe_sam(sam)
-        run_filter_bam_pe(sam, out_bam, metrics_dup, metrics_flag, tmpdir)
+        run_align_chip_pe(sam, out_bam, metrics_dup, metrics_flag, tmpdir)
 
         yield {
             "bam": out_bam,
@@ -188,7 +188,7 @@ def pe_chip_outputs():
 
 @pytest.fixture(scope="class")
 def se_chip_outputs():
-    """Run filter_bam_se on synthetic SE SAM and return output paths."""
+    """Run align_chip's SE samtools stages on synthetic SE SAM and return output paths."""
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = Path(tmpdir)
         sam = tmpdir / "se_input.sam"
@@ -197,7 +197,7 @@ def se_chip_outputs():
         metrics_flag = tmpdir / "flagstat.txt"
 
         _generate_se_sam(sam)
-        run_filter_bam_se(sam, out_bam, metrics_dup, metrics_flag, tmpdir)
+        run_align_chip_se(sam, out_bam, metrics_dup, metrics_flag, tmpdir)
 
         yield {
             "bam": out_bam,
@@ -233,7 +233,7 @@ def se_rna_outputs():
 
 @pytest.mark.unit
 class TestFilterChipPE:
-    """Tests for the filter_bam_pe rule logic."""
+    """Tests for align_chip's PE samtools stages."""
 
     def test_output_bam_exists(self, pe_chip_outputs):
         """Output BAM file exists and is non-empty."""
@@ -268,7 +268,7 @@ class TestFilterChipPE:
 
 @pytest.mark.unit
 class TestFilterChipSE:
-    """Tests for the filter_bam_se rule logic."""
+    """Tests for align_chip's SE samtools stages."""
 
     def test_output_bam_exists(self, se_chip_outputs):
         """Output BAM file exists and is non-empty."""
@@ -365,3 +365,29 @@ class TestMakeCoverageChip:
             magic = struct.unpack("<I", f.read(4))[0]
         valid = {0x888FFC26, 0x26FC8F88}
         assert magic in valid, f"Invalid magic: 0x{magic:08X}"
+
+
+# ===========================================================================
+# The helpers above copy align_chip's samtools stages; check they still match
+# ===========================================================================
+
+def _align_chip_stages():
+    import re
+    text = (Path(__file__).resolve().parents[2] / "workflow" / "rules" / "sample_tree.smk").read_text()
+    shell = text[text.index("rule align_chip:"):text.index("# --- links from the results tree")]
+    pe = shell[shell.index('if [[ "$layout" == PE ]]; then\n            align'):shell.index("        else\n            align")]
+    se = shell[shell.index("        else\n            align"):shell.index("samtools markdup")]
+    stage = lambda block: [m.group(1) + m.group(2) for m in
+                           re.finditer(r"samtools (view|fixmate|sort)([^\n|]*)", block)]
+    return stage(pe), stage(se), shell
+
+
+@pytest.mark.unit
+def test_helpers_follow_align_chip_order():
+    """MAPQ filtering after fixmate (PE), and markdup on the sorted BAM: the
+    order the helpers above run, and the read-loss fix depends on."""
+    pe, se, shell = _align_chip_stages()
+    assert [s.split()[0] for s in pe] == ["view", "fixmate", "view", "sort"]
+    assert "-F 256" in pe[0] and "-q" in pe[2]
+    assert [s.split()[0] for s in se] == ["view", "sort"] and "-q" in se[0] and "-F 256" in se[0]
+    assert "samtools markdup -r -s" in shell

@@ -1910,6 +1910,8 @@ def cmd_cache(args, extra_args):
             import yaml
             with open(args.options) as f:
                 config = yaml.safe_load(f) or {}
+        elif args.options != DEFAULT_OPTIONS:
+            sys.exit(f"Error: Options file not found: {args.options}")
         output_dir = config.get("output_dir") or "results"
     cache = _load_workflow_module("sample_cache")
     for line in cache.status(output_dir):

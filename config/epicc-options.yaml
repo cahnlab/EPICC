@@ -140,9 +140,11 @@ use_node_tmpdir: false
 #   on       probe new inputs (default)
 #   offline  never use the network; every remote input must be registered
 #            already (epicc register, from a node with network access)
-#   off      no network and no manifest entries: a URL or S3 input is keyed
-#            on its string alone (its UID differs from the one "on" gives);
+#   off      no network: a URL or S3 input not registered yet is keyed on
+#            its string alone (its UID differs from the one "on" gives);
 #            SRA runs and local files get the same UID either way
+# A local input that was registered and has since been deleted keeps its
+# registered record (raw files are often removed after a run).
 # The UID names the sample's directory in <output_dir>/sample_cache/, where
 # ChIP, CUT&RUN, CUT&Tag and ATAC samples are downloaded, trimmed and aligned
 # (see dev/docs/sample-uid-cache.md).

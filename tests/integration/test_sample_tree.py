@@ -133,30 +133,56 @@ def test_a_changed_trim_setting_reruns_from_download(tmp_path, sheets):
     assert raw(base) == raw(changed)
 
 
-def test_keep_final_bams_false_releases_the_tree_bam(tmp_path, sheets):
-    """After a successful run, the onsuccess handler deletes the tree BAM
-    behind a final__ link that is not there (Snakemake removed it as a temp
-    file; here it was never made). A later plan does not realign: the align
-    job's other outputs still satisfy the reports that read them."""
-    a, _ = sheets
-    nokeep = ("keep_intermediates=custom", "keep_final_bams=False")
-    out = plan(tmp_path, a, checkpoint(tmp_path, OLD))
+NOKEEP = ("keep_intermediates=custom", "keep_final_bams=False")
+
+
+def faked(tmp_path, sheet):
+    out = plan(tmp_path, sheet, checkpoint(tmp_path, OLD))
     fake_tree(tmp_path, out)
     bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
-    tree_bam = tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
+    return tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
+
+
+def test_keep_final_bams_false_releases_the_tree_bam(tmp_path, sheets):
+    """After a successful run, the onsuccess handler deletes the tree BAM
+    behind a final__ link that was made (dispatch_final_bam's marker) and is
+    gone again (Snakemake removes it as a temp file; here the test does). A
+    later plan does not realign: the align job's other outputs still satisfy
+    the reports that read them."""
+    a, _ = sheets
+    tree_bam = faked(tmp_path, a)
+    # make the link for real (a target keeps its temp outputs), then drop it
+    res = snakemake(tmp_path, a, "--", checkpoint(tmp_path, OLD), config=NOKEEP)
+    assert res.returncode == 0, res.stderr[-3000:]
+    link = tmp_path / "results" / "ChIP" / "mapped" / f"final__{OLD}__Spombe.bam"
+    assert link.is_symlink() and (tree_bam.parent / "linked").exists()
+    link.unlink()
+    link.with_name(link.name + ".bai").unlink()
 
     report = f"{tmp_path}/results/ChIP/reports/bt2_se__{OLD}__Spombe.txt"
-    res = snakemake(tmp_path, a, "--", report, config=nokeep)
+    res = snakemake(tmp_path, a, "--", report, config=NOKEEP)
     assert res.returncode == 0, res.stderr[-3000:]
     assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
     assert not tree_bam.exists() and not (tree_bam.parent / "final.bam.bai").exists()
     assert (tree_bam.parent / "flagstat.txt").exists()
 
     stats = f"{tmp_path}/results/ChIP/reports/summary_ChIP_SE_mapping_stats_{OLD}__Spombe.txt"
-    later = snakemake(tmp_path, a, "--dry-run", "--", report, stats, config=nokeep)
+    later = snakemake(tmp_path, a, "--dry-run", "--", report, stats, config=NOKEEP)
     assert later.returncode == 0, later.stderr[-3000:]
     assert not jobs(later.stdout) & {"fetch_reads_se", "trim_reads_se", "align_chip",
                                      "dispatch_final_bam"}, later.stdout
+
+
+def test_keep_final_bams_false_keeps_a_bam_never_linked(tmp_path, sheets):
+    """A BAM whose link was never made (its run failed before the link job)
+    is kept for the next run, even after a successful run that did not
+    need it."""
+    a, _ = sheets
+    tree_bam = faked(tmp_path, a)
+    report = f"{tmp_path}/results/ChIP/reports/bt2_se__{OLD}__Spombe.txt"
+    res = snakemake(tmp_path, a, "--", report, config=NOKEEP)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert tree_bam.exists()
 
 
 def test_keep_final_bams_true_releases_nothing(tmp_path, sheets):
