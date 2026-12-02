@@ -657,6 +657,8 @@ def _star_settings(row):
     genome, layout = row["ref_genome"], row["paired"]
     gconf = config["genomes"][genome]
     rampage = row["Assay"] == "RAMPAGE"
+    # RAMPAGE PE always (ENCODE), mRNA-seq only on rna_deduplicate
+    dedup = (rampage and layout == "PE") or bool(config.get("rna_deduplicate", False))
     return {"step": "align", "tool": "STAR", "layout": layout, "genome": genome,
             "fasta": str(gconf.get("fasta_file", "")),
             "gff": str(gconf.get("gff_file", "")),
@@ -666,10 +668,13 @@ def _star_settings(row):
             # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
             "mates_swapped": layout == "PE" and
                              config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
-            # RAMPAGE PE always (ENCODE), mRNA-seq only on rna_deduplicate
-            "dedup": (rampage and layout == "PE") or bool(config.get("rna_deduplicate", False)),
+            "dedup": dedup,
             "dedup_extra": "--bamRemoveDuplicatesMate2basesN 15"
-                           if rampage and layout == "PE" else ""}
+                           if rampage and layout == "PE" else "",
+            # STAR marks duplicates on the coordinate-sorted BAM, as its help
+            # requires (it once got the unsorted one); only digests with dedup
+            # on carry the key, so the others keep their digest
+            **({"dedup_input": "sorted"} if dedup else {})}
 
 def _align_letter(row):
     return "r" if row["env"] == "RNA" else "a"
@@ -725,8 +730,9 @@ onsuccess:
     # removed goes here, once the run has succeeded (release_alignments:
     # only where a link was made, and none is left, here or in another
     # analysis). Snakemake runs this in the main process only, and not on a
-    # dry-run.
-    if not config.get('keep_final_bams', True) and not config.get('aligned_bams', False):
+    # dry-run. Not gated on aligned_bams: ChIP/ATAC copies leave no LINKED
+    # marker, so only cache BAMs (RNA always aligns in the cache) qualify.
+    if not config.get('keep_final_bams', True):
         for _f in release_alignments(TREE_LINKS, RESULTS_DIR):
             print(f"Removed {_f} (keep_final_bams: false)", file=sys.stderr)
     elapsed = time.time() - _start

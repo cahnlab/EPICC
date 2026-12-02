@@ -267,3 +267,57 @@ def test_rnaseq_and_rampage_align_apart(tmp_path):
     rdigs = {re.search(r"/(r[0-9a-z]{8})/final\.bam$", p).group(1)
              for p in outputs(res.stdout) if p.endswith("/final.bam")}
     assert len(rdigs) == 2
+
+
+def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
+    """The STAR digest's choices reach the align_rna command: RAMPAGE PE
+    swaps its mates and marks duplicates (with the 15 mate-2 bases), RNA-seq
+    does neither."""
+    options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
+    shells = {}
+    for sid in ("WT_RNA_rep1", "WT_RAMPAGE_rep1"):
+        target = f"{tmp_path}/results/RNA/chkpts/map_RNA__{sid}__test_genome.done"
+        res = subprocess.run(
+            ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--nolock",
+             "--cores", "1", "--configfile", options,
+             "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+             "sample_registration=off", "--dry-run", "--printshellcmds", "--", target],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+        assert res.returncode == 0, res.stderr[-3000:]
+        block = res.stdout.split("rule align_rna:", 1)[1].split("\nrule ", 1)[0]
+        shells[sid] = block
+    rampage, rnaseq = shells["WT_RAMPAGE_rep1"], shells["WT_RNA_rep1"]
+    assert '[[ "True" == True ]]' in rampage.split("Input file order")[0]
+    assert '[[ "False" == True ]]' in rnaseq.split("Input file order")[0]
+    assert "--bamRemoveDuplicatesMate2basesN 15" in rampage
+    assert "--bamRemoveDuplicatesMate2basesN" not in rnaseq
+    dedup_test = lambda b: b.split("Marking duplicates")[0].rsplit("if [[", 1)[1]
+    assert dedup_test(rampage).startswith(' "True" == True')
+    assert dedup_test(rnaseq).startswith(' "False" == True')
+    # duplicates are marked on the sorted BAM
+    assert rampage.index("samtools sort") < rampage.index("--bamRemoveDuplicatesType")
+
+
+def test_rna_bam_is_released_with_aligned_bams_on(tmp_path, rna_sheets):
+    """aligned_bams only changes ChIP/ATAC (they copy the sheet's BAMs, and
+    leave no LINKED marker); RNA always aligns in the cache, so under
+    keep_final_bams: false its cache BAM is released all the same."""
+    a, _ = rna_sheets
+    out = plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD))
+    fake_tree(tmp_path, out)
+    bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
+    tree_bam = tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
+    config = (*NOKEEP, "aligned_bams=True")
+    res = snakemake(tmp_path, a, "--", rna_checkpoint(tmp_path, RNA_OLD), config=config)
+    assert res.returncode == 0, res.stderr[-3000:]
+    link = tmp_path / "results" / "RNA" / "mapped" / f"final__{RNA_OLD}__Spombe.bam"
+    assert link.is_symlink() and (tree_bam.parent / "linked").exists()
+    link.unlink()
+    link.with_name(link.name + ".bai").unlink()
+
+    report = f"{tmp_path}/results/RNA/reports/star_se__{RNA_OLD}__Spombe.txt"
+    res = snakemake(tmp_path, a, "--", report, config=config)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
+    assert not tree_bam.exists()
+    assert (tree_bam.parent / "counts.tab").exists()

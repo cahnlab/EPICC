@@ -287,10 +287,13 @@ rule align_rna:
         printf "\nMapping {params.layout} reads to {wildcards.genome} with STAR version:\n"
         STAR --version
         # A fresh one per attempt: STAR wants its --outTmpDir not to exist,
-        # and samtools sort must never find an old spill chunk. A failed
-        # attempt's is removed first (only this job writes this directory).
+        # and samtools sort must never find an old spill chunk. The EXIT trap
+        # removes it however this block ends (the block is a subshell, being
+        # piped to tee, so the trap leaves the shell prefix's own alone); one
+        # left by a killed attempt goes first (only this job writes here).
         rm -rf "$(dirname "{output.bam}")"/work.*
         work=$(mktemp -d "$(dirname "{output.bam}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
         prefix="$work/star_"
         STAR --runMode alignReads --genomeDir "{input.index}" --readFilesIn "${{fastqs[@]}}" \
             --readFilesCommand zcat --runThreadN {threads} --genomeLoad NoSharedMemory \
@@ -298,21 +301,22 @@ rule align_rna:
             --outTmpDir "$work/star_tmp" --outSAMtype BAM Unsorted {params.options}
         mv "${{prefix}}Log.final.out" "{output.metrics_map}"
         mv "${{prefix}}ReadsPerGene.out.tab" "{output.counts}"
-        to_sort="${{prefix}}Aligned.out.bam"
+        printf "\nSorting bam file\n"
+        samtools sort -@ {threads} -T "$work/rna.sort" "${{prefix}}Aligned.out.bam" -o "$work/sorted.bam"
         ## Deduplication is off for mRNA-seq by default: without UMIs, PCR and
-        ## optical duplicates look like genuine high-expression reads.
+        ## optical duplicates look like genuine high-expression reads. STAR
+        ## marks duplicates (0x400) on a coordinate-sorted BAM, which it keeps
+        ## sorted; its signal tracks skip marked reads.
         if [[ "{params.dedup}" == True ]]; then
             printf "\nMarking duplicates\n"
-            STAR --runMode inputAlignmentsFromBAM --inputBAMfile "$to_sort" \
+            STAR --runMode inputAlignmentsFromBAM --inputBAMfile "$work/sorted.bam" \
                 --bamRemoveDuplicatesType UniqueIdentical {params.dedup_extra} \
                 --outFileNamePrefix "$work/dedup_"
-            to_sort="$work/dedup_Processed.out.bam"
+            mv "$work/dedup_Processed.out.bam" "{output.bam}"
         else
-            printf "\nDeduplication disabled; sorting aligned reads as-is\n"
+            printf "\nDeduplication disabled\n"
+            mv "$work/sorted.bam" "{output.bam}"
         fi
-        printf "\nSorting bam file\n"
-        samtools sort -@ {threads} -T "$work/rna.sort" "$to_sort" -o "{output.bam}"
-        rm -rf "$work"
         samtools index -@ {threads} "{output.bam}"
         printf "\nGetting some stats\n"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"

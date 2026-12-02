@@ -38,6 +38,17 @@ class TestSortPrefixes:
             f"{os.path.basename(path)}: sort temp prefix outside $TMPDIR:\n  "
             + "\n  ".join(offenders))
 
+    def test_work_prefix_is_a_fresh_mktemp_dir(self, path):
+        # $work is safe only as a mktemp -d made in the same rule, fresh on
+        # every attempt; a fixed path assigned to it would not be.
+        with open(path) as fh:
+            text = fh.read()
+        if any(re.search(r'-T\s+"?\$work', c) for c in _sort_calls(text)):
+            assert re.search(r'^\s*work=\$\(mktemp -d ', text, flags=re.M), (
+                f"{os.path.basename(path)}: sorts under $work without making it with mktemp -d")
+            assert not re.search(r'^\s*work=(?!\$\(mktemp -d )', text, flags=re.M), (
+                f"{os.path.basename(path)}: assigns $work something other than mktemp -d")
+
     def test_no_prefix_derives_from_an_output_path(self, path):
         # -T {output.x}.sort puts the chunks next to the output, where a
         # killed attempt leaves them for the retry to trip over.

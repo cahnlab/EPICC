@@ -531,7 +531,11 @@ nothing to ship.
   `rna_tracks`, are also made from merged replicates, and come from the BAM.
   STAR's scratch, unsorted BAM and sort spills go in a `work.*` directory in the
   alignment directory, not `$TMPDIR`, as the old STAR rules kept theirs off a
-  node tmpfs.
+  node tmpfs; an `EXIT` trap removes it however the job ends. Duplicates are
+  marked after sorting, since STAR's `--bamRemoveDuplicatesType` documents a
+  sorted input (the old rules gave it the unsorted BAM; on simulated pairs both
+  found the same duplicates). A dedup digest says so (`dedup_input: sorted`),
+  so digests without deduplication did not change.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the
