@@ -265,7 +265,7 @@ rule dispatch_rna_alignment:
     # Relative links into the sample cache: the BAM and its index, and the
     # gene counts. Under keep_final_bams: false the BAM links are temp files,
     # and the Snakefile's onsuccess deletes the cache BAM behind them
-    # (release_alignments, which needs the LINKED marker); the counts stay.
+    # (release_cached, which needs the LINKED marker); the counts stay.
     input:
         bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
         bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai",

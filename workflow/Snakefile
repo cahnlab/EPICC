@@ -38,7 +38,7 @@ from scripts.te_files import (
 from scripts.sample_registry import (
     RegistrationError, registration_settings, register, sheet_rows,
 )
-from scripts.sample_cache import LINKED, TREE, record_digests, release_alignments, settings_digest
+from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
@@ -245,7 +245,7 @@ except ValueError as e:
 # ---------------------------------------------------------------------------
 TIER_DEFAULTS = {
     'none':     {'keep_trimmed_fastqs': False, 'keep_final_bams': False, 'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': False, 'keep_dmc_intermediates': False},
-    'standard': {'keep_trimmed_fastqs': False, 'keep_final_bams': True,  'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': False, 'keep_dmc_intermediates': False},
+    'standard': {'keep_trimmed_fastqs': False, 'keep_final_bams': True,  'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': True,  'keep_dmc_intermediates': False},
     'all':      {'keep_trimmed_fastqs': True,  'keep_final_bams': True,  'keep_merged_bams': True,  'keep_shifted_bams': True,  'keep_cx_reports': True,  'keep_dmc_intermediates': True},
 }
 
@@ -297,7 +297,9 @@ def te_target_for(ref_genome):
 
 # Define the conda environment to build
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
-# Here rather than in RNAseq.smk: align_rna (sample_tree.smk) is included first.
+# Here rather than in RNAseq.smk / mC.smk: align_rna and align_bismark
+# (sample_tree.smk) are included first.
+CONDA_ENV_MC = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_mc.yaml")
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
@@ -563,17 +565,25 @@ def map_only_sample_targets(df):
     return targets
         
 # The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
-# envs in TREE_ENVS download, trim and align there; the others still do so
+# envs in TREE_ENVS download, trim and align there, except dmC (its own
+# modBAM/bedMethyl rules in mC.smk, by name); sRNA still downloads and trims
 # by Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
-TREE_ENVS = ("ChIP", "ATAC", "RNA")
+TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-LEGACY_READ_ENVS = "mC|sRNA"
+LEGACY_READ_ENVS = "sRNA"
+NOT_IN_TREE_ASSAYS = ("dmC",)
+
+def in_sample_cache(df):
+    """Rows whose per-sample work runs in the sample cache."""
+    return df["env"].isin(TREE_ENVS) & ~df["Assay"].isin(NOT_IN_TREE_ASSAYS)
 _B32 = "[0-9a-hjkmnp-tv-z]"
 UID_PATTERN = f"s{_B32}+"
 TRIM_DIGEST_PATTERN = f"t{_B32}+"
 ALIGN_DIGEST_PATTERN = f"a{_B32}+"      # bowtie2/chromap (align_chip)
 RNA_ALIGN_DIGEST_PATTERN = f"r{_B32}+"  # STAR (align_rna)
+BISMARK_DIGEST_PATTERN = f"b{_B32}+"    # Bismark (align_bismark)
+EXTRACT_DIGEST_PATTERN = f"x{_B32}+"    # Bismark methylation extraction
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -650,6 +660,8 @@ def _align_settings(row):
     env, genome = row["env"], row["ref_genome"]
     if env == "RNA":
         return _star_settings(row)
+    if env == "mC":
+        return _bismark_settings(row)
     tool = get_effective_aligner(env)
     st = {"step": "align", "tool": tool, "layout": row["paired"], "genome": genome,
           "fasta": str(config["genomes"][genome].get("fasta_file", "")),
@@ -699,16 +711,48 @@ def _star_settings(row):
                             if dedup == "STAR" else
                             "[NH]==1" if dedup else "")}
 
+def _mc_options_key(row):
+    """The mC_mapping entry a bisulfite sample's options come from."""
+    return row["Assay"] if row["Assay"] in ("WGBS", "WGBS_nd", "PBAT", "EMseq") else "default"
+
+def _bismark_settings(row):
+    """Bismark alignment, deduplication and bam2nuc: final.bam and reports."""
+    genome, layout = row["ref_genome"], row["paired"]
+    return {"step": "align", "tool": "bismark", "layout": layout, "genome": genome,
+            "fasta": str(config["genomes"][genome].get("fasta_file", "")),
+            "options": config["mC_mapping"][_mc_options_key(row)][
+                "map_pe" if layout == "PE" else "map_se"]}
+
+def _extract_options(row):
+    """bismark_methylation_extractor's options, and the --buffer_size part
+    apart: it sets memory, not output, so it stays out of the digest."""
+    text = config["mC_mapping"][_mc_options_key(row)][
+        "process_pe" if row["paired"] == "PE" else "process_se"] or ""
+    m = re.search(r"--buffer_size(?:\s+|=)(\S+)", text)
+    buffer = f"--buffer_size {m.group(1)}" if m else ""
+    options = " ".join(re.sub(r"--buffer_size(?:\s+|=)\S+", "", text).split())
+    return options, buffer
+
+def _extract_settings(row):
+    """Methylation extraction from final.bam: the CX report and its reports."""
+    return {"step": "extract", "tool": "bismark_methylation_extractor",
+            "layout": row["paired"], "genome": row["ref_genome"],
+            "fasta": str(config["genomes"][row["ref_genome"]].get("fasta_file", "")),
+            "options": _extract_options(row)[0]}
+
 def _align_letter(row):
-    return "r" if row["env"] == "RNA" else "a"
+    return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
 UID_SOURCE = {}     # uid -> (seq_id, fastq_path), for the download rules
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
 TREE_DIGESTS = {}   # digest -> its settings
 TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
 TREE_ALIGN = {}     # mapped_name -> its alignment directory in the tree
+TREE_EXTRACT = {}   # mapped_name -> its methylation-extraction directory (mC)
+EXTRACT_BUFFER = {} # extraction digest -> --buffer_size (memory; not in the digest)
 TREE_LINKS = {}     # alignment directory -> the results-side links to its BAM
-for _, _row in samples[samples["env"].isin(TREE_ENVS)].iterrows():
+TREE_CX_LINKS = {}  # cached CX report -> the results-side links to it
+for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
     UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
@@ -721,6 +765,14 @@ for _, _row in samples[samples["env"].isin(TREE_ENVS)].iterrows():
     TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
     TREE_LINKS.setdefault(TREE_ALIGN[_row["mapped_name"]], []).append(
         f"{RESULTS_DIR}/{_row['env']}/mapped/final__{_row['mapped_name']}.bam")
+    if _row["env"] == "mC":
+        _xs = _extract_settings(_row)
+        _xdig = settings_digest("x", _xs)
+        TREE_DIGESTS[_xdig] = _xs
+        EXTRACT_BUFFER.setdefault(_xdig, _extract_options(_row)[1])
+        TREE_EXTRACT[_row["mapped_name"]] = f"{TREE_ALIGN[_row['mapped_name']]}/{_xdig}"
+        TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
+            f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
 if workflow.is_main_process and TREE_DIGESTS and not UNLOCKING:
     try:
         record_digests(RESULTS_DIR, TREE_DIGESTS, _UID_USERS)
@@ -739,6 +791,13 @@ def tree_align_dir(mapped_name):
                          f"of a replicate in the sample cache ({', '.join(TREE_ENVS)})")
     return TREE_ALIGN[mapped_name]
 
+def tree_extract_dir(mapped_name):
+    """A bisulfite replicate's methylation-extraction directory in the tree."""
+    if mapped_name not in TREE_EXTRACT:
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         "of a bisulfite mC replicate in the sample cache")
+    return TREE_EXTRACT[mapped_name]
+
 def tree_read_qc(sample_name, step, read):
     """The FastQC report of a sample's raw or trimmed reads in the UID tree."""
     tdir = tree_trim_dir(sample_name)
@@ -748,16 +807,20 @@ def tree_read_qc(sample_name, step, read):
 
 # Exit message
 onsuccess:
-    # keep_final_bams: false makes the final__ links temp files, and
-    # Snakemake deletes only the link. The tree BAM behind every link it
-    # removed goes here, once the run has succeeded (release_alignments:
-    # only where a link was made, and none is left, here or in another
-    # analysis). Snakemake runs this in the main process only, and not on a
-    # dry-run. Not gated on aligned_bams: ChIP/ATAC copies leave no LINKED
-    # marker, so only cache BAMs (RNA always aligns in the cache) qualify.
+    # keep_final_bams / keep_cx_reports: false make the final__ BAM and mC
+    # CX report links temp files, and Snakemake deletes only the link. The
+    # cache file behind every link it removed goes here, once the run has
+    # succeeded (release_cached: only where a link was made, and none is
+    # left, here or in another analysis). Snakemake runs this in the main
+    # process only, and not on a dry-run. Not gated on aligned_bams: ChIP/ATAC
+    # copies leave no LINKED marker, so only cache BAMs qualify.
     if not config.get('keep_final_bams', True):
-        for _f in release_alignments(TREE_LINKS, RESULTS_DIR):
+        _bams = {f"{d}/final.bam": links for d, links in TREE_LINKS.items()}
+        for _f in release_cached(_bams, RESULTS_DIR):
             print(f"Removed {_f} (keep_final_bams: false)", file=sys.stderr)
+    if not config.get('keep_cx_reports', True):
+        for _f in release_cached(TREE_CX_LINKS, RESULTS_DIR):
+            print(f"Removed {_f} (keep_cx_reports: false)", file=sys.stderr)
     elapsed = time.time() - _start
     h, m = divmod(elapsed / 3600, 1)
     m = int(m * 60)

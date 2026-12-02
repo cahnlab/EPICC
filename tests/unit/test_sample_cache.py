@@ -132,3 +132,35 @@ class TestRelease:
         links[0].unlink()
         self.release(tmp_path, adir, links)
         assert self.release(tmp_path, adir, links) == []
+
+
+class TestReleaseCxReport:
+    """keep_cx_reports: false — a cached CX report goes once its links have,
+    unless another analysis's methylcall link still points at it."""
+
+    def tree(self, tmp_path, names):
+        xdir = tmp_path / "sample_cache" / "sabc" / "t1" / "G" / "b1" / "x1"
+        xdir.mkdir(parents=True)
+        for f in ("CX_report.txt.gz", "splitting.txt", "mbias.txt"):
+            (xdir / f).write_text("x")
+        (xdir / cache.LINKED).write_text("")
+        links = []
+        for n in names:
+            link = tmp_path / "mC" / "methylcall" / f"{n}.deduplicated.CX_report.txt.gz"
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(xdir / "CX_report.txt.gz")
+            links.append(link)
+        return xdir / "CX_report.txt.gz", links
+
+    def test_removes_cx_once_links_are_gone(self, tmp_path):
+        cx, links = self.tree(tmp_path, ["a__G"])
+        links[0].unlink()
+        removed = cache.release_cached({str(cx): [str(links[0])]}, str(tmp_path))
+        assert [Path(f).name for f in removed] == ["CX_report.txt.gz"]
+        assert sorted(p.name for p in cx.parent.iterdir()) == ["mbias.txt", "splitting.txt"]
+
+    def test_keeps_cx_another_link_points_at(self, tmp_path):
+        cx, links = self.tree(tmp_path, ["a__G", "renamed__G"])
+        links[0].unlink()
+        assert cache.release_cached({str(cx): [str(links[0])]}, str(tmp_path)) == []
+        assert cx.exists()

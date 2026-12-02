@@ -694,7 +694,7 @@ rule dispatch_final_bam:
     # A relative link into the UID tree, or with aligned_bams a copy of the
     # sheet's BAM. Under keep_final_bams: false the outputs are temp files;
     # for a link Snakemake removes only the link, and the Snakefile's
-    # onsuccess deletes the tree BAM behind it (release_alignments), which
+    # onsuccess deletes the tree BAM behind it (release_cached), which
     # needs the LINKED marker this rule leaves. The tree BAM itself can't be
     # temp(): its only consumer is this job, so it would go before anything
     # read the link. Making links is local work, not a cluster job.

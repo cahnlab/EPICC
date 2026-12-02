@@ -7,6 +7,9 @@
 #   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{adig}/final.bam     ChIP/ATAC alignment
 #   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{rdig}/final.bam     RNA (STAR) alignment,
 #                                                            and counts.tab
+#   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{bdig}/final.bam     mC (Bismark) alignment
+#   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{bdig}/{xdig}/CX_report.txt.gz
+#                                                            methylation extraction
 #
 # These rules know a sample only by its UID and digests: their params come
 # from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
@@ -22,7 +25,9 @@ wildcard_constraints:
     uid = UID_PATTERN,
     tdig = TRIM_DIGEST_PATTERN,
     adig = ALIGN_DIGEST_PATTERN,
-    rdig = RNA_ALIGN_DIGEST_PATTERN
+    rdig = RNA_ALIGN_DIGEST_PATTERN,
+    bdig = BISMARK_DIGEST_PATTERN,
+    xdig = EXTRACT_DIGEST_PATTERN
 
 def _settings(digest, key):
     return TREE_DIGESTS[digest][key]
@@ -370,6 +375,109 @@ rule count_rna:
               <(tail -n +3 "$work/s2.txt" | cut -f7)
         }} > "$work/counts.tab"
         mv "$work/counts.tab" "{output.counts}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+BISMARK_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{bdig}}"
+
+rule align_bismark:
+    # WGBS, WGBS_nd, PBAT and EMseq: Bismark (bowtie2, --local), duplicate
+    # removal and bam2nuc's nucleotide stats (the Bismark 3.x aligner
+    # recognises --nucleotide_coverage but does not implement it). Bismark's
+    # temp files and intermediate BAM stay in a work directory beside the
+    # outputs, as its --temp_dir under results/ did. Extraction is its own
+    # job (extract_bismark), so a released CX report re-extracts from this
+    # BAM rather than realigning.
+    input:
+        fastqs = lambda wildcards: _trimmed_reads(wildcards, wildcards.bdig),
+        index = f"{GENOMES_DIR}/{{genome}}/Bisulfite_Genome"
+    output:
+        bam = f"{BISMARK_DIR}/final.bam",
+        metrics_map = f"{BISMARK_DIR}/align.txt",
+        metrics_dedup = f"{BISMARK_DIR}/dedup.txt",
+        nucleotide_stats = f"{BISMARK_DIR}/nucleotide_stats.txt"
+    params:
+        layout = lambda wildcards: _settings(wildcards.bdig, "layout"),
+        options = lambda wildcards: _settings(wildcards.bdig, "options"),
+        genome_folder = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR, wildcards.genome),
+        limthreads = lambda wildcards, threads: max(1, threads // 2)
+    log:
+        f"{BISMARK_DIR}/logs/align.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        # Unset OMP_NUM_THREADS: Snakemake sets it to the thread count, but
+        # bowtie2 uses it for internal parallelism, which conflicts with
+        # bismark's own --multicore and gives near-zero mapping rates.
+        unset OMP_NUM_THREADS
+        rm -rf "$(dirname "{output.bam}")"/work.*
+        work=$(mktemp -d "$(dirname "{output.bam}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        fastqs=({input.fastqs})
+        printf "\nAligning {params.layout} reads to {wildcards.genome} with bismark/bowtie2\n"
+        # No --gzip: bismark rejects it in PBAT mode, and it only affects
+        # temp files.
+        if [[ "{params.layout}" == PE ]]; then
+            bismark --genome "{params.genome_folder}" {params.options} --local --multicore {params.limthreads} \
+                -o "$work" --temp_dir "$work" -1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}"
+            aligned="$work/trim__R1_bismark_bt2_pe.bam"
+            mv "$work/trim__R1_bismark_bt2_PE_report.txt" "{output.metrics_map}"
+            dedup_mode=-p
+        else
+            bismark --genome "{params.genome_folder}" {params.options} --local --multicore {params.limthreads} \
+                -o "$work" --temp_dir "$work" "${{fastqs[0]}}"
+            aligned="$work/trim__R0_bismark_bt2.bam"
+            mv "$work/trim__R0_bismark_bt2_SE_report.txt" "{output.metrics_map}"
+            dedup_mode=-s
+        fi
+        printf "\nDeduplicating with bismark\n"
+        deduplicate_bismark $dedup_mode --output_dir "$work" -o final --bam "$aligned"
+        printf "\nComputing nucleotide-coverage stats (bam2nuc)\n"
+        bam2nuc --genome_folder "{params.genome_folder}" --dir "$work" "$work/final.deduplicated.bam"
+        mv "$work/final.deduplication_report.txt" "{output.metrics_dedup}"
+        mv "$work/final.deduplicated.nucleotide_stats.txt" "{output.nucleotide_stats}"
+        mv "$work/final.deduplicated.bam" "{output.bam}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+EXTRACT_DIR = f"{BISMARK_DIR}/{{xdig}}"
+
+rule extract_bismark:
+    # Methylation calls from the deduplicated BAM: the genome-wide CX report
+    # (every cytosine, all contexts) and the splitting and M-bias reports
+    # bismark2report reads. The other extractor outputs (per-context call
+    # files, coverage, bedGraph) go with the work directory.
+    input:
+        bam = f"{BISMARK_DIR}/final.bam",
+        index = f"{GENOMES_DIR}/{{genome}}/Bisulfite_Genome"
+    output:
+        cx_report = f"{EXTRACT_DIR}/CX_report.txt.gz",
+        splitting_report = f"{EXTRACT_DIR}/splitting.txt",
+        mbias_report = f"{EXTRACT_DIR}/mbias.txt"
+    params:
+        layout = lambda wildcards: _settings(wildcards.xdig, "layout"),
+        options = lambda wildcards: _settings(wildcards.xdig, "options"),
+        buffer = lambda wildcards: EXTRACT_BUFFER.get(wildcards.xdig, ""),
+        genome_folder = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR, wildcards.genome),
+        limthreads = lambda wildcards, threads: max(1, threads // 2)
+    log:
+        f"{EXTRACT_DIR}/logs/extract.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        rm -rf "$(dirname "{output.cx_report}")"/work.*
+        work=$(mktemp -d "$(dirname "{output.cx_report}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        mode=$([[ "{params.layout}" == PE ]] && echo -p || echo -s)
+        printf "\nCalling mC with bismark_methylation_extractor\n"
+        bismark_methylation_extractor $mode --comprehensive -o "$work" {params.options} {params.buffer} \
+            --gzip --multicore {params.limthreads} --cytosine_report --CX \
+            --genome_folder "{params.genome_folder}" "{input.bam}"
+        mv "$work/final_splitting_report.txt" "{output.splitting_report}"
+        mv "$work/final.M-bias.txt" "{output.mbias_report}"
+        mv "$work/final.CX_report.txt.gz" "{output.cx_report}"
         }} 2>&1 | tee -a "{log}"
         """
 

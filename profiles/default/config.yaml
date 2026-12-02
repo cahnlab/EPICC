@@ -111,8 +111,9 @@ set-resources:
   make_coverage_atac: *heavier
   # mC
   make_bismark_indices: *heavy
-  bismark_map_pe: *max
-  bismark_map_se: *max
+  align_bismark: *max
+  extract_bismark: *max
+  dispatch_mc_alignment: *standard
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
@@ -239,8 +240,9 @@ set-threads:
   make_coverage_atac: 8
   # mC
   make_bismark_indices: 4
-  bismark_map_pe: 16
-  bismark_map_se: 16
+  align_bismark: 16
+  extract_bismark: 16
+  dispatch_mc_alignment: 1   # links (a local job)
   make_mc_stats_pe: 1
   make_mc_stats_se: 1
   merging_mc_replicates: 4

@@ -49,7 +49,11 @@
 
 ### Per-sample caching
 
-* [ ] Per-sample caching via derived sample UIDs: download, trim and alignment outputs keyed on the sample's input data and the parameters that change their bytes, not on its name, so renaming a level or regrouping samples reruns nothing per-sample. Fully designed in `dev/docs/sample-uid-cache.md` (all choices settled in #69); nothing implemented. Next is its step 2 (registration pass, UIDs and `output_dir/.epicc/manifest.json`, no path changes), then step 3 (per-sample work into the UID tree behind a relative-symlink layer). Since #91 the Sample_ID is derived from Levels, so a level rename now renames the sample and reruns its download and trimming; the proposal predates #91 and its §1 should say so.
+* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) and bisulfite mC (this branch). Left, in order:
+  * [ ] dmC (modBAM / bedMethyl inputs, modkit pileup) into the cache.
+  * [ ] sRNA (trimming and structural-RNA filtering per sample; ShortStack already runs once per genome and library set).
+  * [ ] Per-replicate bigwigs into the cache, one PR for every env after the above: ChIP `coverage__`, RNA stranded tracks, mC per-context tracks, each keyed on its track settings. Fold-change and merged-replicate tracks stay in `results/` (they depend on a control or an analysis). For mC this saves re-extracting a released CX report just to redraw a renamed sample's tracks.
+  * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
 
 ### Plotting (from the review of cahnlab/EPICC#125 and more)
 
