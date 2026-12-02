@@ -698,6 +698,8 @@ def _collect_config_overrides(args):
         ov.append(f"only_genome={args.ref_genome}")
     if getattr(args, "heatmaps_scales", None):
         ov.append(f"heatmaps_scales={args.heatmaps_scales}")
+    if getattr(args, "registration", None):
+        ov.append(f"sample_registration={args.registration}")
     return ov
 
 
@@ -1848,6 +1850,55 @@ def cmd_perf(args, extra_args):
     return result.returncode
 
 
+def _load_workflow_module(name):
+    """Import a stdlib/pandas-only module of workflow/scripts by name."""
+    scripts = str(find_repo_root() / "workflow" / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import importlib
+    return importlib.import_module(name)
+
+
+def cmd_register(args, extra_args):
+    """Register the sheet's samples in <output_dir>/.epicc/manifest.json."""
+    repo = find_repo_root()
+    if not _is_installed_mode():
+        os.chdir(repo)
+    try:
+        import yaml
+    except ImportError:
+        sys.exit("Error: PyYAML not available. Activate the epicc conda environment.")
+    config = {}
+    if Path(args.options).exists():
+        with open(args.options) as f:
+            config = yaml.safe_load(f) or {}
+    elif args.options != DEFAULT_OPTIONS:
+        sys.exit(f"Error: Options file not found: {args.options}")
+    sample_file = args.samples or config.get("sample_file")
+    if not sample_file:
+        sys.exit("Error: no sample sheet specified. Pass --samples PATH, or set "
+                 "`sample_file:` in the options file.")
+    output_dir = args.output_dir or config.get("output_dir") or "results"
+    config["sample_registration"] = "offline" if args.offline else "on"
+
+    sheet = _load_workflow_module("sample_sheet")
+    reg = _load_workflow_module("sample_registry")
+    try:
+        mode, prefix = reg.registration_settings(config)
+        samples = sheet.read_sample_sheet(sample_file)
+        samples = sheet.restrict_to_genome(samples, args.ref_genome or config.get("only_genome") or "")
+        uids, notes = reg.register(reg.sheet_rows(samples), output_dir, mode, prefix)
+    except (reg.RegistrationError, ValueError) as e:
+        sys.exit(f"Error: {e}")
+    for note in notes:
+        print(f"EPICC: {note}", file=sys.stderr)
+    for sid in sorted(uids):
+        print(f"{uids[sid]}\t{sid}")
+    print(f"EPICC: {len(uids)} samples registered in "
+          f"{reg.manifest_path(output_dir)}", file=sys.stderr)
+    return 0
+
+
 def cmd_unlock(args, extra_args):
     """Unlock the working directory after a failed or interrupted run."""
     repo = find_repo_root()
@@ -2064,6 +2115,13 @@ def add_common_options(parser):
              "fallback when nothing sets it. By default, every job gets its "
              "own subdir under <output_dir>/.tmp/ to avoid ENOSPC on sites "
              "with a small in-memory /tmp tmpfs.",
+    )
+    parser.add_argument(
+        "--registration", choices=["on", "offline", "off"],
+        help="Sample registration (sample_registration): 'on' probes new "
+             "inputs at startup and stops on an unreachable or missing one, "
+             "'offline' uses only inputs already registered (no network), "
+             "'off' skips it. Default: the options file, else on.",
     )
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument(
@@ -2552,6 +2610,28 @@ def build_parser():
                     "interrupted run. Equivalent to 'snakemake --unlock'.",
     )
 
+    # --- register ---
+    p_reg = subparsers.add_parser(
+        "register", help="Register the sample sheet's inputs (sample UIDs)",
+        description="Probe each sample's inputs (no download) and record a UID "
+                    "per sample in <output_dir>/.epicc/manifest.json. run and "
+                    "validate do this at startup; run it on its own from a "
+                    "node with network access when compute nodes have none, "
+                    "then run with --registration offline.",
+    )
+    p_reg.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+                       help=f"Options YAML (default: {DEFAULT_OPTIONS})")
+    p_reg.add_argument("--samples", metavar="FILE",
+                       help="Sample sheet TSV (overrides the options file)")
+    p_reg.add_argument("--output-dir", metavar="DIR",
+                       help="Output directory holding the manifest (default: "
+                            "the options file's output_dir, else results)")
+    p_reg.add_argument("--ref-genome", metavar="GENOME",
+                       help="Register only the rows of this genome")
+    p_reg.add_argument("--offline", action="store_true",
+                       help="Use no network: check that every remote input "
+                            "is registered already")
+
     # --- init-profile ---
     p_init = subparsers.add_parser(
         "init-profile",
@@ -2641,6 +2721,7 @@ def main():
         "validate": cmd_validate,
         "output": cmd_output,
         "unlock": cmd_unlock,
+        "register": cmd_register,
         "perf": cmd_perf,
         "clean": cmd_clean,
         "init-profile": cmd_init_profile,

@@ -1,7 +1,10 @@
 # Per-sample caching via derived sample UIDs
 
-**Status:** proposal — not implemented. All design choices are settled (reviewed in
-#69); §11 records the three that were open and how they were decided.
+**Status:** step 2 of §10 (registration, manifest, UIDs) implemented in
+`workflow/scripts/sample_registry.py`; tier-2 content hashing and step 3 are not.
+All design choices are settled (reviewed in #69); §11 records the three that were
+open and how they were decided. §13 lists where the implementation departs from or
+adds to this text.
 **Depends on:** the Genome/name split (#61, merged; closed #39)
 
 **Decisions taken:**
@@ -168,8 +171,17 @@ UIDs holding identical data. This runs by default; see §11.1 for the opt-out.
 
 ### 4.4 UID form
 
-URL-safe base64 of the digest, truncated to 8 characters = 48 bits. At 10 000
-samples the collision probability is ~2 × 10⁻⁷. The full digest is always stored in
+The digest in lowercase Crockford base32 (`0-9a-z` without `i l o u`), truncated
+to 8 characters = 40 bits, after a fixed `s`: `s7k2m9qhx`. At 10 000 samples the
+collision probability is ~5 × 10⁻⁵.
+
+The alphabet is chosen for use as a directory name. One case only, because two
+UIDs differing in case would be one directory on a case-insensitive filesystem
+(macOS by default, many SMB shares). No `-` or `_`, so a UID never starts like an
+option to `rm` or `ls`. The leading letter means a UID is never all digits or
+`1e004732`, which pandas, YAML and R would read as a number, and never needs R's
+`X` prefix as a column name; it also leaves room for other kinds of ID later
+(`g` for a genome, say). Crockford's alphabet drops the letters misread as digits. The full digest is always stored in
 the manifest. A short-prefix collision is a hard error; see §11.2 for the remedy.
 
 ## 5. Identity is not the cache key
@@ -233,7 +245,7 @@ digest, so the tree remains navigable by reference name — the readability prop
 ### 5.3 Form and reversibility
 
 Digests use the same construction as the UID: sorted `key=value` pairs, SHA-256,
-URL-safe base64, truncated to 8 characters, with the full digest recorded.
+lowercase Crockford base32, truncated to 8 characters, with the full digest recorded.
 
 **Every digest is recorded in the manifest along with the parameter set that produced
 it.** Without that reverse lookup an 8-character directory name is undebuggable, and
@@ -383,7 +395,7 @@ parallel filesystem.
 
 **Decided: hard error only.** No automatic migration.
 
-8 characters is 48 bits (§4.4). Collisions are vanishingly unlikely at lab scale but
+8 characters is 40 bits (§4.4). Collisions are vanishingly unlikely at lab scale but
 must not corrupt data if they happen.
 
 - **Hard error only.** Registration fails, names both samples, and documents a knob
@@ -457,3 +469,33 @@ nothing to ship.
 - **ENA/`fasterq-dump` route divergence** (§4.2) — recorded, not prevented.
 - **Scope creep into a shared cache.** Explicitly out of scope; the permission and
   concurrency model that would require is visible in what `--cache` had to do.
+
+## 13. Implementation notes (step 2)
+
+- **Sample_ID is now derived (#91, after this proposal).** It is built from Levels,
+  so renaming a level renames the sample, and with it the download and trim
+  outputs today. §1's case is therefore the common one, not an edge case.
+- **Tier-2 hashing is not in step 2.** Until it lands, a local file whose mtime
+  moved at the same size keeps its UID and registration prints a note: the
+  content check of §4.2 has nothing to compare against yet.
+- **SRA probe falls back to NCBI.** ENA's filereport returns only a header for a
+  run it does not mirror; NCBI `esearch` then confirms the accession exists, so
+  only an accession unknown to both stops registration. The key is the
+  accession either way.
+- **UID form changed from base64 (§4.4).** URL-safe base64 could start a UID
+  with `-` and mixed cases; base32 costs 8 bits at 8 characters, which the
+  collision check covers. `uid_prefix_length` counts the characters after the
+  `s` (6–52).
+- **Layout is cross-checked, not enforced.** ENA's `library_layout` disagreeing
+  with `Read_layout` is a note: submitter metadata can be wrong where the data is
+  right, and the download rules already check the real files.
+- **Probes are cached by location.** Remote inputs are keyed in the manifest by
+  their declared string (local files by real path), so a renamed sample, or a new
+  sheet reusing inputs, makes no network request. Sample entries are keyed by
+  Sample_ID and never removed (§11.3).
+- **Writes are locked and conditional.** The manifest is re-read under an
+  `fcntl` lock before the atomic replace, so two runs sharing an `output_dir`
+  merge rather than clobber, and nothing is written when nothing changed.
+- **`epicc register`** runs the same code without snakemake (`--offline` checks
+  only). `run`, `validate` and `output` take `--registration on|offline|off`.
+

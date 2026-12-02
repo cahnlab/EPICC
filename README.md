@@ -201,6 +201,19 @@ This only removes a directory when both safety conditions hold: it does not belo
 
 Note that this routing trades cluster `/tmp` pressure for metadata load on the project filesystem — one directory created and removed per job, across as many jobs as run concurrently. On a shared parallel filesystem that is worth knowing about: if the filesystem administrators report metadata contention, `use_node_tmpdir: true` and a lower `jobs:` setting in the profile are the two levers that reduce EPICC's contribution.
 
+### Sample registration
+
+At startup, `epicc run`, `validate` and `output` register each sample's inputs: an SRA run is looked up at ENA (falling back to NCBI), a URL or public S3 object is asked for its size and ETag, and a local file is checked with `stat`. Nothing is downloaded. Each sample gets a short UID derived from its input data, never from its name, and the results go to `<output_dir>/.epicc/manifest.json`. An input is probed once; later runs only look at new inputs (and re-check local files, which costs nothing), so a dry-run or a rerun makes no network requests for a sheet already registered.
+
+An unreachable URL or an accession neither ENA nor NCBI knows stops the run before any job starts, with every failing input listed. Where compute nodes have no outbound network, register from a node that has it, then run without the network:
+
+```bash
+epicc register --samples your_samples.tsv
+epicc run --samples your_samples.tsv --registration offline
+```
+
+`--registration off` (or `sample_registration: off` in the options file) skips it. The UID is recorded but does not yet name any output; it is the first step of per-sample caching (`dev/docs/sample-uid-cache.md`), which will let a sample's download, trimming and alignment survive a rename of its levels.
+
 ### Launching from a login node, not from inside a job
 
 Start `epicc run` from a login or dev node rather than wrapping it in `sbatch`. When Snakemake detects it is already inside a SLURM allocation, `snakemake-executor-plugin-slurm` deletes every `SLURM_*` environment variable — `SLURM_CONF` included. On clusters where `SLURM_CONF` is the only route to `slurm.conf`, every submitted job then fails with `srun: fatal: Could not establish a configuration source`. If submitting from within a job is unavoidable, restore the path via the profile's `precommand`; see the comments in `profiles/slurm/config.yaml` and `dev/docs/upstream_blockers.md`.
