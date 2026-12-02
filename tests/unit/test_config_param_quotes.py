@@ -49,7 +49,7 @@ class TestFindQuotedParams:
 
     def test_non_string_flag_values_are_skipped(self):
         # motif_params holds integers.
-        assert find_quoted_params({"motif_params": {"n_motifs": 10}}) == []
+        assert find_quoted_params({"motif_params": {"meme_nmotifs": 3}}) == []
 
     def test_reports_every_offender(self):
         cfg = {"chip_callpeaks": {"params": "--a 'b'"},

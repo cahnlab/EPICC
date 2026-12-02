@@ -565,7 +565,10 @@ motif_params:
   meme_nmotifs: 3      # motifs MEME looks for (meme-chip -meme-nmotifs; MEME-ChIP's default).
                        # MEME finds them one at a time, single-threaded, so each one adds
                        # minutes per peak file; meme-chip merges similar motifs anyway.
-  n_motifs: 10         # motifs STREME looks for (meme-chip -streme-nmotifs)
+  streme_nmotifs: null # cap on the motifs STREME reports (meme-chip -streme-nmotifs).
+                       # null = no cap: STREME reports motifs until its hold-out
+                       # p-value passes 0.05, as meme-chip does by default.
+                       # 0 for either count skips that finder.
   min_width: 6         # minimum motif width (meme-chip -minw)
   max_width: 20        # maximum motif width (meme-chip -maxw)
 

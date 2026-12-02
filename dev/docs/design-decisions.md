@@ -683,3 +683,25 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 **Alternatives considered**: (1) Download and trim for every env first. Rejected: nothing survives a rename under default retention (above). (2) Downstream rules read the tree directly, without links. Rejected in the design (§8): `results/` would lose its readable names. (3) Adopting existing results trees into the UID tree. Rejected: no compatibility layer before the bioconda release, so existing runs realign once. (4) Making each consumer of a temp tree file also declare it, so retention could still apply to the BAM. Rejected: every consumer of `final__…bam` (peaks, bigwigs, merging, PCA, MAnorm) would need to know about the tree. (5) `ln -r` for the links. Rejected: BSD/macOS `ln` lacks it. Python's `relpath` gives the same relative target. (6) Always keeping the tree BAM, so `keep_final_bams` would not apply to ChIP/ATAC. Rejected: users who chose `false` to save space would lose that. (7) Hard links from `results/` into the tree, so both names could be plain `temp()`. Rejected: deleting the cache would free no space while a results name remained, old names after a rename would keep full copies alive, and an in-place edit through one name changes the other. (8) A cleanup in `onerror` too. Rejected: after a failure a missing link may be one that was never made, and deleting its BAM would force a realign; the next successful run cleans up. (9) A hidden `<output_dir>/.epicc/samples/`, as first built. Rejected: the cache holds the largest files of a run, and users managing storage, or looking for a sample's BAM or reports, would overlook a hidden directory. The small registration manifest stays in `.epicc/`, since nothing there needs a user's attention.
 
+### meme-chip runs on its own defaults; MEME's count and an optional STREME cap are exposed
+
+**Decision**: `find_motifs_in_file` passes meme-chip two counts:
+- `motif_params.meme_nmotifs` sets `-meme-nmotifs` (default 3, MEME-ChIP's own default).
+- `motif_params.streme_nmotifs` sets `-streme-nmotifs` only when set. Its default, null, passes nothing, so STREME runs as meme-chip runs it on its own.
+
+There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` is ignored with a warning naming both counts.
+
+**Rationale**: MEME-ChIP runs two motif finders, and one setting for both (`n_motifs`, 10) tied together two very different costs. MEME takes a fixed count and costs about 6 minutes per motif on 1,673 pombe regions; meme-chip hands it at most 100 kb of sequence (`-meme-searchsize`), so that cost does not grow with the input. Without `-streme-nmotifs`, STREME reports motifs until 3 in a row fail its hold-out p < 0.05 (meme-chip 5.5.9 passes `--nmotifs` to STREME only when the option is given), and it reads every input sequence. Timed through meme-chip with MEME off, on ColCEN protein-coding promoters (400 bp upstream of each TSS, 1 CPU):
+
+| Regions | STREME uncapped | STREME capped at 10 |
+|---|---|---|
+| 5,000 | 203 s, 11 motifs | 192 s, 10 motifs |
+| 27,475 | 85 min, 34 motifs | 74 min, 10 motifs |
+
+So STREME's time is set by the input size, not the motif count: the cap saved 5% and 13% while dropping 1 and 24 motifs that passed STREME's test. On a large input STREME, not MEME, is most of the job. So each finder gets its own count, both default to what meme-chip does on its own, and a STREME cap is there for anyone who wants fewer motifs. `-meme-p` starts MEME through MPI, which bioconda's MEME is built without: one motif took the same 380 s with `-p 1` and `-p 4`, so the 4 threads the profile asked for sat idle.
+
+**Alternatives considered**:
+1. Renaming `n_motifs` to `streme_nmotifs` with default 10, as asked on #144. Rejected: a fixed default cap drops motifs that passed STREME's own test. The option exists, but unset by default.
+2. Keeping `n_motifs` as a shared setting next to the two counts. Rejected: three settings for two flags, with a precedence rule to learn.
+3. Making `n_motifs` an error. Rejected: an options file copied from an older default has it, and ignoring it with a warning only lifts a cap.
+4. Keeping `-meme-p` for MPI builds. Rejected: EPICC's environments come from bioconda. Using an MPI build would mean editing the rule.
