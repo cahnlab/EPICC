@@ -501,7 +501,7 @@ nothing to ship.
 - **`epicc register`** runs the same code without snakemake (`--offline` checks
   only). `run`, `validate` and `output` take `--registration on|offline|off`.
 
-## 14. Implementation notes (step 3, ChIP and ATAC)
+## 14. Implementation notes (step 3, ChIP, ATAC and RNA)
 
 - **Staged by env.** Step 3 moves one env at a time, starting with ChIP (which
   covers CUT&RUN and CUT&Tag) and ATAC, which share their mapping rules. A
@@ -517,6 +517,21 @@ nothing to ship.
   holds `final.bam`, its index, `align.txt` (aligner stderr), `markdup.txt` and
   `flagstat.txt`. Each step keeps its log in a `logs/` directory beside it.
   Digests start with `t` (trim) or `a` (align), as UIDs start with `s`.
+- **RNA-seq and RAMPAGE** (second stage) share the download and trimming rules.
+  `<UID>/<t…>/<genome>/<r…>/` holds STAR's `final.bam` and index, `counts.tab`
+  (`ReadsPerGene.out.tab`), `align.txt` (`Log.final.out`) and `flagstat.txt`,
+  all from one job (`align_rna`). The `r` letter keeps the two align rules from
+  matching each other's directories, which share one path shape. The STAR
+  digest holds the alignment options per layout, the genome's FASTA, GFF, GTF
+  and `star_index` strings (the index is built with the annotation, which also
+  sets the counts), RAMPAGE's mate swap and the deduplication choice. RAMPAGE SE
+  and RNA-seq SE of the same reads therefore share an alignment. The results
+  side links `final__…bam(.bai)` and `DEG/counts__….tab` (`dispatch_rna_alignment`),
+  and the STAR and flagstat reports. Bigwigs stay in `results/`: they depend on
+  `rna_tracks`, are also made from merged replicates, and come from the BAM.
+  STAR's scratch, unsorted BAM and sort spills go in a `work.*` directory in the
+  alignment directory, not `$TMPDIR`, as the old STAR rules kept theirs off a
+  node tmpfs.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the
@@ -566,7 +581,7 @@ nothing to ship.
   marked `declared`, and a later run under `on` probes them.
 - **No migration.** An existing results tree is not adopted into the UID tree
   (decided at implementation time to avoid a compatibility layer before the
-  bioconda release): its ChIP/ATAC samples realign once.
+  bioconda release): its ChIP/ATAC/RNA samples realign once.
 - **Names in cached text.** fastp reports and BAM `@PG` lines record the command
   line, and therefore the paths, of the run that made them. Tree paths carry no
   sample name, so new outputs name only the UID and digests.

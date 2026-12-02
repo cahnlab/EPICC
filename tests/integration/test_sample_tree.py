@@ -1,5 +1,5 @@
-"""The UID tree (dev/docs/sample-uid-cache.md, step 3): ChIP work runs under
-<output_dir>/sample_cache/, and a renamed sample reuses it.
+"""The UID tree (dev/docs/sample-uid-cache.md, step 3): ChIP and RNA work runs
+under <output_dir>/sample_cache/, and a renamed sample reuses it.
 
 Plans the pombe sheet with registration off (no network), fakes the outputs
 of one sample's tree jobs, then renames the sample and checks that only the
@@ -78,7 +78,7 @@ def fake_tree(tmp_path, out):
     oldest first (genome, then tree), plus the tree logs. Temp reads stay
     absent, as after a real run."""
     for p in outputs(out):
-        if p.endswith(".fastq.gz") or "/results/ChIP/" in p:
+        if p.endswith(".fastq.gz") or ("/results/" in p and "/results/sample_cache/" not in p):
             continue
         path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,3 +195,75 @@ def test_keep_final_bams_true_releases_nothing(tmp_path, sheets):
     assert next(p for p in outputs(out) if p.endswith("/final.bam"))
     assert all((tmp_path / p.split(str(tmp_path) + "/", 1)[1]).exists()
                for p in outputs(out) if p.endswith("/final.bam"))
+
+
+# --- RNA-seq ------------------------------------------------------------------
+
+RNA_OLD, RNA_NEW = "WT_RNA_rep1", "WT_RNA_rep9"
+
+
+@pytest.fixture
+def rna_sheets(tmp_path):
+    a = tmp_path / "a.tsv"
+    shutil.copy(SHEET, a)
+    rows = []
+    for line in SHEET.read_text().splitlines(keepends=True):
+        f = line.split("\t")
+        if f[0] == "RNAseq" and f[3] == "rep1" and f[2] == "genotype:WT":
+            f[3] = "rep9"
+        rows.append("\t".join(f))
+    b = tmp_path / "b.tsv"
+    b.write_text("".join(rows))
+    return a, b
+
+
+def rna_checkpoint(tmp_path, sid):
+    return f"{tmp_path}/results/RNA/chkpts/map_RNA__{sid}__Spombe.done"
+
+
+def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
+    out = plan(tmp_path, rna_sheets[0], rna_checkpoint(tmp_path, RNA_OLD))
+    assert {"fetch_reads_se", "trim_reads_se", "align_rna", "dispatch_rna_alignment"} <= jobs(out)
+    assert not jobs(out) & {"get_fastq_se", "process_fastq_se"}
+    bam = [p for p in outputs(out) if p.endswith("/final.bam")]
+    assert len(bam) == 1
+    # STAR's digest letter is r, so align_chip never claims this directory
+    assert re.search(r"/results/sample_cache/s[0-9a-z]{8}/t[0-9a-z]{8}/Spombe/r[0-9a-z]{8}/final\.bam$",
+                     bam[0]), bam[0]
+    adir = bam[0].rsplit("/", 1)[0]
+    assert f"{adir}/counts.tab" in outputs(out)
+
+
+def test_renamed_rna_sample_reuses_its_alignment(tmp_path, rna_sheets):
+    a, b = rna_sheets
+    fake_tree(tmp_path, plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD)))
+
+    renamed = plan(tmp_path, b, rna_checkpoint(tmp_path, RNA_NEW))
+    assert jobs(renamed) == {"dispatch_rna_alignment"}, renamed
+
+    res = snakemake(tmp_path, b, "--", rna_checkpoint(tmp_path, RNA_NEW))
+    assert res.returncode == 0, res.stderr[-3000:]
+    for name in (f"mapped/final__{RNA_NEW}__Spombe.bam", f"DEG/counts__{RNA_NEW}__Spombe.tab"):
+        link = tmp_path / "results" / "RNA" / name
+        assert link.is_symlink(), name
+        assert not link.readlink().is_absolute()
+        assert link.read_text() == "x"
+
+
+def test_rnaseq_and_rampage_align_apart(tmp_path):
+    """Paired-end RAMPAGE swaps its mates and always deduplicates, so it
+    aligns under a different STAR digest from paired-end RNA-seq (the digest
+    holds settings only, so samples with different reads compare)."""
+    options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
+    targets = [f"{tmp_path}/results/RNA/chkpts/map_RNA__{sid}__test_genome.done"
+               for sid in ("WT_RNA_rep1", "WT_RAMPAGE_rep1")]
+    res = subprocess.run(
+        ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--nolock",
+         "--cores", "1", "--configfile", options,
+         "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+         "sample_registration=off", "--dry-run", "--", *targets],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+    assert res.returncode == 0, res.stderr[-3000:] + res.stdout[-3000:]
+    rdigs = {re.search(r"/(r[0-9a-z]{8})/final\.bam$", p).group(1)
+             for p in outputs(res.stdout) if p.endswith("/final.bam")}
+    assert len(rdigs) == 2

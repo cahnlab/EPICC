@@ -131,10 +131,8 @@ set-resources:
   convert_bedmethyl_to_cx_report: *standard
   # RNAseq
   make_STAR_indices: *heavy
-  STAR_map_pe: *heavier
-  STAR_map_se: *heavier
-  filter_rna_pe: *heavy
-  filter_rna_se: *heavy
+  align_rna: *heavier
+  dispatch_rna_alignment: *standard
   make_rna_stats_pe: *low
   make_rna_stats_se: *low
   merging_rna_replicates: *heavy
@@ -260,10 +258,8 @@ set-threads:
   convert_bedmethyl_to_cx_report: 1   # rule is single-threaded (Python script); mem/runtime still comes from *standard
   # RNAseq
   make_STAR_indices: 4
-  STAR_map_pe: 8
-  STAR_map_se: 8
-  filter_rna_pe: 4
-  filter_rna_se: 4
+  align_rna: 8
+  dispatch_rna_alignment: 1   # links (a local job)
   make_rna_stats_pe: 1
   make_rna_stats_se: 1
   merging_rna_replicates: 4

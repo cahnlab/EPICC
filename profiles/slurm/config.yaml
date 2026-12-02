@@ -110,9 +110,7 @@ default-resources:
 #     slurm_extra: "'--tmp=131072'"
 #   align_chip:
 #     slurm_extra: "'--tmp=65536'"    # 64G
-#   STAR_map_pe:
-#     slurm_extra: "'--tmp=65536'"
-#   STAR_map_se:
+#   align_rna:
 #     slurm_extra: "'--tmp=65536'"
 #   shortstack_map:
 #     slurm_extra: "'--tmp=65536'"

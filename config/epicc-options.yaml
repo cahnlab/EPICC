@@ -127,9 +127,9 @@ keep_dmc_intermediates: false # dmC aligned modBAMs and bedMethyl pileup files (
 # pointing temp work at node-local scratch, or at a filesystem that isn't
 # under metadata pressure, is just `export TMPDIR=...` before the run.
 #
-# Two rules opt out either way: STAR_map_{pe,se} keep temp work in the
-# genomes/ and results/ trees on purpose, and bismark uses its own
-# --temp_dir under results/mC/mapped/<sample>/.
+# Some rules opt out either way: make_STAR_indices and align_rna keep STAR's
+# temp work in the genomes/ tree and the sample cache on purpose, and bismark
+# uses its own --temp_dir under results/mC/mapped/<sample>/.
 use_node_tmpdir: false
 
 # Sample registration: each sample gets a UID derived from its input data

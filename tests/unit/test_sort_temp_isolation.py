@@ -17,8 +17,9 @@ import pytest
 _RULES = sorted(glob.glob(os.path.join(
     os.path.dirname(__file__), "..", "..", "workflow", "rules", "*.smk")))
 
-# A -T prefix is safe if it sits under $TMPDIR or a mktemp -d dir.
-_SAFE = re.compile(r'-T\s+"?\$(TMPDIR|tmpd)')
+# A -T prefix is safe if it sits under $TMPDIR or a fresh mktemp -d dir
+# ($tmpd; $work in align_rna, made anew on every attempt).
+_SAFE = re.compile(r'-T\s+"?\$(TMPDIR|tmpd|work)')
 
 
 def _sort_calls(text):

@@ -34,14 +34,14 @@ _OUTPUT_DIR = load_output_dir("test_options_RNA.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate stranded bigwig targets (RNAseq = reverse stranded)
-RNASEQ_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__plus.bw"
-RNASEQ_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__minus.bw"
-RNASEQ_WT_REP2_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__plus.bw"
-RNASEQ_MUTANT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__plus.bw"
+RNASEQ_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__plus.bw"
+RNASEQ_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__minus.bw"
+RNASEQ_WT_REP2_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__test_genome__plus.bw"
+RNASEQ_MUTANT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__test_genome__plus.bw"
 
 # Per-replicate stranded bigwig targets (RAMPAGE = forward stranded)
-RAMPAGE_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__plus.bw"
-RAMPAGE_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__minus.bw"
+RAMPAGE_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__plus.bw"
+RAMPAGE_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__minus.bw"
 
 # Analysis-level names (Assay__levels_label__Genome)
 RNASEQ_WT_ANALYSIS = "RNAseq__WT__test_genome"
@@ -59,8 +59,8 @@ DEG_RPKM = f"{_OUTPUT_DIR}/RNA/DEG/genes_rpkm__test_RNA__test_genome.txt"
 DEG_EXPRESSION_PLOT = f"{_OUTPUT_DIR}/RNA/plots/plot_expression__test_RNA__test_genome__unique_DEGs.pdf"
 
 # RAMPAGE TSS targets
-TSS_FINAL_REP1 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep1_peaks.narrowPeak"
-TSS_FINAL_REP2 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep2_peaks.narrowPeak"
+TSS_FINAL_REP1 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep1__test_genome_peaks.narrowPeak"
+TSS_FINAL_REP2 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep2__test_genome_peaks.narrowPeak"
 # Note: merged RAMPAGE TSS is not testable here because the WT RNAseq samples
 # are treated as controls and excluded from analysis_samples, so assign_rna_input
 # cannot resolve the merged control BAM for RAMPAGE__WT__test_genome.
@@ -111,14 +111,18 @@ class TestRNAseqWorkflow:
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
     def test_rnaseq_pe_includes_star_rules(self, snakemake_available, repo_root, test_options):
-        """Test that RNAseq PE workflow includes STAR_map_pe and filter_rna_pe."""
+        """RNA-seq aligns in the sample cache (align_rna) and links the BAM
+        into results (dispatch_rna_alignment); reads come from the cache too."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, RNASEQ_WT_REP1_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "STAR_map_pe" in output, "RNAseq PE should use STAR_map_pe rule"
-        assert "filter_rna_pe" in output, "RNAseq PE should use filter_rna_pe rule"
+        for rule in ("fetch_reads_pe", "trim_reads_pe", "align_rna", "dispatch_rna_alignment"):
+            assert rule in output, f"RNAseq PE should use {rule}"
+        assert "/sample_cache/" in output
+        for rule in ("get_fastq_pe", "process_fastq_pe"):
+            assert f"rule {rule}:" not in output, f"{rule} is for envs outside the cache"
 
     def test_rnaseq_pe_includes_stranded_bigwig_rule(self, snakemake_available, repo_root, test_options):
         """Test that RNAseq PE workflow includes make_rna_stranded_bigwigs."""
@@ -283,10 +287,10 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__plus.bw",
-            f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__minus.bw",
-            f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__plus.bw",
-            f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep2__minus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__plus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__test_genome__minus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__test_genome__plus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep2__test_genome__minus.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -297,8 +301,8 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__plus.bw",
-            f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep2__minus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__plus.bw",
+            f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep2__test_genome__minus.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -327,7 +331,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, RNASEQ_WT_REP1_PLUS)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("make_STAR_indices", "STAR_map_pe", "make_rna_stranded_bigwigs"):
+        for rule in ("make_STAR_indices", "align_rna", "make_rna_stranded_bigwigs"):
             assert rule in dag_output, f"Rule '{rule}' not found in RNA DAG"
 
     def test_dag_contains_tss_rules(self, snakemake_available, repo_root, test_options):

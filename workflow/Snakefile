@@ -287,6 +287,8 @@ def te_target_for(ref_genome):
 
 # Define the conda environment to build
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
+# Here rather than in RNAseq.smk: align_rna (sample_tree.smk) is included first.
+CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")
@@ -431,24 +433,6 @@ def base_sample(token):
     return split_mapped_name(token)[0]
 
 
-def removable_stats_logs(mapped_name, logs):
-    """Logs a per-sample stats job may delete once it has concatenated them.
-
-    The download and trimming logs are keyed on the bare Sample_ID and shared
-    by every genome the sample is mapped to, and each genome's stats job reads
-    them. Deleting them in the first such job left the next one with missing
-    input, so they are deleted only when the sample has a single genome; the
-    genome-qualified logs are always this job's own. temp() on a log does not
-    make Snakemake delete it (it only removes temp outputs), so this is the
-    only cleanup they get.
-    """
-    sid = base_sample(mapped_name)
-    if (samples["sample_name"] == sid).sum() <= 1:
-        return list(logs)
-    own = f"tmp__{mapped_name}__"
-    return [log for log in logs if os.path.basename(log).startswith(own)]
-
-
 def _sample_row_dict(row, replicate=None):
     return {
         "data_type": row["data_type"],
@@ -572,13 +556,14 @@ def map_only_sample_targets(df):
 # envs in TREE_ENVS download, trim and align there; the others still do so
 # by Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
-TREE_ENVS = ("ChIP", "ATAC")
+TREE_ENVS = ("ChIP", "ATAC", "RNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-LEGACY_READ_ENVS = "RNA|mC|sRNA"
+LEGACY_READ_ENVS = "mC|sRNA"
 _B32 = "[0-9a-hjkmnp-tv-z]"
 UID_PATTERN = f"s{_B32}+"
 TRIM_DIGEST_PATTERN = f"t{_B32}+"
-ALIGN_DIGEST_PATTERN = f"a{_B32}+"
+ALIGN_DIGEST_PATTERN = f"a{_B32}+"      # bowtie2/chromap (align_chip)
+RNA_ALIGN_DIGEST_PATTERN = f"r{_B32}+"  # STAR (align_rna)
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -653,6 +638,8 @@ def _trim_settings(row):
 
 def _align_settings(row):
     env, genome = row["env"], row["ref_genome"]
+    if env == "RNA":
+        return _star_settings(row)
     tool = get_effective_aligner(env)
     st = {"step": "align", "tool": tool, "layout": row["paired"], "genome": genome,
           "fasta": str(config["genomes"][genome].get("fasta_file", "")),
@@ -663,6 +650,29 @@ def _align_settings(row):
         st["bowtie2"] = config["bt2_mapping_strategy"][get_mapping_strategy(env)][
             "map_pe" if row["paired"] == "PE" else "map_se"]
     return st
+
+def _star_settings(row):
+    """STAR's settings: everything that changes final.bam or counts.tab. The
+    index is built with the genome's GTF, so the annotation is part of it."""
+    genome, layout = row["ref_genome"], row["paired"]
+    gconf = config["genomes"][genome]
+    rampage = row["Assay"] == "RAMPAGE"
+    return {"step": "align", "tool": "STAR", "layout": layout, "genome": genome,
+            "fasta": str(gconf.get("fasta_file", "")),
+            "gff": str(gconf.get("gff_file", "")),
+            "gtf": str(gconf.get("gtf_file", "")),
+            "star_index": str(gconf.get("star_index", "")),
+            "options": STAR_ALIGN_OPTIONS[layout],
+            # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
+            "mates_swapped": layout == "PE" and
+                             config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
+            # RAMPAGE PE always (ENCODE), mRNA-seq only on rna_deduplicate
+            "dedup": (rampage and layout == "PE") or bool(config.get("rna_deduplicate", False)),
+            "dedup_extra": "--bamRemoveDuplicatesMate2basesN 15"
+                           if rampage and layout == "PE" else ""}
+
+def _align_letter(row):
+    return "r" if row["env"] == "RNA" else "a"
 
 UID_SOURCE = {}     # uid -> (seq_id, fastq_path), for the download rules
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
@@ -677,7 +687,7 @@ for _, _row in samples[samples["env"].isin(TREE_ENVS)].iterrows():
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
     _as = _align_settings(_row)
-    _adig = settings_digest("a", _as)
+    _adig = settings_digest(_align_letter(_row), _as)
     TREE_DIGESTS[_tdig], TREE_DIGESTS[_adig] = _ts, _as
     TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
     TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
@@ -697,8 +707,8 @@ def tree_align_dir(mapped_name):
     """A replicate's alignment directory in the UID tree (Sample_ID__Genome).
     A bare Sample_ID is refused: alignments exist only per genome."""
     if mapped_name not in TREE_ALIGN:
-        raise ValueError(f"{mapped_name!r} is not a ChIP/ATAC replicate's mapped name "
-                         "(Sample_ID__Genome)")
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         f"of a replicate in the sample cache ({', '.join(TREE_ENVS)})")
     return TREE_ALIGN[mapped_name]
 
 def tree_read_qc(sample_name, step, read):
