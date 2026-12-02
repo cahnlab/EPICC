@@ -1,0 +1,8 @@
+name: epibutton_counts
+# featureCounts for RNA gene counts (count_rna), in an env of its own so it
+# never changes the env STAR, ShortStack and the DEG scripts share.
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - subread>=2.0.2,<3   # --countReadPairs

@@ -519,8 +519,9 @@ nothing to ship.
   Digests start with `t` (trim) or `a` (align), as UIDs start with `s`.
 - **RNA-seq and RAMPAGE** (second stage) share the download and trimming rules.
   `<UID>/<t…>/<genome>/<r…>/` holds STAR's `final.bam` and index, `counts.tab`
-  (`ReadsPerGene.out.tab`), `align.txt` (`Log.final.out`) and `flagstat.txt`,
-  all from one job (`align_rna`). The `r` letter keeps the two align rules from
+  (featureCounts on `final.bam`, `count_rna`, so duplicate marking reaches the
+  counts), `align.txt` (`Log.final.out`) and `flagstat.txt`, the rest from
+  one job (`align_rna`). The `r` letter keeps the two align rules from
   matching each other's directories, which share one path shape. The STAR
   digest holds the alignment options per layout, the genome's FASTA, GFF, GTF
   and `star_index` strings (the index is built with the annotation, which also

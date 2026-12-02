@@ -40,7 +40,7 @@ PHASE_MAP = {
     "fetch_reads": "Download", "trim_reads": "Download",
     "get_available_bam": "Download", "get_modbam": "Download",
     "get_bedmethyl": "Download",
-    "align_chip": "Alignment", "align_rna": "Alignment", "filter_rna": "Alignment",
+    "align_chip": "Alignment", "align_rna": "Alignment", "count_rna": "Alignment", "filter_rna": "Alignment",
     "dispatch_final_bam": "Alignment", "dispatch_rna_alignment": "Alignment", "link_": "Alignment",
     "STAR_map": "Alignment", "map_chromap": "Alignment",
     "bowtie2_map": "Alignment", "bismark_map": "Alignment",

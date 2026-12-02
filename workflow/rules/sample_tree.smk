@@ -253,7 +253,7 @@ rule align_chip:
 RNA_ALIGN_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{rdig}}"
 
 rule align_rna:
-    # RNA-seq and RAMPAGE: STAR (with gene counts), then duplicate marking
+    # RNA-seq and RAMPAGE: STAR, then duplicate marking
     # where the digest asks for it: paired-end by STAR (RAMPAGE always, with
     # ENCODE's mate-2 bases; RNA-seq on rna_deduplicate pe or all), single-end
     # by samtools markdup on uniquely mapped reads (rna_deduplicate: all),
@@ -266,7 +266,6 @@ rule align_rna:
     output:
         bam = f"{RNA_ALIGN_DIR}/final.bam",
         bai = f"{RNA_ALIGN_DIR}/final.bam.bai",
-        counts = f"{RNA_ALIGN_DIR}/counts.tab",
         metrics_map = f"{RNA_ALIGN_DIR}/align.txt",
         metrics_flag = f"{RNA_ALIGN_DIR}/flagstat.txt"
     params:
@@ -302,7 +301,6 @@ rule align_rna:
             --outMultimapperOrder Random --outFileNamePrefix "$prefix" \
             --outTmpDir "$work/star_tmp" --outSAMtype BAM Unsorted {params.options}
         mv "${{prefix}}Log.final.out" "{output.metrics_map}"
-        mv "${{prefix}}ReadsPerGene.out.tab" "{output.counts}"
         printf "\nSorting bam file\n"
         samtools sort -@ {threads} -T "$work/rna.sort" "${{prefix}}Aligned.out.bam" -o "$work/sorted.bam"
         ## Deduplication is off for mRNA-seq by default: without UMIs, PCR and
@@ -331,6 +329,47 @@ rule align_rna:
         samtools index -@ {threads} "{output.bam}"
         printf "\nGetting some stats\n"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule count_rna:
+    # Gene counts from the final BAM, so they follow the duplicate marking
+    # (STAR's own GeneCounts ran before it). Written in STAR's ReadsPerGene
+    # layout, which the DEG steps read: four N_ summary rows (and N_duplicate),
+    # then per gene the unstranded, forward (-s 1) and reverse (-s 2) counts.
+    input:
+        bam = f"{RNA_ALIGN_DIR}/final.bam",
+        gtf = f"{GENOMES_DIR}/{{genome}}/{{genome}}.gtf"
+    output:
+        counts = f"{RNA_ALIGN_DIR}/counts.tab"
+    params:
+        options = lambda wildcards: _settings(wildcards.rdig, "counts")
+    log:
+        f"{RNA_ALIGN_DIR}/logs/counts.log"
+    conda: CONDA_ENV_COUNTS
+    shell:
+        """
+        {{
+        work=$(mktemp -d "$(dirname "{output.counts}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        featureCounts -v 2>&1 | grep -v '^$'
+        for s in 0 1 2; do
+            featureCounts -T {threads} -a "{input.gtf}" {params.options} -s $s \
+                --tmpDir "$work" -o "$work/s$s.txt" "{input.bam}"
+        done
+        # summary rows, STAR's names first, then the genes' three columns
+        summary() {{ awk -v k="$1" '$1 == k {{print $2}}' "$work/s$2.txt.summary"; }}
+        {{
+        for pair in N_unmapped:Unassigned_Unmapped N_multimapping:Unassigned_MultiMapping \
+                    N_noFeature:Unassigned_NoFeatures N_ambiguous:Unassigned_Ambiguity \
+                    N_duplicate:Unassigned_Duplicate; do
+            printf "%s\t%s\t%s\t%s\n" "${{pair%%:*}}" "$(summary "${{pair#*:}}" 0)" \
+                "$(summary "${{pair#*:}}" 1)" "$(summary "${{pair#*:}}" 2)"
+        done
+        paste <(tail -n +3 "$work/s0.txt" | cut -f1,7) <(tail -n +3 "$work/s1.txt" | cut -f7) \
+              <(tail -n +3 "$work/s2.txt" | cut -f7)
+        }} > "$work/counts.tab"
+        mv "$work/counts.tab" "{output.counts}"
         }} 2>&1 | tee -a "{log}"
         """
 

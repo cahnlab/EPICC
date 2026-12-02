@@ -299,6 +299,7 @@ def te_target_for(ref_genome):
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
 # Here rather than in RNAseq.smk: align_rna (sample_tree.smk) is included first.
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
+CONDA_ENV_COUNTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_counts.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")
@@ -663,7 +664,8 @@ def _align_settings(row):
 
 def _star_settings(row):
     """STAR's settings: everything that changes final.bam or counts.tab. The
-    index is built with the genome's GTF, so the annotation is part of it."""
+    index is built with the genome's GTF, and the counts use it, so the
+    annotation is part of it."""
     genome, layout = row["ref_genome"], row["paired"]
     gconf = config["genomes"][genome]
     rampage = row["Assay"] == "RAMPAGE"
@@ -685,6 +687,9 @@ def _star_settings(row):
             "gtf": str(gconf.get("gtf_file", "")),
             "star_index": str(gconf.get("star_index", "")),
             "options": STAR_ALIGN_OPTIONS[layout],
+            # counts.tab in the same directory: featureCounts on final.bam
+            # (count_rna), so they follow the duplicate marking
+            "counts": FEATURECOUNTS_OPTIONS + (" -p --countReadPairs" if layout == "PE" else ""),
             # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
             "mates_swapped": layout == "PE" and
                              config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
