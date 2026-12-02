@@ -713,3 +713,27 @@ So STREME's time is set by the input size, not the motif count: the cap saved 5%
 **Rationale**: RNA-seq was the next env with an expensive per-sample stage, and it reuses the download and trim rules unchanged. Folding STAR and the filter step into one job means the unsorted STAR BAM never becomes a declared file, the same shape as `align_chip`. The digest letter is needed because both align rules write `{uid}/{tdig}/{genome}/{digest}/final.bam`: with one letter Snakemake could not tell which rule makes a directory. The GFF/GTF and `star_index` strings are in the digest because the index is built with the annotation, which changes both the spliced alignment and the gene counts. The old STAR rules kept their temp work out of `$TMPDIR` on purpose (a tmpfs `/tmp` sized off `mem_mb` cannot hold an unsorted BAM), and the work directory keeps that under `use_node_tmpdir`.
 
 **Alternatives considered**: (1) Keeping STAR and the filter step as two tree rules. Rejected: the unsorted BAM would be a temp file of one tree rule read by another, which works, but buys nothing over one job and doubles the scheduling. (2) Constraining each align rule's digest wildcard to an explicit list of digests. Rejected: an alternation regex built from the run's digests, and a letter says what a directory holds at a glance. (3) Moving the bigwigs into the cache too. Rejected for now: they depend on `rna_tracks` settings, merged replicates make them as well, and they are rebuilt from the BAM in minutes. (4) STAR scratch in `$TMPDIR`. Rejected: under `use_node_tmpdir` it would land on node `/tmp`, which the old rules avoided deliberately.
+
+### RNA-seq duplicate marking: none, paired-end only, or all
+
+**Decision**: `rna_deduplicate` takes `none` (default), `pe` or `all`; the old `false` is `none`, and `true` is `pe` with a startup warning. Paired-end samples are marked by STAR with `UniqueIdenticalNotMulti` on the coordinate-sorted BAM: RAMPAGE always, with ENCODE's `--bamRemoveDuplicatesMate2basesN 15`, and RNA-seq under `pe` or `all`. Single-end samples are marked only under `all`, by `samtools markdup` on the uniquely mapped reads. `samtools view -e '[NH]==1' -U` splits them off, and the multi-mappers are merged back unmarked. `epicc --rna-deduplicate [none|pe|all]` (bare = `pe`) and the builder's select follow. The STAR digest's `dedup` names the tool or is `false`.
+
+**Rationale**: STAR's help says its marking needs a sorted, paired-end BAM. The old rules gave it the unsorted BAM, and gave it single-end BAMs whenever `rna_deduplicate` was on. Its `UniqueIdentical` mode also marks every multi-mapper, and STAR's signal tracks skip marked reads. So paired-end RAMPAGE tracks, which are always marked, never had multi-mappers, whatever `rna_tracks` said.
+
+On simulated pombe reads with 6,076 known duplicate copies:
+
+| | STAR `UniqueIdentical` | STAR `UniqueIdenticalNotMulti` | `samtools markdup` |
+|---|---|---|---|
+| SE copies flagged | 247 | 1 | 6,067 |
+| SE originals flagged | 246 | 0 | 7 |
+| PE copies flagged | 6,067 | 5,855 | 5,927 |
+
+So STAR cannot mark single-end reads. Real data then ruled out `samtools markdup` for paired-end. It marks a multi-mapper's primary alignment but not its secondary ones: `-S` covers supplementary alignments only in samtools 1.22, and on a pombe SE library it flagged 14.0M of 14.0M multi-mapper primaries and 0 secondaries. That skews `multiple` tracks. It also matches pairs on their ends and ignores the CIGAR: on a chr21 PE RNA-seq library it flagged 97% of uniquely mapped pairs, where STAR `NotMulti` flagged 50%. Without UMIs neither figure is ground truth, but the looser match collides more by chance in deep, gene-concentrated libraries. Restricted to uniquely mapped reads, `samtools markdup` leaves multi-mappers alone, as `NotMulti` does. On that pombe library the split, mark and merge took 55 s for 49M records and flagged the same unique reads. Single-end marking stays opt-in.
+
+**Alternatives considered**:
+1. `samtools markdup` for all RNA-seq, and STAR only for RAMPAGE. Rejected after the real runs, for the multi-mapper and CIGAR differences above.
+2. `markdup -S`. Rejected: it does not mark secondary alignments.
+3. Marking every alignment of a flagged read by name. Rejected: it needs a read-name lookup across a coordinate-sorted file, and it still drops multi-mappers.
+4. Plain `UniqueIdentical` for paired-end, as before. Rejected: it removes every multi-mapper from the tracks.
+5. samblaster. Rejected: another dependency, with the same template-end matching as `markdup`.
+6. Making `true` an error. Rejected: options files copied from older defaults have it.

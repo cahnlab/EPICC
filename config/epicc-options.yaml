@@ -305,13 +305,18 @@ rna_tracks:
     strandedness: "forward" # default for stranded RAMPAGE libraries. Use "unstranded" if libraries do not keep strand information
     multimap: "multiple" # change to 'unique' if you only want uniquely mapped reads
 
-# Mark/remove duplicate reads for mRNA-seq (RNAseq assay). Default false:
-# without UMIs, PCR and optical duplicates are indistinguishable from
-# genuine high-expression reads, so deduplicating biases quantification.
-# Only enable for quantitative protocols that carry UMIs (UMI-aware
-# deduplication is not yet implemented — see TODO). RAMPAGE is always
-# deduplicated regardless of this setting (5'-end collapsing for TSS calling).
-rna_deduplicate: false
+# Mark duplicate reads (flag 0x400) in RNA-seq: none (default), pe (paired-end
+# samples only) or all (single-end too). Without UMIs, PCR and optical
+# duplicates are indistinguishable from genuine high-expression reads, so
+# marking biases quantification; enable it only for protocols that carry UMIs
+# (UMI-aware deduplication is not yet implemented — see TODO). Paired-end
+# reads are marked by STAR, single-end ones by samtools markdup (STAR's marking
+# is paired-end only); multi-mappers are never marked, and marked reads are
+# left out of the coverage tracks. Paired-end RAMPAGE is always marked, with
+# ENCODE's 15 bases of mate 2 in the duplicate signature; single-end RAMPAGE
+# follows this setting. The old true/false still work: false is none, true is
+# pe.
+rna_deduplicate: none
 
 # WGBS parameters
 # Methylation contexts to analyze (subset of CG, CHG, CHH). Plants

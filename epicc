@@ -687,7 +687,7 @@ def _collect_config_overrides(args):
     if getattr(args, "GO", None) is not None:
         ov.append(f"GO={'true' if args.GO else 'false'}")
     if getattr(args, "rna_deduplicate", None) is not None:
-        ov.append(f"rna_deduplicate={'true' if args.rna_deduplicate else 'false'}")
+        ov.append(f"rna_deduplicate={args.rna_deduplicate}")
     # Methylation / DMR (top-level keys)
     if getattr(args, "methylation_contexts", None):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
@@ -2400,14 +2400,17 @@ def add_analysis_options(parser):
 
     _dedup = parser.add_mutually_exclusive_group()
     _dedup.add_argument(
-        "--rna-deduplicate", dest="rna_deduplicate", action="store_true",
-        help="Mark/remove duplicate reads for mRNA-seq (overrides rna_deduplicate "
-             "in options). Only meaningful with UMIs, which are not yet handled. "
-             "RAMPAGE is deduplicated regardless.",
+        "--rna-deduplicate", dest="rna_deduplicate", nargs="?", const="pe",
+        choices=["none", "pe", "all"], metavar="{none,pe,all}",
+        help="Mark duplicate reads in RNA-seq (overrides rna_deduplicate in "
+             "options): pe for paired-end samples only (also the value of a bare "
+             "--rna-deduplicate), all for single-end too. Only meaningful with "
+             "UMIs, which are not yet handled. Paired-end RAMPAGE is marked "
+             "regardless.",
     )
     _dedup.add_argument(
-        "--no-rna-deduplicate", dest="rna_deduplicate", action="store_false",
-        help="Disable mRNA-seq read deduplication (the default).",
+        "--no-rna-deduplicate", dest="rna_deduplicate", action="store_const", const="none",
+        help="Mark no RNA-seq duplicates (rna_deduplicate: none, the default).",
     )
     parser.set_defaults(rna_deduplicate=None)
 

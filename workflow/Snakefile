@@ -16,6 +16,7 @@ from scripts.config_validation import (
     plot_theme_spec,
     unmatched_theme_entries,
     plot_matrix_kinds,
+    rna_dedup_mode,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -208,6 +209,15 @@ for _w in structural_rna_warnings(config):
     print(f"WARNING: {_w}", file=sys.stderr)
 STRUCTURAL_RNA_DEPLETION = structural_rna_depletion_enabled(config)
 STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(config))
+
+# RNA-seq duplicate marking: none, pe or all (align_rna, via the STAR digest)
+try:
+    RNA_DEDUP, _dedup_warnings = rna_dedup_mode(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+if workflow.is_main_process:
+    for _w in _dedup_warnings:
+        print(f"WARNING: {_w}", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in
@@ -657,8 +667,18 @@ def _star_settings(row):
     genome, layout = row["ref_genome"], row["paired"]
     gconf = config["genomes"][genome]
     rampage = row["Assay"] == "RAMPAGE"
-    # RAMPAGE PE always (ENCODE), mRNA-seq only on rna_deduplicate
-    dedup = (rampage and layout == "PE") or bool(config.get("rna_deduplicate", False))
+    # Paired-end by STAR, UniqueIdenticalNotMulti (multi-mappers are never
+    # marked): RAMPAGE always, with ENCODE's 15 bases of mate 2 (its random
+    # RT-primer region), RNA-seq on rna_deduplicate pe or all. Single-end only
+    # on all, by samtools markdup on the uniquely mapped reads (STAR's marking
+    # is paired-end only, and markdup would mark multi-mappers' primary
+    # alignments but not their secondary ones).
+    if layout == "PE" and (rampage or RNA_DEDUP in ("pe", "all")):
+        dedup = "STAR"
+    elif layout == "SE" and RNA_DEDUP == "all":
+        dedup = "samtools markdup"
+    else:
+        dedup = False
     return {"step": "align", "tool": "STAR", "layout": layout, "genome": genome,
             "fasta": str(gconf.get("fasta_file", "")),
             "gff": str(gconf.get("gff_file", "")),
@@ -668,13 +688,12 @@ def _star_settings(row):
             # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
             "mates_swapped": layout == "PE" and
                              config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
+            # False, or the tool that marks duplicates on the sorted BAM
             "dedup": dedup,
-            "dedup_extra": "--bamRemoveDuplicatesMate2basesN 15"
-                           if rampage and layout == "PE" else "",
-            # STAR marks duplicates on the coordinate-sorted BAM, as its help
-            # requires (it once got the unsorted one); only digests with dedup
-            # on carry the key, so the others keep their digest
-            **({"dedup_input": "sorted"} if dedup else {})}
+            "dedup_extra": ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti"
+                            + (" --bamRemoveDuplicatesMate2basesN 15" if rampage else "")
+                            if dedup == "STAR" else
+                            "[NH]==1" if dedup else "")}
 
 def _align_letter(row):
     return "r" if row["env"] == "RNA" else "a"

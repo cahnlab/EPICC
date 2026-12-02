@@ -533,9 +533,13 @@ nothing to ship.
   alignment directory, not `$TMPDIR`, as the old STAR rules kept theirs off a
   node tmpfs; an `EXIT` trap removes it however the job ends. Duplicates are
   marked after sorting, since STAR's `--bamRemoveDuplicatesType` documents a
-  sorted input (the old rules gave it the unsorted BAM; on simulated pairs both
-  found the same duplicates). A dedup digest says so (`dedup_input: sorted`),
-  so digests without deduplication did not change.
+  sorted, paired-end input (the old rules gave it the unsorted BAM; on
+  simulated pairs both found the same duplicates). `rna_deduplicate` is `none`,
+  `pe` or `all` (single-end marked only under `all`). STAR marks paired-end
+  reads (`UniqueIdenticalNotMulti`; RAMPAGE always, with ENCODE's 15 mate-2
+  bases), and `samtools markdup` marks single-end ones, on the uniquely mapped
+  reads only. The digest's `dedup` names the
+  tool, or is `false`, so digests without deduplication did not change.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the

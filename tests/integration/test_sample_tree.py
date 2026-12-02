@@ -271,8 +271,8 @@ def test_rnaseq_and_rampage_align_apart(tmp_path):
 
 def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
     """The STAR digest's choices reach the align_rna command: RAMPAGE PE
-    swaps its mates and marks duplicates (with the 15 mate-2 bases), RNA-seq
-    does neither."""
+    swaps its mates and STAR marks its duplicates (NotMulti, with the 15
+    mate-2 bases); RNA-seq, under the default rna_deduplicate, does neither."""
     options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
     shells = {}
     for sid in ("WT_RNA_rep1", "WT_RAMPAGE_rep1"):
@@ -289,11 +289,12 @@ def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
     rampage, rnaseq = shells["WT_RAMPAGE_rep1"], shells["WT_RNA_rep1"]
     assert '[[ "True" == True ]]' in rampage.split("Input file order")[0]
     assert '[[ "False" == True ]]' in rnaseq.split("Input file order")[0]
-    assert "--bamRemoveDuplicatesMate2basesN 15" in rampage
+    assert ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti "
+            "--bamRemoveDuplicatesMate2basesN 15") in rampage
     assert "--bamRemoveDuplicatesMate2basesN" not in rnaseq
-    dedup_test = lambda b: b.split("Marking duplicates")[0].rsplit("if [[", 1)[1]
-    assert dedup_test(rampage).startswith(' "True" == True')
-    assert dedup_test(rnaseq).startswith(' "False" == True')
+    dedup_test = lambda b: b.split("Marking duplicates with STAR")[0].rsplit("if [[", 1)[1]
+    assert dedup_test(rampage).startswith(' "STAR" == STAR')
+    assert dedup_test(rnaseq).startswith(' "False" == STAR')
     # duplicates are marked on the sorted BAM
     assert rampage.index("samtools sort") < rampage.index("--bamRemoveDuplicatesType")
 
@@ -321,3 +322,39 @@ def test_rna_bam_is_released_with_aligned_bams_on(tmp_path, rna_sheets):
     assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
     assert not tree_bam.exists()
     assert (tree_bam.parent / "counts.tab").exists()
+
+
+@pytest.mark.parametrize("mode, tool", [("none", "False"), ("pe", "False"),
+                                        ("all", "samtools markdup")])
+def test_single_end_marking_needs_all(tmp_path, rna_sheets, mode, tool):
+    """Single-end RNA-seq is marked only under rna_deduplicate: all, by
+    samtools markdup on the uniquely mapped reads (STAR's marking is
+    paired-end only)."""
+    res = snakemake(tmp_path, rna_sheets[0], "--dry-run", "--printshellcmds", "--",
+                    rna_checkpoint(tmp_path, RNA_OLD), config=(f"rna_deduplicate={mode}",))
+    assert res.returncode == 0, res.stderr[-3000:]
+    block = res.stdout.split("rule align_rna:", 1)[1].split("\nrule ", 1)[0]
+    assert f'if [[ "{tool}" == STAR ]]' in block
+    assert ("-e '[NH]==1'" in block) == (mode == "all")
+
+
+@pytest.mark.parametrize("mode, marked", [("none", False), ("pe", True), ("all", True)])
+def test_paired_end_rnaseq_marked_by_star(tmp_path, mode, marked):
+    """Paired-end RNA-seq is marked under pe and all, by STAR's
+    UniqueIdenticalNotMulti (multi-mappers never marked), without RAMPAGE's
+    mate-2 bases."""
+    options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
+    target = f"{tmp_path}/results/RNA/chkpts/map_RNA__WT_RNA_rep1__test_genome.done"
+    res = subprocess.run(
+        ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--nolock",
+         "--cores", "1", "--configfile", options,
+         "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+         "sample_registration=off", f"rna_deduplicate={mode}",
+         "--dry-run", "--printshellcmds", "--", target],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+    assert res.returncode == 0, res.stderr[-3000:]
+    block = res.stdout.split("rule align_rna:", 1)[1].split("\nrule ", 1)[0]
+    tool = "STAR" if marked else "False"
+    assert f'if [[ "{tool}" == STAR ]]' in block
+    assert ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti --outFileNamePrefix" in block) == marked
+    assert "--bamRemoveDuplicatesMate2basesN" not in block

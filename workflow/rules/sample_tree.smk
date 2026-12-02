@@ -253,8 +253,10 @@ rule align_chip:
 RNA_ALIGN_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{rdig}}"
 
 rule align_rna:
-    # RNA-seq and RAMPAGE: STAR (with gene counts), then duplicate removal
-    # where the digest asks for it (RAMPAGE PE; mRNA-seq on rna_deduplicate),
+    # RNA-seq and RAMPAGE: STAR (with gene counts), then duplicate marking
+    # where the digest asks for it: paired-end by STAR (RAMPAGE always, with
+    # ENCODE's mate-2 bases; RNA-seq on rna_deduplicate pe or all), single-end
+    # by samtools markdup on uniquely mapped reads (rna_deduplicate: all),
     # sort, index and flagstat. STAR's scratch, unsorted BAM and sort spills
     # go in a work directory beside the outputs, never in $TMPDIR: they stay
     # on the project filesystem even under use_node_tmpdir, off any tmpfs.
@@ -304,15 +306,24 @@ rule align_rna:
         printf "\nSorting bam file\n"
         samtools sort -@ {threads} -T "$work/rna.sort" "${{prefix}}Aligned.out.bam" -o "$work/sorted.bam"
         ## Deduplication is off for mRNA-seq by default: without UMIs, PCR and
-        ## optical duplicates look like genuine high-expression reads. STAR
-        ## marks duplicates (0x400) on a coordinate-sorted BAM, which it keeps
-        ## sorted; its signal tracks skip marked reads.
-        if [[ "{params.dedup}" == True ]]; then
-            printf "\nMarking duplicates\n"
+        ## optical duplicates look like genuine high-expression reads. Both
+        ## paths mark duplicates (0x400) on the coordinate-sorted BAM, never a
+        ## multi-mapper, and keep it sorted; STAR's signal tracks skip marked
+        ## reads. Single-end: markdup sees only the uniquely mapped reads
+        ## (it would mark a multi-mapper's primary alignment but not its
+        ## secondary ones), and the multi-mappers are merged back unmarked.
+        if [[ "{params.dedup}" == STAR ]]; then
+            printf "\nMarking duplicates with STAR\n"
             STAR --runMode inputAlignmentsFromBAM --inputBAMfile "$work/sorted.bam" \
-                --bamRemoveDuplicatesType UniqueIdentical {params.dedup_extra} \
-                --outFileNamePrefix "$work/dedup_"
+                {params.dedup_extra} --outFileNamePrefix "$work/dedup_"
             mv "$work/dedup_Processed.out.bam" "{output.bam}"
+        elif [[ "{params.dedup}" == "samtools markdup" ]]; then
+            printf "\nMarking duplicates with samtools markdup (uniquely mapped reads)\n"
+            samtools view -@ {threads} -u -e '{params.dedup_extra}' \
+                -o "$work/unique.bam" -U "$work/multi.bam" "$work/sorted.bam"
+            samtools markdup -s -@ {threads} -T "$work/markdup" "$work/unique.bam" "$work/marked.bam"
+            samtools merge -f -@ {threads} -o "$work/merged.bam" "$work/marked.bam" "$work/multi.bam"
+            mv "$work/merged.bam" "{output.bam}"
         else
             printf "\nDeduplication disabled\n"
             mv "$work/sorted.bam" "{output.bam}"
