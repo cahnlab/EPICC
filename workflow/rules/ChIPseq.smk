@@ -1263,7 +1263,6 @@ rule find_motifs_in_file:
         jaspar_db = resolve_repo_data(config['jaspar_db']),
         min_region_size = config.get('motif_params', {}).get('min_region_size', 8),
         meme_nmotifs = config.get('motif_params', {}).get('meme_nmotifs', 3),
-        n_motifs = config.get('motif_params', {}).get('n_motifs', 10),
         min_width = config.get('motif_params', {}).get('min_width', 6),
         max_width = config.get('motif_params', {}).get('max_width', 20)
     log:
@@ -1300,8 +1299,8 @@ rule find_motifs_in_file:
         if [[ -s {output.temp_fa} ]]; then
             printf "\nGetting motifs for {params.peak_file} with meme version:\n"
             meme -version
-            meme-chip -oc {config[output_dir]}/{params.env}/motifs/{params.peak_file}/meme -meme-p {threads} \
-                -meme-nmotifs {params.meme_nmotifs} -streme-nmotifs {params.n_motifs} \
+            meme-chip -oc {config[output_dir]}/{params.env}/motifs/{params.peak_file}/meme \
+                -meme-nmotifs {params.meme_nmotifs} \
                 -minw {params.min_width} -maxw {params.max_width} {output.temp_fa}
             if [[ -s {config[output_dir]}/{params.env}/motifs/{params.peak_file}/meme/combined.meme ]]; then
                 printf "\nLooking for similar motifs in JASPAR database with tomtom\n"

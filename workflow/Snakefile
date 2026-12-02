@@ -206,6 +206,14 @@ if _rfam_class_errors:
 for _w in structural_rna_warnings(config):
     print(f"WARNING: {_w}", file=sys.stderr)
 STRUCTURAL_RNA_DEPLETION = structural_rna_depletion_enabled(config)
+
+# motif_params.n_motifs capped STREME (and before that MEME too); STREME now
+# runs to its p-value threshold and MEME's count is meme_nmotifs.
+if "n_motifs" in (config.get("motif_params") or {}):
+    print("WARNING: motif_params.n_motifs is no longer used: STREME reports motifs "
+          "until its p-value threshold, and MEME's motif count is "
+          "motif_params.meme_nmotifs. Remove n_motifs from the options file.",
+          file=sys.stderr)
 STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(config))
 
 # ---------------------------------------------------------------------------

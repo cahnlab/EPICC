@@ -326,19 +326,28 @@ class TestErrorHandling:
 
 
 class TestMotifs:
-    """meme-chip asks MEME for motif_params.meme_nmotifs (default 3, MEME-ChIP's
-    own default) and STREME for motif_params.n_motifs: MEME is serial and
-    each motif costs minutes, while STREME takes seconds."""
+    """meme-chip runs on its defaults except for motif_params.meme_nmotifs
+    (default 3, MEME-ChIP's own): MEME is serial and each motif costs minutes,
+    while STREME takes seconds and runs to its p-value threshold, uncapped.
+    No -meme-p: bioconda's MEME has no MPI, so it would only hold idle cores."""
 
     TARGET = f"{_OUTPUT_DIR}/ChIP/chkpts/motifs__selected_peaks__{NARROW_WT_ANALYSIS}.done"
 
     def test_default_motif_counts(self, repo_root, test_options):
         result = run_snakemake_dryrun(repo_root, test_options, self.TARGET, ["--printshellcmds"])
         assert result.returncode == 0, result.stderr[-3000:]
-        assert "-meme-nmotifs 3 -streme-nmotifs 10" in result.stdout
+        assert "-meme-nmotifs 3" in result.stdout
+        assert "-streme-nmotifs" not in result.stdout
+        assert "-meme-p" not in result.stdout
 
     def test_meme_nmotifs_option(self, repo_root, test_options):
         result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
                                       ["--printshellcmds", "--config", "motif_params={'meme_nmotifs': 5}"])
         assert result.returncode == 0, result.stderr[-3000:]
-        assert "-meme-nmotifs 5 -streme-nmotifs 10" in result.stdout
+        assert "-meme-nmotifs 5" in result.stdout
+
+    def test_old_n_motifs_warns(self, repo_root, test_options):
+        result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
+                                      ["--config", "motif_params={'n_motifs': 10}"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "motif_params.n_motifs is no longer used" in result.stderr

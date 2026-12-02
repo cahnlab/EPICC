@@ -230,7 +230,7 @@ set-threads:
   merging_bam_replicates: 4
   making_pseudo_replicates: 4
   best_peaks_pseudoreps: 1
-  find_motifs_in_file: 4
+  find_motifs_in_file: 1   # meme-chip is serial: bioconda's MEME has no MPI
   make_peak_stats: 1
   perform_pairwise_diff_peaks: 4
   # ATACseq
