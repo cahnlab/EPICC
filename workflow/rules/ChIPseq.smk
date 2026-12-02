@@ -1201,7 +1201,11 @@ rule best_peaks_pseudoreps:
             idr=$(wc -l {input.peakfiles[3]} | cut -d" " -f1)
         fi
 		printf "Merged=${{merged}}\nPseudos=${{pseudos}}\nIDR=${{idr}}\nSelected=${{selected}}\n" > "{output.stats_pseudoreps}"
-        rm -f "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}"*
+        # By name: temp_<name>* also matched another analysis whose name starts
+        # with this one (a second genome, ColCEN vs ColCEN_v2).
+        for part in merged pseudo1 pseudo2 pseudos selected; do
+            rm -f "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}_${{part}}.bed"
+        done
         }} 2>&1 | tee -a "{log}"
         """
 

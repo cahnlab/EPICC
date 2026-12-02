@@ -294,9 +294,11 @@ rule bismark_map_pe:
         bam2nuc --genome_folder {params.ref_genome_path} --dir {params.prefix} {output.bamfile}
         printf "\nCalling mC for {params.sample_name}"
         bismark_methylation_extractor -p --comprehensive -o {config[output_dir]}/mC/mapped/ {params.process} --gzip --multicore {params.limthreads} --cytosine_report --CX --genome_folder {params.ref_genome_path} {output.bamfile}
-        rm -f {config[output_dir]}/mC/mapped/C*context_PE__{params.sample_name}*
-        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}*bismark.cov*
-        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}*bedGraph*
+        # Exact names, not PE__<name>*: in the shared mapped/ dir a prefix glob
+        # also deletes another sample whose name starts with this one.
+        rm -f {config[output_dir]}/mC/mapped/C??_context_PE__{params.sample_name}.deduplicated.txt*
+        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}.deduplicated.bismark.cov*
+        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}.deduplicated.bedGraph*
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -350,9 +352,11 @@ rule bismark_map_se:
         bam2nuc --genome_folder {params.ref_genome_path} --dir {params.prefix} {output.bamfile}
         printf "\nCalling mC for {params.sample_name}"
         bismark_methylation_extractor -s --comprehensive -o {config[output_dir]}/mC/mapped/ {params.process} --gzip --multicore {params.limthreads} --cytosine_report --CX --genome_folder {params.ref_genome_path} {output.bamfile}
-        rm -f {config[output_dir]}/mC/mapped/C*context_SE__{params.sample_name}*
-        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}*bismark.cov*
-        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}*bedGraph*
+        # Exact names, not SE__<name>*: in the shared mapped/ dir a prefix glob
+        # also deletes another sample whose name starts with this one.
+        rm -f {config[output_dir]}/mC/mapped/C??_context_SE__{params.sample_name}.deduplicated.txt*
+        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}.deduplicated.bismark.cov*
+        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}.deduplicated.bedGraph*
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -417,8 +421,7 @@ rule make_mc_stats_pe:
 
         printf "\nMaking final html report for {params.sample_name}\n"
         bismark2report -o "final_report_pe__{params.sample_name}.html" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
-        cp {config[output_dir]}/mC/mapped/PE__"{params.sample_name}"*.txt {config[output_dir]}/mC/reports/
-        cp {params.prefix}/trim__"{params.sample_name}"*.txt {config[output_dir]}/mC/reports/
+        cp "{input.metrics_map}" "{input.splitting_report}" "{input.mbias_report}" {config[output_dir]}/mC/reports/
         """
 
 rule make_mc_stats_se:
@@ -467,8 +470,7 @@ rule make_mc_stats_se:
 
         printf "\nMaking final html report for {params.sample_name}\n"
         bismark2report -o "final_report_se__{params.sample_name}.html" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
-        cp {config[output_dir]}/mC/mapped/SE__"{params.sample_name}"*.txt {config[output_dir]}/mC/reports/
-        cp {params.prefix}/trim__"{params.sample_name}"*.txt {config[output_dir]}/mC/reports/
+        cp "{input.metrics_map}" "{input.splitting_report}" "{input.mbias_report}" {config[output_dir]}/mC/reports/
         """
 
 def get_cx_reports_for_merging(wildcards):
@@ -601,7 +603,14 @@ rule make_mc_bigwig_files:
             done
         done
 
-        rm -f "$outdir/"*"$sname"*bedGraph*
+        # Only this sample's nine bedGraphs: a *"$sname"* glob also took the
+        # bedGraphs of any other sample whose name contains this one, while
+        # that sample's bigwig job was still converting them.
+        for context in CG CHG CHH; do
+            rm -f "$outdir/${{sname}}__${{context}}.bedGraph" \
+                  "$outdir/${{sname}}__${{context}}__plus.bedGraph" \
+                  "$outdir/${{sname}}__${{context}}__minus.bedGraph"
+        done
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """
