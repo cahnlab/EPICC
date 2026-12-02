@@ -5,18 +5,24 @@
 #   {SAMPLES_DIR}/{uid}/{tdig}/trim__R1.fastq.gz             fastp (temp unless kept)
 #   {SAMPLES_DIR}/{uid}/{tdig}/trim_pe.json, qc/...
 #   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{adig}/final.bam     ChIP/ATAC alignment
+#   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{rdig}/final.bam     RNA (STAR) alignment,
+#                                                            and counts.tab
 #
 # These rules know a sample only by its UID and digests: their params come
 # from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
 # sample reruns nothing here. The results tree reaches them through relative
-# links made by the link_* rules below and dispatch_final_bam (ChIPseq.smk).
+# links made by the link_* rules below, dispatch_final_bam (ChIPseq.smk) and
+# dispatch_rna_alignment (RNAseq.smk). An align digest's letter names its
+# aligner family (a: bowtie2/chromap, r: STAR), so the two align rules never
+# claim the same directory.
 # Which envs use this tree: TREE_ENVS (Snakefile); the rest still download
 # and trim by Sample_ID (sample_download.smk).
 
 wildcard_constraints:
     uid = UID_PATTERN,
     tdig = TRIM_DIGEST_PATTERN,
-    adig = ALIGN_DIGEST_PATTERN
+    adig = ALIGN_DIGEST_PATTERN,
+    rdig = RNA_ALIGN_DIGEST_PATTERN
 
 def _settings(digest, key):
     return TREE_DIGESTS[digest][key]
@@ -142,11 +148,14 @@ rule trim_reads_se:
             2>&1 | tee -a "{log}"
         """
 
-def _align_fastqs(wildcards):
+def _trimmed_reads(wildcards, digest):
     tdir = f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}"
-    if _settings(wildcards.adig, "layout") == "PE":
+    if _settings(digest, "layout") == "PE":
         return [f"{tdir}/trim__R1.fastq.gz", f"{tdir}/trim__R2.fastq.gz"]
     return [f"{tdir}/trim__R0.fastq.gz"]
+
+def _align_fastqs(wildcards):
+    return _trimmed_reads(wildcards, wildcards.adig)
 
 def _align_index(wildcards):
     g = wildcards.genome
@@ -241,10 +250,95 @@ rule align_chip:
         }} 2>&1 | tee -a "{log}"
         """
 
+RNA_ALIGN_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{rdig}}"
+
+rule align_rna:
+    # RNA-seq and RAMPAGE: STAR (with gene counts), then duplicate marking
+    # where the digest asks for it: paired-end by STAR (RAMPAGE always, with
+    # ENCODE's mate-2 bases; RNA-seq on rna_deduplicate pe or all), single-end
+    # by samtools markdup on uniquely mapped reads (rna_deduplicate: all),
+    # sort, index and flagstat. STAR's scratch, unsorted BAM and sort spills
+    # go in a work directory beside the outputs, never in $TMPDIR: they stay
+    # on the project filesystem even under use_node_tmpdir, off any tmpfs.
+    input:
+        fastqs = lambda wildcards: _trimmed_reads(wildcards, wildcards.rdig),
+        index = f"{GENOMES_DIR}/{{genome}}/STAR_index"
+    output:
+        bam = f"{RNA_ALIGN_DIR}/final.bam",
+        bai = f"{RNA_ALIGN_DIR}/final.bam.bai",
+        counts = f"{RNA_ALIGN_DIR}/counts.tab",
+        metrics_map = f"{RNA_ALIGN_DIR}/align.txt",
+        metrics_flag = f"{RNA_ALIGN_DIR}/flagstat.txt"
+    params:
+        layout = lambda wildcards: _settings(wildcards.rdig, "layout"),
+        options = lambda wildcards: _settings(wildcards.rdig, "options"),
+        swapped = lambda wildcards: _settings(wildcards.rdig, "mates_swapped"),
+        dedup = lambda wildcards: _settings(wildcards.rdig, "dedup"),
+        dedup_extra = lambda wildcards: _settings(wildcards.rdig, "dedup_extra")
+    log:
+        f"{RNA_ALIGN_DIR}/logs/align.log"
+    conda: CONDA_ENV_RNA
+    shell:
+        """
+        {{
+        fastqs=({input.fastqs})
+        if [[ "{params.swapped}" == True ]]; then
+            printf "Input file order for RAMPAGE (R2 R1)\n"
+            fastqs=("${{fastqs[1]}}" "${{fastqs[0]}}")
+        fi
+        printf "\nMapping {params.layout} reads to {wildcards.genome} with STAR version:\n"
+        STAR --version
+        # A fresh one per attempt: STAR wants its --outTmpDir not to exist,
+        # and samtools sort must never find an old spill chunk. The EXIT trap
+        # removes it however this block ends (the block is a subshell, being
+        # piped to tee, so the trap leaves the shell prefix's own alone); one
+        # left by a killed attempt goes first (only this job writes here).
+        rm -rf "$(dirname "{output.bam}")"/work.*
+        work=$(mktemp -d "$(dirname "{output.bam}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        prefix="$work/star_"
+        STAR --runMode alignReads --genomeDir "{input.index}" --readFilesIn "${{fastqs[@]}}" \
+            --readFilesCommand zcat --runThreadN {threads} --genomeLoad NoSharedMemory \
+            --outMultimapperOrder Random --outFileNamePrefix "$prefix" \
+            --outTmpDir "$work/star_tmp" --outSAMtype BAM Unsorted {params.options}
+        mv "${{prefix}}Log.final.out" "{output.metrics_map}"
+        mv "${{prefix}}ReadsPerGene.out.tab" "{output.counts}"
+        printf "\nSorting bam file\n"
+        samtools sort -@ {threads} -T "$work/rna.sort" "${{prefix}}Aligned.out.bam" -o "$work/sorted.bam"
+        ## Deduplication is off for mRNA-seq by default: without UMIs, PCR and
+        ## optical duplicates look like genuine high-expression reads. Both
+        ## paths mark duplicates (0x400) on the coordinate-sorted BAM, never a
+        ## multi-mapper, and keep it sorted; STAR's signal tracks skip marked
+        ## reads. Single-end: markdup sees only the uniquely mapped reads
+        ## (it would mark a multi-mapper's primary alignment but not its
+        ## secondary ones), and the multi-mappers are merged back unmarked.
+        if [[ "{params.dedup}" == STAR ]]; then
+            printf "\nMarking duplicates with STAR\n"
+            STAR --runMode inputAlignmentsFromBAM --inputBAMfile "$work/sorted.bam" \
+                {params.dedup_extra} --outFileNamePrefix "$work/dedup_"
+            mv "$work/dedup_Processed.out.bam" "{output.bam}"
+        elif [[ "{params.dedup}" == "samtools markdup" ]]; then
+            printf "\nMarking duplicates with samtools markdup (uniquely mapped reads)\n"
+            samtools view -@ {threads} -u -e '{params.dedup_extra}' \
+                -o "$work/unique.bam" -U "$work/multi.bam" "$work/sorted.bam"
+            samtools markdup -s -@ {threads} -T "$work/markdup" "$work/unique.bam" "$work/marked.bam"
+            samtools merge -f -@ {threads} -o "$work/merged.bam" "$work/marked.bam" "$work/multi.bam"
+            mv "$work/merged.bam" "{output.bam}"
+        else
+            printf "\nDeduplication disabled\n"
+            mv "$work/sorted.bam" "{output.bam}"
+        fi
+        samtools index -@ {threads} "{output.bam}"
+        printf "\nGetting some stats\n"
+        samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
 # --- links from the results tree ---------------------------------------------
 
 # reports/<kind>_<pe|se>__<mapped_name>.txt -> the align directory's file
-ALIGN_REPORTS = {"bt2": "align", "markdup": "markdup", "flagstat": "flagstat"}
+ALIGN_REPORTS = {"bt2": "align", "star": "align", "markdup": "markdup",
+                 "flagstat": "flagstat"}
 
 rule link_read_qc:
     input:
@@ -286,7 +380,7 @@ rule link_align_report:
         f"{RESULTS_DIR}/{{env}}/reports/{{kind}}_{{layout}}__{{sample_name}}.txt"
     wildcard_constraints:
         env = TREE_ENV_PATTERN,
-        kind = "bt2|markdup|flagstat",
+        kind = "bt2|star|markdup|flagstat",
         layout = "pe|se"
     params:
         target = _rel_link

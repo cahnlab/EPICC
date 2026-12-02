@@ -237,3 +237,30 @@ def motif_settings(config):
         warnings.append("motif_params: unknown key(s) " + ", ".join(unknown)
                         + " (ignored); known: " + ", ".join(MOTIF_DEFAULTS))
     return settings, warnings
+
+
+RNA_DEDUP_MODES = ("none", "pe", "all")
+
+
+def rna_dedup_mode(config):
+    """rna_deduplicate as none / pe / all, and the startup warnings.
+
+    none marks no mRNA-seq duplicates, pe marks them in paired-end samples
+    only, all in single-end samples too. The old booleans still work: false
+    is none, and true is pe with a warning, since single-end marking now
+    needs an explicit all. Raises ValueError on anything else.
+    """
+    value = config.get("rna_deduplicate", "none")
+    if value is None or value is False:
+        return "none", []
+    if value is True:
+        return "pe", ["rna_deduplicate: true now means pe (paired-end samples only); "
+                      "set it to all to mark duplicates in single-end samples too, or "
+                      "pe to silence this warning."]
+    text = str(value).strip().lower()
+    if text in ("false", "no", "off"):
+        return "none", []
+    if text in RNA_DEDUP_MODES:
+        return text, []
+    raise ValueError(f"rna_deduplicate must be one of {', '.join(RNA_DEDUP_MODES)}; "
+                     f"got {value!r}")

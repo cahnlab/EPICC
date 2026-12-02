@@ -16,6 +16,7 @@ from scripts.config_validation import (
     plot_theme_spec,
     unmatched_theme_entries,
     plot_matrix_kinds,
+    rna_dedup_mode,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -209,6 +210,15 @@ for _w in structural_rna_warnings(config):
 STRUCTURAL_RNA_DEPLETION = structural_rna_depletion_enabled(config)
 STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(config))
 
+# RNA-seq duplicate marking: none, pe or all (align_rna, via the STAR digest)
+try:
+    RNA_DEDUP, _dedup_warnings = rna_dedup_mode(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+if workflow.is_main_process:
+    for _w in _dedup_warnings:
+        print(f"WARNING: {_w}", file=sys.stderr)
+
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in
 # ---------------------------------------------------------------------------
@@ -287,6 +297,8 @@ def te_target_for(ref_genome):
 
 # Define the conda environment to build
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
+# Here rather than in RNAseq.smk: align_rna (sample_tree.smk) is included first.
+CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")
@@ -431,24 +443,6 @@ def base_sample(token):
     return split_mapped_name(token)[0]
 
 
-def removable_stats_logs(mapped_name, logs):
-    """Logs a per-sample stats job may delete once it has concatenated them.
-
-    The download and trimming logs are keyed on the bare Sample_ID and shared
-    by every genome the sample is mapped to, and each genome's stats job reads
-    them. Deleting them in the first such job left the next one with missing
-    input, so they are deleted only when the sample has a single genome; the
-    genome-qualified logs are always this job's own. temp() on a log does not
-    make Snakemake delete it (it only removes temp outputs), so this is the
-    only cleanup they get.
-    """
-    sid = base_sample(mapped_name)
-    if (samples["sample_name"] == sid).sum() <= 1:
-        return list(logs)
-    own = f"tmp__{mapped_name}__"
-    return [log for log in logs if os.path.basename(log).startswith(own)]
-
-
 def _sample_row_dict(row, replicate=None):
     return {
         "data_type": row["data_type"],
@@ -572,13 +566,14 @@ def map_only_sample_targets(df):
 # envs in TREE_ENVS download, trim and align there; the others still do so
 # by Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
-TREE_ENVS = ("ChIP", "ATAC")
+TREE_ENVS = ("ChIP", "ATAC", "RNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-LEGACY_READ_ENVS = "RNA|mC|sRNA"
+LEGACY_READ_ENVS = "mC|sRNA"
 _B32 = "[0-9a-hjkmnp-tv-z]"
 UID_PATTERN = f"s{_B32}+"
 TRIM_DIGEST_PATTERN = f"t{_B32}+"
-ALIGN_DIGEST_PATTERN = f"a{_B32}+"
+ALIGN_DIGEST_PATTERN = f"a{_B32}+"      # bowtie2/chromap (align_chip)
+RNA_ALIGN_DIGEST_PATTERN = f"r{_B32}+"  # STAR (align_rna)
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -653,6 +648,8 @@ def _trim_settings(row):
 
 def _align_settings(row):
     env, genome = row["env"], row["ref_genome"]
+    if env == "RNA":
+        return _star_settings(row)
     tool = get_effective_aligner(env)
     st = {"step": "align", "tool": tool, "layout": row["paired"], "genome": genome,
           "fasta": str(config["genomes"][genome].get("fasta_file", "")),
@@ -663,6 +660,43 @@ def _align_settings(row):
         st["bowtie2"] = config["bt2_mapping_strategy"][get_mapping_strategy(env)][
             "map_pe" if row["paired"] == "PE" else "map_se"]
     return st
+
+def _star_settings(row):
+    """STAR's settings: everything that changes final.bam or counts.tab. The
+    index is built with the genome's GTF, so the annotation is part of it."""
+    genome, layout = row["ref_genome"], row["paired"]
+    gconf = config["genomes"][genome]
+    rampage = row["Assay"] == "RAMPAGE"
+    # Paired-end by STAR, UniqueIdenticalNotMulti (multi-mappers are never
+    # marked): RAMPAGE always, with ENCODE's 15 bases of mate 2 (its random
+    # RT-primer region), RNA-seq on rna_deduplicate pe or all. Single-end only
+    # on all, by samtools markdup on the uniquely mapped reads (STAR's marking
+    # is paired-end only, and markdup would mark multi-mappers' primary
+    # alignments but not their secondary ones).
+    if layout == "PE" and (rampage or RNA_DEDUP in ("pe", "all")):
+        dedup = "STAR"
+    elif layout == "SE" and RNA_DEDUP == "all":
+        dedup = "samtools markdup"
+    else:
+        dedup = False
+    return {"step": "align", "tool": "STAR", "layout": layout, "genome": genome,
+            "fasta": str(gconf.get("fasta_file", "")),
+            "gff": str(gconf.get("gff_file", "")),
+            "gtf": str(gconf.get("gtf_file", "")),
+            "star_index": str(gconf.get("star_index", "")),
+            "options": STAR_ALIGN_OPTIONS[layout],
+            # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
+            "mates_swapped": layout == "PE" and
+                             config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
+            # False, or the tool that marks duplicates on the sorted BAM
+            "dedup": dedup,
+            "dedup_extra": ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti"
+                            + (" --bamRemoveDuplicatesMate2basesN 15" if rampage else "")
+                            if dedup == "STAR" else
+                            "[NH]==1" if dedup else "")}
+
+def _align_letter(row):
+    return "r" if row["env"] == "RNA" else "a"
 
 UID_SOURCE = {}     # uid -> (seq_id, fastq_path), for the download rules
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
@@ -677,7 +711,7 @@ for _, _row in samples[samples["env"].isin(TREE_ENVS)].iterrows():
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
     _as = _align_settings(_row)
-    _adig = settings_digest("a", _as)
+    _adig = settings_digest(_align_letter(_row), _as)
     TREE_DIGESTS[_tdig], TREE_DIGESTS[_adig] = _ts, _as
     TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
     TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
@@ -697,8 +731,8 @@ def tree_align_dir(mapped_name):
     """A replicate's alignment directory in the UID tree (Sample_ID__Genome).
     A bare Sample_ID is refused: alignments exist only per genome."""
     if mapped_name not in TREE_ALIGN:
-        raise ValueError(f"{mapped_name!r} is not a ChIP/ATAC replicate's mapped name "
-                         "(Sample_ID__Genome)")
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         f"of a replicate in the sample cache ({', '.join(TREE_ENVS)})")
     return TREE_ALIGN[mapped_name]
 
 def tree_read_qc(sample_name, step, read):
@@ -715,8 +749,9 @@ onsuccess:
     # removed goes here, once the run has succeeded (release_alignments:
     # only where a link was made, and none is left, here or in another
     # analysis). Snakemake runs this in the main process only, and not on a
-    # dry-run.
-    if not config.get('keep_final_bams', True) and not config.get('aligned_bams', False):
+    # dry-run. Not gated on aligned_bams: ChIP/ATAC copies leave no LINKED
+    # marker, so only cache BAMs (RNA always aligns in the cache) qualify.
+    if not config.get('keep_final_bams', True):
         for _f in release_alignments(TREE_LINKS, RESULTS_DIR):
             print(f"Removed {_f} (keep_final_bams: false)", file=sys.stderr)
     elapsed = time.time() - _start

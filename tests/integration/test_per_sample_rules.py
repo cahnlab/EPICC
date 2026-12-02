@@ -204,37 +204,19 @@ class TestSrnaPerGenome:
 # Stats logs and the RNA index
 # ---------------------------------------------------------------------------
 
-def _rm_line(shell):
-    (line,) = [l for l in shell.splitlines() if l.strip().startswith("rm -f")]
-    return line
-
-
 class TestStatsLogs:
-    def test_multi_genome_keeps_the_shared_logs(self, repo_root, tmp_path):
+    def test_rna_stats_keep_the_cache_logs(self, repo_root, tmp_path):
+        # RNA logs live in the sample cache too: each genome's stats job reads
+        # the shared download and trim logs there, and deletes nothing.
         opts, res = _multi_genome_setup(tmp_path, "RNA")
         targets = [f"{res}/RNA/reports/summary_RNA_PE_mapping_stats_WT_RNA_rep1__{g}.txt"
                    for g in (G1, G2)]
-        jobs = _plan(repo_root, opts, *targets)
-        stats = _by_rule(jobs, "make_rna_stats_pe")
+        stats = _by_rule(_plan(repo_root, opts, *targets), "make_rna_stats_pe")
         assert len(stats) == 2
+        fetch = {f for j in stats for f in j["input"] if f.endswith("/logs/fetch_pe.log")}
+        assert len(fetch) == 1 and "/sample_cache/" in fetch.pop()
         for j in stats:
-            g = G2 if j["output"][0].endswith(f"__{G2}.txt") else G1
-            # Both genomes' jobs read the shared logs ...
-            assert "tmp__WT_RNA_rep1__downloading__PE.log" in _names(j["input"])
-            rm = _rm_line(j["shell"])
-            # ... so neither deletes them; each deletes its own.
-            assert "tmp__WT_RNA_rep1__downloading__" not in rm
-            assert "tmp__WT_RNA_rep1__trimming__" not in rm
-            assert f"tmp__WT_RNA_rep1__{g}__mappingSTAR__PE.log" in rm
-
-    def test_single_genome_still_cleans_up(self, repo_root, tmp_path):
-        opts, res = _multi_genome_setup(
-            tmp_path, "RNA", lambda rows: [r.replace(f"{G1},{G2}", G1) for r in rows])
-        target = f"{res}/RNA/reports/summary_RNA_PE_mapping_stats_WT_RNA_rep1__{G1}.txt"
-        (j,) = _by_rule(_plan(repo_root, opts, target), "make_rna_stats_pe")
-        rm = _rm_line(j["shell"])
-        assert "tmp__WT_RNA_rep1__downloading__PE.log" in rm
-        assert f"tmp__WT_RNA_rep1__{G1}__mappingSTAR__PE.log" in rm
+            assert not any(l.strip().startswith("rm -f") for l in j["shell"].splitlines())
 
     def test_chip_stats_keep_the_cache_logs(self, repo_root, tmp_path):
         # ChIP/ATAC logs live in the sample cache, where a renamed sample or
@@ -252,5 +234,5 @@ class TestRnaIndex:
     def test_dispatch_declares_the_bai(self, repo_root, tmp_path):
         opts, res = _multi_genome_setup(tmp_path, "RNA")
         target = f"{res}/RNA/mapped/final__WT_RNA_rep1__{G1}.bam.bai"
-        (j,) = _by_rule(_plan(repo_root, opts, target), "pe_or_se_rna_dispatch")
+        (j,) = _by_rule(_plan(repo_root, opts, target), "dispatch_rna_alignment")
         assert f"final__WT_RNA_rep1__{G1}.bam.bai" in _names(j["output"])

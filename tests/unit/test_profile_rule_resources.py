@@ -109,6 +109,30 @@ class TestWorkflowProfile:
         assert merged["retries"] == 0               # the workflow profile's other keys stay
         assert "executor" not in merged             # the user profile's go on via --profile
 
+    def test_renamed_rule_warns(self, tmp_path, monkeypatch, capsys):
+        # STAR_map_pe's work is align_rna's since the sample cache; an entry
+        # for it would apply to nothing, so it is named, not reported applied.
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"STAR_map_pe": {"mem_mb": 64000},
+                              "shortstack_map": {"mem_mb": 77000}},
+            "set-threads": {"filter_bam_pe": 16}})
+        epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        err = capsys.readouterr().err
+        assert "applied over the workflow profile for: shortstack_map\n" in err
+        assert "sets resources/threads for STAR_map_pe, which no longer exists" in err
+        assert "done by align_rna now" in err
+        assert "for filter_bam_pe, which no longer exists" in err and "align_chip" in err
+
+    def test_renamed_rules_are_gone(self):
+        rules = {line.split()[1].rstrip(":")
+                 for f in (REPO / "workflow" / "rules").glob("*.smk")
+                 for line in f.read_text().splitlines()
+                 if line.startswith(("rule ", "checkpoint "))}
+        assert not set(epicc.RENAMED_RULES) & rules
+        assert set(epicc.RENAMED_RULES.values()) <= rules
+
     @pytest.mark.parametrize("user_cfg", [{"executor": "slurm"}, {"set-resources": {}}, None])
     def test_unchanged_without_user_rules(self, tmp_path, monkeypatch, user_cfg):
         monkeypatch.chdir(tmp_path)

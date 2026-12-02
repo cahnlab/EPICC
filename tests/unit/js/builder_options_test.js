@@ -26,7 +26,8 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "heatmapColorMarks", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
+ "rnaDedupFromConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -192,6 +193,16 @@ test("matrix kinds: missing = all, [] = none, pipeline order", () => {
   assert.deepStrictEqual(plain(from(["tes", "regions", "genes"])), ["regions", "tes"]);
   assert.deepStrictEqual(plain(to(["tes", "tss"])), ["tss", "tes"]);
   assert.deepStrictEqual(plain(to([])), []);
+});
+
+test("rna_deduplicate: none / pe / all, old booleans map to none and pe", () => {
+  const f = H("rnaDedupFromConfig");
+  assert.strictEqual(f("all"), "all");
+  assert.strictEqual(f("pe"), "pe");
+  assert.strictEqual(f("none"), "none");
+  assert.strictEqual(f(true), "pe");
+  assert.strictEqual(f(false), "none");
+  assert.strictEqual(f("bogus"), "none");
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

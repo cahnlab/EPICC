@@ -687,7 +687,7 @@ def _collect_config_overrides(args):
     if getattr(args, "GO", None) is not None:
         ov.append(f"GO={'true' if args.GO else 'false'}")
     if getattr(args, "rna_deduplicate", None) is not None:
-        ov.append(f"rna_deduplicate={'true' if args.rna_deduplicate else 'false'}")
+        ov.append(f"rna_deduplicate={args.rna_deduplicate}")
     # Methylation / DMR (top-level keys)
     if getattr(args, "methylation_contexts", None):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
@@ -878,6 +878,15 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 # user's --profile was silently dropped. These are merged into a copy of the
 # workflow profile instead, rule by rule and key by key, the user's winning.
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
+# Rules a cluster profile may still name from before the sample cache, and
+# the rule that does their work now. A per-rule entry for one of them would
+# otherwise be merged in silently and apply to nothing.
+RENAMED_RULES = {
+    "filter_bam_pe": "align_chip", "filter_bam_se": "align_chip",
+    "STAR_map_pe": "align_rna", "STAR_map_se": "align_rna",
+    "filter_rna_pe": "align_rna", "filter_rna_se": "align_rna",
+    "pe_or_se_rna_dispatch": "dispatch_rna_alignment",
+}
 
 
 def _profile_config_path(profile):
@@ -965,8 +974,15 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     atexit.register(lambda d=out_dir: shutil.rmtree(d, ignore_errors=True))
     rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
                    | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
-          f"profile for: {', '.join(rules)}", file=sys.stderr)
+    stale = [r for r in rules if r in RENAMED_RULES]
+    applied = [r for r in rules if r not in RENAMED_RULES]
+    if applied:
+        print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
+              f"profile for: {', '.join(applied)}", file=sys.stderr)
+    for r in stale:
+        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer exists; "
+              f"its work is done by {RENAMED_RULES[r]} now. Rename the entry, or the "
+              f"workflow profile's defaults apply.", file=sys.stderr)
     return str(out_dir)
 
 
@@ -2384,14 +2400,17 @@ def add_analysis_options(parser):
 
     _dedup = parser.add_mutually_exclusive_group()
     _dedup.add_argument(
-        "--rna-deduplicate", dest="rna_deduplicate", action="store_true",
-        help="Mark/remove duplicate reads for mRNA-seq (overrides rna_deduplicate "
-             "in options). Only meaningful with UMIs, which are not yet handled. "
-             "RAMPAGE is deduplicated regardless.",
+        "--rna-deduplicate", dest="rna_deduplicate", nargs="?", const="pe",
+        choices=["none", "pe", "all"], metavar="{none,pe,all}",
+        help="Mark duplicate reads in RNA-seq (overrides rna_deduplicate in "
+             "options): pe for paired-end samples only (also the value of a bare "
+             "--rna-deduplicate), all for single-end too. Only meaningful with "
+             "UMIs, which are not yet handled. Paired-end RAMPAGE is marked "
+             "regardless.",
     )
     _dedup.add_argument(
-        "--no-rna-deduplicate", dest="rna_deduplicate", action="store_false",
-        help="Disable mRNA-seq read deduplication (the default).",
+        "--no-rna-deduplicate", dest="rna_deduplicate", action="store_const", const="none",
+        help="Mark no RNA-seq duplicates (rna_deduplicate: none, the default).",
     )
     parser.set_defaults(rna_deduplicate=None)
 

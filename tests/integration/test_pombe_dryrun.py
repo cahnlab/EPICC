@@ -39,7 +39,7 @@ _OUTPUT_DIR = load_output_dir("test_options_pombe.yaml")
 CHIP_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep1__Spombe.bw"
 CHIP_BROAD_TARGET_REP2 = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep2__Spombe.bw"
 CHIP_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K4me3_rep1__Spombe.bw"
-RNA_TARGET = f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1.bam"
+RNA_TARGET = f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1__Spombe.bam"
 SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1/Results.txt"
 
 # Control sample targets
@@ -211,7 +211,7 @@ class TestRNAseqWorkflow:
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
     def test_rnaseq_includes_expected_rules(self, snakemake_available, repo_root, test_options):
-        """Test that RNA-seq workflow includes SE STAR mapping and filtering."""
+        """RNA-seq SE reads are fetched, trimmed and aligned in the sample cache."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
 
@@ -222,8 +222,10 @@ class TestRNAseqWorkflow:
         output = result.stdout + result.stderr
 
         expected_rules = [
-            "STAR_map_se",
-            "filter_rna_se",
+            "fetch_reads_se",
+            "trim_reads_se",
+            "align_rna",
+            "dispatch_rna_alignment",
         ]
 
         for rule in expected_rules:
@@ -358,7 +360,7 @@ class TestDAGStructure:
         # Rules from each assay type
         assay_rules = {
             "ChIP": "align_chip",
-            "RNA": "STAR_map",
+            "RNA": "align_rna",
             "sRNA": "shortstack_map",
         }
 
@@ -409,8 +411,8 @@ class TestReplicateHandling:
             pytest.skip("Snakemake not installed")
 
         targets = [
-            f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1.bam",
-            f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep2.bam",
+            f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1__Spombe.bam",
+            f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep2__Spombe.bam",
         ]
 
         for target in targets:

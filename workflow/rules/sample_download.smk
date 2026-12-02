@@ -1,5 +1,5 @@
 # Download, trim and QC by Sample_ID, for the envs whose per-sample work is
-# not yet in the UID tree (LEGACY_READ_ENVS; ChIP and ATAC use the
+# not yet in the UID tree (LEGACY_READ_ENVS; ChIP, ATAC and RNA use the
 # sample_tree.smk rules). Both run workflow/scripts/fetch_reads.sh and
 # trim_reads.sh.
 

@@ -2,7 +2,7 @@
 Targeted rule tests that execute real samtools commands on synthetic SAM data.
 
 These tests validate the actual shell logic extracted from Snakemake rules
-(align_chip for PE and SE, filter_rna_se) using minimal synthetic
+(align_chip for PE and SE; the sort, index and flagstat of align_rna) using minimal synthetic
 inputs. bamCoverage tests are skipped by default (not in epicc env).
 
 Run with: pytest tests/unit/test_rule_commands.py -v
@@ -150,7 +150,7 @@ def run_align_chip_se(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, thre
 
 
 def run_filter_rna_se(sam_path, out_bam, metrics_flag, threads=1):
-    """Execute the filter_rna_se pipeline: sort → index → flagstat."""
+    """Execute align_rna's post-STAR steps (no dedup): sort → index → flagstat."""
     cmds = [
         f"samtools sort -@ {threads} {sam_path} -o {out_bam}",
         f"samtools index -@ {threads} {out_bam}",
@@ -302,7 +302,7 @@ class TestFilterChipSE:
 
 @pytest.mark.unit
 class TestFilterRNASE:
-    """Tests for the filter_rna_se rule logic."""
+    """Tests for align_rna's sort, index and flagstat (formerly filter_rna_se)."""
 
     def test_sorted_bam_exists(self, se_rna_outputs):
         """Sorted BAM file exists and is non-empty."""

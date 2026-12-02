@@ -3311,7 +3311,7 @@ var configState = {
   te_analysis: false,
   QC_option: "none",
   GO: false,
-  rna_deduplicate: false,
+  rna_deduplicate: "none",
   // Input options
   trimmed_fastqs: false,
   aligned_bams: false,
@@ -3933,9 +3933,8 @@ function buildConfigForm() {
   rnaBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_RNA", 0, 100));
   rnaBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_RNA", "auto"));
   rnaBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_RNA", "auto"));
-  rnaBody.appendChild(buildToggleRow("Deduplicate mRNA-seq reads", "rna_deduplicate",
-    "mRNA-seq dedup ON \u2014 only do this if your reads carry UMIs! \uD83E\uDDEC",
-    "mRNA-seq dedup OFF (default) \u2014 no UMIs, no dedup. RAMPAGE is deduped regardless. \uD83D\uDC4D"));
+  rnaBody.appendChild(buildSelectRow("Mark duplicate reads:", "rna_deduplicate", ["none", "pe", "all"],
+    "Mark duplicate reads in RNA-seq: \"none\" (default), \"pe\" for paired-end samples only, \"all\" for single-end too. Paired-end reads are marked by STAR, single-end ones by samtools markdup; multi-mappers are never marked. Only with UMIs: without them, duplicates look like genuine high-expression reads. Paired-end RAMPAGE is marked regardless, as ENCODE does."));
   rnaBody.appendChild(buildSelectRow("Strandedness:", "rna_strandedness", ["reverse", "forward", "unstranded"],
     "Library strand orientation for stranded coverage tracks. \"reverse\" fits dUTP/Illumina stranded kits (e.g. TruSeq Stranded mRNA — the most common), \"forward\" fits directional forward-stranded kits, \"unstranded\" if the library keeps no strand information. Applies to the RNAseq assay; RAMPAGE defaults to \"forward\"."));
   rnaBody.appendChild(buildSelectRow("Mapped reads for bigwigs:", "rna_multimap", ["multiple", "unique"],
@@ -4275,6 +4274,16 @@ function degToConfig(state) {
   return { deg_options: rna, srna_deg_options: srna };
 }
 
+function rnaDedupFromConfig(value) {
+  // rna_deduplicate is none / pe / all; the old booleans map to none and pe.
+  if (value === true) return "pe";
+  if (value === false || value == null) return "none";
+  var text = String(value).trim().toLowerCase();
+  if (text === "true") return "pe";
+  if (["none", "pe", "all"].indexOf(text) >= 0) return text;
+  return "none";
+}
+
 function degFromConfig(cfg, state) {
   var keys = ["test", "fdr", "min_log2fc", "prior_count"];
   var rna = cfg.deg_options, srna = cfg.srna_deg_options;
@@ -4600,7 +4609,7 @@ function handleYAMLImport(text) {
   if (cfg.te_analysis != null) configState.te_analysis = !!cfg.te_analysis;
   if (cfg.QC_option != null) configState.QC_option = String(cfg.QC_option);
   if (cfg.GO != null) configState.GO = !!cfg.GO;
-  if (cfg.rna_deduplicate != null) configState.rna_deduplicate = !!cfg.rna_deduplicate;
+  if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
   if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
   if (cfg.use_node_tmpdir != null) configState.use_node_tmpdir = !!cfg.use_node_tmpdir;

@@ -1,5 +1,3 @@
-CONDA_ENV_RNA=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
-
 def return_log_rna(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
@@ -189,169 +187,43 @@ rule make_STAR_indices:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule STAR_map_pe:
-    input:
-        fastq1 = lambda wildcards: f"{RESULTS_DIR}/RNA/fastq/trim__{base_sample(wildcards.sample_name)}__R1.fastq.gz",
-        fastq2 = lambda wildcards: f"{RESULTS_DIR}/RNA/fastq/trim__{base_sample(wildcards.sample_name)}__R2.fastq.gz",
-        indices = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/STAR_index"
-    output:
-        bamfile = temp(f"{RESULTS_DIR}/RNA/mapped/star_pe__{{sample_name}}_Aligned.out.bam"),
-        count_file = temp(f"{RESULTS_DIR}/RNA/mapped/star_pe__{{sample_name}}_ReadsPerGene.out.tab"),
-        metrics_map = f"{RESULTS_DIR}/RNA/reports/star_pe__{{sample_name}}.txt"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        file_order = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['file_order'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_pe__{wildcards.sample_name}_",
-        # STAR's intermediate scratch. STAR insists the directory not
-        # exist at startup, so we rm -rf before the call. Routing to
-        # results/ keeps temp work off any tmpfs/$TMPDIR.
-        outtmpdir = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_pe_tmp__{wildcards.sample_name}"
-    log:
-        temp(return_log_rna("{sample_name}", "mappingSTAR", "PE"))
-    conda: CONDA_ENV_RNA
-    shell:
-        """
-        {{
-        if [[ "{params.file_order}" == "rampage" ]]; then
-            printf "Input file order for RAMPAGE (R2 R1)\n"
-            input='"{input.fastq2}" "{input.fastq1}"'
-        else
-            printf "Input file order for RNAseq (R1 R2)\n"
-            input='"{input.fastq1}" "{input.fastq2}"'
-        fi
-        printf "\nMapping {params.sample_name} to {params.ref_genome} with STAR version:\n"
-        STAR --version
-        rm -rf "{params.outtmpdir}"
-        STAR --runMode alignReads --genomeDir "{input.indices}" --readFilesIn ${{input}} --readFilesCommand zcat --runThreadN {threads} --genomeLoad NoSharedMemory --outMultimapperOrder Random --outFileNamePrefix "{params.prefix}" --outTmpDir "{params.outtmpdir}" --outSAMtype BAM Unsorted --alignSJoverhangMin 8 --alignSJDBoverhangMin 1 --outFilterMismatchNmax 999 --outFilterMismatchNoverReadLmax 0.04 --alignIntronMin 20 --alignIntronMax 1000000 --alignMatesGapMax 1000000 --outFilterMultimapNmax 20 --quantMode GeneCounts
-        rm -rf "{params.outtmpdir}"
-        mv "{config[output_dir]}/RNA/mapped/star_pe__{params.sample_name}_Log.final.out" "{output.metrics_map}"
-        rm -f {params.prefix}Log*
-        }} 2>&1 | tee -a "{log}"
-        """
+# STAR alignment options per layout. They are part of the STAR align digest
+# (_star_settings in the Snakefile), so a change realigns into a new cache
+# directory. The alignment itself is align_rna (sample_tree.smk).
+_STAR_COMMON = ("--alignSJoverhangMin 8 --alignSJDBoverhangMin 1 --outFilterMismatchNmax 999 "
+                "--outFilterMismatchNoverReadLmax 0.04")
+STAR_ALIGN_OPTIONS = {
+    "PE": f"{_STAR_COMMON} --alignIntronMin 20 --alignIntronMax 1000000 "
+          "--alignMatesGapMax 1000000 --outFilterMultimapNmax 20 --quantMode GeneCounts",
+    "SE": f"{_STAR_COMMON} --outFilterMultimapNmax 20 --quantMode GeneCounts",
+}
 
-rule STAR_map_se:
-    input:
-        fastq0 = lambda wildcards: f"{RESULTS_DIR}/RNA/fastq/trim__{base_sample(wildcards.sample_name)}__R0.fastq.gz",
-        indices = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/STAR_index"
-    output:
-        bamfile = temp(f"{RESULTS_DIR}/RNA/mapped/star_se__{{sample_name}}_Aligned.out.bam"),
-        count_file = temp(f"{RESULTS_DIR}/RNA/mapped/star_se__{{sample_name}}_ReadsPerGene.out.tab"),
-        metrics_map = f"{RESULTS_DIR}/RNA/reports/star_se__{{sample_name}}.txt"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_se__{wildcards.sample_name}_",
-        outtmpdir = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_se_tmp__{wildcards.sample_name}"
-    log:
-        temp(return_log_rna("{sample_name}", "mappingSTAR", "SE"))
-    conda: CONDA_ENV_RNA
-    shell:
-        """
-        {{
-        printf "\nMapping {params.sample_name} to {params.ref_genome} with STAR version:\n"
-        STAR --version
-        rm -rf "{params.outtmpdir}"
-        STAR --runMode alignReads --genomeDir "{input.indices}" --readFilesIn "{input.fastq0}" --readFilesCommand zcat --runThreadN {threads} --genomeLoad NoSharedMemory --outMultimapperOrder Random --outFileNamePrefix "{params.prefix}" --outTmpDir "{params.outtmpdir}" --outSAMtype BAM Unsorted --alignSJoverhangMin 8 --alignSJDBoverhangMin 1 --outFilterMismatchNmax 999 --outFilterMismatchNoverReadLmax 0.04 --outFilterMultimapNmax 20 --quantMode GeneCounts
-        rm -rf "{params.outtmpdir}"
-        mv "{config[output_dir]}/RNA/mapped/star_se__{params.sample_name}_Log.final.out" "{output.metrics_map}"
-        rm -f {params.prefix}Log*
-        }} 2>&1 | tee -a "{log}"
-        """
+def rna_stats_inputs(wildcards, layout):
+    """A replicate's trimming report, STAR report and cache logs."""
+    mname = wildcards.sample_name
+    return {"metrics_trim": f"{RESULTS_DIR}/RNA/reports/trim_{layout}__{base_sample(mname)}.json",
+            "metrics_map": f"{RESULTS_DIR}/RNA/reports/star_{layout}__{mname}.txt",
+            "logs": tree_logs(mname)}
 
-rule filter_rna_pe:
-    input:
-        bamfile = f"{RESULTS_DIR}/RNA/mapped/star_pe__{{sample_name}}_Aligned.out.bam"
-    output:
-        sorted_file=temp(f"{RESULTS_DIR}/RNA/mapped/star_pe__{{sample_name}}_Processed.sorted.out.bam"),
-        metrics_flag = f"{RESULTS_DIR}/RNA/reports/flagstat_pe__{{sample_name}}.txt"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        # Deduplicate RAMPAGE always (5'-tag TSS libraries), mRNA-seq only when
-        # the user opts in (no UMI handling yet — see rna_deduplicate).
-        deduplicate = lambda wildcards: (parse_sample_name(wildcards.sample_name)['data_type'] == 'RAMPAGE') or bool(config.get('rna_deduplicate', False)),
-        # ENCODE RAMPAGE folds 15 bases of mate 2 (the 5' tag region) into the
-        # duplicate signature; plain mRNA-seq dedup does not.
-        dedup_extra = lambda wildcards: "--bamRemoveDuplicatesMate2basesN 15" if parse_sample_name(wildcards.sample_name)['data_type'] == 'RAMPAGE' else "",
-        mrkdup = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_pe__{wildcards.sample_name}_Processed.out.bam"
-    log:
-        temp(return_log_rna("{sample_name}", "filteringRNA", "PE"))
-    conda: CONDA_ENV_RNA
-    shell:
-        """
-        {{
-        ## Read deduplication is OFF by default for mRNA-seq: without UMIs, PCR/optical
-        ## duplicates are indistinguishable from genuine high-expression reads, so
-        ## deduplicating biases quantification. RAMPAGE is deduplicated following ENCODE
-        ## (UniqueIdentical + Mate2basesN 15). Errors can happen because of limitBAMsortRAM,
-        ## which seem to happen when bam files are sorted by coordinates (now removed from
-        ## mapping step).
-        if [[ "{params.deduplicate}" == "True" ]]; then
-            printf "\nMarking duplicates\n"
-            STAR --runMode inputAlignmentsFromBAM --inputBAMfile "{input.bamfile}" --bamRemoveDuplicatesType UniqueIdentical {params.dedup_extra} --outFileNamePrefix "{config[output_dir]}/RNA/mapped/star_pe__{params.sample_name}_"
-            to_sort="{params.mrkdup}"
+RNA_STATS_SHELL = """
+        printf "\\nMaking mapping statistics summary\\n"
+        if [[ "{params.trimmed_fastq}" == "False" ]]; then
+            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // {params.reads_per_fragment})")
         else
-            printf "\nDeduplication disabled; sorting aligned reads as-is\n"
-            to_sort="{input.bamfile}"
+            tot=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
         fi
-        printf "\nSorting bam file\n"
-        samtools sort -@ {threads} -T "$TMPDIR/star_pe.sort" "${{to_sort}}" -o "{output.sorted_file}"
-        [[ "{params.deduplicate}" == "True" ]] && rm -f "{params.mrkdup}"
-        printf "\nIndexing bam file\n"
-        samtools index -@ {threads} "{output.sorted_file}"
-        #### Getting stats from bam file
-        printf "\nGetting some stats\n"
-        samtools flagstat -@ {threads} "{output.sorted_file}" > "{output.metrics_flag}"
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule filter_rna_se:
-    input:
-        bamfile = f"{RESULTS_DIR}/RNA/mapped/star_se__{{sample_name}}_Aligned.out.bam"
-    output:
-        sorted_file=temp(f"{RESULTS_DIR}/RNA/mapped/star_se__{{sample_name}}_Aligned.sorted.out.bam"),
-        metrics_flag = f"{RESULTS_DIR}/RNA/reports/flagstat_se__{{sample_name}}.txt"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        # SE deduplication only on explicit opt-in (no UMI handling yet). ENCODE
-        # RAMPAGE dedup is paired-end (needs mate 2), so RAMPAGE SE — an unusual
-        # case — keeps its prior no-dedup behavior.
-        deduplicate = lambda wildcards: bool(config.get('rna_deduplicate', False)),
-        mrkdup = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/star_se__{wildcards.sample_name}_Processed.out.bam"
-    log:
-        temp(return_log_rna("{sample_name}", "filteringRNA", "SE"))
-    conda: CONDA_ENV_RNA
-    shell:
-        """
-        {{
-        if [[ "{params.deduplicate}" == "True" ]]; then
-            printf "\nMarking duplicates\n"
-            STAR --runMode inputAlignmentsFromBAM --inputBAMfile "{input.bamfile}" --bamRemoveDuplicatesType UniqueIdentical --outFileNamePrefix "{config[output_dir]}/RNA/mapped/star_se__{params.sample_name}_"
-            to_sort="{params.mrkdup}"
-        else
-            printf "\nDeduplication disabled; sorting aligned reads as-is\n"
-            to_sort="{input.bamfile}"
-        fi
-        #### Sorting bam file
-        printf "\nSorting bam file\n"
-        samtools sort -@ {threads} -T "$TMPDIR/star_se.sort" "${{to_sort}}" -o "{output.sorted_file}"
-        [[ "{params.deduplicate}" == "True" ]] && rm -f "{params.mrkdup}"
-        #### Indexing bam file
-        printf "\nIndexing bam file\n"
-        samtools index -@ {threads} "{output.sorted_file}"
-        #### Getting stats from bam file
-        printf "\nGetting some stats\n"
-        samtools flagstat -@ {threads} "{output.sorted_file}" > "{output.metrics_flag}"
-        }} 2>&1 | tee -a "{log}"
+        filt=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
+        multi=$(grep "Number of reads mapped to multiple loci" "{input.metrics_map}" | awk '{{print $NF}}')
+        single=$(grep "Uniquely mapped reads number" "{input.metrics_map}" | awk '{{print $NF}}')
+        allmap=$((multi+single))
+        printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\n" > {output.stat_file}
+        awk -v OFS="\\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
+        cat {input.logs} > "{output.log}"
         """
 
 rule make_rna_stats_pe:
     input:
-        metrics_trim = lambda wildcards: f"{RESULTS_DIR}/RNA/reports/trim_pe__{base_sample(wildcards.sample_name)}.json",
-        metrics_map = f"{RESULTS_DIR}/RNA/reports/star_pe__{{sample_name}}.txt",
-        logs = lambda wildcards: [ return_log_rna((base_sample(wildcards.sample_name) if step in ("downloading", "trimming") else wildcards.sample_name), step, get_sample_info_from_name(wildcards.sample_name, samples, 'paired')) for step in ["downloading", "trimming", "mappingSTAR", "filteringRNA"] ]
+        unpack(lambda wildcards: rna_stats_inputs(wildcards, "pe"))
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{{sample_name}}.log"
@@ -362,30 +234,13 @@ rule make_rna_stats_pe:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
-        rm_logs = lambda wildcards, input: removable_stats_logs(wildcards.sample_name, input.logs)
+        reads_per_fragment = 2
     shell:
-        """
-        printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // 2)")
-        else
-            tot=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
-        fi
-        filt=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
-        multi=$(grep "Number of reads mapped to multiple loci" "{input.metrics_map}" | awk '{{print $NF}}')
-        single=$(grep "Uniquely mapped reads number" "{input.metrics_map}" | awk '{{print $NF}}')
-        allmap=$((multi+single))
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
-        awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
-        rm -f {params.rm_logs}
-        """
+        RNA_STATS_SHELL
 
 rule make_rna_stats_se:
     input:
-        metrics_trim = lambda wildcards: f"{RESULTS_DIR}/RNA/reports/trim_se__{base_sample(wildcards.sample_name)}.json",
-        metrics_map = f"{RESULTS_DIR}/RNA/reports/star_se__{{sample_name}}.txt",
-        logs = lambda wildcards: [ return_log_rna((base_sample(wildcards.sample_name) if step in ("downloading", "trimming") else wildcards.sample_name), step, get_sample_info_from_name(wildcards.sample_name, samples, 'paired')) for step in ["downloading", "trimming", "mappingSTAR", "filteringRNA"] ]
+        unpack(lambda wildcards: rna_stats_inputs(wildcards, "se"))
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{{sample_name}}.log"
@@ -396,40 +251,35 @@ rule make_rna_stats_se:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
-        rm_logs = lambda wildcards, input: removable_stats_logs(wildcards.sample_name, input.logs)
+        reads_per_fragment = 1
     shell:
-        """
-        printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'])")
-        else
-            tot=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
-        fi
-        filt=$(grep "Number of input reads" "{input.metrics_map}" | awk '{{print $NF}}')
-        multi=$(grep "Number of reads mapped to multiple loci" "{input.metrics_map}" | awk '{{print $NF}}')
-        single=$(grep "Uniquely mapped reads number" "{input.metrics_map}" | awk '{{print $NF}}')
-        allmap=$((multi+single))
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
-        awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
-        rm -f {params.rm_logs}
-        """
+        RNA_STATS_SHELL
 
-rule pe_or_se_rna_dispatch:
+rule dispatch_rna_alignment:
+    # Relative links into the sample cache: the BAM and its index, and the
+    # gene counts. Under keep_final_bams: false the BAM links are temp files,
+    # and the Snakefile's onsuccess deletes the cache BAM behind them
+    # (release_alignments, which needs the LINKED marker); the counts stay.
     input:
-        bamfile = lambda wildcards: assign_mapping_paired(wildcards, "filter_rna", "sorted_file"),
-        countfile = lambda wildcards: assign_mapping_paired(wildcards, "STAR_map", "count_file")
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
+        bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai",
+        counts = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/counts.tab"
     output:
         bam_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
         bai_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
         count_file = f"{RESULTS_DIR}/RNA/DEG/counts__{{sample_name}}.tab",
         touch = f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{{sample_name}}.done"
+    params:
+        target = _rel_link,
+        marker = lambda wildcards, input: os.path.join(os.path.dirname(input.bam), LINKED)
     localrule: True
     shell:
         """
-        mv {input.bamfile} {output.bam_file}
-        mv {input.bamfile}.bai {output.bai_file}
-        mv {input.countfile} {output.count_file}
+        targets=({params.target})
+        ln -sfn "${{targets[0]}}" "{output.bam_file}"
+        ln -sfn "${{targets[1]}}" "{output.bai_file}"
+        ln -sfn "${{targets[2]}}" "{output.count_file}"
+        touch "{params.marker}"
         touch {output.touch}
         """
 

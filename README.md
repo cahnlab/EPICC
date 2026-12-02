@@ -187,9 +187,9 @@ To disable this override, pass `--use-node-tmpdir` on the command line or set `u
 3. `TMPDIR` set by the SLURM profile's `precommand` — this is the case where it finally takes effect, since nothing overwrites it afterwards
 4. Each tool's own default, which is usually `/tmp`, only if nothing above set one
 
-So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools, STAR and deeptools follow `TMPDIR` the same way.
+So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools and deeptools follow `TMPDIR` the same way.
 
-Two rules opt out in either mode: `STAR_map_pe`/`STAR_map_se` deliberately keep temp work in the `genomes/` and `results/` trees to stay off any tmpfs, and Bismark uses its own `--temp_dir` under `results/mC/mapped/<sample>/`. So `use_node_tmpdir` reduces project-filesystem load without eliminating it.
+Some rules opt out in either mode: `make_STAR_indices` and `align_rna` deliberately keep STAR's temp work in the `genomes/` tree and the sample cache to stay off any tmpfs, and Bismark uses its own `--temp_dir` under `results/mC/mapped/<sample>/`. So `use_node_tmpdir` reduces project-filesystem load without eliminating it.
 
 Each scratch directory is removed by an `EXIT` trap when its job finishes, including on most failures — but `SIGKILL` escapes the trap, so jobs killed by a SLURM timeout, an OOM kill, or a node failure leak one each. To reclaim them:
 
