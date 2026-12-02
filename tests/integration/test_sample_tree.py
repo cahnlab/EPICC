@@ -223,7 +223,8 @@ def rna_checkpoint(tmp_path, sid):
 
 def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
     out = plan(tmp_path, rna_sheets[0], rna_checkpoint(tmp_path, RNA_OLD))
-    assert {"fetch_reads_se", "trim_reads_se", "align_rna", "dispatch_rna_alignment"} <= jobs(out)
+    assert {"fetch_reads_se", "trim_reads_se", "align_rna", "count_rna",
+            "dispatch_rna_alignment"} <= jobs(out)
     assert not jobs(out) & {"get_fastq_se", "process_fastq_se"}
     bam = [p for p in outputs(out) if p.endswith("/final.bam")]
     assert len(bam) == 1
@@ -358,3 +359,33 @@ def test_paired_end_rnaseq_marked_by_star(tmp_path, mode, marked):
     assert f'if [[ "{tool}" == STAR ]]' in block
     assert ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti --outFileNamePrefix" in block) == marked
     assert "--bamRemoveDuplicatesMate2basesN" not in block
+
+
+def _rule_block(stdout, rule):
+    return stdout.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
+
+
+def test_counts_come_from_featurecounts(tmp_path, rna_sheets):
+    """Gene counts are featureCounts' on the final BAM (count_rna), with
+    duplicates left out; STAR no longer counts. SE counts reads, so no -p."""
+    res = snakemake(tmp_path, rna_sheets[0], "--dry-run", "--printshellcmds", "--",
+                    rna_checkpoint(tmp_path, RNA_OLD))
+    assert res.returncode == 0, res.stderr[-3000:]
+    star, count = _rule_block(res.stdout, "align_rna"), _rule_block(res.stdout, "count_rna")
+    assert "--quantMode" not in star
+    assert "-t exon -g gene_id --ignoreDup -s $s" in count
+    assert "--countReadPairs" not in count
+    assert re.search(r"/r[0-9a-z]{8}/final\.bam", count)
+
+
+def test_paired_end_counts_fragments(tmp_path):
+    options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
+    target = f"{tmp_path}/results/RNA/chkpts/map_RNA__WT_RNA_rep1__test_genome.done"
+    res = subprocess.run(
+        ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--nolock",
+         "--cores", "1", "--configfile", options,
+         "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+         "sample_registration=off", "--dry-run", "--printshellcmds", "--", target],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "--ignoreDup -p --countReadPairs -s $s" in _rule_block(res.stdout, "count_rna")

@@ -132,6 +132,7 @@ set-resources:
   # RNAseq
   make_STAR_indices: *heavy
   align_rna: *heavier
+  count_rna: *intermediate   # three featureCounts passes (one per strandedness)
   dispatch_rna_alignment: *standard
   make_rna_stats_pe: *low
   make_rna_stats_se: *low
@@ -259,6 +260,7 @@ set-threads:
   # RNAseq
   make_STAR_indices: 4
   align_rna: 8
+  count_rna: 4
   dispatch_rna_alignment: 1   # links (a local job)
   make_rna_stats_pe: 1
   make_rna_stats_se: 1

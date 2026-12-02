@@ -312,7 +312,7 @@ rna_tracks:
 # (UMI-aware deduplication is not yet implemented — see TODO). Paired-end
 # reads are marked by STAR, single-end ones by samtools markdup (STAR's marking
 # is paired-end only); multi-mappers are never marked, and marked reads are
-# left out of the coverage tracks. Paired-end RAMPAGE is always marked, with
+# left out of the coverage tracks and the gene counts. Paired-end RAMPAGE is always marked, with
 # ENCODE's 15 bases of mate 2 in the duplicate signature; single-end RAMPAGE
 # follows this setting. The old true/false still work: false is none, true is
 # pe.

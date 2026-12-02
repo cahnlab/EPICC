@@ -189,14 +189,20 @@ rule make_STAR_indices:
 
 # STAR alignment options per layout. They are part of the STAR align digest
 # (_star_settings in the Snakefile), so a change realigns into a new cache
-# directory. The alignment itself is align_rna (sample_tree.smk).
+# directory. The alignment itself is align_rna (sample_tree.smk). Gene counts
+# are not STAR's (--quantMode GeneCounts counts before duplicates are
+# marked): count_rna runs featureCounts on the final BAM.
 _STAR_COMMON = ("--alignSJoverhangMin 8 --alignSJDBoverhangMin 1 --outFilterMismatchNmax 999 "
                 "--outFilterMismatchNoverReadLmax 0.04")
 STAR_ALIGN_OPTIONS = {
     "PE": f"{_STAR_COMMON} --alignIntronMin 20 --alignIntronMax 1000000 "
-          "--alignMatesGapMax 1000000 --outFilterMultimapNmax 20 --quantMode GeneCounts",
-    "SE": f"{_STAR_COMMON} --outFilterMultimapNmax 20 --quantMode GeneCounts",
+          "--alignMatesGapMax 1000000 --outFilterMultimapNmax 20",
+    "SE": f"{_STAR_COMMON} --outFilterMultimapNmax 20",
 }
+# featureCounts as STAR's GeneCounts counted: reads (pairs, for PE) on the
+# exons of exactly one gene, multi-mappers and ambiguous reads left out; and
+# reads STAR marked as duplicates (0x400) left out too. Part of the digest.
+FEATURECOUNTS_OPTIONS = "-t exon -g gene_id --ignoreDup"
 
 def rna_stats_inputs(wildcards, layout):
     """A replicate's trimming report, STAR report and cache logs."""

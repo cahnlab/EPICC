@@ -110,6 +110,7 @@ resources:
   # RNA-seq rules
   make_STAR_indices: *heavy
   align_rna: *heavy
+  count_rna: *heavy
   make_rna_stats_pe: *low
   make_rna_stats_se: *low
   merging_rna_replicates: *heavy
