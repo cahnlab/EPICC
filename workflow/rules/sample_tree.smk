@@ -346,7 +346,7 @@ rule count_rna:
         options = lambda wildcards: _settings(wildcards.rdig, "counts")
     log:
         f"{RNA_ALIGN_DIR}/logs/counts.log"
-    conda: CONDA_ENV_COUNTS
+    conda: CONDA_ENV_RNA
     shell:
         """
         {{

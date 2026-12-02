@@ -299,7 +299,6 @@ def te_target_for(ref_genome):
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
 # Here rather than in RNAseq.smk: align_rna (sample_tree.smk) is included first.
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
-CONDA_ENV_COUNTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_counts.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")

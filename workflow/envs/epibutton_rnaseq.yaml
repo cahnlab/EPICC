@@ -5,6 +5,7 @@ channels:
   - defaults
 dependencies:
   - star
+  - subread>=2.0.2,<3   # featureCounts (count_rna); --countReadPairs
   - shortstack>=4.1
   - bowtie2
   - samtools
