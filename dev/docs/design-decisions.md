@@ -691,7 +691,14 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` is ignored with a warning naming both counts.
 
-**Rationale**: MEME-ChIP runs two motif finders, and one setting for both (`n_motifs`, 10) tied together two very different costs. MEME is slow: about 6 minutes per motif on 1,673 pombe regions, and it takes a fixed count. STREME is fast, and without `-streme-nmotifs` it reports motifs until 3 in a row fail its hold-out p < 0.05 (meme-chip 5.5.9 passes `--nmotifs` to STREME only when the option is given). So each finder gets its own count, and both default to what meme-chip does on its own. A cap on STREME remains available for inputs where an uncapped search is slow or reports more motifs than wanted. `-meme-p` starts MEME through MPI, which bioconda's MEME is built without: one motif took the same 380 s with `-p 1` and `-p 4`, so the 4 threads the profile asked for sat idle.
+**Rationale**: MEME-ChIP runs two motif finders, and one setting for both (`n_motifs`, 10) tied together two very different costs. MEME takes a fixed count and costs about 6 minutes per motif on 1,673 pombe regions; meme-chip hands it at most 100 kb of sequence (`-meme-searchsize`), so that cost does not grow with the input. Without `-streme-nmotifs`, STREME reports motifs until 3 in a row fail its hold-out p < 0.05 (meme-chip 5.5.9 passes `--nmotifs` to STREME only when the option is given), and it reads every input sequence. Timed through meme-chip with MEME off, on ColCEN protein-coding promoters (400 bp upstream of each TSS, 1 CPU):
+
+| Regions | STREME uncapped | STREME capped at 10 |
+|---|---|---|
+| 5,000 | 203 s, 11 motifs | 192 s, 10 motifs |
+| 27,475 | 85 min, 34 motifs | 74 min, 10 motifs |
+
+So STREME's time is set by the input size, not the motif count: the cap saved 5% and 13% while dropping 1 and 24 motifs that passed STREME's test. On a large input STREME, not MEME, is most of the job. So each finder gets its own count, both default to what meme-chip does on its own, and a STREME cap is there for anyone who wants fewer motifs. `-meme-p` starts MEME through MPI, which bioconda's MEME is built without: one motif took the same 380 s with `-p 1` and `-p 4`, so the 4 threads the profile asked for sat idle.
 
 **Alternatives considered**:
 1. Renaming `n_motifs` to `streme_nmotifs` with default 10, as asked on #144. Rejected: a fixed default cap drops motifs that passed STREME's own test. The option exists, but unset by default.
