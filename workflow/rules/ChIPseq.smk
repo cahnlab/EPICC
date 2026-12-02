@@ -1261,10 +1261,12 @@ rule find_motifs_in_file:
         env = lambda wildcards: wildcards.env,
         peak_file = lambda wildcards: wildcards.peak_file,
         jaspar_db = resolve_repo_data(config['jaspar_db']),
-        min_region_size = config.get('motif_params', {}).get('min_region_size', 8),
-        meme_nmotifs = config.get('motif_params', {}).get('meme_nmotifs', 3),
-        min_width = config.get('motif_params', {}).get('min_width', 6),
-        max_width = config.get('motif_params', {}).get('max_width', 20)
+        min_region_size = MOTIF_PARAMS['min_region_size'],
+        meme_nmotifs = MOTIF_PARAMS['meme_nmotifs'],
+        streme_cap = ("" if MOTIF_PARAMS['streme_nmotifs'] is None
+                      else f"-streme-nmotifs {MOTIF_PARAMS['streme_nmotifs']}"),
+        min_width = MOTIF_PARAMS['min_width'],
+        max_width = MOTIF_PARAMS['max_width']
     log:
         temp(return_log_chip("{env}","{peak_file}", "motifs", ""))
     conda: CONDA_ENV_IDR
@@ -1300,7 +1302,7 @@ rule find_motifs_in_file:
             printf "\nGetting motifs for {params.peak_file} with meme version:\n"
             meme -version
             meme-chip -oc {config[output_dir]}/{params.env}/motifs/{params.peak_file}/meme \
-                -meme-nmotifs {params.meme_nmotifs} \
+                -meme-nmotifs {params.meme_nmotifs} {params.streme_cap} \
                 -minw {params.min_width} -maxw {params.max_width} {output.temp_fa}
             if [[ -s {config[output_dir]}/{params.env}/motifs/{params.peak_file}/meme/combined.meme ]]; then
                 printf "\nLooking for similar motifs in JASPAR database with tomtom\n"

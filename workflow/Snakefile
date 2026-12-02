@@ -16,6 +16,7 @@ from scripts.config_validation import (
     plot_theme_spec,
     unmatched_theme_entries,
     plot_matrix_kinds,
+    motif_settings,
 )
 from scripts.rfam_classes import (
     validate_structural_rna_classes,
@@ -206,15 +207,18 @@ if _rfam_class_errors:
 for _w in structural_rna_warnings(config):
     print(f"WARNING: {_w}", file=sys.stderr)
 STRUCTURAL_RNA_DEPLETION = structural_rna_depletion_enabled(config)
-
-# motif_params.n_motifs capped STREME (and before that MEME too); STREME now
-# runs to its p-value threshold and MEME's count is meme_nmotifs.
-if "n_motifs" in (config.get("motif_params") or {}):
-    print("WARNING: motif_params.n_motifs is no longer used: STREME reports motifs "
-          "until its p-value threshold, and MEME's motif count is "
-          "motif_params.meme_nmotifs. Remove n_motifs from the options file.",
-          file=sys.stderr)
 STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(config))
+
+# ---------------------------------------------------------------------------
+# Motif discovery (meme-chip): motif_params with defaults filled in
+# ---------------------------------------------------------------------------
+try:
+    MOTIF_PARAMS, _motif_warnings = motif_settings(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+if workflow.is_main_process:
+    for _w in _motif_warnings:
+        print(f"WARNING: {_w}", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
 # Differential expression (edgeR): deg_options for genes, srna_deg_options for

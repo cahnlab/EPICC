@@ -184,3 +184,56 @@ def plot_matrix_kinds(config, key):
             f"{key}: unknown matrix kind(s) {', '.join(map(repr, unknown))}; "
             f"choose from {', '.join(MATRIX_KINDS)}")
     return [k for k in MATRIX_KINDS if k in value]
+
+
+MOTIF_DEFAULTS = {"min_region_size": 8, "meme_nmotifs": 3, "streme_nmotifs": None,
+                  "min_width": 6, "max_width": 20}
+
+
+def motif_settings(config):
+    """motif_params with defaults filled in, and the startup warnings.
+
+    meme_nmotifs is meme-chip's -meme-nmotifs (default 3, MEME-ChIP's own).
+    streme_nmotifs is -streme-nmotifs: null (default) leaves STREME uncapped,
+    so it reports motifs until its hold-out p-value passes 0.05, as meme-chip
+    does without the option. 0 skips that finder in either case. The old
+    n_motifs is ignored with a warning. A missing or null motif_params gives
+    the defaults. Raises ValueError on a malformed value.
+    """
+    given = config.get("motif_params") or {}
+    if not isinstance(given, dict):
+        raise ValueError(f"motif_params must be a mapping; got {given!r}")
+    settings = {**MOTIF_DEFAULTS,
+                **{k: v for k, v in given.items() if k in MOTIF_DEFAULTS}}
+    for key in MOTIF_DEFAULTS:
+        value = settings[key]
+        # snakemake --config hands nested values over as strings
+        if isinstance(value, str):
+            text = value.strip()
+            if key == "streme_nmotifs" and text.lower() in ("null", "none", "~", ""):
+                value = None
+            elif text.isdigit():
+                value = int(text)
+        settings[key] = value
+        if key == "streme_nmotifs" and value is None:
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError(
+                f"motif_params.{key} must be a whole number of 0 or more"
+                + (", or null for no cap" if key == "streme_nmotifs" else "")
+                + f"; got {value!r}")
+    if settings["min_width"] > settings["max_width"]:
+        raise ValueError("motif_params.min_width is larger than max_width "
+                         f"({settings['min_width']} > {settings['max_width']})")
+    warnings = []
+    if "n_motifs" in given:
+        warnings.append(
+            "motif_params.n_motifs is no longer used. MEME's motif count is "
+            "motif_params.meme_nmotifs (default 3) and STREME's is "
+            "motif_params.streme_nmotifs (default null: no cap). "
+            "Remove n_motifs from the options file.")
+    unknown = sorted(set(given) - set(MOTIF_DEFAULTS) - {"n_motifs"})
+    if unknown:
+        warnings.append("motif_params: unknown key(s) " + ", ".join(unknown)
+                        + " (ignored); known: " + ", ".join(MOTIF_DEFAULTS))
+    return settings, warnings
