@@ -36,6 +36,7 @@ from scripts.te_files import (
 from scripts.sample_registry import (
     RegistrationError, registration_settings, register, sheet_rows,
 )
+from scripts.sample_cache import LINKED, TREE, record_digests, release_alignments, settings_digest
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
@@ -316,21 +317,25 @@ else:
     # Add backward-compatible columns derived from new-format fields
     samples = add_compat_columns(samples)
 
-    # Sample registration (dev/docs/sample-uid-cache.md, step 2): a UID per
-    # sample from its input data, kept in <output_dir>/.epicc/manifest.json.
-    # Only the main process registers: every cluster job parses the Snakefile
-    # again, and must neither probe the network nor write the manifest;
-    # --unlock needs neither. No path uses the UID yet.
-    if workflow.is_main_process and not UNLOCKING:
+    # Sample registration (dev/docs/sample-uid-cache.md): a UID per sample
+    # from its input data, kept in <output_dir>/.epicc/manifest.json; the UID
+    # names the sample's directory in the UID tree (sample_tree.smk). Only the
+    # main process probes and writes: every cluster job parses the Snakefile
+    # again and reads the UIDs back from the manifest. --unlock needs neither.
+    if not UNLOCKING:
         try:
             _reg_mode, _uid_prefix = registration_settings(config)
-            _, _reg_notes = register(
-                sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix)
+            _uids, _reg_notes = register(
+                sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix,
+                write=workflow.is_main_process)
         except RegistrationError as e:
-            sys.exit(f"Error: {e}\n(sample_registration: off, or epicc --registration off, "
-                     "skips registration.)")
+            sys.exit(f"Error: {e}\n(sample_registration: off uses no network; a URL "
+                     "or S3 input not registered yet is then keyed on its string.)")
         for _note in _reg_notes:
             print(f"EPICC: {_note}", file=sys.stderr)
+        samples["uid"] = samples["Sample_ID"].map(_uids)
+if "uid" not in samples.columns:
+    samples["uid"] = pd.Series(dtype=str)
 
 # Check for unknown envs
 unknowns = samples.loc[samples["env"].isna(), "Assay"].unique()
@@ -551,11 +556,24 @@ def map_only_sample_targets(df):
             targets.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{mname}.done")
     return targets
         
+# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
+# envs in TREE_ENVS download, trim and align there; the others still do so
+# by Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
+SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
+TREE_ENVS = ("ChIP", "ATAC")
+TREE_ENV_PATTERN = "|".join(TREE_ENVS)
+LEGACY_READ_ENVS = "RNA|mC|sRNA"
+_B32 = "[0-9a-hjkmnp-tv-z]"
+UID_PATTERN = f"s{_B32}+"
+TRIM_DIGEST_PATTERN = f"t{_B32}+"
+ALIGN_DIGEST_PATTERN = f"a{_B32}+"
+
 # Include all rule files
 include: "rules/environment_setup.smk"
 include: "rules/sample_download.smk"
 include: "rules/ChIPseq.smk"
 include: "rules/ATACseq.smk"
+include: "rules/sample_tree.smk"
 include: "rules/RNAseq.smk"
 include: "rules/mC.smk"
 include: "rules/smallRNA.smk"
@@ -605,8 +623,90 @@ rule combined_analysis:
 onstart:
     print_banner()
 
+# --- UID tree tables (sample_tree.smk) -----------------------------------------
+# Built after the rule files, whose helpers (get_effective_aligner, ...)
+# resolve the alignment settings. A digest holds every setting that changes
+# its step's output bytes, resolved to values (dev/docs/sample-uid-cache.md
+# §5); names, thread counts and resources never enter it.
+
+def _trim_settings(row):
+    st = {"step": "trim", "layout": row["paired"],
+          "trimmed_fastqs": bool(config["trimmed_fastqs"])}
+    keys = ["adapter1", "quality_threshold", "min_read_length", "trim_front"]
+    if row["paired"] == "PE":
+        keys.append("adapter2")
+    for k in keys:
+        st[k] = trimming_setting(config, k, row["Assay"], row["env"])
+    return st
+
+def _align_settings(row):
+    env, genome = row["env"], row["ref_genome"]
+    tool = get_effective_aligner(env)
+    st = {"step": "align", "tool": tool, "layout": row["paired"], "genome": genome,
+          "fasta": str(config["genomes"][genome].get("fasta_file", "")),
+          "mapq": get_mapq_filter(env)}
+    if tool == "chromap":
+        st["chromap_extra"] = config.get("chromap_extra_flags", "") or ""
+    else:
+        st["bowtie2"] = config["bt2_mapping_strategy"][get_mapping_strategy(env)][
+            "map_pe" if row["paired"] == "PE" else "map_se"]
+    return st
+
+UID_SOURCE = {}     # uid -> (seq_id, fastq_path), for the download rules
+_UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
+TREE_DIGESTS = {}   # digest -> its settings
+TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
+TREE_ALIGN = {}     # mapped_name -> its alignment directory in the tree
+TREE_LINKS = {}     # alignment directory -> the results-side links to its BAM
+for _, _row in samples[samples["env"].isin(TREE_ENVS)].iterrows():
+    _uid = _row["uid"]
+    UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
+    _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
+    _ts = _trim_settings(_row)
+    _tdig = settings_digest("t", _ts)
+    _as = _align_settings(_row)
+    _adig = settings_digest("a", _as)
+    TREE_DIGESTS[_tdig], TREE_DIGESTS[_adig] = _ts, _as
+    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
+    TREE_LINKS.setdefault(TREE_ALIGN[_row["mapped_name"]], []).append(
+        f"{RESULTS_DIR}/{_row['env']}/mapped/final__{_row['mapped_name']}.bam")
+if workflow.is_main_process and TREE_DIGESTS and not UNLOCKING:
+    try:
+        record_digests(RESULTS_DIR, TREE_DIGESTS, _UID_USERS)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+
+def tree_trim_dir(sample_name):
+    """A sample's trim directory in the UID tree (bare Sample_ID)."""
+    return TREE_TRIM[sample_name]
+
+def tree_align_dir(mapped_name):
+    """A replicate's alignment directory in the UID tree (Sample_ID__Genome).
+    A bare Sample_ID is refused: alignments exist only per genome."""
+    if mapped_name not in TREE_ALIGN:
+        raise ValueError(f"{mapped_name!r} is not a ChIP/ATAC replicate's mapped name "
+                         "(Sample_ID__Genome)")
+    return TREE_ALIGN[mapped_name]
+
+def tree_read_qc(sample_name, step, read):
+    """The FastQC report of a sample's raw or trimmed reads in the UID tree."""
+    tdir = tree_trim_dir(sample_name)
+    if step == "raw":
+        return f"{os.path.dirname(tdir)}/qc/raw__{read}_fastqc.html"
+    return f"{tdir}/qc/trim__{read}_fastqc.html"
+
 # Exit message
 onsuccess:
+    # keep_final_bams: false makes the final__ links temp files, and
+    # Snakemake deletes only the link. The tree BAM behind every link it
+    # removed goes here, once the run has succeeded (release_alignments:
+    # only where a link was made, and none is left, here or in another
+    # analysis). Snakemake runs this in the main process only, and not on a
+    # dry-run.
+    if not config.get('keep_final_bams', True) and not config.get('aligned_bams', False):
+        for _f in release_alignments(TREE_LINKS, RESULTS_DIR):
+            print(f"Removed {_f} (keep_final_bams: false)", file=sys.stderr)
     elapsed = time.time() - _start
     h, m = divmod(elapsed / 3600, 1)
     m = int(m * 60)

@@ -1,0 +1,297 @@
+# Per-sample work in the UID tree (dev/docs/sample-uid-cache.md, step 3):
+#
+#   {SAMPLES_DIR}/{uid}/raw__R1.fastq.gz                    download (temp)
+#   {SAMPLES_DIR}/{uid}/qc/raw__R1_fastqc.html
+#   {SAMPLES_DIR}/{uid}/{tdig}/trim__R1.fastq.gz             fastp (temp unless kept)
+#   {SAMPLES_DIR}/{uid}/{tdig}/trim_pe.json, qc/...
+#   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{adig}/final.bam     ChIP/ATAC alignment
+#
+# These rules know a sample only by its UID and digests: their params come
+# from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
+# sample reruns nothing here. The results tree reaches them through relative
+# links made by the link_* rules below and dispatch_final_bam (ChIPseq.smk).
+# Which envs use this tree: TREE_ENVS (Snakefile); the rest still download
+# and trim by Sample_ID (sample_download.smk).
+
+wildcard_constraints:
+    uid = UID_PATTERN,
+    tdig = TRIM_DIGEST_PATTERN,
+    adig = ALIGN_DIGEST_PATTERN
+
+def _settings(digest, key):
+    return TREE_DIGESTS[digest][key]
+
+def _rel_link(wildcards, input, output):
+    """The relative target of each output link, for `ln -s` (paths that do
+    not depend on where the results directory is mounted)."""
+    return [os.path.relpath(i, os.path.dirname(o)) for i, o in zip(input, output)]
+
+rule fetch_reads_pe:
+    output:
+        fastq1 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R1.fastq.gz"),
+        fastq2 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R2.fastq.gz")
+    params:
+        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
+        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1],
+        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/logs/fetch_pe.log"
+    conda: CONDA_ENV
+    retries: 3
+    shell:
+        """
+        bash {FETCH_READS} PE "{params.seq_id}" "{params.fastq_path}" {threads} \\
+            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq1}" "{output.fastq2}" 2>&1 | tee -a "{log}"
+        rmdir "{params.scratch}" 2>/dev/null || true
+        """
+
+rule fetch_reads_se:
+    output:
+        fastq0 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R0.fastq.gz")
+    params:
+        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
+        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1],
+        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/logs/fetch_se.log"
+    conda: CONDA_ENV
+    retries: 3
+    shell:
+        """
+        bash {FETCH_READS} SE "{params.seq_id}" "{params.fastq_path}" {threads} \\
+            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq0}" 2>&1 | tee -a "{log}"
+        rmdir "{params.scratch}" 2>/dev/null || true
+        """
+
+rule fastqc_raw:
+    input:
+        f"{SAMPLES_DIR}/{{uid}}/raw__{{read}}.fastq.gz"
+    output:
+        f"{SAMPLES_DIR}/{{uid}}/qc/raw__{{read}}_fastqc.html"
+    conda: CONDA_ENV
+    threads: 1
+    shell:
+        """
+        fastqc --outdir "$(dirname {output})" "{input}"
+        """
+
+rule fastqc_trimmed:
+    input:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__{{read}}.fastq.gz"
+    output:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/qc/trim__{{read}}_fastqc.html"
+    conda: CONDA_ENV
+    threads: 1
+    shell:
+        """
+        fastqc --outdir "$(dirname {output})" "{input}"
+        """
+
+rule trim_reads_pe:
+    input:
+        raw_fastq1 = f"{SAMPLES_DIR}/{{uid}}/raw__R1.fastq.gz",
+        raw_fastq2 = f"{SAMPLES_DIR}/{{uid}}/raw__R2.fastq.gz"
+    output:
+        fastq1 = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R1.fastq.gz", config.get('keep_trimmed_fastqs', False)),
+        fastq2 = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R2.fastq.gz", config.get('keep_trimmed_fastqs', False)),
+        metrics = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim_pe.json",
+        html_report = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim_pe.html"
+    params:
+        trimmed = lambda wildcards: _settings(wildcards.tdig, "trimmed_fastqs"),
+        adapter1 = lambda wildcards: _settings(wildcards.tdig, "adapter1"),
+        adapter2 = lambda wildcards: _settings(wildcards.tdig, "adapter2"),
+        quality = lambda wildcards: _settings(wildcards.tdig, "quality_threshold"),
+        min_length = lambda wildcards: _settings(wildcards.tdig, "min_read_length"),
+        trim_front = lambda wildcards: _settings(wildcards.tdig, "trim_front")
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/logs/trim_pe.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        bash {TRIM_READS} PE {params.trimmed} {threads} "{params.adapter1}" "{params.adapter2}" \\
+            {params.quality} {params.min_length} {params.trim_front} \\
+            "{output.metrics}" "{output.html_report}" \\
+            "{input.raw_fastq1}" "{output.fastq1}" "{input.raw_fastq2}" "{output.fastq2}" \\
+            2>&1 | tee -a "{log}"
+        """
+
+rule trim_reads_se:
+    input:
+        raw_fastq = f"{SAMPLES_DIR}/{{uid}}/raw__R0.fastq.gz"
+    output:
+        fastq = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz", config.get('keep_trimmed_fastqs', False)),
+        metrics = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim_se.json",
+        html_report = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim_se.html"
+    params:
+        trimmed = lambda wildcards: _settings(wildcards.tdig, "trimmed_fastqs"),
+        adapter1 = lambda wildcards: _settings(wildcards.tdig, "adapter1"),
+        quality = lambda wildcards: _settings(wildcards.tdig, "quality_threshold"),
+        min_length = lambda wildcards: _settings(wildcards.tdig, "min_read_length"),
+        trim_front = lambda wildcards: _settings(wildcards.tdig, "trim_front")
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/logs/trim_se.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        bash {TRIM_READS} SE {params.trimmed} {threads} "{params.adapter1}" auto \\
+            {params.quality} {params.min_length} {params.trim_front} \\
+            "{output.metrics}" "{output.html_report}" \\
+            "{input.raw_fastq}" "{output.fastq}" \\
+            2>&1 | tee -a "{log}"
+        """
+
+def _align_fastqs(wildcards):
+    tdir = f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}"
+    if _settings(wildcards.adig, "layout") == "PE":
+        return [f"{tdir}/trim__R1.fastq.gz", f"{tdir}/trim__R2.fastq.gz"]
+    return [f"{tdir}/trim__R0.fastq.gz"]
+
+def _align_index(wildcards):
+    g = wildcards.genome
+    if _settings(wildcards.adig, "tool") == "chromap":
+        return f"{GENOMES_DIR}/{g}/chromap_index/{g}.index"
+    return f"{GENOMES_DIR}/{g}/bt2_index"
+
+rule align_chip:
+    # ChIP, CUT&RUN, CUT&Tag and ATAC: bowtie2 or chromap, MAPQ filter,
+    # duplicate removal. The settings (aligner, bowtie2 options or chromap
+    # flags, MAPQ, layout, reference) are the align digest's.
+    input:
+        fastqs = _align_fastqs,
+        index = _align_index,
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa"
+    output:
+        bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam",
+        bai = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam.bai",
+        metrics_map = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/align.txt",
+        metrics_dup = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/markdup.txt",
+        metrics_flag = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/flagstat.txt"
+    params:
+        layout = lambda wildcards: _settings(wildcards.adig, "layout"),
+        aligner = lambda wildcards: _settings(wildcards.adig, "tool"),
+        bowtie2 = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("bowtie2", ""),
+        chromap_extra = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("chromap_extra", ""),
+        mapq = lambda wildcards: _settings(wildcards.adig, "mapq"),
+        sort_mem = lambda wildcards, resources, threads: f"{max(768, int(resources.mem_mb * 0.75 / threads))}M"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/logs/align.log"
+    conda: CONDA_ENV_CHIP
+    shell:
+        """
+        {{
+        set -o pipefail
+        aligner="{params.aligner}"
+        layout="{params.layout}"
+        fastqs=({input.fastqs})
+        printf "\nMapping %s reads to {wildcards.genome} with $aligner and filtering with samtools\n" "$layout"
+        printf "samtools sort memory: {params.sort_mem} per thread\n"
+        samtools --version | head -1
+        # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
+        # samtools sort will not overwrite an existing temp chunk, yet exits 0
+        # and silently drops those reads, so a retry must never find one.
+        sorted_bam="$TMPDIR/sorted.bam"
+        if [[ "$aligner" == "chromap" ]]; then
+            chromap --version
+            if [[ "$layout" == PE ]]; then
+                reads=(-l 2000 -1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}")
+            else
+                reads=(-1 "${{fastqs[0]}}")
+            fi
+            align() {{
+                chromap -t {threads} --SAM -q 0 {params.chromap_extra} \\
+                    -r "{input.fasta}" -x "{input.index}" "${{reads[@]}}" \\
+                    -o /dev/stdout 2> "{output.metrics_map}"
+            }}
+        else
+            bowtie2 --version
+            if [[ "$layout" == PE ]]; then
+                reads=(-1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}")
+            else
+                reads=(-U "${{fastqs[0]}}")
+            fi
+            align() {{
+                bowtie2 -p {threads} {params.bowtie2} -x "{input.index}/{wildcards.genome}" \\
+                    "${{reads[@]}}" 2> "{output.metrics_map}"
+            }}
+        fi
+        # NOTE: for PE, samtools view -q (MAPQ filter) must run *after*
+        # fixmate, not before. fixmate requires name-collated input where
+        # mates are adjacent; filtering on MAPQ first can drop one mate but
+        # keep the other, so fixmate then pairs adjacent records from
+        # different pairs (>90% read loss on ColCEN PE). SE has no mates and
+        # markdup works on coordinate-sorted SE input directly.
+        if [[ "$layout" == PE ]]; then
+            align \\
+            | samtools view -@ 2 -bh -F 256 \\
+            | samtools fixmate -@ 2 -m - - \\
+            | samtools view -@ 2 -bh -q {params.mapq} \\
+            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+        else
+            align \\
+            | samtools view -@ 2 -bh -q {params.mapq} -F 256 \\
+            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+        fi
+        samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} "$sorted_bam" "{output.bam}"
+        samtools index -@ {threads} "{output.bam}"
+        printf "\nGetting some stats\n"
+        samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
+        rm -f "$sorted_bam"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+# --- links from the results tree ---------------------------------------------
+
+# reports/<kind>_<pe|se>__<mapped_name>.txt -> the align directory's file
+ALIGN_REPORTS = {"bt2": "align", "markdup": "markdup", "flagstat": "flagstat"}
+
+rule link_read_qc:
+    input:
+        lambda wildcards: tree_read_qc(wildcards.sample_name, wildcards.step, wildcards.read)
+    output:
+        f"{RESULTS_DIR}/{{env}}/reports/{{step}}__{{sample_name}}__{{read}}_fastqc.html"
+    wildcard_constraints:
+        env = TREE_ENV_PATTERN,
+        step = "raw|trim"
+    params:
+        target = _rel_link
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output}"
+        """
+
+rule link_trim_report:
+    input:
+        lambda wildcards: f"{tree_trim_dir(wildcards.sample_name)}/trim_{wildcards.layout}.{wildcards.ext}"
+    output:
+        f"{RESULTS_DIR}/{{env}}/reports/trim_{{layout}}__{{sample_name}}.{{ext}}"
+    wildcard_constraints:
+        env = TREE_ENV_PATTERN,
+        layout = "pe|se",
+        ext = "json|html"
+    params:
+        target = _rel_link
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output}"
+        """
+
+rule link_align_report:
+    input:
+        lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/{ALIGN_REPORTS[wildcards.kind]}.txt"
+    output:
+        f"{RESULTS_DIR}/{{env}}/reports/{{kind}}_{{layout}}__{{sample_name}}.txt"
+    wildcard_constraints:
+        env = TREE_ENV_PATTERN,
+        kind = "bt2|markdup|flagstat",
+        layout = "pe|se"
+    params:
+        target = _rel_link
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output}"
+        """

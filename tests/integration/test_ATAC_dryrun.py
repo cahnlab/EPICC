@@ -33,13 +33,13 @@ _OUTPUT_DIR = load_output_dir("test_options_ATAC.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate coverage bigwig targets
-WT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep1.bw"
-WT_REP2_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep2.bw"
-MUTANT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep1.bw"
+WT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep1__test_genome.bw"
+WT_REP2_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep2__test_genome.bw"
+MUTANT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep1__test_genome.bw"
 
 # Per-replicate peak targets
-WT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__WT_ATAC_rep1_peaks.narrowPeak"
-MUTANT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant_ATAC_rep1_peaks.narrowPeak"
+WT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__WT_ATAC_rep1__test_genome_peaks.narrowPeak"
+MUTANT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant_ATAC_rep1__test_genome_peaks.narrowPeak"
 
 # Analysis-level names (Assay__levels_label__Genome)
 ATAC_WT_ANALYSIS = "ATAC__WT__test_genome"
@@ -232,12 +232,12 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep1.bw",
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep2.bw",
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep1.bw",
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep2.bw",
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant2_ATAC_rep1.bw",
-            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant2_ATAC_rep2.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep1__test_genome.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep2__test_genome.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep1__test_genome.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep2__test_genome.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant2_ATAC_rep1__test_genome.bw",
+            f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant2_ATAC_rep2__test_genome.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -248,9 +248,9 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__WT_ATAC_rep1_peaks.narrowPeak",
-            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant_ATAC_rep1_peaks.narrowPeak",
-            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant2_ATAC_rep1_peaks.narrowPeak",
+            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__WT_ATAC_rep1__test_genome_peaks.narrowPeak",
+            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant_ATAC_rep1__test_genome_peaks.narrowPeak",
+            f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant2_ATAC_rep1__test_genome_peaks.narrowPeak",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -296,13 +296,13 @@ class TestDAGStructure:
             assert rule in dag_output, f"Rule '{rule}' not found in ATAC DAG"
 
     def test_dag_contains_shared_chip_rules(self, snakemake_available, repo_root, test_options):
-        """Test that DAG contains shared ChIP rules used by ATAC (filter_bam_pe, dispatch_final_bam)."""
+        """Test that DAG contains shared ChIP rules used by ATAC (align_chip, dispatch_final_bam)."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dag(repo_root, test_options, WT_REP1_BIGWIG)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("filter_bam_pe", "dispatch_final_bam"):
+        for rule in ("align_chip", "dispatch_final_bam"):
             assert rule in dag_output, f"Shared rule '{rule}' not found in ATAC DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):

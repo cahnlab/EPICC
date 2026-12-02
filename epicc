@@ -1899,6 +1899,26 @@ def cmd_register(args, extra_args):
     return 0
 
 
+def cmd_cache(args, extra_args):
+    """Report the UID tree: what each sample directory holds and why."""
+    if not _is_installed_mode():
+        os.chdir(find_repo_root())
+    output_dir = args.output_dir
+    if output_dir is None:
+        config = {}
+        if Path(args.options).exists():
+            import yaml
+            with open(args.options) as f:
+                config = yaml.safe_load(f) or {}
+        elif args.options != DEFAULT_OPTIONS:
+            sys.exit(f"Error: Options file not found: {args.options}")
+        output_dir = config.get("output_dir") or "results"
+    cache = _load_workflow_module("sample_cache")
+    for line in cache.status(output_dir):
+        print(line)
+    return 0
+
+
 def cmd_unlock(args, extra_args):
     """Unlock the working directory after a failed or interrupted run."""
     repo = find_repo_root()
@@ -2632,6 +2652,21 @@ def build_parser():
                        help="Use no network: check that every remote input "
                             "is registered already")
 
+    # --- cache ---
+    p_cache = subparsers.add_parser(
+        "cache", help="Report the per-sample UID tree",
+        description="List <output_dir>/sample_cache/: the size of each "
+                    "sample UID, the samples that use it, and the settings "
+                    "each trim/align digest stands for. Nothing is removed; "
+                    "the results directory links into this tree.",
+    )
+    p_cache.add_argument("action", choices=["status"], help="What to do")
+    p_cache.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+                         help=f"Options YAML (default: {DEFAULT_OPTIONS})")
+    p_cache.add_argument("--output-dir", metavar="DIR",
+                         help="Output directory (default: the options file's "
+                              "output_dir, else results)")
+
     # --- init-profile ---
     p_init = subparsers.add_parser(
         "init-profile",
@@ -2722,6 +2757,7 @@ def main():
         "output": cmd_output,
         "unlock": cmd_unlock,
         "register": cmd_register,
+        "cache": cmd_cache,
         "perf": cmd_perf,
         "clean": cmd_clean,
         "init-profile": cmd_init_profile,

@@ -25,7 +25,7 @@ case to fold, no character that could start an option, and never read as a
 number. The full digest is kept. Two samples whose different digests
 share a UID stop registration (raise uid_prefix_length).
 
-Nothing in the workflow uses the UID for a path yet (step 3). Stdlib only, so
+The UID names the sample's directory in the per-sample cache (sample_cache.py). Stdlib only, so
 ``epicc register`` can run it without snakemake.
 """
 
@@ -296,24 +296,61 @@ def collisions(samples, prefix):
 
 # --- registration -------------------------------------------------------------
 
-def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe):
+def probe_declared(token):
+    """A probe without the network: a local file is still looked at, an SRA
+    run keeps its usual key, a URL or S3 object is keyed on the string.
+    Records are marked "declared" so that a later run under on probes them."""
+    k = kind(token)
+    if k == "local":
+        return probe(token)
+    if k == "sra":
+        return {"kind": k, "method": "declared", "key": f"sra:{token}"}
+    return {"kind": k, "method": "declared", "key": f"declared:{s3_uri_to_https(token)}"}
+
+
+def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe,
+             write=True):
     """Register the samples of a sheet in output_dir's manifest.
 
     sheet: (Sample_ID, Read_files, Read_layout) tuples, one per sample.
     Returns (uids, notes): Sample_ID -> UID, and lines worth printing.
     Raises RegistrationError naming every input that could not be registered.
+
+    mode off uses no network: inputs already in the manifest keep their
+    records, and a URL or S3 object never probed is keyed on its string
+    (probe_declared), so its UID differs from the one on gives; a later run
+    under on probes it. A local input that has gone missing keeps the record
+    it was registered with (a note says so); only a missing file that was
+    never registered is an error.
+
+    write=False (cluster jobs, which parse the Snakefile again) returns the
+    UIDs the main process stored, without looking at any input, so a job can
+    never disagree with the plan it runs in. A sample the manifest lacks is
+    worked out without the network, and nothing is written.
     """
-    if mode == "off":
-        return {}, []
     path = manifest_path(output_dir)
     manifest = load_manifest(path)
+    sheet = sorted({(s, r, l) for s, r, l in sheet})
+    if not write:
+        stored = manifest["samples"]
+        if manifest.get("uid_prefix_length") == prefix and all(
+                sid in stored and stored[sid].get("read_files") == rf and stored[sid].get("uid")
+                for sid, rf, _ in sheet):
+            return {sid: stored[sid]["uid"] for sid, _, _ in sheet}, []
+        if mode == "on":
+            mode = "offline"
+    if mode == "off":
+        probe_fn = probe_declared
     known = manifest["sources"]
 
-    sheet = sorted({(s, r, l) for s, r, l in sheet})
     tokens = {t for _, rf, _ in sheet for comp in components(rf) for t in comp}
     # Local files are always looked at again (a stat is free); remote inputs
-    # only when not probed before.
-    todo = sorted(t for t in tokens if kind(t) == "local" or location(t) not in known)
+    # when not probed before, or (under on) only declared by an off run.
+    def needed(t):
+        old = known.get(location(t))
+        return (kind(t) == "local" or old is None
+                or (mode == "on" and old.get("method") == "declared"))
+    todo = sorted(t for t in tokens if needed(t))
     errors, notes, probes = [], [], {}
     remote = [t for t in todo if kind(t) != "local"]
     if mode == "offline" and remote:
@@ -331,11 +368,17 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         for t, rec, err in pool.map(run, todo):
-            if rec is None:
-                errors.append(err)
-                continue
             loc = location(t)
             old = known.get(loc)
+            if rec is None:
+                if kind(t) == "local" and old is not None:
+                    # Raw inputs are often deleted once a run has used them;
+                    # the outputs made from them still need their UID.
+                    notes.append(f"{loc} is missing; using the record it was "
+                                 "registered with.")
+                    continue
+                errors.append(err)
+                continue
             if old and old.get("kind") == "local":
                 if (old["size"], old["mtime"]) == (rec["size"], rec["mtime"]):
                     continue                     # unchanged: nothing to record
@@ -362,6 +405,12 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
                          f"{'/'.join(sorted(lay))}.")
         entries[sid] = {"read_files": rf, "read_layout": layout, "digest": digest,
                         "inputs": [[location(t) for t in comp] for comp in comps]}
+
+    if not write:
+        lines = collisions(entries, prefix)
+        if lines:
+            raise RegistrationError("\n".join(lines))
+        return {sid: uid_for(e["digest"], prefix) for sid, e in entries.items()}, []
 
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".lock", "w") as lock:

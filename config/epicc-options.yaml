@@ -106,7 +106,7 @@ keep_intermediates: "standard"
 
 # Per-category options (only used when keep_intermediates: "custom")
 keep_trimmed_fastqs: false   # trimmed FASTQ files (consumed by mapping rules)
-keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging)
+keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging); ChIP/ATAC BAMs live in sample_cache/ and are removed at the end of a successful run
 keep_merged_bams: false      # merged-replicate BAMs and indices (consumed by analysis-level tracks/peaks)
 keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by ATAC bigwigs/peaks)
 keep_cx_reports: false       # per-replicate CX methylation reports (consumed by merging; keep if passing per-rep data to DMRcaller)
@@ -140,8 +140,14 @@ use_node_tmpdir: false
 #   on       probe new inputs (default)
 #   offline  never use the network; every remote input must be registered
 #            already (epicc register, from a node with network access)
-#   off      no registration
-# Nothing uses the UID for an output path yet; see dev/docs/sample-uid-cache.md.
+#   off      no network: a URL or S3 input not registered yet is keyed on
+#            its string alone (its UID differs from the one "on" gives);
+#            SRA runs and local files get the same UID either way
+# A local input that was registered and has since been deleted keeps its
+# registered record (raw files are often removed after a run).
+# The UID names the sample's directory in <output_dir>/sample_cache/, where
+# ChIP, CUT&RUN, CUT&Tag and ATAC samples are downloaded, trimmed and aligned
+# (see dev/docs/sample-uid-cache.md).
 sample_registration: "on"
 # UID length: characters after the leading "s" (6-52). Raise it only if registration reports two
 # samples sharing a UID.

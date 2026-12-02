@@ -76,14 +76,19 @@ set-resources:
   get_fastq_pe: *download
   get_fastq_se: *download
   run_fastqc: *single
+  fetch_reads_pe: *download
+  fetch_reads_se: *download
+  fastqc_raw: *single
+  fastqc_trimmed: *single
+  trim_reads_pe: *heavy
+  trim_reads_se: *heavy
   process_fastq_pe: *heavy
   process_fastq_se: *heavy
   get_available_bam: *standard
   # ChIPseq
   make_bt2_indices: *heavy
   make_chromap_index: *heavy
-  filter_bam_pe: *heavier
-  filter_bam_se: *heavier
+  align_chip: *heavier
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard
@@ -200,17 +205,22 @@ set-threads:
   get_fastq_pe: 8
   get_fastq_se: 8
   run_fastqc: 1
+  fetch_reads_pe: 8
+  fetch_reads_se: 8
+  fastqc_raw: 1
+  fastqc_trimmed: 1
+  trim_reads_pe: 4
+  trim_reads_se: 4
   process_fastq_pe: 4
   process_fastq_se: 4
   get_available_bam: 4
   # ChIPseq
   make_bt2_indices: 4
   make_chromap_index: 4
-  filter_bam_pe: 8
-  filter_bam_se: 8
+  align_chip: 8
   make_mapping_stats_pe: 1
   make_mapping_stats_se: 1
-  dispatch_final_bam: 4
+  dispatch_final_bam: 1   # links (a local job); with aligned_bams, a copy and index
   make_coverage_chip: 4
   make_bigwig_chip: 4
   make_fingerprint_plot: 4

@@ -236,13 +236,16 @@ class TestStatsLogs:
         assert "tmp__WT_RNA_rep1__downloading__PE.log" in rm
         assert f"tmp__WT_RNA_rep1__{G1}__mappingSTAR__PE.log" in rm
 
-    def test_chip_stats_follow_the_same_rule(self, repo_root, tmp_path):
+    def test_chip_stats_keep_the_cache_logs(self, repo_root, tmp_path):
+        # ChIP/ATAC logs live in the sample cache, where a renamed sample or
+        # another genome reads them again, so the stats job deletes none.
         opts, _ = _multi_genome_setup(tmp_path, "ChIP")
         jobs = _plan(repo_root, opts, "map_only")
         stats = _by_rule(jobs, "make_mapping_stats_pe")
         assert stats, "no PE ChIP stats planned"
         for j in stats:
-            assert "__downloading__" not in _rm_line(j["shell"])
+            assert any("/sample_cache/" in f for f in j["input"])
+            assert not any(l.strip().startswith("rm -f") for l in j["shell"].splitlines())
 
 
 class TestRnaIndex:

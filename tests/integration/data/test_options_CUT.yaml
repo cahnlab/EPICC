@@ -160,17 +160,17 @@ resources:
   prep_region_file: *low
   resolve_taxid: *single
   # Sample download
-  get_fastq_pe: *download
-  get_fastq_se: *download
-  run_fastqc: *single
-  process_fastq_pe: *heavy
-  process_fastq_se: *heavy
+  fetch_reads_pe: *download
+  fetch_reads_se: *download
+  fastqc_raw: *single
+  fastqc_trimmed: *single
+  trim_reads_pe: *heavy
+  trim_reads_se: *heavy
   get_available_bam: *standard
   # ChIP-seq rules
   make_bt2_indices: *heavy
   make_chromap_index: *heavy
-  filter_bam_pe: *heavier
-  filter_bam_se: *heavier
+  align_chip: *heavier
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard

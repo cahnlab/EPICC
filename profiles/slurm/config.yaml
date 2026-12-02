@@ -108,10 +108,8 @@ default-resources:
 #     slurm_extra: "'--tmp=131072'"   # 128G scratch per job
 #   bismark_map_se:
 #     slurm_extra: "'--tmp=131072'"
-#   filter_bam_pe:
+#   align_chip:
 #     slurm_extra: "'--tmp=65536'"    # 64G
-#   filter_bam_se:
-#     slurm_extra: "'--tmp=65536'"
 #   STAR_map_pe:
 #     slurm_extra: "'--tmp=65536'"
 #   STAR_map_se:
@@ -141,6 +139,10 @@ default-resources:
 #   get_fastq_pe:
 #     slurm_extra: "'--tmp=65536'"    # fasterq-dump spools FASTQs through TMPDIR
 #   get_fastq_se:
+#     slurm_extra: "'--tmp=65536'"
+#   fetch_reads_pe:
+#     slurm_extra: "'--tmp=65536'"
+#   fetch_reads_se:
 #     slurm_extra: "'--tmp=65536'"
 #   call_DMRs_pairwise:
 #     slurm_extra: "'--tmp=32768'"

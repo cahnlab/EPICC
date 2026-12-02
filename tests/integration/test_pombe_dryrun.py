@@ -36,15 +36,15 @@ _OUTPUT_DIR = load_output_dir("test_options_pombe.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate targets
-CHIP_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep1.bw"
-CHIP_BROAD_TARGET_REP2 = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep2.bw"
-CHIP_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K4me3_rep1.bw"
+CHIP_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep1__Spombe.bw"
+CHIP_BROAD_TARGET_REP2 = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep2__Spombe.bw"
+CHIP_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K4me3_rep1__Spombe.bw"
 RNA_TARGET = f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1.bam"
 SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1/Results.txt"
 
 # Control sample targets
-INPUT_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_WCE_rep1.bw"
-INPUT_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_Input_rep1.bw"
+INPUT_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_WCE_rep1__Spombe.bw"
+INPUT_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_Input_rep1__Spombe.bw"
 
 # Analysis-level names (Assay__levels_label__IP_target__Genome)
 CHIP_BROAD_ANALYSIS = "ChIP_broad__WT__H3K9me2__Spombe"
@@ -112,7 +112,8 @@ class TestChIPBroadWorkflow:
         output = result.stdout + result.stderr
 
         expected_rules = [
-            "filter_bam_pe",
+            "trim_reads_pe",
+            "align_chip",
             "make_coverage_chip",
         ]
 
@@ -130,8 +131,8 @@ class TestChIPBroadWorkflow:
 
         output = result.stdout + result.stderr
 
-        assert "filter_bam_se" not in output, \
-            "SE mapping rule should not appear for PE ChIP broad sample"
+        assert "trim_reads_se" not in output, \
+            "SE trimming rule should not appear for PE ChIP broad sample"
 
     def test_chip_broad_peak_calling(self, snakemake_available, repo_root, test_options):
         """Test that ChIP broad uses PE peak calling with broad mode."""
@@ -174,7 +175,8 @@ class TestChIPNarrowWorkflow:
         output = result.stdout + result.stderr
 
         expected_rules = [
-            "filter_bam_se",
+            "trim_reads_se",
+            "align_chip",
             "make_coverage_chip",
         ]
 
@@ -192,8 +194,8 @@ class TestChIPNarrowWorkflow:
 
         output = result.stdout + result.stderr
 
-        assert "filter_bam_pe" not in output, \
-            "PE mapping rule should not appear for SE ChIP narrow sample"
+        assert "trim_reads_pe" not in output, \
+            "PE trimming rule should not appear for SE ChIP narrow sample"
 
 
 class TestRNAseqWorkflow:
@@ -355,7 +357,7 @@ class TestDAGStructure:
 
         # Rules from each assay type
         assay_rules = {
-            "ChIP": "filter_bam",
+            "ChIP": "align_chip",
             "RNA": "STAR_map",
             "sRNA": "shortstack_map",
         }

@@ -65,11 +65,12 @@ def test_unreachable_input_stops_the_run(tmp_path):
     assert "sample_registration: off" in res.stderr
 
 
-def test_off_skips_it(tmp_path):
+def test_off_needs_no_network(tmp_path):
+    # an unreachable URL is keyed on its string, not probed
     sheet, _ = local_sheet(tmp_path, unreachable=True)
     res = dryrun(sheet, "off")
     assert res.returncode == 0, res.stderr[-3000:]
-    assert "Registered" not in res.stderr
+    assert "could not reach" not in res.stderr
 
 
 def test_offline_refuses_unregistered_remote_inputs(tmp_path):
