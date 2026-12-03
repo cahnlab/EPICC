@@ -250,14 +250,15 @@ class TestPerReplicatePeakTypeMatchesAnalysis:
     )
 
     @pytest.fixture(scope="class")
-    def banners(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def banners(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, None, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         out = result.stdout + result.stderr
         found = {}
-        for m in self._BANNER.finditer(out):
+        for m in cls._BANNER.finditer(out):
             found[m.group("name")] = (m.group("peaktype"), m.group("caller"))
         assert found, "no peak-calling banners in the dry-run output"
         return found

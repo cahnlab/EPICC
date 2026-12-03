@@ -166,7 +166,8 @@ class TestBuilderWiring:
     """Checks against the builder source that don't need a browser."""
 
     @pytest.fixture(scope="class")
-    def html(self):
+    @classmethod
+    def html(cls):
         return open(os.path.join(_REPO_ROOT, "tools", "epicc-builder.html")).read()
 
     def test_comments_not_assay_gated(self, html):
