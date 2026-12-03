@@ -121,7 +121,7 @@ class TestMapOnly:
             assert f"summary_mC_SE_mapping_stats_WT_leaf_dmC_rep1__{g}.txt" in wanted
         assert "map_mC__WT_leaf_WGBS_rep1.done" not in wanted
         assert not any(n.startswith("map_mC__") and "_dmC_" in n for n in wanted)
-        assert _by_rule(jobs, "convert_bedmethyl_to_cx_report")
+        assert _by_rule(jobs, "convert_dmc_cx")
 
 
 # ---------------------------------------------------------------------------

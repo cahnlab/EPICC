@@ -293,9 +293,11 @@ class TestDmcModBAMWorkflow:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         expected_rules = [
-            "get_dmc_input",
-            "dmc_input_checkpoint",
-            "convert_bedmethyl_to_cx_report",
+            "fetch_dmc_input",
+            "prepare_modbam",
+            "pileup_modbam",
+            "convert_dmc_cx",
+            "dispatch_dmc",
             "make_mc_bigwig_files",
         ]
         for rule in expected_rules:
@@ -344,9 +346,10 @@ class TestBedMethylWorkflow:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         expected_rules = [
-            "get_dmc_input",
-            "dmc_input_checkpoint",
-            "convert_bedmethyl_to_cx_report",
+            "fetch_dmc_input",
+            "import_bedmethyl",
+            "convert_dmc_cx",
+            "dispatch_dmc",
             "make_mc_bigwig_files",
         ]
         for rule in expected_rules:
@@ -359,7 +362,7 @@ class TestBedMethylWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, BEDMETHYL_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        skipped_rules = ["prepare_modbam_for_pileup", "modkit_pileup_dmc"]
+        skipped_rules = ["prepare_modbam", "pileup_modbam"]
         for rule in skipped_rules:
             assert rule not in output, f"Rule '{rule}' should be skipped for bedMethyl input"
 
@@ -387,7 +390,7 @@ class TestDmcDMRWorkflow:
         output = result.stdout + result.stderr
         assert "call_DMRs_for_pair_context" in output, "Expected per-(pair, context) DMR rule"
         assert "cache_mc_replicate_for_context" in output, "Expected per-(replicate, context) cache rule feeding the DMR call"
-        assert "convert_bedmethyl_to_cx_report" in output, "Expected bedMethyl conversion"
+        assert "convert_dmc_cx" in output, "Expected bedMethyl conversion"
         assert "R_call_DMRs_pair_metilene.R" in output, "Expected metilene pair-call R script (default dmr_caller)"
 
     def test_dmr_auto_calibration_adds_calibrate_rule(self, snakemake_available, repo_root, test_options):
@@ -439,7 +442,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, DMC_MODBAM_TARGET)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("get_dmc_input", "dmc_input_checkpoint", "convert_bedmethyl_to_cx_report", "make_mc_bigwig_files"):
+        for rule in ("fetch_dmc_input", "convert_dmc_cx", "dispatch_dmc", "make_mc_bigwig_files"):
             assert rule in dag_output, f"Rule '{rule}' not found in dmC DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):
@@ -661,7 +664,7 @@ class TestCxReportConversion:
         result = run_snakemake_dryrun(repo_root, test_options, DMC_MODBAM_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "convert_bedmethyl_to_cx_report" in output, \
+        assert "convert_dmc_cx" in output, \
             "CX_report conversion should be in the DAG for dmC samples"
 
     def test_cx_report_generated_for_bedmethyl(self, snakemake_available, repo_root, test_options):
@@ -671,7 +674,7 @@ class TestCxReportConversion:
         result = run_snakemake_dryrun(repo_root, test_options, BEDMETHYL_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "convert_bedmethyl_to_cx_report" in output, \
+        assert "convert_dmc_cx" in output, \
             "CX_report conversion should be in the DAG for bedMethyl samples"
 
     def test_cx_report_generated_for_bismark(self, snakemake_available, repo_root, test_options):

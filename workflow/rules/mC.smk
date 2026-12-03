@@ -12,7 +12,11 @@ _dmc_ids = sorted(set(samples.loc[samples["Assay"] == "dmC", "Sample_ID"]).union
 ))
 if _dmc_ids:
     _DMC_WC = "(?:" + "|".join(re.escape(s) for s in _dmc_ids) + ")"
-    _NON_DMC_WC = "(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids) + ")$).*"
+    # The name is always followed by more of the path (".txt", ".bam",
+    # "__R1_..."), so the lookahead ends on that delimiter: with "$" it
+    # never matched and excluded nothing, and every dmC target also matched
+    # the bisulfite rules (ruleorder hid it, after a failed input function).
+    _NON_DMC_WC = "(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids) + r")(?:\.|__|$)).*"
 else:
     _DMC_WC = "(?!x)x"  # matches nothing
     _NON_DMC_WC = ".*"
@@ -173,6 +177,10 @@ def define_final_mC_output(ref_genome):
         if assay == "dmC":
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
             ont_files.append(f"{RESULTS_DIR}/mC/dmc/summary__{mname}.txt")  # modkit summary
+            if config.get('keep_dmc_intermediates', False):
+                ont_files.append(f"{RESULTS_DIR}/mC/dmc/pileup__{mname}.bedmethyl.gz")
+                if dmc_dirs(mname)["mdir"]:
+                    ont_files.append(f"{RESULTS_DIR}/mC/dmc/aligned__{mname}.bam")
         else:
             # Bismark workflow
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
@@ -727,414 +735,135 @@ rule all_mc:
 # Handles both modBAM (direct methylation basecalls) and pre-computed bedMethyl inputs
 ################################################################################
 
-MODKIT_VERSION = "0.6.1"
-MODKIT_BIN = os.path.join(REPO_FOLDER, "workflow", "bin", "modkit")
 
 rule download_modkit:
     """Download modkit binary from GitHub releases (not available via conda)."""
     output:
-        binary = os.path.join(REPO_FOLDER, "workflow", "bin", "modkit")
+        binary = MODKIT_BIN
     params:
-        version = MODKIT_VERSION,
-        bin_dir = os.path.join(REPO_FOLDER, "workflow", "bin")
+        version = MODKIT_VERSION
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_modkit.log"))
+        f"{RESULTS_DIR}/logs/download_modkit_{MODKIT_VERSION}.log"
     shell:
         """
         {{
-        mkdir -p {params.bin_dir}
+        bin_dir=$(dirname "{output.binary}")
+        mkdir -p "$bin_dir"
+        work=$(mktemp -d "$bin_dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
 
-        # Download modkit release (u16 = Ubuntu 16 build, compatible with CentOS 7+)
+        # u16 = Ubuntu 16 build, compatible with CentOS 7+
         MODKIT_URL="https://github.com/nanoporetech/modkit/releases/download/v{params.version}/modkit_v{params.version}_u16_x86_64.tar.gz"
-        printf "Downloading modkit v{params.version} from $MODKIT_URL\n"
+        printf 'Downloading modkit v%s from %s\n' "{params.version}" "$MODKIT_URL"
+        curl -fSL "$MODKIT_URL" -o "$work/modkit.tar.gz"
+        tar -xzf "$work/modkit.tar.gz" -C "$work"
 
-        curl -fSL "$MODKIT_URL" -o /tmp/modkit.tar.gz
-        tar -xzf /tmp/modkit.tar.gz -C {params.bin_dir}
-        rm -f /tmp/modkit.tar.gz
-
-        # Move modkit binary from extracted subdirectory to bin/
         # The tarball extracts to dist_modkit_v<version>_<hash>/modkit
-        extracted_modkit=$(find {params.bin_dir} -name "modkit" -type f | head -1)
-        if [[ -n "$extracted_modkit" && "$extracted_modkit" != "{output.binary}" ]]; then
-            mv "$extracted_modkit" {output.binary}
-            # Cleanup extracted directory
-            rm -rf {params.bin_dir}/dist_modkit_*
-        fi
-
-        # Make executable
-        chmod +x {output.binary}
-
-        # Verify installation
-        {output.binary} --version
-
-        printf "modkit installed successfully at {output.binary}\n"
-        }} > {log} 2>&1
-        """
-
-rule get_dmc_input:
-    """Acquire and validate a direct methylation input file (modBAM or bedMethyl).
-
-    Automatically detects the input type based on file extension and content:
-    - modBAM: BAM files with MM/ML methylation tags
-    - bedMethyl: pre-computed methylation calls in BED format
-
-    Supports both:
-    - Direct file paths: /path/to/sample.bam
-    - Directory paths: /path/to/dir (finds file matching seq_id)
-
-    When searching directories, bedMethyl files are preferred over modBAM if both
-    exist with the same seq_id prefix (bedMethyl is pre-computed and ready to use).
-    A warning is logged when a modBAM is skipped in favor of bedMethyl.
-
-    Creates a marker file indicating the detected type for downstream rules.
-    """
-    input:
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
-    output:
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt",
-        # validated holds the actual data for URL inputs (downloaded directly)
-        # and a symlink to the user's data for local-file/directory inputs.
-        # Either way it's marked as a candidate for cleanup once downstream
-        # consumers (prepare_modbam_for_pileup or copy_bedmethyl_input) are
-        # done, mirroring how raw__*.fastq.gz works in sample_download.smk.
-        # Set keep_dmc_inputs=True in the options to retain across runs.
-        validated = maybe_temp(f"{RESULTS_DIR}/mC/dmc/validated__{{sample_name}}.input", config.get('keep_dmc_inputs', False))
-    wildcard_constraints:
-        sample_name = _DMC_WC
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        dmc_path = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'fastq_path'),
-        seq_id = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'seq_id'),
-        validate_script = os.path.join(REPO_FOLDER,"workflow","scripts","validate_dmc_input.py")
-    log:
-        temp(return_log_mc("{sample_name}", "get_dmc_input", "dmC"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        printf "\nDetecting and validating dmC input for {params.sample_name}\n"
-
-        # Resolve input path: can be a file or a directory
-        dmc_path="{params.dmc_path}"
-        seq_id="{params.seq_id}"
-
-        if [[ "$dmc_path" == http://* || "$dmc_path" == https://* ]]; then
-            # URL provided — download directly to {output.validated}. The
-            # `.input` extension hides modBAM/bedMethyl, but downstream type
-            # detection in validate_dmc_input.py uses BAM magic bytes and
-            # gzip+text content checks, not extension matching, so the loss
-            # of the original suffix is fine.
-            printf "Downloading dmC input from URL: $dmc_path\n"
-            mkdir -p "$(dirname {output.validated})"
-            curl --fail --show-error --location --max-redirs 5 \
-                 --retry 3 --connect-timeout 30 --max-time 7200 \
-                 --proto '=https,http' -o "{output.validated}" "$dmc_path"
-            input_file="{output.validated}"
-            printf "Downloaded to: $input_file\n"
-        elif [[ -f "$dmc_path" ]]; then
-            # Direct file path provided
-            input_file="$dmc_path"
-            printf "Using direct file path: $input_file\n"
-        elif [[ -d "$dmc_path" ]]; then
-            # Directory path provided - find file matching seq_id
-            # Uses *seq_id* pattern consistent with sample_download.smk
-            # Prefers bedMethyl over modBAM if both exist (bedMethyl is pre-computed)
-            printf "Searching directory for seq_id '$seq_id'...\n"
-
-            # Check for bedMethyl files first (preferred)
-            # Note: Use {{ || true; }} pattern to handle pipefail when ls finds no matches
-            bedmethyl_file=""
-            for ext in .bed.gz .bedmethyl .bed; do
-                match_count=$( {{ ls -1 "$dmc_path"/*"$seq_id"*"$ext" 2>/dev/null || true; }} | wc -l)
-                if [[ "$match_count" -eq 1 ]]; then
-                    bedmethyl_file=$(ls "$dmc_path"/*"$seq_id"*"$ext")
-                    break
-                elif [[ "$match_count" -gt 1 ]]; then
-                    printf "Error: Multiple bedMethyl files found matching seq_id '$seq_id' with extension '$ext':\n"
-                    ls -1 "$dmc_path"/*"$seq_id"*"$ext"
-                    printf "Please use a more specific seq_id or provide a direct file path.\n"
-                    exit 1
-                fi
-            done
-
-            # Check for modBAM files
-            # Note: Use {{ || true; }} pattern to handle pipefail when ls finds no matches
-            modbam_file=""
-            modbam_count=$( {{ ls -1 "$dmc_path"/*"$seq_id"*.bam 2>/dev/null || true; }} | wc -l)
-            if [[ "$modbam_count" -eq 1 ]]; then
-                modbam_file=$(ls "$dmc_path"/*"$seq_id"*.bam)
-            elif [[ "$modbam_count" -gt 1 ]]; then
-                printf "Error: Multiple modBAM files found matching seq_id '$seq_id':\n"
-                ls -1 "$dmc_path"/*"$seq_id"*.bam
-                printf "Please use a more specific seq_id or provide a direct file path.\n"
-                exit 1
-            fi
-
-            # Select input file: prefer bedMethyl over modBAM
-            if [[ -n "$bedmethyl_file" ]]; then
-                input_file="$bedmethyl_file"
-                printf "Found bedMethyl: $input_file\n"
-                if [[ -n "$modbam_file" ]]; then
-                    printf "WARNING: modBAM also found ($modbam_file) but using bedMethyl (pre-computed calls preferred)\n"
-                fi
-            elif [[ -n "$modbam_file" ]]; then
-                input_file="$modbam_file"
-                printf "Found modBAM: $input_file\n"
-            else
-                printf "Error: No dmC file found matching seq_id '$seq_id' in '$dmc_path'\n"
-                printf "Looked for patterns: *$seq_id*.bed.gz, *$seq_id*.bedmethyl, *$seq_id*.bed, *$seq_id*.bam\n"
-                printf "Available files:\n"
-                ls -la "$dmc_path"
-                exit 1
-            fi
-        else
-            printf "Error: Path does not exist: $dmc_path\n"
+        extracted=$(find "$work" -name modkit -type f)
+        if [[ $(printf '%s\n' "$extracted" | grep -c .) -ne 1 ]]; then
+            printf 'Error: expected one modkit binary in the release tarball, found:\n%s\n' "$extracted"
             exit 1
         fi
-
-        # Auto-detect input type
-        input_type=$(python {params.validate_script} detect "$input_file")
-        printf "Detected input type: $input_type\n"
-
-        # Write type marker for downstream rules
-        echo "$input_type" > {output.type_marker}
-
-        # Validate based on detected type
-        python {params.validate_script} "$input_type" "$input_file" {input.chrom_sizes}
-
-        # For non-URL paths, link the user's data into the validated location
-        # (zero-copy). For URL paths the download already wrote there.
-        if [[ "$input_file" != "{output.validated}" ]]; then
-            ln -sf "$(realpath "$input_file")" "{output.validated}"
-        fi
-
-        printf "\nInput validated successfully\n"
-        }} 2>&1 | tee -a "{log}"
+        chmod +x "$extracted"
+        "$extracted" --version
+        mv "$extracted" "{output.binary}"
+        }} > "{log}" 2>&1
         """
 
-def get_dmc_input_type(wildcards):
-    """Get the input type (modBAM or bedMethyl) for a dmC sample by reading the marker file."""
-    sname = wildcards.sample_name
-    marker_file = f"{RESULTS_DIR}/mC/dmc/input_type__{sname}.txt"
-    # This function is called during DAG building, marker file may not exist yet
-    # Return a checkpoint-compatible path
-    return marker_file
+def _dmc_markers(wildcards):
+    d = dmc_dirs(wildcards.sample_name)
+    return [os.path.join(x, LINKED) for x in (d["cdir"], d["mdir"]) if x]
 
-checkpoint dmc_input_checkpoint:
-    """Checkpoint to determine dmC input type for branching workflow."""
+rule dispatch_dmc:
+    # The dmC CX report, linked from the sample cache (convert_dmc_cx) to
+    # where merging, bigwigs, DMRs and stats read it. The markers go in the
+    # CX and alignment directories: once the CX report is linked, the aligned
+    # modBAM has served its purpose, so keep_dmc_intermediates: false lets
+    # onsuccess release it (release_cached), as keep_cx_reports: false does
+    # the CX report. The pileup stays cached either way, so a
+    # methylation_contexts change reruns only the conversion.
     input:
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt"
+        cx_report = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['cdir']}/CX_report.txt.gz"
     output:
-        touch = touch(f"{RESULTS_DIR}/mC/dmc/checkpoint__{{sample_name}}.done")
-    wildcard_constraints:
-        sample_name = _DMC_WC
-    localrule: True
-
-def get_pileup_input_for_dmc(wildcards):
-    """Determine pileup input based on detected input type."""
-    checkpoint_output = checkpoints.dmc_input_checkpoint.get(**wildcards).output[0]
-    sname = wildcards.sample_name
-    type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{sname}.txt"
-    with open(type_marker) as f:
-        input_type = f.read().strip()
-    if input_type == "modBAM":
-        return f"{RESULTS_DIR}/mC/dmc/pileup_modbam__{sname}.bedmethyl.gz"
-    else:
-        return f"{RESULTS_DIR}/mC/dmc/pileup_bedmethyl__{sname}.bedmethyl.gz"
-
-rule prepare_modbam_for_pileup:
-    """Prepare modBAM input: index and optionally realign."""
-    input:
-        validated = f"{RESULTS_DIR}/mC/dmc/validated__{{sample_name}}.input",
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt",
-        fasta = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
-    output:
-        aligned_bam = maybe_temp(f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam", config.get('keep_dmc_intermediates', False)),
-        aligned_bai = maybe_temp(f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.bai", config.get('keep_dmc_intermediates', False))
+        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz", config.get('keep_cx_reports', True))
     wildcard_constraints:
         sample_name = _DMC_WC
     params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        preset = config.get('dmc_methylation', {}).get('alignment', {}).get('preset', 'lr:hqae')
-    log:
-        temp(return_log_mc("{sample_name}", "prepare_modbam", "dmC"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        # Check if input is modBAM
-        input_type=$(cat {input.type_marker})
-        if [[ "$input_type" != "modBAM" ]]; then
-            printf "Skipping - input is not modBAM (is $input_type)\n"
-            touch {output.aligned_bam} {output.aligned_bai}
-            exit 0
-        fi
-
-        printf "\nChecking alignment status for {params.sample_name}\n"
-
-        # Check if BAM is aligned by looking for @SQ headers
-        has_sq=$(samtools view -H {input.validated} | grep -c "^@SQ" || true)
-
-        # Check if aligned to correct reference
-        needs_realign=false
-
-        if [[ "$has_sq" -eq 0 ]]; then
-            printf "BAM is unaligned, will align to reference\n"
-            needs_realign=true
-        else
-            # Check chromosome overlap with reference
-            bam_chroms=$(samtools view -H {input.validated} | grep "^@SQ" | cut -f2 | sed 's/SN://' | sort | head -20)
-            ref_chroms=$(cut -f1 {input.chrom_sizes} | sort | head -20)
-            n_ref_chroms=$(wc -l < {input.chrom_sizes})
-            overlap=$(comm -12 <(echo "$bam_chroms") <(echo "$ref_chroms") | wc -l)
-            min_overlap=5
-            if [[ "$n_ref_chroms" -lt "$min_overlap" ]]; then
-                min_overlap=$n_ref_chroms
-            fi
-            if [[ "$overlap" -lt "$min_overlap" ]]; then
-                printf "Low chromosome overlap ($overlap/$n_ref_chroms) with reference, will realign\n"
-                needs_realign=true
-            fi
-        fi
-
-        if [[ "$needs_realign" == "true" ]]; then
-            ref_genome=$(echo {input.fasta} | sed 's|.*/||; s|\\.fa$||')
-            printf "Aligning modBAM to $ref_genome with mm2plus\n"
-            samtools fastq -T MM,ML {input.validated} | \
-                mm2plus -ax {params.preset} -t {threads} -y {input.fasta} - | \
-                samtools sort -@ {threads} -T "$TMPDIR/align.sort" -o {output.aligned_bam} -
-            samtools index -@ {threads} {output.aligned_bam}
-        else
-            printf "BAM is already aligned to compatible reference, claiming\n"
-            # Move (don't symlink) the input into this rule's output location
-            # so aligned_bam is a single-owner file. For URL-downloaded data,
-            # this is a rename of the real BAM. For local-file/directory
-            # inputs where validated is a symlink, mv renames the symlink
-            # itself (POSIX default) — the user's source file is untouched.
-            mv {input.validated} {output.aligned_bam}
-            samtools index -@ {threads} {output.aligned_bam}
-        fi
-
-        printf "\nAlignment complete\n"
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule modkit_pileup_dmc:
-    """Generate bedMethyl file from aligned modBAM using modkit pileup."""
-    input:
-        bam = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam",
-        bai = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.bai",
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt",
-        fasta = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa",
-        modkit = MODKIT_BIN
-    output:
-        bedmethyl = maybe_temp(f"{RESULTS_DIR}/mC/dmc/pileup_modbam__{{sample_name}}.bedmethyl.gz", config.get('keep_dmc_intermediates', False))
-    wildcard_constraints:
-        sample_name = _DMC_WC
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        combine_mods = "--combine-mods" if config.get('dmc_methylation', {}).get('pileup', {}).get('combine_mods', True) else ""
-    log:
-        temp(return_log_mc("{sample_name}", "modkit_pileup", "dmC"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        printf "\nRunning modkit pileup for {params.sample_name}\n"
-
-        {input.modkit} pileup \
-            --threads {threads} \
-            --ref {input.fasta} \
-            {params.combine_mods} \
-            --modified-bases C \
-            --filter-threshold 0.75 \
-            {input.bam} \
-            /dev/stdout | pigz -p {threads} > {output.bedmethyl}
-
-        printf "\nPileup complete\n"
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule copy_bedmethyl_input:
-    """Copy pre-computed bedMethyl to pileup location for consistent downstream processing."""
-    input:
-        validated = f"{RESULTS_DIR}/mC/dmc/validated__{{sample_name}}.input",
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt"
-    output:
-        bedmethyl = maybe_temp(f"{RESULTS_DIR}/mC/dmc/pileup_bedmethyl__{{sample_name}}.bedmethyl.gz", config.get('keep_dmc_intermediates', False))
-    wildcard_constraints:
-        sample_name = _DMC_WC
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name
-    log:
-        temp(return_log_mc("{sample_name}", "copy_bedmethyl", "dmC"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        printf "\nCopying bedMethyl input for {params.sample_name}\n"
-
-        # Copy/compress the validated file
-        # Check actual file content, not path extension (validated input path
-        # is always .input but may be a symlink to a .gz file)
-        if file -bL {input.validated} | grep -q gzip; then
-            cp {input.validated} {output.bedmethyl}
-        else
-            pigz -p {threads} -c {input.validated} > {output.bedmethyl}
-        fi
-
-        printf "\nbedMethyl copied\n"
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule merge_pileup_sources:
-    """Create unified pileup path regardless of input type."""
-    input:
-        pileup = get_pileup_input_for_dmc
-    output:
-        bedmethyl = f"{RESULTS_DIR}/mC/dmc/pileup__{{sample_name}}.bedmethyl.gz"
-    wildcard_constraints:
-        sample_name = _DMC_WC
+        target = _rel_link,
+        markers = _dmc_markers
     localrule: True
     shell:
         """
-        mv {input.pileup} {output.bedmethyl}
+        ln -sfn "{params.target}" "{output.cx_report}"
+        touch {params.markers}
         """
 
-rule modkit_summary_dmc:
-    """Generate QC statistics from modBAM using modkit summary."""
+rule link_dmc_aligned:
+    # Under keep_dmc_intermediates: the aligned modBAM, for IGV or modkit.
     input:
-        bam = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam",
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt",
-        modkit = MODKIT_BIN
+        bam = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam",
+        bai = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam.bai"
     output:
-        summary = f"{RESULTS_DIR}/mC/dmc/summary__{{sample_name}}.txt"
+        bam = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam",
+        bai = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.bai"
     wildcard_constraints:
         sample_name = _DMC_WC
     params:
-        sample_name = lambda wildcards: wildcards.sample_name
-    log:
-        temp(return_log_mc("{sample_name}", "modkit_summary", "dmC"))
-    conda: CONDA_ENV_MC
+        target = _rel_link
+    localrule: True
     shell:
         """
-        {{
-        input_type=$(cat {input.type_marker})
-
-        if [[ "$input_type" == "modBAM" ]]; then
-            printf "\nGenerating modkit summary for {params.sample_name}\n"
-            {input.modkit} summary --threads {threads} {input.bam} > {output.summary}
-        else
-            printf "\nGenerating summary for pre-computed bedMethyl {params.sample_name}\n"
-            printf "Sample: {params.sample_name}\n" > {output.summary}
-            printf "Input type: pre-computed bedMethyl\n" >> {output.summary}
-            printf "Note: Limited statistics available for bedMethyl input\n" >> {output.summary}
-        fi
-
-        printf "\nSummary complete\n"
-        }} 2>&1 | tee -a "{log}"
+        targets=({params.target})
+        ln -sfn "${{targets[0]}}" "{output.bam}"
+        ln -sfn "${{targets[1]}}" "{output.bai}"
         """
+
+rule link_dmc_pileup:
+    # Under keep_dmc_intermediates: the bedMethyl pileup (always cached;
+    # linked into results/ only on request).
+    input:
+        lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['pdir']}/pileup.bedmethyl.gz"
+    output:
+        f"{RESULTS_DIR}/mC/dmc/pileup__{{sample_name}}.bedmethyl.gz"
+    wildcard_constraints:
+        sample_name = _DMC_WC
+    params:
+        target = _rel_link
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output}"
+        """
+
+def _dmc_summary_input(wildcards):
+    d = dmc_dirs(wildcards.sample_name)
+    return [f"{d['mdir']}/summary.txt"] if d["mdir"] else []
+
+rule dmc_summary:
+    # modkit summary of the aligned modBAM (summarize_modbam), linked; a
+    # pre-computed bedMethyl has none, and gets a note saying so.
+    input:
+        _dmc_summary_input
+    output:
+        f"{RESULTS_DIR}/mC/dmc/summary__{{sample_name}}.txt"
+    wildcard_constraints:
+        sample_name = _DMC_WC
+    params:
+        target = lambda wildcards, input, output: (
+            os.path.relpath(input[0], os.path.dirname(output[0])) if input else "")
+    localrule: True
+    shell:
+        """
+        if [[ -n "{params.target}" ]]; then
+            ln -sfn "{params.target}" "{output}"
+        else
+            printf "Sample: {wildcards.sample_name}\nInput type: pre-computed bedMethyl\nNote: Limited statistics available for bedMethyl input\n" > "{output}"
+        fi
+        """
+
+def _dmc_counts_input(wildcards):
+    d = dmc_dirs(wildcards.sample_name)
+    return {"counts": f"{d['mdir']}/read_counts.txt"} if d["mdir"] else {}
 
 rule make_mc_stats_dmc:
     """Generate mapping stats for dmC samples in Bismark-compatible format.
@@ -1143,8 +872,8 @@ rule make_mc_stats_dmc:
     Uses CX_report file (unified format) for coverage statistics.
     """
     input:
+        unpack(_dmc_counts_input),
         cx_report = f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz",
-        type_marker = f"{RESULTS_DIR}/mC/dmc/input_type__{{sample_name}}.txt",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{{sample_name}}.txt"
@@ -1156,7 +885,8 @@ rule make_mc_stats_dmc:
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = "dmC",
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome']
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        counts = lambda wildcards, input: input.get("counts", "")
     log:
         temp(return_log_mc("{sample_name}", "making_stats", "dmC"))
     conda: CONDA_ENV_MC
@@ -1164,8 +894,6 @@ rule make_mc_stats_dmc:
         """
         {{
         printf "\nMaking mapping statistics summary for dmC sample {params.sample_name}\n"
-
-        input_type=$(cat {input.type_marker})
 
         # Get genome size and coverage stats from CX_report (CG sites only for consistency)
         genome_size=$(awk '{{sum+=$2}} END {{print sum}}' {input.chrom_sizes})
@@ -1198,27 +926,23 @@ rule make_mc_stats_dmc:
         # Write header
         printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\tPercentage_covered\\tPercentage_covered_min3reads\\tAverage_coverage_all\\tAverage_coverage_covered\\tNon_conversion_rate(Pt/Lambda)\\n" > {output.stat_file}
 
-        # For modBAM input, we can get read counts from the aligned BAM
-        if [[ "$input_type" == "modBAM" ]]; then
-            bam_file="{config[output_dir]}/mC/dmc/aligned__{params.sample_name}.bam"
-            if [[ -f "$bam_file" ]]; then
-                flagstat=$(samtools flagstat "$bam_file")
-                tot=$(echo "$flagstat" | grep "in total" | awk '{{print $1}}')
-                mapped=$(echo "$flagstat" | grep "mapped (" | head -1 | awk '{{print $1}}')
-                uniq=$(samtools view -c -q 20 "$bam_file")
-                if [ "$tot" -gt 0 ]; then
-                    pct_mapped=$(awk "BEGIN {{printf \\"%.2f\\", $mapped/$tot*100}}")
-                    pct_uniq=$(awk "BEGIN {{printf \\"%.2f\\", $uniq/$tot*100}}")
-                else
-                    pct_mapped="0.00"
-                    pct_uniq="0.00"
-                fi
-                printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\t$tot\\t$tot (${{pct_mapped}}%%)\\t$mapped (${{pct_mapped}}%%)\\t$uniq (${{pct_uniq}}%%)\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
+        # Read counts of a modBAM, taken when it was aligned (prepare_modbam);
+        # a pre-computed bedMethyl has none.
+        # Nothing filters dmC reads, so all pass (Passing_filtering 100%).
+        counts="{params.counts}"
+        if [[ -n "$counts" ]]; then
+            tot=$(awk 'NR==2 {{print $1}}' "$counts")
+            mapped=$(awk 'NR==2 {{print $2}}' "$counts")
+            uniq=$(awk 'NR==2 {{print $3}}' "$counts")
+            if [ "$tot" -gt 0 ]; then
+                pct_mapped=$(awk "BEGIN {{printf \\"%.2f\\", $mapped/$tot*100}}")
+                pct_uniq=$(awk "BEGIN {{printf \\"%.2f\\", $uniq/$tot*100}}")
             else
-                printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\tNA\\tNA\\tNA\\tNA\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
+                pct_mapped="0.00"
+                pct_uniq="0.00"
             fi
+            printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\t$tot\\t$tot (100.00%%)\\t$mapped (${{pct_mapped}}%%)\\t$uniq (${{pct_uniq}}%%)\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
         else
-            # For bedMethyl input, no BAM stats available
             printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\tNA\\tNA\\tNA\\tNA\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
         fi
 
@@ -1226,64 +950,3 @@ rule make_mc_stats_dmc:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule convert_bedmethyl_to_cx_report:
-    """Convert bedMethyl format to Bismark CX_report format.
-
-    Determines context (CG/CHG/CHH) from the reference genome and outputs
-    a single CX_report file matching the Bismark output format. This enables
-    unified downstream processing with merging_mc_replicates, make_mc_bigwig_files,
-    and call_DMRs_pairwise.
-
-    When methylation_contexts is a strict subset of {CG, CHG, CHH}, the
-    output is filtered to only those contexts. A listed context with no
-    covered call (a CpG-only ONT model under CG/CHG/CHH) stops the rule with
-    an error naming methylation_contexts, before any per-context step runs.
-    """
-    input:
-        bedmethyl = f"{RESULTS_DIR}/mC/dmc/pileup__{{sample_name}}.bedmethyl.gz",
-        fasta = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa",
-        fai = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa.fai"
-    output:
-        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz", config.get('keep_cx_reports', True))
-    wildcard_constraints:
-        sample_name = _DMC_WC
-    params:
-        script = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedmethyl_to_cx_report.py"),
-        sample_name = lambda wildcards: wildcards.sample_name,
-        # Pipe-separated regex alternatives ("CG|CHG|CHH" or "CG", etc.) for
-        # the post-processing context filter. When all three are active no
-        # filtering is needed.
-        context_filter = "|".join(get_methylation_contexts())
-    log:
-        temp(return_log_mc("{sample_name}", "bedmethyl_to_cx", "dmC"))
-    conda: CONDA_ENV_MC
-    threads: 1
-    shell:
-        """
-        {{
-        printf "Converting bedMethyl to CX_report format for {params.sample_name}...\n"
-        printf "Active methylation contexts: {params.context_filter}\n"
-
-        # Convert bedMethyl to CX_report (context determined from reference)
-        # and stop if a context in methylation_contexts has no covered call
-        # (CpG-only ONT model) -- the earliest point the contexts are known.
-        python {params.script} {input.bedmethyl} {input.fasta} /dev/stdout "{params.context_filter}" "{params.sample_name}" > {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx \
-            || {{ rm -f {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx; exit 1; }}
-
-        # Filter to active contexts if the user requested a strict subset.
-        # The full set is "CG|CHG|CHH" — when that's what we got, skip the
-        # filter pass.
-        if [[ "{params.context_filter}" != "CG|CHG|CHH" ]]; then
-            printf "Filtering CX_report to contexts: {params.context_filter}\n"
-            awk -F'\\t' -v p='^({params.context_filter})$' '$6 ~ p' {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx > {config[output_dir]}/mC/dmc/tmp__{params.sample_name}_filtered.cx
-            mv {config[output_dir]}/mC/dmc/tmp__{params.sample_name}_filtered.cx {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx
-        fi
-
-        # Sort by chromosome and position, then compress
-        printf "Sorting and compressing...\n"
-        sort -k1,1 -k2,2n {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx | pigz -p {threads} > {output.cx_report}
-        rm -f {config[output_dir]}/mC/dmc/tmp__{params.sample_name}.cx
-
-        printf "Conversion complete\n"
-        }} 2>&1 | tee -a "{log}"
-        """

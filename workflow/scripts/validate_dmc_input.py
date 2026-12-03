@@ -341,6 +341,24 @@ def detect_input_type(input_path: str) -> tuple[str, str]:
     return "unknown", "Could not determine file type from extension or content"
 
 
+def sniff_input_type(input_path: str) -> str:
+    """modBAM or bedMethyl from the content alone, ignoring the name: a BAM
+    is BGZF-compressed and starts with the magic "BAM\\1"; anything else that
+    reads as text (gzipped or not) is taken as a bedMethyl. The sample cache
+    routes a dmC input by its name, and checks the content with this."""
+    with open(input_path, "rb") as f:
+        head = f.read(2)
+    try:
+        opener = gzip.open if head == b"\x1f\x8b" else open
+        with opener(input_path, "rb") as f:
+            magic = f.read(4)
+    except (OSError, EOFError):
+        return "unknown"
+    if not magic:
+        return "unknown"   # empty
+    return "modBAM" if magic == b"BAM\x01" else "bedMethyl"
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
@@ -349,6 +367,10 @@ def main():
     input_type = sys.argv[1]
     input_file = sys.argv[2]
     chrom_sizes = sys.argv[3] if len(sys.argv) > 3 else None
+
+    if input_type == "sniff":
+        print(sniff_input_type(input_file))
+        sys.exit(0)
 
     # Handle detection mode
     if input_type == "detect":

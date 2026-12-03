@@ -111,7 +111,7 @@ default-resources:
 #     slurm_extra: "'--tmp=65536'"
 #   shortstack_map:
 #     slurm_extra: "'--tmp=65536'"
-#   prepare_modbam_for_pileup:
+#   prepare_modbam:
 #     slurm_extra: "'--tmp=65536'"
 #   make_bigwig_chip:
 #     slurm_extra: "'--tmp=65536'"

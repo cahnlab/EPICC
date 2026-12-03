@@ -297,9 +297,14 @@ def te_target_for(ref_genome):
 
 # Define the conda environment to build
 CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
-# Here rather than in RNAseq.smk / mC.smk: align_rna and align_bismark
-# (sample_tree.smk) are included first.
+# Here rather than in RNAseq.smk / mC.smk: align_rna, align_bismark and the
+# dmC cache rules (sample_tree.smk) are included first.
 CONDA_ENV_MC = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_mc.yaml")
+MODKIT_VERSION = "0.6.1"   # downloaded by download_modkit (mC.smk)
+# Under the output directory, not the repo: the dmC cache rules take it as an
+# input, and a path in the checkout would rerun them whenever the checkout
+# moves or epicc is reinstalled (and an installed epicc may be read-only).
+MODKIT_BIN = f"{RESULTS_DIR}/.epicc/bin/modkit-{MODKIT_VERSION}/modkit"
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
@@ -550,9 +555,9 @@ def map_only_sample_targets(df):
     Alignment is genome-specific, so every producer of the map checkpoint is
     keyed on mapped_name; a bare Sample_ID matched none of them, or planned a
     second alignment under bare-name paths. dmC has no alignment checkpoint:
-    its per-sample stage ends in the CX report (convert_bedmethyl_to_cx_report),
-    which is temp unless keep_cx_reports, so the target is the per-sample stats
-    file built from it, which persists.
+    its per-sample stage ends in the CX report (convert_dmc_cx in the sample
+    cache, linked by dispatch_dmc), which is temp unless keep_cx_reports, so
+    the target is the per-sample stats file built from it, which persists.
     """
     targets = []
     for _, row in df.iterrows():
@@ -568,18 +573,26 @@ def map_only_sample_targets(df):
     return targets
         
 # The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
-# envs in TREE_ENVS download, trim and align there, except dmC (its own
-# modBAM/bedMethyl rules in mC.smk, by name); sRNA still downloads and trims
-# by Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
+# envs in TREE_ENVS download, trim and align there; dmC (DIRECT_ASSAYS) has
+# no reads to trim, and fetches, aligns or imports, piles up and converts
+# its modBAM or bedMethyl there instead. sRNA still downloads and trims by
+# Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
 TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
 LEGACY_READ_ENVS = "sRNA"
-NOT_IN_TREE_ASSAYS = ("dmC",)
+DIRECT_ASSAYS = ("dmC",)
 
 def in_sample_cache(df):
     """Rows whose per-sample work runs in the sample cache."""
-    return df["env"].isin(TREE_ENVS) & ~df["Assay"].isin(NOT_IN_TREE_ASSAYS)
+    return df["env"].isin(TREE_ENVS)
+
+def dmc_input_kind(path):
+    """modBAM or bedMethyl, from the input's name (get_seq_id_and_path
+    accepts only .bam, .bed.gz and .bedmethyl.gz for dmC). The fetch job
+    checks that the content agrees."""
+    name = re.sub(r"[?#].*$", "", str(path)).lower()
+    return "modBAM" if name.endswith(".bam") else "bedMethyl"
 _B32 = "[0-9a-hjkmnp-tv-z]"
 UID_PATTERN = f"s{_B32}+"
 TRIM_DIGEST_PATTERN = f"t{_B32}+"
@@ -587,6 +600,10 @@ ALIGN_DIGEST_PATTERN = f"a{_B32}+"      # bowtie2/chromap (align_chip)
 RNA_ALIGN_DIGEST_PATTERN = f"r{_B32}+"  # STAR (align_rna)
 BISMARK_DIGEST_PATTERN = f"b{_B32}+"    # Bismark (align_bismark)
 EXTRACT_DIGEST_PATTERN = f"x{_B32}+"    # Bismark methylation extraction
+MODBAM_DIGEST_PATTERN = f"m{_B32}+"     # dmC modBAM alignment (prepare_modbam)
+PILEUP_DIGEST_PATTERN = f"p{_B32}+"     # dmC modkit pileup (pileup_modbam)
+IMPORT_DIGEST_PATTERN = f"i{_B32}+"     # dmC bedMethyl import (import_bedmethyl)
+CX_DIGEST_PATTERN = f"c{_B32}+"         # dmC bedMethyl -> CX report (convert_dmc_cx)
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -745,6 +762,25 @@ def _extract_settings(row):
             "fasta": str(config["genomes"][row["ref_genome"]].get("fasta_file", "")),
             "options": _extract_options(row)[0]}
 
+def _dmc_settings(row):
+    """The dmC digests' settings: modBAM alignment and pileup, or bedMethyl
+    import; then the CX conversion, which keeps only methylation_contexts."""
+    genome = row["ref_genome"]
+    fasta = str(config["genomes"][genome].get("fasta_file", ""))
+    dmc = config.get("dmc_methylation") or {}
+    out = {}
+    if dmc_input_kind(row["fastq_path"]) == "modBAM":
+        out["m"] = {"step": "prepare", "tool": "mm2plus", "genome": genome, "fasta": fasta,
+                    "preset": (dmc.get("alignment") or {}).get("preset", "lr:hqae")}
+        out["p"] = {"step": "pileup", "tool": "modkit", "version": MODKIT_VERSION,
+                    "genome": genome, "fasta": fasta, "filter_threshold": 0.75,
+                    "combine_mods": bool((dmc.get("pileup") or {}).get("combine_mods", True))}
+    else:
+        out["i"] = {"step": "import", "tool": "bedmethyl", "genome": genome, "fasta": fasta}
+    out["c"] = {"step": "cx", "tool": "bedmethyl_to_cx_report", "genome": genome,
+                "fasta": fasta, "contexts": get_methylation_contexts()}
+    return out
+
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
@@ -757,10 +793,35 @@ TREE_EXTRACT = {}   # mapped_name -> its methylation-extraction directory (mC)
 EXTRACT_BUFFER = {} # extraction directory -> its --buffer_size (memory; not in the digest)
 TREE_LINKS = {}     # alignment directory -> the results-side links to its BAM
 TREE_CX_LINKS = {}  # cached CX report -> the results-side links to it
+TREE_DMC = {}       # mapped_name -> its dmC cache directories (dmc_dirs)
+TREE_DMC_KEPT = {}  # cached dmC aligned modBAM -> its results-side links (released)
+DMC_KIND = {}       # uid -> modBAM or bedMethyl
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
     UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
+    if _row["Assay"] in DIRECT_ASSAYS:
+        _m, _g = _row["mapped_name"], _row["ref_genome"]
+        _ds = _dmc_settings(_row)
+        _dig = {k: settings_digest(k, v) for k, v in _ds.items()}
+        TREE_DIGESTS.update({_dig[k]: _ds[k] for k in _ds})
+        DMC_KIND[_uid] = dmc_input_kind(_row["fastq_path"])
+        _base = f"{SAMPLES_DIR}/{_uid}/{_g}"
+        _mdir = f"{_base}/{_dig['m']}" if "m" in _dig else None
+        _pdir = f"{_mdir}/{_dig['p']}" if _mdir else f"{_base}/{_dig['i']}"
+        _cdir = f"{_pdir}/{_dig['c']}"
+        TREE_DMC[_m] = {"kind": DMC_KIND[_uid], "uid": _uid, "mdir": _mdir,
+                        "pdir": _pdir, "cdir": _cdir}
+        TREE_CX_LINKS.setdefault(f"{_cdir}/CX_report.txt.gz", []).append(
+            f"{RESULTS_DIR}/mC/dmc/cx_report__{_m}.CX_report.txt.gz")
+        # The pileup stays in the cache whatever keep_dmc_intermediates says
+        # (it is a fraction of the modBAM's size), so a methylation_contexts
+        # change reruns only the conversion; only the aligned modBAM is
+        # released.
+        if _mdir:
+            TREE_DMC_KEPT.setdefault(f"{_mdir}/aligned.bam", []).append(
+                f"{RESULTS_DIR}/mC/dmc/aligned__{_m}.bam")
+        continue
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
     _as = _align_settings(_row)
@@ -795,8 +856,8 @@ def tree_align_dir(mapped_name):
     A bare Sample_ID is refused: alignments exist only per genome."""
     if mapped_name not in TREE_ALIGN:
         raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
-                         f"of a replicate in the sample cache ({', '.join(TREE_ENVS)}; "
-                         f"not {', '.join(NOT_IN_TREE_ASSAYS)})")
+                         f"of a replicate aligned in the sample cache ({', '.join(TREE_ENVS)}; "
+                         f"{', '.join(DIRECT_ASSAYS)} has its own directories, dmc_dirs)")
     return TREE_ALIGN[mapped_name]
 
 def tree_extract_dir(mapped_name):
@@ -805,6 +866,14 @@ def tree_extract_dir(mapped_name):
         raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
                          "of a bisulfite mC replicate in the sample cache")
     return TREE_EXTRACT[mapped_name]
+
+def dmc_dirs(mapped_name):
+    """A dmC replicate's cache directories: mdir (modBAM alignment, None for
+    a bedMethyl input), pdir (the pileup) and cdir (the CX report)."""
+    if mapped_name not in TREE_DMC:
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         "of a dmC replicate")
+    return TREE_DMC[mapped_name]
 
 def tree_read_qc(sample_name, step, read):
     """The FastQC report of a sample's raw or trimmed reads in the UID tree."""
@@ -831,6 +900,13 @@ onsuccess:
     if not config.get('keep_cx_reports', True):
         for _f in release_cached(TREE_CX_LINKS, RESULTS_DIR):
             print(f"Removed {_f} (keep_cx_reports: false)", file=sys.stderr)
+    # dmC's aligned modBAM has a results link only under
+    # keep_dmc_intermediates (link_dmc_aligned); without, its directory's
+    # marker comes from the CX link (dispatch_dmc). The pileup is never
+    # released.
+    if not config.get('keep_dmc_intermediates', False):
+        for _f in release_cached(TREE_DMC_KEPT, RESULTS_DIR):
+            print(f"Removed {_f} (keep_dmc_intermediates: false)", file=sys.stderr)
     elapsed = time.time() - _start
     h, m = divmod(elapsed / 3600, 1)
     m = int(m * 60)

@@ -564,6 +564,17 @@ nothing to ship.
   renamed sample reruns nothing even after its BAM was released; the CX
   link's marker in the alignment directory is what lets `keep_final_bams:
   false` release a BAM that never had a link.
+- **dmC** (fourth stage) has no reads to trim. The input is fetched once per
+  UID; per genome, a modBAM is claimed or realigned (`<UID>/<genome>/<m…>/`),
+  piled up with modkit (`<m…>/<p…>/`) and converted (`<p…>/<c…>/`), and a
+  bedMethyl is validated and placed (`<UID>/<genome>/<i…>/`) and converted.
+  The route comes from the input's name, and the fetch job checks the
+  content, so the checkpoint that read a type marker is gone. The `c` digest
+  is `methylation_contexts`, the `p` digest modkit's version and
+  `combine_mods`, the `m` digest the mm2plus preset; each holds the genome.
+  `keep_dmc_intermediates: false` releases the aligned modBAM after a
+  successful run; the pileup stays cached, so changing the contexts reruns
+  only the conversion.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the

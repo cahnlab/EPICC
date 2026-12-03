@@ -10,6 +10,11 @@
 #   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{bdig}/final.bam     mC (Bismark) alignment
 #   {SAMPLES_DIR}/{uid}/{tdig}/{genome}/{bdig}/{xdig}/CX_report.txt.gz
 #                                                            methylation extraction
+#   {SAMPLES_DIR}/{uid}/input.bam (or input.bedmethyl.gz)    dmC input (temp)
+#   {SAMPLES_DIR}/{uid}/{genome}/{mdig}/aligned.bam          dmC modBAM, aligned
+#   {SAMPLES_DIR}/{uid}/{genome}/{mdig}/{pdig}/pileup.bedmethyl.gz   modkit pileup
+#   {SAMPLES_DIR}/{uid}/{genome}/{idig}/pileup.bedmethyl.gz  dmC bedMethyl input
+#   {SAMPLES_DIR}/{uid}/{genome}/.../{cdig}/CX_report.txt.gz dmC CX report
 #
 # These rules know a sample only by its UID and digests: their params come
 # from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
@@ -27,7 +32,14 @@ wildcard_constraints:
     adig = ALIGN_DIGEST_PATTERN,
     rdig = RNA_ALIGN_DIGEST_PATTERN,
     bdig = BISMARK_DIGEST_PATTERN,
-    xdig = EXTRACT_DIGEST_PATTERN
+    xdig = EXTRACT_DIGEST_PATTERN,
+    mdig = MODBAM_DIGEST_PATTERN,
+    pdig = PILEUP_DIGEST_PATTERN,
+    idig = IMPORT_DIGEST_PATTERN,
+    cdig = CX_DIGEST_PATTERN,
+    # a dmC pileup directory: modBAM alignment and pileup, or bedMethyl import
+    pdir = (f"{UID_PATTERN}/[^/]+/(?:{MODBAM_DIGEST_PATTERN}/{PILEUP_DIGEST_PATTERN}"
+            f"|{IMPORT_DIGEST_PATTERN})")
 
 def _settings(digest, key):
     return TREE_DIGESTS[digest][key]
@@ -485,6 +497,245 @@ rule extract_bismark:
         mv "$work/final_splitting_report.txt" "{output.splitting_report}"
         mv "$work/final.M-bias.txt" "{output.mbias_report}"
         mv "$work/final.CX_report.txt.gz" "{output.cx_report}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+# --- dmC (modBAM / bedMethyl) ---------------------------------------------
+#
+# No reads to trim: the input is fetched once per UID, then each genome gets
+# an aligned modBAM and its modkit pileup, or the validated bedMethyl, and
+# from either the CX report every mC step reads. The route (modBAM or
+# bedMethyl) comes from the input's name at startup (dmc_input_kind), and
+# fetch_dmc_input checks the content agrees, so there is no checkpoint.
+
+# Scripts go into the shell text, never params: a path in the checkout as a
+# param would rerun these cached steps whenever the checkout moves or epicc is
+# reinstalled (the other cache rules do the same with FETCH_READS/TRIM_READS).
+DMC_VALIDATE = os.path.join(REPO_FOLDER, "workflow", "scripts", "validate_dmc_input.py")
+BEDMETHYL_TO_CX = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedmethyl_to_cx_report.py")
+
+def _dmc_input(wildcards):
+    ext = "bam" if DMC_KIND[wildcards.uid] == "modBAM" else "bedmethyl.gz"
+    return f"{SAMPLES_DIR}/{wildcards.uid}/input.{ext}"
+
+# Place a cached input at a cache path without copying it: a symlink to the
+# user's file is copied as a symlink, a downloaded file is hard-linked (the
+# download is temp and may serve several genomes, so it is never moved).
+DMC_PLACE = """
+        if [[ -L "$src" ]]; then cp -P "$src" "$dst"
+        else ln -f "$src" "$dst" 2>/dev/null || cp "$src" "$dst"; fi
+"""
+
+rule fetch_dmc_input:
+    # The modBAM or bedMethyl: downloaded (URL, public S3), or a link to the
+    # user's file. Temp unless keep_dmc_inputs, like the raw reads.
+    output:
+        maybe_temp(f"{SAMPLES_DIR}/{{uid}}/input.{{ext}}", config.get('keep_dmc_inputs', False))
+    wildcard_constraints:
+        ext = r"bam|bedmethyl\.gz"
+    params:
+        source = lambda wildcards: UID_SOURCE[wildcards.uid][1],
+        kind = lambda wildcards: DMC_KIND[wildcards.uid]
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/logs/fetch_dmc.{{ext}}.log"
+    conda: CONDA_ENV_MC
+    retries: 3
+    shell:
+        """
+        {{
+        src="{params.source}"
+        if [[ "$src" == http://* || "$src" == https://* ]]; then
+            printf 'Downloading the dmC input from %s\n' "$src"
+            curl --fail --show-error --location --max-redirs 5 --retry 3 \
+                 --connect-timeout 30 --max-time 7200 --proto '=https,http' \
+                 -o "{output}" "$src"
+        elif [[ -f "$src" ]]; then
+            ln -sfn "$(realpath "$src")" "{output}"
+        else
+            printf 'Error: dmC input not found: %s\n' "$src"
+            exit 1
+        fi
+        found=$(python "{DMC_VALIDATE}" sniff "{output}")
+        if [[ "$found" != "{params.kind}" ]]; then
+            printf 'Error: %s is named as a %s but holds a %s; ' "$src" "{params.kind}" "$found"
+            printf "dmC inputs must end in .bam (modBAM) or .bed.gz / .bedmethyl.gz (bedMethyl)\n"
+            exit 1
+        fi
+        }} 2>&1 | tee -a "{log}"
+        """
+
+MODBAM_DIR = f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{mdig}}"
+
+rule prepare_modbam:
+    # The modBAM on this genome: claimed as it is when its @SQ lines match
+    # the reference and it is coordinate-sorted, sorted into the cache when
+    # it is not, else realigned with mm2plus (methylation tags kept). Read
+    # counts for the stats file are taken here, while the BAM exists.
+    input:
+        bam = f"{SAMPLES_DIR}/{{uid}}/input.bam",
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
+        chrom_sizes = f"{GENOMES_DIR}/{{genome}}/chrom.sizes"
+    output:
+        bam = f"{MODBAM_DIR}/aligned.bam",
+        bai = f"{MODBAM_DIR}/aligned.bam.bai",
+        counts = f"{MODBAM_DIR}/read_counts.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        preset = lambda wildcards: _settings(wildcards.mdig, "preset")
+    log:
+        f"{MODBAM_DIR}/logs/prepare.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        python "{DMC_VALIDATE}" modBAM "{input.bam}" "{input.chrom_sizes}"
+        header=$(samtools view -H "{input.bam}")
+        # Full name lists, no head: head closing the pipe early killed sort
+        # with SIGPIPE (exit 141 under pipefail) on references with
+        # thousands of contigs.
+        bam_chroms=$(printf '%s\n' "$header" | awk -F'\t' '$1 == "@SQ" {{for (i = 2; i <= NF; i++) if ($i ~ /^SN:/) print substr($i, 4)}}' | sort -u)
+        realign=false
+        if [[ -z "$bam_chroms" ]]; then
+            printf "BAM is unaligned, will align to {wildcards.genome}\n"
+            realign=true
+        else
+            ref_chroms=$(cut -f1 "{input.chrom_sizes}" | sort -u)
+            n_ref=$(printf '%s\n' "$ref_chroms" | grep -c .)
+            overlap=$(comm -12 <(printf '%s\n' "$bam_chroms") <(printf '%s\n' "$ref_chroms") | grep -c . || true)
+            min_overlap=$(( n_ref < 5 ? n_ref : 5 ))
+            if [[ "$overlap" -lt "$min_overlap" ]]; then
+                printf "Low chromosome overlap ($overlap/$n_ref) with {wildcards.genome}, will realign\n"
+                realign=true
+            fi
+        fi
+        if [[ "$realign" == true ]]; then
+            samtools fastq -T MM,ML "{input.bam}" \
+                | mm2plus -ax {params.preset} -t {threads} -y "{input.fasta}" - \
+                | samtools sort -@ {threads} -T "$TMPDIR/align.sort" -o "{output.bam}" -
+        elif printf '%s\n' "$header" | awk -F'\t' '$1 == "@HD" {{for (i = 2; i <= NF; i++) if ($i == "SO:coordinate") found = 1}} END {{exit !found}}'; then
+            printf "BAM is already aligned to {wildcards.genome} and sorted, using it as it is\n"
+            src="{input.bam}" dst="{output.bam}"
+            {DMC_PLACE}
+        else
+            printf "BAM is aligned to {wildcards.genome} but not coordinate-sorted, sorting it\n"
+            samtools sort -@ {threads} -T "$TMPDIR/claim.sort" -o "{output.bam}" "{input.bam}"
+        fi
+        samtools index -@ {threads} "{output.bam}" "{output.bai}"
+        # total and mapped from the index (no pass over the reads; it counts
+        # every record, as samtools view -c does), MAPQ >= 20 in one pass
+        read total mapped < <(samtools idxstats "{output.bam}" | awk '{{m += $3; u += $4}} END {{print m + u, m}}')
+        q20=$(samtools view -c -q 20 "{output.bam}")
+        printf 'total\tmapped\tq20\n%s\t%s\t%s\n' "$total" "$mapped" "$q20" > "{output.counts}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule summarize_modbam:
+    input:
+        bam = f"{MODBAM_DIR}/aligned.bam",
+        bai = f"{MODBAM_DIR}/aligned.bam.bai",
+        modkit = MODKIT_BIN
+    output:
+        f"{MODBAM_DIR}/summary.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    log:
+        f"{MODBAM_DIR}/logs/summary.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {input.modkit} summary --threads {threads} "{input.bam}" > "{output}" 2> "{log}"
+        """
+
+rule pileup_modbam:
+    input:
+        bam = f"{MODBAM_DIR}/aligned.bam",
+        bai = f"{MODBAM_DIR}/aligned.bam.bai",
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
+        modkit = MODKIT_BIN
+    output:
+        f"{MODBAM_DIR}/{{pdig}}/pileup.bedmethyl.gz"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        combine_mods = lambda wildcards: "--combine-mods" if _settings(wildcards.pdig, "combine_mods") else "",
+        filter_threshold = lambda wildcards: _settings(wildcards.pdig, "filter_threshold")
+    log:
+        f"{MODBAM_DIR}/{{pdig}}/logs/pileup.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        {input.modkit} pileup --threads {threads} --ref "{input.fasta}" {params.combine_mods} \
+            --modified-bases C --filter-threshold {params.filter_threshold} \
+            "{input.bam}" /dev/stdout | pigz -p {threads} > "{output}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule import_bedmethyl:
+    # A pre-computed bedMethyl, checked against this genome's chromosomes,
+    # placed as the pileup (compressed if it was not).
+    input:
+        bedmethyl = f"{SAMPLES_DIR}/{{uid}}/input.bedmethyl.gz",
+        chrom_sizes = f"{GENOMES_DIR}/{{genome}}/chrom.sizes"
+    output:
+        f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{idig}}/pileup.bedmethyl.gz"
+    wildcard_constraints:
+        genome = "[^/]+"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{idig}}/logs/import.log"
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        python "{DMC_VALIDATE}" bedMethyl "{input.bedmethyl}" "{input.chrom_sizes}"
+        if file -bL "{input.bedmethyl}" | grep -q gzip; then
+            src="{input.bedmethyl}" dst="{output}"
+            {DMC_PLACE}
+        else
+            pigz -p {threads} -c "{input.bedmethyl}" > "{output}"
+        fi
+        }} 2>&1 | tee -a "{log}"
+        """
+
+def _dmc_cx_genome(wildcards):
+    return _settings(wildcards.cdig, "genome")
+
+rule convert_dmc_cx:
+    # bedMethyl -> Bismark's CX report layout, context from the reference,
+    # kept to methylation_contexts; stops on a listed context with no
+    # covered call (a CpG-only ONT model), naming the setting.
+    input:
+        pileup = f"{SAMPLES_DIR}/{{pdir}}/pileup.bedmethyl.gz",
+        fasta = lambda wildcards: f"{GENOMES_DIR}/{_dmc_cx_genome(wildcards)}/{_dmc_cx_genome(wildcards)}.fa",
+        fai = lambda wildcards: f"{GENOMES_DIR}/{_dmc_cx_genome(wildcards)}/{_dmc_cx_genome(wildcards)}.fa.fai"
+    output:
+        f"{SAMPLES_DIR}/{{pdir}}/{{cdig}}/CX_report.txt.gz"
+    params:
+        contexts = lambda wildcards: "|".join(_settings(wildcards.cdig, "contexts")),
+        # named by its UID, not a Sample_ID (a rename would rerun it) nor the
+        # input's path as the sheet spells it (one file has one UID however
+        # its path is written, and a respelling would rerun it too)
+        label = lambda wildcards: (f"{wildcards.pdir.split('/')[0]} "
+                                   "(epicc cache status names its samples)")
+    log:
+        f"{SAMPLES_DIR}/{{pdir}}/{{cdig}}/logs/convert.log"
+    conda: CONDA_ENV_MC
+    threads: 1
+    shell:
+        """
+        {{
+        rm -rf "$(dirname "{output}")"/work.*
+        work=$(mktemp -d "$(dirname "{output}")/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        printf "Converting bedMethyl to a CX report, contexts {params.contexts}\n"
+        python "{BEDMETHYL_TO_CX}" "{input.pileup}" "{input.fasta}" /dev/stdout \
+            "{params.contexts}" "{params.label}" > "$work/cx"
+        if [[ "{params.contexts}" != "CG|CHG|CHH" ]]; then
+            awk -F'\\t' -v p='^({params.contexts})$' '$6 ~ p' "$work/cx" > "$work/cx.filtered"
+            mv "$work/cx.filtered" "$work/cx"
+        fi
+        sort -T "$work" -k1,1 -k2,2n "$work/cx" | pigz -p {threads} > "{output}"
         }} 2>&1 | tee -a "{log}"
         """
 

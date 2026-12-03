@@ -124,13 +124,17 @@ set-resources:
   call_DMRs_for_pair_context: *dmr
   call_DMRs_pairwise: *dmr  # legacy rule, active only when custom_script_dmrs: true
   # dmC
-  get_dmc_input: *standard
-  copy_bedmethyl_input: *low
-  prepare_modbam_for_pileup: *max
+  fetch_dmc_input: *standard
+  import_bedmethyl: *low
+  prepare_modbam: *max
   make_mc_stats_dmc: *heavy
-  modkit_summary_dmc: *heavy
-  modkit_pileup_dmc: *heavier
-  convert_bedmethyl_to_cx_report: *standard
+  summarize_modbam: *heavy
+  pileup_modbam: *heavier
+  convert_dmc_cx: *standard
+  dispatch_dmc: *standard
+  link_dmc_aligned: *standard
+  link_dmc_pileup: *standard
+  dmc_summary: *standard
   # RNAseq
   make_STAR_indices: *heavy
   align_rna: *heavier
@@ -254,13 +258,17 @@ set-threads:
   call_DMRs_for_pair_context: 16
   call_DMRs_pairwise: 16  # legacy rule, active only when custom_script_dmrs: true
   # dmC
-  get_dmc_input: 4
-  copy_bedmethyl_input: 1
-  prepare_modbam_for_pileup: 16
+  fetch_dmc_input: 4
+  import_bedmethyl: 1
+  prepare_modbam: 16
   make_mc_stats_dmc: 4
-  modkit_summary_dmc: 4
-  modkit_pileup_dmc: 8
-  convert_bedmethyl_to_cx_report: 1   # rule is single-threaded (Python script); mem/runtime still comes from *standard
+  summarize_modbam: 4
+  pileup_modbam: 8
+  convert_dmc_cx: 1   # rule is single-threaded (Python script); mem/runtime still comes from *standard
+  dispatch_dmc: 1   # links (local jobs)
+  link_dmc_aligned: 1
+  link_dmc_pileup: 1
+  dmc_summary: 1
   # RNAseq
   make_STAR_indices: 4
   align_rna: 8
