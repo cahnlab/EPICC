@@ -562,6 +562,9 @@ def map_only_sample_targets(df):
             targets.append(f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{mname}.txt")
         else:
             targets.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{mname}.done")
+            # mC's BAM link is its own job (link_mc_bam), kept only on request
+            if env == "mC" and config.get('keep_final_bams', True):
+                targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
     return targets
         
 # The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
@@ -721,15 +724,17 @@ def _bismark_settings(row):
     return {"step": "align", "tool": "bismark", "layout": layout, "genome": genome,
             "fasta": str(config["genomes"][genome].get("fasta_file", "")),
             "options": config["mC_mapping"][_mc_options_key(row)][
-                "map_pe" if layout == "PE" else "map_se"]}
+                "map_pe" if layout == "PE" else "map_se"] or ""}
 
 def _extract_options(row):
-    """bismark_methylation_extractor's options, and the --buffer_size part
-    apart: it sets memory, not output, so it stays out of the digest."""
+    """bismark_methylation_extractor's options, and its --buffer_size value
+    ("none" if unset) apart: it sets memory, not output, so it stays out of
+    the digest, and reaches extract_bismark as a resource, which unlike a
+    param is no rerun trigger."""
     text = config["mC_mapping"][_mc_options_key(row)][
         "process_pe" if row["paired"] == "PE" else "process_se"] or ""
     m = re.search(r"--buffer_size(?:\s+|=)(\S+)", text)
-    buffer = f"--buffer_size {m.group(1)}" if m else ""
+    buffer = m.group(1) if m else "none"
     options = " ".join(re.sub(r"--buffer_size(?:\s+|=)\S+", "", text).split())
     return options, buffer
 
@@ -749,7 +754,7 @@ TREE_DIGESTS = {}   # digest -> its settings
 TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
 TREE_ALIGN = {}     # mapped_name -> its alignment directory in the tree
 TREE_EXTRACT = {}   # mapped_name -> its methylation-extraction directory (mC)
-EXTRACT_BUFFER = {} # extraction digest -> --buffer_size (memory; not in the digest)
+EXTRACT_BUFFER = {} # extraction directory -> its --buffer_size (memory; not in the digest)
 TREE_LINKS = {}     # alignment directory -> the results-side links to its BAM
 TREE_CX_LINKS = {}  # cached CX report -> the results-side links to it
 for _, _row in samples[in_sample_cache(samples)].iterrows():
@@ -769,8 +774,10 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         _xs = _extract_settings(_row)
         _xdig = settings_digest("x", _xs)
         TREE_DIGESTS[_xdig] = _xs
-        EXTRACT_BUFFER.setdefault(_xdig, _extract_options(_row)[1])
         TREE_EXTRACT[_row["mapped_name"]] = f"{TREE_ALIGN[_row['mapped_name']]}/{_xdig}"
+        # Per directory, not per digest: assays whose extraction options
+        # differ only in --buffer_size share a digest, not a buffer.
+        EXTRACT_BUFFER.setdefault(TREE_EXTRACT[_row["mapped_name"]], _extract_options(_row)[1])
         TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
             f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
 if workflow.is_main_process and TREE_DIGESTS and not UNLOCKING:
@@ -788,7 +795,8 @@ def tree_align_dir(mapped_name):
     A bare Sample_ID is refused: alignments exist only per genome."""
     if mapped_name not in TREE_ALIGN:
         raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
-                         f"of a replicate in the sample cache ({', '.join(TREE_ENVS)})")
+                         f"of a replicate in the sample cache ({', '.join(TREE_ENVS)}; "
+                         f"not {', '.join(NOT_IN_TREE_ASSAYS)})")
     return TREE_ALIGN[mapped_name]
 
 def tree_extract_dir(mapped_name):
@@ -813,7 +821,9 @@ onsuccess:
     # succeeded (release_cached: only where a link was made, and none is
     # left, here or in another analysis). Snakemake runs this in the main
     # process only, and not on a dry-run. Not gated on aligned_bams: ChIP/ATAC
-    # copies leave no LINKED marker, so only cache BAMs qualify.
+    # copies leave no LINKED marker, so only cache BAMs qualify. An mC BAM
+    # under keep_final_bams: false has no final__ link at all; its marker
+    # comes from the CX report's link (dispatch_mc_alignment).
     if not config.get('keep_final_bams', True):
         _bams = {f"{d}/final.bam": links for d, links in TREE_LINKS.items()}
         for _f in release_cached(_bams, RESULTS_DIR):

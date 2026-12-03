@@ -114,6 +114,7 @@ set-resources:
   align_bismark: *max
   extract_bismark: *max
   dispatch_mc_alignment: *standard
+  link_mc_bam: *standard
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
@@ -243,6 +244,7 @@ set-threads:
   align_bismark: 16
   extract_bismark: 16
   dispatch_mc_alignment: 1   # links (a local job)
+  link_mc_bam: 1   # a link (a local job)
   make_mc_stats_pe: 1
   make_mc_stats_se: 1
   merging_mc_replicates: 4

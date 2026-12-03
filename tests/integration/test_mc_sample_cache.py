@@ -51,6 +51,10 @@ def checkpoint(tmp_path, sid):
     return f"{tmp_path}/results/mC/chkpts/map_mC__{sid}__{G}.done"
 
 
+def bam_link(tmp_path, sid):
+    return f"{tmp_path}/results/mC/mapped/final__{sid}__{G}.bam"
+
+
 @pytest.fixture
 def sheets(tmp_path):
     a = tmp_path / "a.tsv"
@@ -97,10 +101,10 @@ def fake_cache(tmp_path, out):
 def test_renamed_sample_reuses_alignment_and_extraction(tmp_path, sheets):
     a, b = sheets
     fake_cache(tmp_path, plan(tmp_path, a, checkpoint(tmp_path, OLD)))
-    renamed = plan(tmp_path, b, checkpoint(tmp_path, NEW))
-    assert jobs(renamed) == {"dispatch_mc_alignment"}, renamed
+    renamed = plan(tmp_path, b, checkpoint(tmp_path, NEW), bam_link(tmp_path, NEW))
+    assert jobs(renamed) == {"dispatch_mc_alignment", "link_mc_bam"}, renamed
 
-    res = snakemake(tmp_path, b, "--", checkpoint(tmp_path, NEW))
+    res = snakemake(tmp_path, b, "--", checkpoint(tmp_path, NEW), bam_link(tmp_path, NEW))
     assert res.returncode == 0, res.stderr[-3000:]
     for name in (f"mapped/final__{NEW}__{G}.bam",
                  f"methylcall/{NEW}__{G}.deduplicated.CX_report.txt.gz"):
@@ -110,28 +114,75 @@ def test_renamed_sample_reuses_alignment_and_extraction(tmp_path, sheets):
         assert link.read_text() == "x"
 
 
-def test_buffer_size_is_not_in_the_digest(tmp_path, sheets):
+STUB_EXTRACTOR = """#!/bin/bash
+# Stands in for bismark_methylation_extractor: writes the three files
+# extract_bismark moves.
+while [[ $# -gt 0 ]]; do
+    [[ "$1" == -o ]] && { out="$2"; shift; }
+    shift
+done
+for f in final_splitting_report.txt final.M-bias.txt; do echo x > "$out/$f"; done
+echo x | gzip > "$out/final.CX_report.txt.gz"
+"""
+
+
+def mc_options(path, ignore_r2, buffer):
+    path.write_text('mC_mapping:\n  WGBS:\n    map_pe: "--maxins 1000"\n    map_se: ""\n'
+                    f'    process_pe: "--ignore_r2 {ignore_r2} --buffer_size {buffer}"\n'
+                    f'    process_se: "--buffer_size {buffer}"\n')
+    return (str(path),)
+
+
+def test_buffer_size_reruns_nothing(tmp_path, sheets, monkeypatch):
     """--buffer_size sets the extractor's memory, not its output: changing it
-    keeps the extraction directory; changing a real option does not."""
-    base = [p for p in outputs(plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD)))
-            if p.endswith("/CX_report.txt.gz")]
+    after a real extraction keeps the directory and reruns nothing (it is a
+    resource, not a param); a real extraction option makes a new directory
+    and leaves the alignment untouched."""
     extra = tmp_path / "extra.yaml"
-    extra.write_text('mC_mapping:\n  WGBS:\n    map_pe: "--maxins 1000"\n    map_se: ""\n'
-                     '    process_pe: "--ignore_r2 2 --buffer_size 4G"\n'
-                     '    process_se: "--buffer_size 4G"\n')
-    out = plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD), configfiles=(str(extra),))
-    assert [p for p in outputs(out) if p.endswith("/CX_report.txt.gz")] == base
-    assert "--buffer_size 4G" in out
-    extra.write_text('mC_mapping:\n  WGBS:\n    map_pe: "--maxins 1000"\n    map_se: ""\n'
-                     '    process_pe: "--ignore_r2 3 --buffer_size 16G"\n'
-                     '    process_se: "--buffer_size 16G"\n')
-    out = plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD), configfiles=(str(extra),))
+    out = plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD),
+               configfiles=mc_options(extra, 2, "16G"))
+    assert re.search(r'buffer=\(--buffer_size "16G"\)', out)
+    fake_cache(tmp_path, out)
+    cx = next(p for p in outputs(out) if p.endswith("/CX_report.txt.gz"))
+    bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
+    for name in ("CX_report.txt.gz", "splitting.txt", "mbias.txt"):
+        (tmp_path / cx.split(str(tmp_path) + "/", 1)[1]).with_name(name).unlink()
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "bismark_methylation_extractor"
+    stub.write_text(STUB_EXTRACTOR)
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{__import__('os').environ['PATH']}")
+    res = snakemake(tmp_path, sheets[0], "--", cx, configfiles=mc_options(extra, 2, "16G"))
+    assert res.returncode == 0, res.stderr[-3000:]
+
+    res = snakemake(tmp_path, sheets[0], "--dry-run", "--", cx,
+                    configfiles=mc_options(extra, 2, "4G"))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert not jobs(res.stdout), res.stdout
+
+    out = plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD),
+               configfiles=mc_options(extra, 3, "4G"))
     changed = [p for p in outputs(out) if p.endswith("/CX_report.txt.gz")]
-    assert changed and changed != base
-    # the alignment is untouched by an extraction option
-    assert [p for p in outputs(out) if p.endswith("/final.bam")] == \
-        [p for p in outputs(plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD)))
-         if p.endswith("/final.bam")]
+    assert changed and changed != [cx]
+    assert re.search(r'buffer=\(--buffer_size "4G"\)', out)
+    assert "align_bismark" not in jobs(out)
+    assert bam not in outputs(out)
+
+
+def test_buffer_size_is_per_assay(tmp_path, sheets):
+    """PBAT and EMseq extraction options differ only in --buffer_size, so
+    they share a digest; each still runs with its own buffer."""
+    extra = tmp_path / "extra.yaml"
+    extra.write_text('mC_mapping:\n  PBAT:\n    process_pe: "--buffer_size 4G"\n'
+                     '  EMseq:\n    process_pe: "--buffer_size 16G"\n')
+    targets = [checkpoint(tmp_path, s) for s in ("WT_leaf_PBAT_rep1", "WT_leaf_EMseq_rep1")]
+    out = plan(tmp_path, sheets[0], *targets, configfiles=(str(extra),))
+    xdigs = {re.search(r"/(x[0-9a-z]{8})/CX_report", p).group(1)
+             for p in outputs(out) if p.endswith("/CX_report.txt.gz")}
+    assert len(xdigs) == 1
+    buffers = re.findall(r'buffer=\(--buffer_size "([^"]+)"\)', out)
+    assert sorted(buffers) == ["16G", "4G"], out
 
 
 def test_keep_cx_reports_false_releases_the_cached_cx(tmp_path, sheets):
@@ -156,6 +207,26 @@ def test_keep_cx_reports_false_releases_the_cached_cx(tmp_path, sheets):
     assert not cx.exists()
     assert (cx.parent / "splitting.txt").exists()
     assert (cx.parent.parent / "final.bam").exists()
+
+
+def test_released_bam_does_not_realign_a_renamed_sample(tmp_path, sheets):
+    """keep_final_bams: false: the BAM never gets a link, the CX link's
+    marker lets onsuccess release it, and a renamed sample then needs only
+    its CX link."""
+    a, b = sheets
+    out = plan(tmp_path, a, checkpoint(tmp_path, OLD))
+    assert "link_mc_bam" not in jobs(out)
+    fake_cache(tmp_path, out)
+    bam = tmp_path / next(p for p in outputs(out) if p.endswith("/final.bam")).split(
+        str(tmp_path) + "/", 1)[1]
+    config = ("keep_intermediates=custom", "keep_final_bams=False")
+    res = snakemake(tmp_path, a, "--", checkpoint(tmp_path, OLD), config=config)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert f"Removed {bam} (keep_final_bams: false)" in res.stderr
+    assert not bam.exists() and (bam.parent / "align.txt").exists()
+
+    renamed = plan(tmp_path, b, checkpoint(tmp_path, NEW), config=config)
+    assert jobs(renamed) == {"dispatch_mc_alignment"}, renamed
 
 
 def test_dmc_stays_outside_the_cache(tmp_path, sheets):

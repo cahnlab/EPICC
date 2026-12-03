@@ -176,6 +176,8 @@ def define_final_mC_output(ref_genome):
         else:
             # Bismark workflow
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
+            if config.get('keep_final_bams', True):
+                map_files.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
             if paired == "PE":
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_pe__{mname}.html")
                 qc_files.append(f"{RESULTS_DIR}/mC/reports/trim__{sname}__R1_fastqc.html") # fastqc of trimmed Read1 fastq files
@@ -253,31 +255,51 @@ def mc_stats_inputs(wildcards, layout):
     }
 
 rule dispatch_mc_alignment:
-    # Relative links into the sample cache (align_bismark, extract_bismark):
-    # the deduplicated BAM as final__, and the CX report where every mC step
-    # reads it. Under keep_final_bams / keep_cx_reports: false they are temp
-    # files, and the Snakefile's onsuccess deletes the cache file behind
-    # them (release_cached, which needs the LINKED marker).
+    # A relative link into the sample cache (extract_bismark): the CX report,
+    # where every mC step reads it. Only the CX report: a renamed sample then
+    # needs nothing from the alignment, so under keep_final_bams: false (its
+    # BAM released) it still reruns nothing. Under keep_cx_reports: false the
+    # link is temp, and the Snakefile's onsuccess deletes the cached report
+    # behind it (release_cached). The LINKED marker goes in both the
+    # extraction and the alignment directory: the BAM has served its purpose
+    # once its CX report is linked, so keep_final_bams: false releases it
+    # whether or not a final__ link (link_mc_bam) was ever made.
     input:
-        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
         cx_report = lambda wildcards: f"{tree_extract_dir(wildcards.sample_name)}/CX_report.txt.gz"
     output:
-        bam = maybe_temp(f"{RESULTS_DIR}/mC/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
         cx_report = maybe_temp(f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz", config.get('keep_cx_reports', True)),
         touch = f"{RESULTS_DIR}/mC/chkpts/map_mC__{{sample_name}}.done"
     wildcard_constraints:
         sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
     params:
         target = _rel_link,
-        markers = lambda wildcards, input: [os.path.join(os.path.dirname(f), LINKED) for f in input]
+        markers = lambda wildcards: [os.path.join(tree_extract_dir(wildcards.sample_name), LINKED),
+                                     os.path.join(tree_align_dir(wildcards.sample_name), LINKED)]
     localrule: True
     shell:
         """
-        targets=({params.target})
-        ln -sfn "${{targets[0]}}" "{output.bam}"
-        ln -sfn "${{targets[1]}}" "{output.cx_report}"
+        ln -sfn "{params.target}" "{output.cx_report}"
         touch {params.markers}
         touch {output.touch}
+        """
+
+rule link_mc_bam:
+    # The deduplicated BAM as final__, as in the other envs; asked for only
+    # under keep_final_bams (define_final_mC_output, map_only_sample_targets).
+    input:
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
+    output:
+        bam = f"{RESULTS_DIR}/mC/mapped/final__{{sample_name}}.bam"
+    wildcard_constraints:
+        sample_name = _NON_DMC_WC
+    params:
+        target = _rel_link,
+        marker = lambda wildcards: os.path.join(tree_align_dir(wildcards.sample_name), LINKED)
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output.bam}"
+        touch "{params.marker}"
         """
 
 MC_STATS_SHELL = """

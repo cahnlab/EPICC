@@ -138,13 +138,6 @@ def release_cached(entries, results_dir):
     return removed
 
 
-def release_alignments(links, results_dir):
-    """release_cached for alignment directories: links maps a directory to
-    the links to its final.bam."""
-    return release_cached({os.path.join(d, "final.bam"): paths for d, paths in links.items()},
-                          results_dir)
-
-
 def _human(n):
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":

@@ -399,7 +399,7 @@ rule align_bismark:
     params:
         layout = lambda wildcards: _settings(wildcards.bdig, "layout"),
         options = lambda wildcards: _settings(wildcards.bdig, "options"),
-        genome_folder = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR, wildcards.genome),
+        genome_folder = lambda wildcards, input: os.path.dirname(input.index),
         limthreads = lambda wildcards, threads: max(1, threads // 2)
     log:
         f"{BISMARK_DIR}/logs/align.log"
@@ -458,9 +458,14 @@ rule extract_bismark:
     params:
         layout = lambda wildcards: _settings(wildcards.xdig, "layout"),
         options = lambda wildcards: _settings(wildcards.xdig, "options"),
-        buffer = lambda wildcards: EXTRACT_BUFFER.get(wildcards.xdig, ""),
-        genome_folder = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR, wildcards.genome),
+        genome_folder = lambda wildcards, input: os.path.dirname(input.index),
         limthreads = lambda wildcards, threads: max(1, threads // 2)
+    resources:
+        # Not a param: a param change reruns the job, and the buffer sets
+        # memory, not output.
+        extract_buffer = lambda wildcards: EXTRACT_BUFFER.get(
+            f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}/{wildcards.genome}/"
+            f"{wildcards.bdig}/{wildcards.xdig}", "none")
     log:
         f"{EXTRACT_DIR}/logs/extract.log"
     conda: CONDA_ENV_MC
@@ -471,8 +476,10 @@ rule extract_bismark:
         work=$(mktemp -d "$(dirname "{output.cx_report}")/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
         mode=$([[ "{params.layout}" == PE ]] && echo -p || echo -s)
+        buffer=()
+        [[ "{resources.extract_buffer}" == none ]] || buffer=(--buffer_size "{resources.extract_buffer}")
         printf "\nCalling mC with bismark_methylation_extractor\n"
-        bismark_methylation_extractor $mode --comprehensive -o "$work" {params.options} {params.buffer} \
+        bismark_methylation_extractor $mode --comprehensive -o "$work" {params.options} ${{buffer[@]+"${{buffer[@]}}"}} \
             --gzip --multicore {params.limthreads} --cytosine_report --CX \
             --genome_folder "{params.genome_folder}" "{input.bam}"
         mv "$work/final_splitting_report.txt" "{output.splitting_report}"

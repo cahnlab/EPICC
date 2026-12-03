@@ -92,7 +92,7 @@ class TestRelease:
         return adir, links
 
     def release(self, tmp_path, adir, links):
-        return cache.release_alignments({str(adir): [str(p) for p in links]}, str(tmp_path))
+        return cache.release_cached({str(adir / "final.bam"): [str(p) for p in links]}, str(tmp_path))
 
     def test_removes_bam_once_links_are_gone(self, tmp_path):
         adir, links = self.tree(tmp_path, ["a__G"])
