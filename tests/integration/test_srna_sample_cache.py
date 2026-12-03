@@ -197,6 +197,26 @@ def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
             f"filtered__{SID}__{G}__R0_fastqc.html"} <= links
 
 
+
+def test_second_run_remakes_no_reads(tmp_path):
+    """After a finished run the FastQC reports exist, so a second run asks
+    for no temp reads: nothing is fetched, trimmed, depleted or mapped again."""
+    done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
+    fake_cache(tmp_path, plan(tmp_path, SHEET, done, config=("nextflex_v3_deduplication=True",)))
+    again = jobs(plan(tmp_path, SHEET, done, config=("nextflex_v3_deduplication=True",)))
+    assert not again & {"fetch_reads_se", "trim_reads_se", "deduplicate_srna", "fastqc_raw",
+                        "fastqc_trimmed", "fastqc_srna_reads", "deplete_structural_rnas",
+                        "map_srna"}, again
+
+
+def test_trimmed_input_still_gets_dedup_and_depletion_fastqc(tmp_path):
+    out = plan(tmp_path, SHEET, "map_only",
+               config=("trimmed_fastqs=True", "nextflex_v3_deduplication=True"))
+    html = [p for p in outputs(out) if p.endswith("_fastqc.html")]
+    assert any(p.endswith("/nextflex/qc/deduplicated_fastqc.html") for p in html)
+    assert any(p.endswith("/qc/filtered_fastqc.html") for p in html)
+    assert "fastqc_raw" not in jobs(out)
+
 def test_map_only_makes_the_cache_qc(tmp_path):
     out = plan(tmp_path, SHEET, "map_only")
     assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)

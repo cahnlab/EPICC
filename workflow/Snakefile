@@ -940,8 +940,8 @@ def tree_read_qc(sample_name, step, read):
 
 def read_qc(row):
     """FastQC of a replicate's read sets, as (report in the sample cache,
-    its link in results/<env>/reports/): trimmed and, unless trimmed_fastqs,
-    raw reads, plus for sRNA the NEXTflex-deduplicated and depleted reads
+    its link in results/<env>/reports/): trimmed reads, raw reads unless
+    trimmed_fastqs, and for sRNA the NEXTflex-deduplicated and depleted reads
     (the depleted ones per genome). None for dmC or aligned_bams, which
     have no reads. Always asked for, map_only included: the reads are temp,
     so a report asked for after they were gone remade them, and the remade
@@ -953,11 +953,12 @@ def read_qc(row):
     steps = [("trim", sname, r) for r in reads]
     if not config['trimmed_fastqs']:
         steps += [("raw", sname, r) for r in reads]
-        if env == "sRNA":
-            if config['nextflex_v3_deduplication']:
-                steps.append(("deduplicated", sname, "R0"))
-            if STRUCTURAL_RNA_DEPLETION:
-                steps.append(("filtered", mname, "R0"))
+    # deduplication and depletion run on trimmed_fastqs input too
+    if env == "sRNA":
+        if config['nextflex_v3_deduplication']:
+            steps.append(("deduplicated", sname, "R0"))
+        if STRUCTURAL_RNA_DEPLETION:
+            steps.append(("filtered", mname, "R0"))
     return [(tree_read_qc(name, step, read),
              f"{RESULTS_DIR}/{env}/reports/{step}__{name}__{read}_fastqc.html")
             for step, name, read in steps]
