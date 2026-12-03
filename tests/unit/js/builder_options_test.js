@@ -26,7 +26,7 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
+ "heatmapColorMarks", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
@@ -147,6 +147,46 @@ test("marks: peak-called pulldowns, RNA assays, sRNA sizes; not controls or comm
   assert.deepStrictEqual(plain(H("heatmapColorMarks")(rows, "21, 22,24")),
     ["H3K9me2", "H3K27me3", "RAMPAGE", "RNAseq", "sRNA_21nt", "sRNA_22nt", "sRNA_24nt"]);
   assert.deepStrictEqual(plain(H("heatmapColorMarks")([{ Assay: "ATAC" }], "24")), []);
+});
+
+test("RAMPAGE is shown as RAMPAGE, seismic by default; no TF type", () => {
+  const types = plain(H("heatmapThemeTypes")());
+  const rampage = types.find((t) => t[0] === "RNA_RAMPAGE");
+  assert.deepStrictEqual(rampage, ["RNA_RAMPAGE", "seismic", "RAMPAGE"]);
+  assert.ok(!types.some((t) => t[0] === "TF"));
+});
+
+test("theme defaults match plot_theme.R", () => {
+  const r = fs.readFileSync(path.join(__dirname, "..", "..", "..",
+    "workflow", "scripts", "plot_theme.R"), "utf8");
+  const block = r.match(/heatmap_colors = list\(([\s\S]*?)\n  \)/)[1];
+  const want = {};
+  for (const m of block.matchAll(/^\s*(\w+) = ("?)([.\w]+)\2,?$/gm)) {
+    want[m[1]] = m[3].replace(".EPICC_SEISMIC", "seismic").replace(".EPICC_ORANGES", "Oranges");
+  }
+  const got = {};
+  for (const t of H("heatmapThemeTypes")()) if (!t[1].startsWith("as ")) got[t[0]] = t[1];
+  assert.deepStrictEqual(got, want);
+});
+
+test("a mark's data type: RNA-seq, RAMPAGE, sRNA sizes, else a ChIP mark", () => {
+  const f = H("heatmapMarkType");
+  assert.strictEqual(f("RNAseq"), "RNA");
+  assert.strictEqual(f("RAMPAGE"), "RNA_RAMPAGE");
+  assert.strictEqual(f("sRNA_23nt"), "sRNA");
+  assert.strictEqual(f("H3K27me3"), "ChIP");
+  assert.strictEqual(f("sRNA_nt"), "ChIP");     // not a size: an IP_target name
+  const types = H("heatmapThemeTypes")().map((t) => t[0]);
+  for (const m of ["RNAseq", "RAMPAGE", "sRNA_24nt", "H3K9me2"]) assert.ok(types.includes(f(m)), m);
+});
+
+test("typed mark names: trimmed, no spaces or --heatmap-colors separators", () => {
+  const f = H("heatmapMarkName");
+  assert.strictEqual(f("  H3K4me3 "), "H3K4me3");
+  assert.strictEqual(f("sRNA_23nt"), "sRNA_23nt");
+  for (const bad of ["", "   ", "H3 K4", "a:b", "a,b", "a=b", null, undefined]) {
+    assert.strictEqual(f(bad), null, String(bad));
+  }
 });
 
 // --- structural RNA classes -----------------------------------------------------

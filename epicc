@@ -1931,20 +1931,27 @@ def cmd_register(args, extra_args):
     return 0
 
 
+def _resolved_output_dir(args):
+    """The run's output directory: --output-dir, else the options file's
+    output_dir, else "results". Read after chdir, as the pipeline reads it.
+    A missing options file is an error only when one was named."""
+    if args.output_dir is not None:
+        return args.output_dir
+    config = {}
+    if Path(args.options).exists():
+        import yaml
+        with open(args.options) as f:
+            config = yaml.safe_load(f) or {}
+    elif args.options != DEFAULT_OPTIONS:
+        sys.exit(f"Error: Options file not found: {args.options}")
+    return config.get("output_dir") or "results"
+
+
 def cmd_cache(args, extra_args):
     """Report the UID tree: what each sample directory holds and why."""
     if not _is_installed_mode():
         os.chdir(find_repo_root())
-    output_dir = args.output_dir
-    if output_dir is None:
-        config = {}
-        if Path(args.options).exists():
-            import yaml
-            with open(args.options) as f:
-                config = yaml.safe_load(f) or {}
-        elif args.options != DEFAULT_OPTIONS:
-            sys.exit(f"Error: Options file not found: {args.options}")
-        output_dir = config.get("output_dir") or "results"
+    output_dir = _resolved_output_dir(args)
     cache = _load_workflow_module("sample_cache")
     for line in cache.status(output_dir):
         print(line)
@@ -1985,6 +1992,14 @@ def cmd_clean(args, extra_args):
               "--logs, --tmp, or --all.", file=sys.stderr)
         return 1
 
+    # The output directory, from the options file too (a builder-written file
+    # may set output_dir). Resolved before anything is deleted, so a bad
+    # --options stops the command untouched, and only when a step needs it.
+    # Joined to run_dir, an absolute output_dir stays as it is.
+    out_root = None
+    if args.intermediates or args.tmp or args.all:
+        out_root = run_dir / _resolved_output_dir(args)
+
     if args.logs or args.all:
         log_dir = run_dir / ".snakemake" / "log"
         if log_dir.exists():
@@ -2015,8 +2030,7 @@ def cmd_clean(args, extra_args):
 
     if args.intermediates or args.all:
         # Delete checkpoint files to force reanalysis
-        output_dir = args.output_dir or "results"
-        chkpt_dirs = list(run_dir.glob(f"{output_dir}/*/chkpts"))
+        chkpt_dirs = list(out_root.glob("*/chkpts"))
         if chkpt_dirs:
             print(f"Removing checkpoint files from {len(chkpt_dirs)} "
                   f"environment(s)...", file=sys.stderr)
@@ -2032,8 +2046,7 @@ def cmd_clean(args, extra_args):
         # The shell.prefix traps EXIT to clean these up, but SIGKILL escapes
         # the trap -- so SLURM timeouts, OOM kills and node failures leak a
         # scratch dir each. Nothing else ever reclaims them.
-        output_dir = args.output_dir or "results"
-        tmp_root = run_dir / output_dir / ".tmp"
+        tmp_root = out_root / ".tmp"
         if not tmp_root.is_dir():
             print("No scratch directory to reclaim.", file=sys.stderr)
         else:
@@ -2794,9 +2807,13 @@ def build_parser():
         description="Selectively remove pipeline artifacts like old logs, "
                     "unused conda environments, and checkpoint files.",
     )
+    p_clean.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+                         help=f"Options file whose output_dir is cleaned "
+                              f"(default: {DEFAULT_OPTIONS})")
     p_clean.add_argument(
         "--output-dir", metavar="DIR",
-        help="Output directory to clean (default: results)",
+        help="Output directory to clean (default: the options file's "
+             "output_dir, else results)",
     )
     p_clean.add_argument(
         "--intermediates", action="store_true",
