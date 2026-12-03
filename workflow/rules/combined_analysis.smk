@@ -163,6 +163,11 @@ def define_upset_script(wildcards):
 
 import colorsys
 from types import SimpleNamespace
+from scripts.plot_order import (
+    sample_keys as plot_sample_keys,
+    column_key as plot_column_key,
+    colour_order as plot_colour_order,
+)
 
 # Matplotlib tab20 and Set2 palettes as hex — avoids runtime matplotlib dependency
 _PALETTES = {
@@ -178,10 +183,12 @@ _PALETTES = {
     ],
 }
 
-def assign_colors(keys, cmap_name="tab20"):
+def assign_colors(keys, cmap_name="tab20", ordered=False):
+    """Palette colours in key order: sorted, or as given (`ordered`, keys
+    already unique and in plot order)."""
     pal = _PALETTES[cmap_name]
     colors = {}
-    for i, key in enumerate(sorted(set(keys))):
+    for i, key in enumerate(keys if ordered else sorted(set(keys))):
         colors[key] = pal[i % len(pal)]
     return colors
 
@@ -206,13 +213,20 @@ def define_key_for_plots(wildcards, string):
         # passes, which carry different columns, so both are listed; keys they
         # share map to the same row. One pass per strand layout builds every
         # column at once.
+        #
+        # Rows come in plot order (plot_order), which matrix_sample_labels.py
+        # keeps and the R plots draw in; the matrices keep their own column
+        # order, so an order change reruns plots only. A column's sort key
+        # does not depend on the pass, so merging both passes by key keeps
+        # each matrix's columns in plot order.
         rows = {}
         for s in ("unstranded", "plus"):
             c = _plot_columns(SimpleNamespace(ref_genome=wildcards.ref_genome, env=wildcards.env, strand=s))
-            for key, *rest in zip(c["keys"], c["labels"], c["colors"], c["tracks"], c["series"],
-                                  c["dtypes"]):
-                rows.setdefault(key, rest)
-        return "\n".join("\t".join([key] + rest) for key, rest in rows.items())
+            for sortkey, key, *rest in zip(c["sortkeys"], c["keys"], c["labels"], c["colors"],
+                                           c["tracks"], c["series"], c["dtypes"]):
+                rows.setdefault(key, (sortkey, rest))
+        ordered = sorted(rows.items(), key=lambda kv: kv[1][0])
+        return "\n".join("\t".join([key] + rest) for key, (_, rest) in ordered)
     c = _plot_columns(wildcards)
     if string == "table":
         # What prep_browser_on_region extracts: no labels or colours, so the
@@ -228,9 +242,11 @@ def define_key_for_plots(wildcards, string):
         return table_name
     if string == "browser_display":
         # "key<TAB>label<TAB>back<TAB>track<TAB>fill+<TAB>fill-" per browser
-        # track, joined onto the extracted tracks by make_single_loci_browser_plot.
-        return "\n".join("\t".join(r) for r in zip(c["keys"], c["labels"], c["colors"], c["trackcolors"],
-                                                      c["fillcolorsplus"], c["fillcolorsminus"]))
+        # track, in plot order (plot_order), joined onto the extracted tracks
+        # by make_single_loci_browser_plot, which draws them in this order.
+        rows = list(zip(c["keys"], c["labels"], c["colors"], c["trackcolors"],
+                        c["fillcolorsplus"], c["fillcolorsminus"]))
+        return "\n".join("\t".join(rows[i]) for i in c["plot_index"])
     return c[string]
 
 def _plot_columns(wildcards):
@@ -276,6 +292,10 @@ def _plot_columns(wildcards):
             return "RNA_RAMPAGE"
         return row.env
 
+    # Replicate position of each Sample_ID of the row being added, for the
+    # plot order of all-replicates plots.
+    rep_pos = {}
+
     def add(group, row, sid, bw, mark, rep="", track=None, suffix=""):
         track = track or mark
         # The key names a column in every data file (matrix, browser scratch
@@ -286,7 +306,12 @@ def _plot_columns(wildcards):
                                "assay": row.Assay, "replicate": rep, "sid": sid,
                                "suffix": suffix, "track": track, "key": f"{sid}__{track}",
                                "type": row.levels_label,
-                               "dtype": _data_type(row, mark)})
+                               "dtype": _data_type(row, mark),
+                               # plot order (column_key in plot_order.py)
+                               "name": row.sample_name, "family": row.env,
+                               "sheet_row": getattr(row, "sheet_row", None),
+                               "rep": rep_pos.get(sid, 0),
+                               "strand": 1 if suffix == "_minus" else 0})
 
     def add_pair(group, row, sid, bw1, bw2, mark, rep=""):
         add(group, row, sid, bw1, mark, rep, f"{mark}_plus", "_plus")
@@ -301,6 +326,7 @@ def _plot_columns(wildcards):
     for _, row in filtered_analysis_samples.iterrows():
         name = row['sample_name']
         rep_ids = get_replicate_sample_ids(name, samples)
+        rep_pos = {sid: i for i, sid in enumerate(rep_ids)}
         if row.env == "ChIP":
             unique_chip.add(row.sample_type)
             if not plot_allreps:
@@ -410,9 +436,25 @@ def _plot_columns(wildcards):
     check_unique_labels(labels, f"the {globenv} plots")
     marksforbrowser = ( sorted(unique_chip) + sorted(unique_atac) + sorted(unique_rna) + sorted(unique_srna) + sorted(unique_mc) )
 
-    types = sorted(filtered_analysis_samples["levels_label"].tolist())
+    # Plot order (plot_order): data steps take the lists above in this fixed
+    # order; plots are drawn in sortkeys order. Sample keys and colours are
+    # worked out over every analysis sample of the genome, so a sample keeps
+    # its place and its colour in every plot of the run.
+    genome_samples = analysis_samples[analysis_samples['ref_genome'] == ref_genome]
+    genome_names = genome_samples["sample_name"].tolist()
+    sheet_rows = (genome_samples["sheet_row"].tolist() if "sheet_row" in genome_samples.columns
+                  else [None] * len(genome_names))
+    s_keys = plot_sample_keys(list(zip(genome_names, genome_samples["Levels"].tolist(), sheet_rows)),
+                              PLOT_ORDER)
+    first_row = {}
+    for e in entries:
+        if e["sheet_row"] is not None:
+            first_row[e["mark"]] = min(first_row.get(e["mark"], e["sheet_row"]), e["sheet_row"])
+    sortkeys = [plot_column_key(e, PLOT_ORDER, s_keys, first_row) for e in entries]
+    plot_index = sorted(range(len(entries)), key=lambda i: sortkeys[i])
+    types = plot_colour_order(genome_names, genome_samples["levels_label"].tolist(), PLOT_ORDER, s_keys)
 
-    back_palette = assign_colors(types, "tab20")
+    back_palette = assign_colors(types, "tab20", ordered=True)
     track_palette = assign_colors(marksforbrowser, "Set2")
     plus_palette = make_it_lighter(track_palette, 1.1)
     minus_palette = make_it_lighter(track_palette, 1.4)
@@ -430,6 +472,7 @@ def _plot_columns(wildcards):
         "bigwigs": bigwigs, "keys": keys, "labels": labels, "series": series,
         "tracks": alignedmarks, "dtypes": dtypes, "colors": backcolors, "trackcolors": trackcolors,
         "fillcolorsplus": fillcolorsplus, "fillcolorsminus": fillcolorsminus,
+        "sortkeys": sortkeys, "plot_index": plot_index,
     }
 
 def define_individual_browser_plots(wildcards):
@@ -1474,13 +1517,17 @@ rule make_single_loci_browser_plot:
         # the script checks, so the call is the same either way.
         printf "\nPlotting browser on {params.regionID}\n\n"
         # The extracted tracks are named by key; join on each track's label and
-        # colours, keeping the extraction's row order.
+        # colours, in the display table's order (plot_order), which the
+        # browser draws the tracks in.
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
-        awk -F"\t" -v OFS="\t" 'NR==FNR {{d[$1]=$2 OFS $3 OFS $4 OFS $5 OFS $6; next}}
-            FNR==1 {{print "Name", "Path", "Backcolor", "Trackcolor", "Fillcolorplus", "Fillcolorminus", "Ymin", "Ymax"; next}}
-            !($1 in d) {{print "No label for browser track " $1 > "/dev/stderr"; exit 1}}
-            {{split(d[$1], v, OFS); print v[1], $2, v[2], v[3], v[4], v[5], $3, $4}}' \
-            "$TMPDIR/display.tsv" {input.filenames} > "$TMPDIR/filenames.tsv"
+        awk -F"\t" -v OFS="\t" 'NR==FNR {{if (FNR > 1) t[$1]=$2 OFS $3 OFS $4; next}}
+            FNR==1 {{print "Name", "Path", "Backcolor", "Trackcolor", "Fillcolorplus", "Fillcolorminus", "Ymin", "Ymax"}}
+            !NF {{next}}
+            !($1 in t) {{print "No extracted browser track " $1 > "/dev/stderr"; exit 1}}
+            {{split(t[$1], f, OFS); print $2, f[1], $3, $4, $5, $6, f[2], f[3]; done[$1] = 1}}
+            END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
+                 if (bad) exit 1}}' \
+            {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
         Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}"
         rm -rf {params.trackfolder}
         }} 2>&1 | tee -a "{log}"

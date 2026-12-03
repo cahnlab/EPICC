@@ -181,7 +181,9 @@ def _write_matrix(path, sample_keys, nregions=4, values=None):
             fh.write("\t".join(row) + "\n")
 
 
-def test_display_rows_follow_matrix_order(tmp_path):
+def test_display_rows_are_the_matrix_columns_in_display_order(tmp_path):
+    # The display table's order is the plot order (plot_order); rows for
+    # columns this matrix lacks (the other strand pass) are left out.
     matrix, display = tmp_path / "m.gz", tmp_path / "d.tsv"
     _write_matrix(matrix, ["s2__mCG", "s1__mCG", "s1__mCHG"])
     display.write_text("s1__mCG\tWT_mCG\t#111111\tmCG\n"
@@ -189,7 +191,7 @@ def test_display_rows_follow_matrix_order(tmp_path):
                        "s2__mCG\tddm1_mCG\t#222222\tmCG\n"
                        "s3__mCG\tunused\t#333333\tmCG\n")
     rows = display_rows(matrix, display)
-    assert [r.split("\t")[1] for r in rows] == ["ddm1_mCG", "WT_mCG", "WT_mCHG"]
+    assert [r.split("\t")[1] for r in rows] == ["WT_mCG", "WT_mCHG", "ddm1_mCG"]
 
 
 def test_unknown_column_is_an_error(tmp_path):
@@ -232,9 +234,10 @@ def test_browser_plot_joins_labels_onto_extracted_tracks(tmp_path):
     lines = [l.split("\t") for l in proc.stdout.splitlines()]
     assert lines[0] == ["Name", "Path", "Backcolor", "Trackcolor", "Fillcolorplus",
                         "Fillcolorminus", "Ymin", "Ymax"]
-    assert lines[1] == ["WT_RNAseq_plus", "/t/a__RNAseq_plus.bw", "#back", "#track",
+    # The display table's order (plot_order) wins over the extraction's.
+    assert lines[1][0] == "WT_RNAseq_minus" and lines[1][6:] == ["-5", "0"]
+    assert lines[2] == ["WT_RNAseq_plus", "/t/a__RNAseq_plus.bw", "#back", "#track",
                         "#plus", "#minus", "0", "5"]
-    assert lines[2][0] == "WT_RNAseq_minus" and lines[2][6:] == ["-5", "0"]
 
     filenames.write_text("Name\tPath\tYmin\tYmax\nstale__H3K9me2\t/t/x.bw\t0\t1\n")
     proc = _bash(_fill(snippet, {"{params.display}": display, "{input.filenames}": str(filenames)}), tmp_path)

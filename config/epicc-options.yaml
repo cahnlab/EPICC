@@ -520,6 +520,12 @@ plot_theme: "default" # look of the plots drawn in R (workflow/scripts/plot_them
 #   heatmap_interpolation: # per data type: bilinear (smooth) | nearest (blocks); default bilinear, mC nearest
 #     ChIP: "nearest"
 #   heatmap_missing_color: "grey90" # heatmap cells with no data (uncovered cytosines)
+# Column order of heatmaps, profiles and browsers. A change reruns plots only.
+# Also: epicc run/validate/output --plot-group-by, --sample-order, --mark-order
+plot_order:
+  group_by: "mark" # [ 'mark' = every sample of one mark side by side | 'sample' = every mark of one sample side by side ]
+  samples: "alphabetical" # [ 'alphabetical' = sheet sorted by Assay, then Levels | 'sheet' = the sample sheet's row order | a level order per factor, first factor first, unlisted levels last: {genotype: [WT, met1, ddm1], tissue: [leaf, root]} ]
+  marks: "default" # [ 'default' = ChIP marks, ATAC, RNA, sRNA, mC | 'sheet' = the sample sheet's order | a list of marks or families, unlisted marks after in the default order: [H3K9me2, ATAC, RNAseq, sRNA_24nt, mC] ]
 plot_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates).
 # For heatmaps and profiles (metaplots)
 heatmaps_scales: "type" # options, for heatmap colours and profile y axes: [ 'default' = automatic limits (heatmaps: 1st-98th percentile per data type -- ChIP, ATAC, RNA, RAMPAGE, sRNA, each mC context -- or the full range where values are missing; profiles: each autoscaled) | 'shared' = one automatic range for every column (as deeptools drew it) | 'sample' = each sample on its own scale | 'type' = each type of data on a different scale (each ChIP mark + each TF + RNA + sRNA + each mC context) ]. Also: epicc run/output --heatmaps-scales

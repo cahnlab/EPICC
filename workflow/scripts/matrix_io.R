@@ -168,6 +168,20 @@ matrix_sample <- function(m, i) {
        samples = s, groups = m$groups)
 }
 
+# m with its samples in the order of `keys` (the display table's rows: the
+# plot order, plot_order). Only m$samples moves; each sample keeps its column
+# range, so every per-sample function draws in the new order.
+order_samples <- function(m, keys) {
+  i <- match(keys, m$samples$label)
+  if (anyNA(i) || length(i) != nrow(m$samples) || anyDuplicated(i)) {
+    stop("Display rows do not match the matrix columns (want ",
+         paste(m$samples$label, collapse = ", "), "; got ", paste(keys, collapse = ", "), ")")
+  }
+  m$samples <- m$samples[i, , drop = FALSE]
+  rownames(m$samples) <- NULL
+  m
+}
+
 # Column indices in m$values for sample i (index or label).
 sample_columns <- function(m, i) {
   if (is.character(i)) {
