@@ -109,7 +109,7 @@ keep_trimmed_fastqs: false   # trimmed FASTQ files (consumed by mapping rules)
 keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging); ChIP/ATAC BAMs live in sample_cache/ and are removed at the end of a successful run
 keep_merged_bams: false      # merged-replicate BAMs and indices (consumed by analysis-level tracks/peaks)
 keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by ATAC bigwigs/peaks)
-keep_cx_reports: false       # per-replicate CX methylation reports (consumed by merging; keep if passing per-rep data to DMRcaller)
+keep_cx_reports: true        # per-replicate CX methylation reports (merging, bigwigs, DMRs, stats); bisulfite ones live in sample_cache/, and false removes them at the end of a successful run, so a renamed sample re-extracts
 keep_dmc_intermediates: false # dmC aligned modBAMs and bedMethyl pileup files (useful for IGV or custom modification analysis)
 
 # TMPDIR routing
@@ -127,9 +127,9 @@ keep_dmc_intermediates: false # dmC aligned modBAMs and bedMethyl pileup files (
 # pointing temp work at node-local scratch, or at a filesystem that isn't
 # under metadata pressure, is just `export TMPDIR=...` before the run.
 #
-# Some rules opt out either way: make_STAR_indices and align_rna keep STAR's
-# temp work in the genomes/ tree and the sample cache on purpose, and bismark
-# uses its own --temp_dir under results/mC/mapped/<sample>/.
+# Some rules opt out either way: make_STAR_indices, align_rna and the
+# Bismark steps (align_bismark, extract_bismark) keep their temp work in the
+# genomes/ tree and the sample cache on purpose.
 use_node_tmpdir: false
 
 # Sample registration: each sample gets a UID derived from its input data

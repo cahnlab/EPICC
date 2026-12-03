@@ -5,6 +5,7 @@ Per-sample work is written under ``<output_dir>/sample_cache/``:
   <UID>/raw__R1.fastq.gz                       download (temp)
   <UID>/<trim digest>/trim__R1.fastq.gz         fastp, its reports and FastQC
   <UID>/<trim digest>/<genome>/<align digest>/  alignment: final.bam and reports
+  <UID>/<trim digest>/<genome>/<b…>/<x…>/       mC: Bismark methylation extraction
 
 The UID names the input data (sample_registry); a digest names the settings
 that change a step's output bytes, so a rename reuses everything and a
@@ -82,51 +83,57 @@ def _size(path):
     return total
 
 
-LINKED = "linked"   # in an alignment directory: a final__ link was made to it
+LINKED = "linked"   # in a cache directory: a results link was made to its file
+
+# Results-side links that may point into the cache: every final__ BAM, and
+# mC's per-replicate CX reports.
+LINK_GLOBS = (os.path.join("*", "mapped", "final__*.bam"),
+              os.path.join("mC", "methylcall", "*.CX_report.txt.gz"))
 
 
-def _linked_bams(results_dir):
-    """Real paths of every final__*.bam link under results_dir/<env>/mapped/,
+def _linked_targets(results_dir):
+    """Real paths of every cache link under results_dir (LINK_GLOBS),
     whichever sheet or analysis made it."""
     out = set()
-    for f in glob.glob(os.path.join(results_dir, "*", "mapped", "final__*.bam")):
-        if os.path.islink(f):
-            out.add(os.path.realpath(f))
+    for pattern in LINK_GLOBS:
+        for f in glob.glob(os.path.join(results_dir, pattern)):
+            if os.path.islink(f):
+                out.add(os.path.realpath(f))
     return out
 
 
-def release_alignments(links, results_dir):
-    """Delete the tree BAM behind links Snakemake removed as temp files.
+def release_cached(entries, results_dir):
+    """Delete the cache files behind links Snakemake removed as temp files.
 
-    links maps an alignment directory in the tree to this run's results-side
-    links to its final.bam. A directory loses final.bam and its index (logs
-    and reports stay) only when
-      - a link to it was made at some point (dispatch_final_bam leaves the
-        LINKED marker), so a BAM aligned by a run that failed before linking
-        it is kept for the next run;
-      - none of this run's links to it exists any more (keep_final_bams:
-        false let Snakemake delete them once their consumers finished);
-      - no other final__ link in results_dir points at it, e.g. another
+    entries maps a file in the cache (an alignment's final.bam, a CX report)
+    to this run's results-side links to it. The file goes, with a .bai beside
+    it (logs and reports stay), only when
+      - a link to it was made at some point (the link rule leaves the LINKED
+        marker in its directory), so a file made by a run that failed before
+        linking it is kept for the next run;
+      - none of this run's links to it exists any more (keep_final_bams or
+        keep_cx_reports false let Snakemake delete them once their consumers
+        finished);
+      - no other link in results_dir (LINK_GLOBS) points at it, e.g. another
         analysis's, or a renamed sample's old name.
     Returns the files removed.
     """
     removed = []
     elsewhere = None
-    for adir, paths in sorted(links.items()):
+    for target, paths in sorted(entries.items()):
         if any(os.path.lexists(p) for p in paths):
             continue
-        if not os.path.exists(os.path.join(adir, LINKED)):
+        folder = os.path.dirname(target)
+        if not os.path.exists(os.path.join(folder, LINKED)):
             continue
-        bam = os.path.join(adir, "final.bam")
         if elsewhere is None:
-            elsewhere = _linked_bams(results_dir)
-        if os.path.realpath(bam) in elsewhere:
+            elsewhere = _linked_targets(results_dir)
+        if os.path.realpath(target) in elsewhere:
             continue
-        for name in ("final.bam", "final.bam.bai", LINKED):
-            f = os.path.join(adir, name)
+        for f in (target, target + ".bai", os.path.join(folder, LINKED)):
             if os.path.lexists(f):
                 os.remove(f)
-                if name != LINKED:
+                if not f.endswith(LINKED):
                     removed.append(f)
     return removed
 

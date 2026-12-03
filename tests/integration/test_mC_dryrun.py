@@ -135,40 +135,40 @@ class TestBismarkWorkflows:
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
     def test_wgbs_pe_includes_bismark_rules(self, snakemake_available, repo_root, test_options):
-        """Test that WGBS PE workflow includes bismark_map_pe."""
+        """WGBS PE aligns and extracts in the sample cache."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WGBS_PE_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "bismark_map_pe" in output, "WGBS PE should use bismark_map_pe rule"
+        assert "align_bismark" in output and "extract_bismark" in output, "WGBS PE should use align_bismark and extract_bismark"
 
     def test_wgbs_nd_se_includes_bismark_rules(self, snakemake_available, repo_root, test_options):
-        """Test that WGBS_nd SE workflow includes bismark_map_se."""
+        """WGBS_nd SE aligns and extracts in the sample cache."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WGBS_ND_SE_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "bismark_map_se" in output, "WGBS_nd SE should use bismark_map_se rule"
+        assert "align_bismark" in output and "extract_bismark" in output, "WGBS_nd SE should use align_bismark and extract_bismark"
 
     def test_pbat_pe_includes_bismark_rules(self, snakemake_available, repo_root, test_options):
-        """Test that PBAT PE workflow includes bismark_map_pe."""
+        """PBAT PE aligns and extracts in the sample cache."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, PBAT_PE_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "bismark_map_pe" in output, "PBAT PE should use bismark_map_pe rule"
+        assert "align_bismark" in output and "extract_bismark" in output, "PBAT PE should use align_bismark and extract_bismark"
 
     def test_emseq_pe_includes_bismark_rules(self, snakemake_available, repo_root, test_options):
-        """Test that EMseq PE workflow includes bismark_map_pe."""
+        """EMseq PE aligns and extracts in the sample cache."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, EMSEQ_PE_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "bismark_map_pe" in output, "EMseq PE should use bismark_map_pe rule"
+        assert "align_bismark" in output and "extract_bismark" in output, "EMseq PE should use align_bismark and extract_bismark"
 
 
 # ===========================================================================
@@ -308,7 +308,7 @@ class TestDmcModBAMWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, DMC_MODBAM_TARGET, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        bismark_rules = ["bismark_map_pe", "bismark_map_se"]
+        bismark_rules = ["align_bismark", "extract_bismark"]
         for rule in bismark_rules:
             assert rule not in output, f"Bismark rule '{rule}' should not be in dmC workflow"
 
@@ -317,7 +317,7 @@ class TestDmcModBAMWorkflow:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         for context in ("CG", "CHG", "CHH"):
-            target = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep1__{context}.bw"
+            target = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep1__{_G}__{context}.bw"
             result = run_snakemake_dryrun(repo_root, test_options, target)
             assert result.returncode == 0, f"Dry-run failed for {context}: {result.stderr}"
 
@@ -429,7 +429,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, WGBS_PE_TARGET)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("bismark_map_pe", "make_bismark_indices", "make_mc_bigwig_files"):
+        for rule in ("align_bismark", "extract_bismark", "make_bismark_indices", "make_mc_bigwig_files"):
             assert rule in dag_output, f"Rule '{rule}' not found in bismark DAG"
 
     def test_dag_contains_dmc_rules(self, snakemake_available, repo_root, test_options):
@@ -463,9 +463,9 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep1__CG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep2__CHG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_WGBS_rep1__CHH.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep1__{_G}__CG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep2__{_G}__CHG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_WGBS_rep1__{_G}__CHH.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -476,8 +476,8 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_nd_rep1__CG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_WGBS_nd_rep1__CHG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_nd_rep1__{_G}__CG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_WGBS_nd_rep1__{_G}__CHG.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -495,8 +495,8 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_EMseq_rep1__CG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_EMseq_rep1__CHG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_EMseq_rep1__{_G}__CG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_EMseq_rep1__{_G}__CHG.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -507,9 +507,9 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep1__CG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep2__CHG.bw",
-            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_dmC_rep1__CHH.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep1__{_G}__CG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep2__{_G}__CHG.bw",
+            f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_dmC_rep1__{_G}__CHH.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -558,7 +558,7 @@ class TestReplicateMerging:
 
         Note: the pipeline routes single-rep analysis-level targets through
         merging_mc_replicates as a passthrough (copy/symlink), so we only
-        verify the dry-run succeeds and that only one bismark_map_pe job
+        verify the dry-run succeeds and that only one align_bismark job
         appears for EMseq (not two).
         """
         if not snakemake_available:
@@ -687,14 +687,12 @@ class TestCxReportConversion:
 
 
 class TestBismarkOutputNamesMatchAligner:
-    """bismark names its outputs from the input FASTQ, which is genome-free.
-
-    The rule's declared paths are genome-qualified, so the shell has to rename
-    across that gap. #61 switched the FASTQ inputs to base_sample() but left the
-    aligner-derived output names on {sample_name}, and deduplicate_bismark then
-    failed at runtime on a path that was never written (#71). A dry-run cannot
-    run bismark, so these check that every mv bridges the two names.
-    """
+    """bismark, deduplicate_bismark, bam2nuc and the methylation extractor
+    name their outputs from their input file, and the cache rules move those
+    exact files into place. The cache's inputs carry no sample or genome name
+    (trim__R1.fastq.gz, final.bam), so the names are fixed. A dry-run cannot
+    run bismark (#71 was a rename to a name bismark never wrote), so these
+    check that each move reads the name bismark writes for those inputs."""
 
     MV_RE = re.compile(r'mv "([^"]+)" "([^"]+)"')
 
@@ -716,50 +714,23 @@ class TestBismarkOutputNamesMatchAligner:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         return result.stdout + result.stderr
 
-    def _bam_moves(self, text):
-        return [(a, b) for a, b in self.MV_RE.findall(text)
-                if a.endswith(".bam") and "_bismark_" in a]
+    def _sources(self, text):
+        return {os.path.basename(a) for a, _ in self.MV_RE.findall(text)}
 
-    @pytest.mark.parametrize("which", ["se", "pe"])
-    def test_aligner_bam_is_renamed(self, which, se_shell, pe_shell):
-        moves = self._bam_moves(se_shell if which == "se" else pe_shell)
-        assert moves, f"{which}: no rename of the bismark BAM found"
-        for src, dst in moves:
-            assert src != dst, f"{which}: pointless rename {src}"
-
-    @pytest.mark.parametrize("which", ["se", "pe"])
-    def test_rename_source_carries_no_genome(self, which, se_shell, pe_shell):
-        # The source is what bismark actually writes: named from the
-        # genome-free FASTQ, so its basename must not contain the genome.
+    @pytest.mark.parametrize("which, read, aligned, report", [
+        ("se", "R0", "trim__R0_bismark_bt2.bam", "trim__R0_bismark_bt2_SE_report.txt"),
+        ("pe", "R1", "trim__R1_bismark_bt2_pe.bam", "trim__R1_bismark_bt2_PE_report.txt"),
+    ])
+    def test_aligner_outputs_are_the_names_bismark_writes(self, which, read, aligned, report,
+                                                          se_shell, pe_shell):
         text = se_shell if which == "se" else pe_shell
-        moves = self._bam_moves(text)
-        assert moves, f"{which}: no rename of the bismark BAM found"
-        for src, _ in moves:
-            stem = os.path.basename(src)
-            assert "__test_genome__" not in stem, (
-                f"{which}: rename source {stem} is genome-qualified; bismark "
-                "will not write that name")
+        assert f"/trim__{read}.fastq.gz" in text, f"{which}: align_bismark reads no trim__{read}"
+        assert f'aligned="$work/{aligned}"' in text
+        assert report in self._sources(text)
 
     @pytest.mark.parametrize("which", ["se", "pe"])
-    def test_rename_target_is_genome_qualified(self, which, se_shell, pe_shell):
-        text = se_shell if which == "se" else pe_shell
-        moves = self._bam_moves(text)
-        assert moves, f"{which}: no rename of the bismark BAM found"
-        for _, dst in moves:
-            assert "__test_genome__" in os.path.basename(dst), (
-                f"{which}: rename target {dst} is not genome-qualified")
-
-    @pytest.mark.parametrize("which", ["se", "pe"])
-    def test_rename_source_matches_the_input_fastq_stem(self, which, se_shell, pe_shell):
-        """The tie that broke: source name must derive from the FASTQ given to bismark."""
-        text = se_shell if which == "se" else pe_shell
-        fastqs = re.findall(r"(\S+/mC/fastq/trim__\S+?\.fastq\.gz)", text)
-        assert fastqs, f"{which}: no trimmed FASTQ found in the shell commands"
-        stems = {os.path.basename(f)[: -len(".fastq.gz")] for f in fastqs}
-        moves = self._bam_moves(text)
-        assert moves, f"{which}: no rename of the bismark BAM found"
-        for src, _ in moves:
-            base = os.path.basename(src)
-            assert any(base.startswith(stem) for stem in stems), (
-                f"{which}: {base} does not start with any input FASTQ stem "
-                f"{sorted(stems)} -- bismark names its output from the FASTQ")
+    def test_dedup_bam2nuc_and_extractor_outputs(self, which, se_shell, pe_shell):
+        sources = self._sources(se_shell if which == "se" else pe_shell)
+        assert {"final.deduplicated.bam", "final.deduplication_report.txt",
+                "final.deduplicated.nucleotide_stats.txt", "final.CX_report.txt.gz",
+                "final_splitting_report.txt", "final.M-bias.txt"} <= sources

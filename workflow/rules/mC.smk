@@ -1,6 +1,5 @@
 import json as _json
 
-CONDA_ENV_MC=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_mc.yaml")
 
 # Build wildcard constraint patterns for dmC vs bisulfite rule routing.
 # dmC samples (Assay == "dmC") use modkit/ONT pipeline; all others use Bismark.
@@ -177,6 +176,8 @@ def define_final_mC_output(ref_genome):
         else:
             # Bismark workflow
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
+            if config.get('keep_final_bams', True):
+                map_files.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
             if paired == "PE":
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_pe__{mname}.html")
                 qc_files.append(f"{RESULTS_DIR}/mC/reports/trim__{sname}__R1_fastqc.html") # fastqc of trimmed Read1 fastq files
@@ -237,159 +238,105 @@ rule make_bismark_indices:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule bismark_map_pe:
-    input:
-        fastq1 = lambda wildcards: f"{RESULTS_DIR}/mC/fastq/trim__{base_sample(wildcards.sample_name)}__R1.fastq.gz",
-        fastq2 = lambda wildcards: f"{RESULTS_DIR}/mC/fastq/trim__{base_sample(wildcards.sample_name)}__R2.fastq.gz",
-        indices = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/Bisulfite_Genome"
-    output:
-        temp_bamfile = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R1_bismark_bt2_pe.bam"),
-        bamfile = maybe_temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/PE__{{sample_name}}.deduplicated.bam", config.get('keep_final_bams', True)),
-        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/mapped/PE__{{sample_name}}.deduplicated.CX_report.txt.gz", config.get('keep_cx_reports', False)),
-        metrics_alignement = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R1_bismark_bt2_PE_report.txt"),
-        metrics_dedup = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/PE__{{sample_name}}.deduplication_report.txt"),
-        # Companion reports consumed by bismark2report in make_mc_stats_pe.
-        # Declared here so Snakemake guarantees/tracks them (a missing one now
-        # fails this rule with a clear MissingOutputException instead of a
-        # cryptic bismark2report crash downstream). splitting/M-bias land at the
-        # methylation-extractor's -o dir (mapped/, no subdir); nucleotide_stats
-        # is produced by the explicit bam2nuc step below (Bismark 3.x Rust
-        # aligner recognises --nucleotide_coverage but does not yet implement
-        # it, so we compute it separately from the deduplicated BAM).
-        splitting_report = temp(f"{RESULTS_DIR}/mC/mapped/PE__{{sample_name}}.deduplicated_splitting_report.txt"),
-        mbias_report = temp(f"{RESULTS_DIR}/mC/mapped/PE__{{sample_name}}.deduplicated.M-bias.txt"),
-        nucleotide_stats = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/PE__{{sample_name}}.deduplicated.nucleotide_stats.txt")
-    wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome_path = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR,parse_sample_name(wildcards.sample_name)['ref_genome']),
-        base = lambda wildcards: base_sample(wildcards.sample_name),
-        mapping = lambda wildcards: config["mC_mapping"][parameters_for_mc(wildcards.sample_name)]['map_pe'],
-        process = lambda wildcards: config["mC_mapping"][parameters_for_mc(wildcards.sample_name)]['process_pe'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/mC/mapped/{wildcards.sample_name}",
-        limthreads = lambda wildcards, threads: max(1, threads // 2)
-    log:
-        temp(return_log_mc("{sample_name}", "mapping", "PE"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        # Unset OMP_NUM_THREADS: Snakemake sets this to the thread count, but
-        # bowtie2 uses it for internal parallelism which conflicts with bismark's
-        # own --multicore process management, causing near-zero mapping rates.
-        unset OMP_NUM_THREADS
-        printf "\nAligning {params.sample_name} with bismark/bowtie2\n"
-        # gzip output omitted: bismark rejects gzipped output in PBAT mode,
-        # and the flag only affects intermediate temp files (not the final
-        # BAM), so the disk cost is small and consistent across all mC types.
-        bismark --genome {params.ref_genome_path} {params.mapping} --local --multicore {params.limthreads} -o {params.prefix} --temp_dir {params.prefix} -1 {input.fastq1} -2 {input.fastq2}
-        # bismark names its outputs after the input FASTQ, which is genome-free
-        # (one trim serves every reference), while our paths carry the genome.
-        mv "{params.prefix}/trim__{params.base}__R1_bismark_bt2_pe.bam" "{output.temp_bamfile}"
-        mv "{params.prefix}/trim__{params.base}__R1_bismark_bt2_PE_report.txt" "{output.metrics_alignement}"
-        printf "\nDeduplicating with bismark\n"
-        deduplicate_bismark -p --output_dir {params.prefix}/ -o "PE__{params.sample_name}" --bam {output.temp_bamfile}
-        printf "\nComputing nucleotide-coverage stats (bam2nuc)\n"
-        bam2nuc --genome_folder {params.ref_genome_path} --dir {params.prefix} {output.bamfile}
-        printf "\nCalling mC for {params.sample_name}"
-        bismark_methylation_extractor -p --comprehensive -o {config[output_dir]}/mC/mapped/ {params.process} --gzip --multicore {params.limthreads} --cytosine_report --CX --genome_folder {params.ref_genome_path} {output.bamfile}
-        # Exact names, not PE__<name>*: in the shared mapped/ dir a prefix glob
-        # also deletes another sample whose name starts with this one.
-        rm -f {config[output_dir]}/mC/mapped/C??_context_PE__{params.sample_name}.deduplicated.txt*
-        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}.deduplicated.bismark.cov*
-        rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}.deduplicated.bedGraph*
-        }} 2>&1 | tee -a "{log}"
-        """
+def mc_stats_inputs(wildcards, layout):
+    """A bisulfite replicate's trimming report (linked), its CX report (the
+    results link), and the Bismark reports in the sample cache."""
+    mname = wildcards.sample_name
+    adir, xdir = tree_align_dir(mname), tree_extract_dir(mname)
+    return {
+        "metrics_trim": f"{RESULTS_DIR}/mC/reports/trim_{layout}__{base_sample(mname)}.json",
+        "metrics_map": f"{adir}/align.txt",
+        "metrics_dedup": f"{adir}/dedup.txt",
+        "nucleotide_stats": f"{adir}/nucleotide_stats.txt",
+        "splitting_report": f"{xdir}/splitting.txt",
+        "mbias_report": f"{xdir}/mbias.txt",
+        "cx_report": f"{RESULTS_DIR}/mC/methylcall/{mname}.deduplicated.CX_report.txt.gz",
+        "chrom_sizes": f"{GENOMES_DIR}/{parse_sample_name(mname)['ref_genome']}/chrom.sizes",
+    }
 
-rule bismark_map_se:
+rule dispatch_mc_alignment:
+    # A relative link into the sample cache (extract_bismark): the CX report,
+    # where every mC step reads it. Only the CX report: a renamed sample then
+    # needs nothing from the alignment, so under keep_final_bams: false (its
+    # BAM released) it still reruns nothing. Under keep_cx_reports: false the
+    # link is temp, and the Snakefile's onsuccess deletes the cached report
+    # behind it (release_cached). The LINKED marker goes in both the
+    # extraction and the alignment directory: the BAM has served its purpose
+    # once its CX report is linked, so keep_final_bams: false releases it
+    # whether or not a final__ link (link_mc_bam) was ever made.
     input:
-        fastq0 = lambda wildcards: f"{RESULTS_DIR}/mC/fastq/trim__{base_sample(wildcards.sample_name)}__R0.fastq.gz",
-        indices = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/Bisulfite_Genome"
+        cx_report = lambda wildcards: f"{tree_extract_dir(wildcards.sample_name)}/CX_report.txt.gz"
     output:
-        temp_bamfile = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R0_bismark_bt2.bam"),
-        bamfile = maybe_temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/SE__{{sample_name}}.deduplicated.bam", config.get('keep_final_bams', True)),
-        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/mapped/SE__{{sample_name}}.deduplicated.CX_report.txt.gz", config.get('keep_cx_reports', False)),
-        metrics_map = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R0_bismark_bt2_SE_report.txt"),
-        metrics_dedup = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/SE__{{sample_name}}.deduplication_report.txt"),
-        # Companion reports consumed by bismark2report in make_mc_stats_se (see
-        # the matching note in bismark_map_pe). nucleotide_stats comes from the
-        # explicit bam2nuc step (Bismark 3.x aligner does not yet implement
-        # --nucleotide_coverage).
-        splitting_report = temp(f"{RESULTS_DIR}/mC/mapped/SE__{{sample_name}}.deduplicated_splitting_report.txt"),
-        mbias_report = temp(f"{RESULTS_DIR}/mC/mapped/SE__{{sample_name}}.deduplicated.M-bias.txt"),
-        nucleotide_stats = temp(f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/SE__{{sample_name}}.deduplicated.nucleotide_stats.txt")
-    wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome_path = lambda wildcards: os.path.join(REPO_FOLDER, GENOMES_DIR,parse_sample_name(wildcards.sample_name)['ref_genome']),
-        base = lambda wildcards: base_sample(wildcards.sample_name),
-        mapping = lambda wildcards: config["mC_mapping"][parameters_for_mc(wildcards.sample_name)]['map_se'],
-        process = lambda wildcards: config["mC_mapping"][parameters_for_mc(wildcards.sample_name)]['process_se'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/mC/mapped/{wildcards.sample_name}",
-        limthreads = lambda wildcards, threads: max(1, threads // 2)
-    log:
-        temp(return_log_mc("{sample_name}", "mapping", "SE"))
-    conda: CONDA_ENV_MC
-    shell:
-        """
-        {{
-        # Unset OMP_NUM_THREADS: Snakemake sets this to the thread count, but
-        # bowtie2 uses it for internal parallelism which conflicts with bismark's
-        # own --multicore process management, causing near-zero mapping rates.
-        unset OMP_NUM_THREADS
-        printf "\nAligning {params.sample_name} with bismark/bowtie2\n"
-        # --gzip omitted for symmetry with bismark_map_pe (see that rule).
-        bismark --genome {params.ref_genome_path} {params.mapping} --local --multicore {params.limthreads} -o {params.prefix} --temp_dir {params.prefix} {input.fastq0}
-        # bismark names its outputs after the input FASTQ, which is genome-free
-        # (one trim serves every reference), while our paths carry the genome.
-        mv "{params.prefix}/trim__{params.base}__R0_bismark_bt2.bam" "{output.temp_bamfile}"
-        mv "{params.prefix}/trim__{params.base}__R0_bismark_bt2_SE_report.txt" "{output.metrics_map}"
-        printf "\nDeduplicating with bismark\n"
-        deduplicate_bismark -s --output_dir {params.prefix} -o "SE__{params.sample_name}" --bam {output.temp_bamfile}
-        printf "\nComputing nucleotide-coverage stats (bam2nuc)\n"
-        bam2nuc --genome_folder {params.ref_genome_path} --dir {params.prefix} {output.bamfile}
-        printf "\nCalling mC for {params.sample_name}"
-        bismark_methylation_extractor -s --comprehensive -o {config[output_dir]}/mC/mapped/ {params.process} --gzip --multicore {params.limthreads} --cytosine_report --CX --genome_folder {params.ref_genome_path} {output.bamfile}
-        # Exact names, not SE__<name>*: in the shared mapped/ dir a prefix glob
-        # also deletes another sample whose name starts with this one.
-        rm -f {config[output_dir]}/mC/mapped/C??_context_SE__{params.sample_name}.deduplicated.txt*
-        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}.deduplicated.bismark.cov*
-        rm -f {config[output_dir]}/mC/mapped/SE__{params.sample_name}.deduplicated.bedGraph*
-        }} 2>&1 | tee -a "{log}"
-        """
-
-rule pe_or_se_mc_dispatch:
-    input:
-        lambda wildcards: assign_mapping_paired(wildcards, "bismark_map", "cx_report")
-    output:
-        cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
+        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz", config.get('keep_cx_reports', True)),
         touch = f"{RESULTS_DIR}/mC/chkpts/map_mC__{{sample_name}}.done"
     wildcard_constraints:
         sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
+    params:
+        target = _rel_link,
+        markers = lambda wildcards: [os.path.join(tree_extract_dir(wildcards.sample_name), LINKED),
+                                     os.path.join(tree_align_dir(wildcards.sample_name), LINKED)]
     localrule: True
     shell:
         """
-        mv {input} {output.cx_report}
+        ln -sfn "{params.target}" "{output.cx_report}"
+        touch {params.markers}
         touch {output.touch}
+        """
+
+rule link_mc_bam:
+    # The deduplicated BAM as final__, as in the other envs; asked for only
+    # under keep_final_bams (define_final_mC_output, map_only_sample_targets).
+    input:
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
+    output:
+        bam = f"{RESULTS_DIR}/mC/mapped/final__{{sample_name}}.bam"
+    wildcard_constraints:
+        sample_name = _NON_DMC_WC
+    params:
+        target = _rel_link,
+        marker = lambda wildcards: os.path.join(tree_align_dir(wildcards.sample_name), LINKED)
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output.bam}"
+        touch "{params.marker}"
+        """
+
+MC_STATS_SHELL = """
+        printf "\\nMaking mapping statistics summary\\n"
+        if [[ "{params.trimmed_fastq}" == "False" ]]; then
+            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // {params.reads_per_fragment})")
+        else
+            tot=$(grep "{params.total_label}" "{input.metrics_map}" | awk '{{print $NF}}')
+        fi
+        filt=$(grep "{params.total_label}" "{input.metrics_map}" | awk '{{print $NF}}')
+        multi=$(grep "{params.multi_label}" "{input.metrics_map}" | awk '{{print $NF}}')
+        single=$(grep "{params.unique_label}" "{input.metrics_map}" | awk '{{print $NF}}')
+        uniq=$(grep "Total count of deduplicated leftover sequences" {input.metrics_dedup} | awk -v FS=":" 'END {{print $2}}' | awk '{{print $1}}')
+        allmap=$((single+multi))
+        printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\tPercentage_covered\\tPercentage_covered_min3reads\\tAverage_coverage_all\\tAverage_coverage_covered\\tNon_conversion_rate(Pt/Lambda)\\n" > {output.stat_file}
+        ## Can change the name of the plastid chromosome to calculate non-conversion rate
+        zcat {input.cx_report} | awk -v OFS="\\t" -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} '{{a+=1; b=$4+$5; i+=b; if ($1 == "Pt" || $1 == "ChrC" || $1 == "chrC") {{m+=$4; n+=b;}}; if (b>0) {{c+=1; d+=b;}}; if (b>2) e+=1}} END {{if (n>0) {{o=m/n*100;}} else o="NA"; print l,t,s,r,g,x,y" ("y/x*100"%)",z" ("z/x*100"%)",u" ("u/x*100"%)",c/a*100,e/a*100,i/a,d/c,o}}' >> "{output.stat_file}"
+
+        printf "\\nMaking final html report for {params.sample_name}\\n"
+        bismark2report -o "$(basename {output.reportfile})" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
+        # The reports under the names they had before the sample cache
+        cp "{input.metrics_map}" "{output.map_report}"
+        cp "{input.splitting_report}" "{output.splitting_copy}"
+        cp "{input.mbias_report}" "{output.mbias_copy}"
         """
 
 rule make_mc_stats_pe:
     input:
-        metrics_trim = lambda wildcards: f"{RESULTS_DIR}/mC/reports/trim_pe__{base_sample(wildcards.sample_name)}.json",
-        metrics_map = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R1_bismark_bt2_PE_report.txt",
-        metrics_dedup = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/PE__{{sample_name}}.deduplication_report.txt",
-        cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
-        splitting_report = f"{RESULTS_DIR}/mC/mapped/PE__{{sample_name}}.deduplicated_splitting_report.txt",
-        mbias_report = f"{RESULTS_DIR}/mC/mapped/PE__{{sample_name}}.deduplicated.M-bias.txt",
-        nucleotide_stats = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/PE__{{sample_name}}.deduplicated.nucleotide_stats.txt"
+        unpack(lambda wildcards: mc_stats_inputs(wildcards, "pe"))
     wildcard_constraints:
         sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_PE_mapping_stats_{{sample_name}}.txt",
-        reportfile = f"{RESULTS_DIR}/mC/reports/final_report_pe__{{sample_name}}.html"
+        reportfile = f"{RESULTS_DIR}/mC/reports/final_report_pe__{{sample_name}}.html",
+        map_report = f"{RESULTS_DIR}/mC/reports/trim__{{sample_name}}__R1_bismark_bt2_PE_report.txt",
+        splitting_copy = f"{RESULTS_DIR}/mC/reports/PE__{{sample_name}}.deduplicated_splitting_report.txt",
+        mbias_copy = f"{RESULTS_DIR}/mC/reports/PE__{{sample_name}}.deduplicated.M-bias.txt"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
@@ -397,48 +344,28 @@ rule make_mc_stats_pe:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/mC/mapped/{wildcards.sample_name}",
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        reads_per_fragment = 2,
+        total_label = "Sequence pairs analysed in total",
+        multi_label = "Sequence pairs did not map uniquely",
+        unique_label = "Number of paired-end alignments with a unique best hit"
     log:
         temp(return_log_mc("{sample_name}", "making_stats", "PE"))
     conda: CONDA_ENV_MC
     shell:
-        """
-        printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // 2)")
-        else
-            tot=$(grep "Sequence pairs analysed in total" "{input.metrics_map}" | awk '{{print $NF}}')
-        fi
-        filt=$(grep "Sequence pairs analysed in total" "{input.metrics_map}" | awk '{{print $NF}}')
-        multi=$(grep "Sequence pairs did not map uniquely" "{input.metrics_map}" | awk '{{print $NF}}')
-        single=$(grep "Number of paired-end alignments with a unique best hit" "{input.metrics_map}" | awk '{{print $NF}}')
-        uniq=$(grep "Total count of deduplicated leftover sequences" {input.metrics_dedup} | awk -v FS=":" 'END {{print $2}}' | awk '{{print $1}}')
-        allmap=$((single+multi))
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\tPercentage_covered\tPercentage_covered_min3reads\tAverage_coverage_all\tAverage_coverage_covered\tNon_conversion_rate(Pt/Lambda)\n" > {output.stat_file}
-        ## Can change the name of the plastid chromosome to calculate non-conversion rate
-        zcat {input.cx_report} | awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} '{{a+=1; b=$4+$5; i+=b; if ($1 == "Pt" || $1 == "ChrC" || $1 == "chrC") {{m+=$4; n+=b;}}; if (b>0) {{c+=1; d+=b;}}; if (b>2) e+=1}} END {{if (n>0) {{o=m/n*100;}} else o="NA"; print l,t,s,r,g,x,y" ("y/x*100"%)",z" ("z/x*100"%)",u" ("u/x*100"%)",c/a*100,e/a*100,i/a,d/c,o}}' >> "{output.stat_file}"
-
-        printf "\nMaking final html report for {params.sample_name}\n"
-        bismark2report -o "final_report_pe__{params.sample_name}.html" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
-        cp "{input.metrics_map}" "{input.splitting_report}" "{input.mbias_report}" {config[output_dir]}/mC/reports/
-        """
+        MC_STATS_SHELL
 
 rule make_mc_stats_se:
     input:
-        metrics_trim = lambda wildcards: f"{RESULTS_DIR}/mC/reports/trim_se__{base_sample(wildcards.sample_name)}.json",
-        metrics_map = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/trim__{{sample_name}}__R0_bismark_bt2_SE_report.txt",
-        metrics_dedup = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/SE__{{sample_name}}.deduplication_report.txt",
-        cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
-        splitting_report = f"{RESULTS_DIR}/mC/mapped/SE__{{sample_name}}.deduplicated_splitting_report.txt",
-        mbias_report = f"{RESULTS_DIR}/mC/mapped/SE__{{sample_name}}.deduplicated.M-bias.txt",
-        nucleotide_stats = f"{RESULTS_DIR}/mC/mapped/{{sample_name}}/SE__{{sample_name}}.deduplicated.nucleotide_stats.txt"
+        unpack(lambda wildcards: mc_stats_inputs(wildcards, "se"))
     wildcard_constraints:
         sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{{sample_name}}.txt",
-        reportfile = f"{RESULTS_DIR}/mC/reports/final_report_se__{{sample_name}}.html"
+        reportfile = f"{RESULTS_DIR}/mC/reports/final_report_se__{{sample_name}}.html",
+        map_report = f"{RESULTS_DIR}/mC/reports/trim__{{sample_name}}__R0_bismark_bt2_SE_report.txt",
+        splitting_copy = f"{RESULTS_DIR}/mC/reports/SE__{{sample_name}}.deduplicated_splitting_report.txt",
+        mbias_copy = f"{RESULTS_DIR}/mC/reports/SE__{{sample_name}}.deduplicated.M-bias.txt"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
@@ -446,32 +373,16 @@ rule make_mc_stats_se:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        prefix = lambda wildcards: f"{RESULTS_DIR}/mC/mapped/{wildcards.sample_name}",
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        reads_per_fragment = 1,
+        total_label = "Sequences analysed in total",
+        multi_label = "Sequences did not map uniquely",
+        unique_label = "Number of alignments with a unique best hit"
     log:
         temp(return_log_mc("{sample_name}", "making_stats", "SE"))
     conda: CONDA_ENV_MC
     shell:
-        """
-        printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'])")
-        else
-            tot=$(grep "Sequences analysed in total" "{input.metrics_map}" | awk '{{print $NF}}')
-        fi
-        filt=$(grep "Sequences analysed in total" "{input.metrics_map}" | awk '{{print $NF}}')
-        multi=$(grep "Sequences did not map uniquely" "{input.metrics_map}" | awk '{{print $NF}}')
-        single=$(grep "Number of alignments with a unique best hit" "{input.metrics_map}" | awk '{{print $NF}}')
-        uniq=$(grep "Total count of deduplicated leftover sequences" {input.metrics_dedup} | awk -v FS=":" 'END {{print $2}}' | awk '{{print $1}}')
-        allmap=$((single+multi))
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\tPercentage_covered\tPercentage_covered_min3reads\tAverage_coverage_all\tAverage_coverage_covered\tNon_conversion_rate(Pt/Lambda)\n" > {output.stat_file}
-        ## Can change the name of the plastid chromosome to calculate non-conversion rate
-        zcat {input.cx_report} | awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} '{{a+=1; b=$4+$5; i+=b; if ($1 == "Pt" || $1 == "ChrC" || $1 == "chrC") {{m+=$4; n+=b;}}; if (b>0) {{c+=1; d+=b;}}; if (b>2) e+=1}} END {{if (n>0) {{o=m/n*100;}} else o="NA"; print l,t,s,r,g,x,y" ("y/x*100"%)",z" ("z/x*100"%)",u" ("u/x*100"%)",c/a*100,e/a*100,i/a,d/c,o}}' >> "{output.stat_file}"
-
-        printf "\nMaking final html report for {params.sample_name}\n"
-        bismark2report -o "final_report_se__{params.sample_name}.html" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
-        cp "{input.metrics_map}" "{input.splitting_report}" "{input.mbias_report}" {config[output_dir]}/mC/reports/
-        """
+        MC_STATS_SHELL
 
 def get_cx_reports_for_merging(wildcards):
     """Get CX_report paths for all replicates of a sample, for merging.
@@ -1333,7 +1244,7 @@ rule convert_bedmethyl_to_cx_report:
         fasta = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa",
         fai = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/{parse_sample_name(wildcards.sample_name)['ref_genome']}.fa.fai"
     output:
-        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz", config.get('keep_cx_reports', False))
+        cx_report = maybe_temp(f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz", config.get('keep_cx_reports', True))
     wildcard_constraints:
         sample_name = _DMC_WC
     params:

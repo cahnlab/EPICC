@@ -886,6 +886,9 @@ RENAMED_RULES = {
     "STAR_map_pe": "align_rna", "STAR_map_se": "align_rna",
     "filter_rna_pe": "align_rna", "filter_rna_se": "align_rna",
     "pe_or_se_rna_dispatch": "dispatch_rna_alignment",
+    "bismark_map_pe": "align_bismark",
+    "bismark_map_se": "align_bismark",
+    "pe_or_se_mc_dispatch": "dispatch_mc_alignment",
 }
 
 

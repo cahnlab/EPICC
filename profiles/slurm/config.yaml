@@ -103,11 +103,8 @@ default-resources:
 #   Sizes are in MB; tune to your nodes' actual scratch capacity.
 #
 # set-resources:
-#   bismark_map_pe:
+#   align_bismark:
 #     mem_mb: 48000
-#     slurm_extra: "'--tmp=131072'"   # 128G scratch per job
-#   bismark_map_se:
-#     slurm_extra: "'--tmp=131072'"
 #   align_chip:
 #     slurm_extra: "'--tmp=65536'"    # 64G
 #   align_rna:
@@ -148,4 +145,4 @@ default-resources:
 #     slurm_extra: "'--tmp=32768'"
 #
 # set-threads:
-#   bismark_map_pe: 16
+#   align_bismark: 16

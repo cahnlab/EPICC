@@ -136,8 +136,8 @@ resources:
 
   # Bismark rules
   make_bismark_indices: *heavy
-  bismark_map_pe: *heavy
-  bismark_map_se: *heavy
+  align_bismark: *heavy
+  extract_bismark: *heavy
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy

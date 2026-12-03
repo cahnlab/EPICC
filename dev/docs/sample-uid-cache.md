@@ -541,6 +541,29 @@ nothing to ship.
   bases), and `samtools markdup` marks single-end ones, on the uniquely mapped
   reads only. The digest's `dedup` names the
   tool, or is `false`, so digests without deduplication did not change.
+- **Bisulfite mC** (third stage: WGBS, WGBS_nd, PBAT, EMseq; dmC later) shares the
+  download and trimming rules. Alignment and methylation extraction are two
+  cache jobs. `<UID>/<t…>/<genome>/<b…>/` holds Bismark's deduplicated
+  `final.bam`, `align.txt`, `dedup.txt` and `nucleotide_stats.txt`
+  (`align_bismark`). `<b…>/<x…>/` holds `CX_report.txt.gz`, `splitting.txt`
+  and `mbias.txt` (`extract_bismark`). The `b` digest is the `mC_mapping`
+  alignment options of the assay; the `x` digest is its extraction options
+  without `--buffer_size`, which sets memory, not output; the buffer reaches
+  the job as a resource, not a param, since a param change reruns the job. CX reports are
+  hours of work and large. `keep_cx_reports` is true by default: the
+  rules before the cache always kept them in `mC/methylcall/` (their `temp()`
+  sat on an intermediate they then moved), and a kept CX report lets a
+  renamed sample rerun nothing. Set false, the results link is temp and the
+  cached CX report is released after a successful run like a BAM; a renamed
+  sample then re-extracts from the kept BAM but never realigns, which is why
+  extraction is a job of its own. The
+  results side links `mC/methylcall/….deduplicated.CX_report.txt.gz`
+  (`dispatch_mc_alignment`), which merging, bigwigs, DMRs and stats read as
+  before, and, under `keep_final_bams`, `mC/mapped/final__…bam`
+  (`link_mc_bam`). The CX link alone needs nothing from the alignment, so a
+  renamed sample reruns nothing even after its BAM was released; the CX
+  link's marker in the alignment directory is what lets `keep_final_bams:
+  false` release a BAM that never had a link.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the
@@ -555,7 +578,7 @@ nothing to ship.
   link. So the tree BAM is never `temp()`. `keep_final_bams: false` makes the
   `final__` links in `results/` temp instead; Snakemake removes only the link,
   and the Snakefile's `onsuccess` deletes the tree BAM behind it
-  (`release_alignments`), only after a successful run and only where
+  (`release_cached`), only after a successful run and only where
   `dispatch_final_bam` left its `linked` marker (a link was made: a BAM aligned
   by a run that failed before linking it is kept for the next run), none of the
   run's links to it is left, and no other `final__` link under `results/`
@@ -590,7 +613,7 @@ nothing to ship.
   marked `declared`, and a later run under `on` probes them.
 - **No migration.** An existing results tree is not adopted into the UID tree
   (decided at implementation time to avoid a compatibility layer before the
-  bioconda release): its ChIP/ATAC/RNA samples realign once.
+  bioconda release): its ChIP/ATAC/RNA/bisulfite mC samples realign once.
 - **Names in cached text.** fastp reports and BAM `@PG` lines record the command
   line, and therefore the paths, of the run that made them. Tree paths carry no
   sample name, so new outputs name only the UID and digests.

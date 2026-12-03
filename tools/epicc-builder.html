@@ -3323,7 +3323,7 @@ var configState = {
   keep_final_bams: true,
   keep_merged_bams: false,
   keep_shifted_bams: false,
-  keep_cx_reports: false,
+  keep_cx_reports: true,
   keep_dmc_intermediates: false,
   // Motifs
   motifs: true,
@@ -3809,7 +3809,7 @@ function buildConfigForm() {
     "ATAC shifted BAMs will be cleaned after downstream steps"));
   customPanel.appendChild(buildToggleRow("Keep CX reports", "keep_cx_reports",
     "Per-replicate CX reports will be retained",
-    "Per-replicate CX reports will be cleaned after merging"));
+    "Per-replicate CX reports will be removed at the end of a successful run (a renamed sample then re-extracts)"));
   customPanel.appendChild(buildToggleRow("Keep dmC intermediates", "keep_dmc_intermediates",
     "dmC aligned modBAMs and bedMethyl pileups will be retained",
     "dmC aligned modBAMs and bedMethyl pileups will be cleaned after downstream steps"));
