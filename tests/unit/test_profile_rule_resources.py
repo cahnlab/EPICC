@@ -131,7 +131,20 @@ class TestWorkflowProfile:
                  for line in f.read_text().splitlines()
                  if line.startswith(("rule ", "checkpoint "))}
         assert not set(epicc.RENAMED_RULES) & rules
-        assert set(epicc.RENAMED_RULES.values()) <= rules
+        new = {n for v in epicc.RENAMED_RULES.values()
+               for n in ((v,) if isinstance(v, str) else v)}
+        assert new <= rules
+
+    def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"run_fastqc": {"mem_mb": 4000},
+                              "dispatch_srna_fastq": {"mem_mb": 1000}}})
+        epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        err = capsys.readouterr().err
+        assert "done by fastqc_raw, fastqc_trimmed and fastqc_srna_reads now" in err
+        assert "dispatch_srna_fastq, which no longer exists; nothing replaces it" in err
 
     @pytest.mark.parametrize("user_cfg", [{"executor": "slurm"}, {"set-resources": {}}, None])
     def test_unchanged_without_user_rules(self, tmp_path, monkeypatch, user_cfg):

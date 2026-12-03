@@ -898,11 +898,11 @@ RENAMED_RULES = {
     "merge_pileup_sources": "dispatch_dmc",
     "get_fastq_pe": "fetch_reads_pe", "get_fastq_se": "fetch_reads_se",
     "process_fastq_pe": "trim_reads_pe", "process_fastq_se": "trim_reads_se",
-    "run_fastqc": "fastqc_trimmed",
+    "run_fastqc": ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads"),
     "deduplicate_srna_nextflexv3": "deduplicate_srna",
     "filter_structural_rna": "deplete_structural_rnas",
     "shortstack_map": "map_srna",
-    "dispatch_srna_fastq": "map_srna",
+    "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
 }
 
 
@@ -997,9 +997,16 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
         print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
               f"profile for: {', '.join(applied)}", file=sys.stderr)
     for r in stale:
-        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer exists; "
-              f"its work is done by {RENAMED_RULES[r]} now. Rename the entry, or the "
-              f"workflow profile's defaults apply.", file=sys.stderr)
+        new = RENAMED_RULES[r]
+        new = (new,) if isinstance(new, str) else new
+        if new:
+            names = new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1]
+            what = (f"its work is done by {names} now. Rename the entry, or the "
+                    f"workflow profile's defaults apply.")
+        else:
+            what = "nothing replaces it, so the entry can go."
+        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer "
+              f"exists; {what}", file=sys.stderr)
     return str(out_dir)
 
 

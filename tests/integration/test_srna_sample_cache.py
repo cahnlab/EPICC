@@ -62,7 +62,7 @@ def stats(tmp_path, sid=SID):
 
 
 # Temp outputs: absent after a real run.
-TEMP = ("/raw__", "/trim__R0.fastq.gz", "/deduplicated.fastq.gz", "/filtered.fastq.gz")
+TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/deduplicated.fastq.gz", "/filtered.fastq.gz")
 
 
 def fake_cache(tmp_path, out):
@@ -167,3 +167,40 @@ def test_fastp_reports_are_linked_into_results(tmp_path):
     reports = [p for p in outputs(out) if "/results/sRNA/reports/trim_se__" in p]
     assert {p.rsplit("/", 1)[1] for p in reports} >= {f"trim_se__{SID}.json", f"trim_se__{SID}.html"}
     assert "link_trim_report" in jobs(out)
+
+
+def test_paired_end_srna_is_refused(tmp_path):
+    """The sRNA steps take one read file: a pair would be downloaded and
+    trimmed as single-end, keeping R1 alone, so the sheet is refused."""
+    pair = [tmp_path / "r1.fq.gz", tmp_path / "r2.fq.gz"]
+    src = REPO_ROOT / "tests" / "integration" / "data" / "mock_inputs" / "srna_wt_rep1_R0.fq.gz"
+    for p in pair:
+        shutil.copy(src, p)
+    lines = SHEET.read_text().splitlines(keepends=True)
+    f = lines[1].split("\t")
+    f[4], f[5] = f"{pair[0]},{pair[1]}", "PE"
+    sheet = tmp_path / "pe.tsv"
+    sheet.write_text(lines[0] + "\t".join(f) + "".join(lines[2:]))
+    res = snakemake(tmp_path, sheet, "--dry-run", "--", checkpoint(tmp_path))
+    assert res.returncode != 0
+    assert "Small RNA libraries are single-end" in res.stdout + res.stderr
+
+
+def test_turning_qc_on_later_only_links(tmp_path):
+    """FastQC of every read set is made in the cache on every run, while the
+    temp reads exist; QC_option: all later adds only the links, instead of
+    remaking the reads and so rerunning ShortStack."""
+    done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
+    first = plan(tmp_path, SHEET, done)
+    assert "fastqc_srna_reads" in jobs(first) and "fastqc_trimmed" in jobs(first)
+    fake_cache(tmp_path, first)
+    out = plan(tmp_path, SHEET, f"{tmp_path}/results/sRNA/reports/filtered__{SID}__{G}__R0_fastqc.html",
+               f"{tmp_path}/results/sRNA/reports/trim__{SID}__R0_fastqc.html",
+               f"{tmp_path}/results/sRNA/reports/raw__{SID}__R0_fastqc.html",
+               config=("QC_option=all",))
+    assert jobs(out) == {"link_read_qc"}, out
+
+
+def test_map_only_makes_the_cache_qc(tmp_path):
+    out = plan(tmp_path, SHEET, "map_only")
+    assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)

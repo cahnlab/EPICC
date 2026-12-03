@@ -566,6 +566,10 @@ def map_only_sample_targets(df):
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
+            # sRNA's FastQC in the cache, made while its temp reads exist
+            # (srna_read_qc), so a later full run does not remake them
+            if env == "sRNA":
+                targets += [c for c, _ in srna_read_qc(row["sample_name"], mname)]
     return targets
         
 # The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). Every

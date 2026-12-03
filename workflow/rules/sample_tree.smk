@@ -782,8 +782,9 @@ rule deduplicate_srna:
     # taken as PCR copies of one ligated molecule: keep the first (seqkit
     # rmdup -s, exact; -P, as by default it also takes a read's reverse
     # complement for a copy, which on stranded reads drops real molecules),
-    # then cut the random ends and keep inserts of 15 nt or more. Collapsing after the cut would merge distinct molecules of an
-    # sRNA, and so its count.
+    # then cut the random ends and keep inserts of 15 nt or more.
+    # Collapsing after the cut would merge distinct molecules of an sRNA,
+    # and so its count.
     input:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz"
     output:

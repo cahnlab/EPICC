@@ -10,6 +10,25 @@ def bt1_indices(ref_genome):
     return multiext(f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa", f".1.{ext}", f".2.{ext}",
                     f".3.{ext}", f".4.{ext}", f".rev.1.{ext}", f".rev.2.{ext}")
 
+def srna_read_qc(sname, mname):
+    """FastQC of an sRNA replicate's read sets (raw, trimmed, deduplicated,
+    depleted; the depleted reads are per genome), as (report in the sample
+    cache, its link in results/). The cache reports are asked for on every
+    run, map_only included, while the reads they describe exist (those are
+    temp); QC_option: all only adds the links. Made only on request, a
+    later QC_option: all remade the reads, and ShortStack reran on the
+    remade input."""
+    steps = [("trim", sname)]
+    if not config['trimmed_fastqs']:
+        steps.append(("raw", sname))
+        if config['nextflex_v3_deduplication']:
+            steps.append(("deduplicated", sname))
+        if STRUCTURAL_RNA_DEPLETION:
+            steps.append(("filtered", mname))
+    return [(tree_read_qc(name, step, "R0"),
+             f"{RESULTS_DIR}/sRNA/reports/{step}__{name}__R0_fastqc.html")
+            for step, name in steps]
+
 def define_input_for_grouped_analysis(ref_genome):
     bamfiles = []
     filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome) ].copy()
@@ -77,19 +96,14 @@ def define_final_srna_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
-        qc_files.append(f"{RESULTS_DIR}/sRNA/reports/trim__{sname}__R0_fastqc.html") # fastqc of trimmed and potentially filtered fastq files
         # Size stats are computed from the ALIGNED condensed BAM, not the FASTQ,
         # so they are genome-specific despite sitting beside the QC reports.
         map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
         # fastp's trimming report, linked from the sample cache (link_trim_report)
         map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
-        if not trimmed_fastqs:
-            qc_files.append(f"{RESULTS_DIR}/sRNA/reports/raw__{sname}__R0_fastqc.html") # fastqc of raw fastq file
-            if nextflex_v3:
-                qc_files.append(f"{RESULTS_DIR}/sRNA/reports/deduplicated__{sname}__R0_fastqc.html") # fastqc of deduplicated (after nextflex v3) fastq file
-            if rna_depletion:
-                # Depletion aligns to the genome's structural RNAs, so its reads are per genome.
-                qc_files.append(f"{RESULTS_DIR}/sRNA/reports/filtered__{mname}__R0_fastqc.html") # fastqc of structural RNA depleted fastq file
+        for cached, linked in srna_read_qc(sname, mname):
+            map_files.append(cached)
+            qc_files.append(linked)
         
         for size in range(srna_min, srna_max + 1):
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
