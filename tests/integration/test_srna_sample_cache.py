@@ -186,21 +186,24 @@ def test_paired_end_srna_is_refused(tmp_path):
     assert "Small RNA libraries are single-end" in res.stdout + res.stderr
 
 
-def test_turning_qc_on_later_only_links(tmp_path):
-    """FastQC of every read set is made in the cache on every run, while the
-    temp reads exist; QC_option: all later adds only the links, instead of
-    remaking the reads and so rerunning ShortStack."""
+def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
+    """FastQC always runs (QC_option is gone): a full run makes every read
+    set's report in the cache and links it into results/sRNA/reports."""
     done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
-    first = plan(tmp_path, SHEET, done)
-    assert "fastqc_srna_reads" in jobs(first) and "fastqc_trimmed" in jobs(first)
-    fake_cache(tmp_path, first)
-    out = plan(tmp_path, SHEET, f"{tmp_path}/results/sRNA/reports/filtered__{SID}__{G}__R0_fastqc.html",
-               f"{tmp_path}/results/sRNA/reports/trim__{SID}__R0_fastqc.html",
-               f"{tmp_path}/results/sRNA/reports/raw__{SID}__R0_fastqc.html",
-               config=("QC_option=all",))
-    assert jobs(out) == {"link_read_qc"}, out
+    out = plan(tmp_path, SHEET, done)
+    assert {"fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "link_read_qc"} <= jobs(out)
+    links = {p.rsplit("/", 1)[1] for p in outputs(out) if "/results/sRNA/reports/" in p}
+    assert {f"raw__{SID}__R0_fastqc.html", f"trim__{SID}__R0_fastqc.html",
+            f"filtered__{SID}__{G}__R0_fastqc.html"} <= links
 
 
 def test_map_only_makes_the_cache_qc(tmp_path):
     out = plan(tmp_path, SHEET, "map_only")
     assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)
+
+
+def test_leftover_qc_option_warns(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
+                    config=("QC_option=none",))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "QC_option is no longer read" in res.stderr

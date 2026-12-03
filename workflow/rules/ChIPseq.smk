@@ -424,11 +424,9 @@ def diffpeak_targets(env, ref_genome):
     return files
 
 def define_final_chip_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
     motifs = config['motifs']
     motifs_allreps = config['motifs_allreps']
-    trimmed_fastqs = config['trimmed_fastqs']
     aligned_bams = config['aligned_bams']
     map_files = []
     stat_files = []
@@ -443,20 +441,13 @@ def define_final_chip_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
+        qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         env = row['env']
         if paired == "PE" and not aligned_bams:
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R1_fastqc.html")
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R2_fastqc.html")
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_pe_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R1_fastqc.html")
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R2_fastqc.html")
         elif paired == "SE" and not aligned_bams:
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R0_fastqc.html")
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_se_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R0_fastqc.html")
 
     # Samples that get peak calls and FC bigwigs. The test is structural — a
     # pulldown row must declare a Control — rather than "is anyone using this row
@@ -528,8 +519,7 @@ def define_final_chip_output(ref_genome):
 
     results = map_files + bigwig_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
 
     if analysis:
         results += peak_files + stat_files

@@ -10,25 +10,6 @@ def bt1_indices(ref_genome):
     return multiext(f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa", f".1.{ext}", f".2.{ext}",
                     f".3.{ext}", f".4.{ext}", f".rev.1.{ext}", f".rev.2.{ext}")
 
-def srna_read_qc(sname, mname):
-    """FastQC of an sRNA replicate's read sets (raw, trimmed, deduplicated,
-    depleted; the depleted reads are per genome), as (report in the sample
-    cache, its link in results/). The cache reports are asked for on every
-    run, map_only included, while the reads they describe exist (those are
-    temp); QC_option: all only adds the links. Made only on request, a
-    later QC_option: all remade the reads, and ShortStack reran on the
-    remade input."""
-    steps = [("trim", sname)]
-    if not config['trimmed_fastqs']:
-        steps.append(("raw", sname))
-        if config['nextflex_v3_deduplication']:
-            steps.append(("deduplicated", sname))
-        if STRUCTURAL_RNA_DEPLETION:
-            steps.append(("filtered", mname))
-    return [(tree_read_qc(name, step, "R0"),
-             f"{RESULTS_DIR}/sRNA/reports/{step}__{name}__R0_fastqc.html")
-            for step, name in steps]
-
 def define_input_for_grouped_analysis(ref_genome):
     bamfiles = []
     filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome) ].copy()
@@ -75,15 +56,11 @@ def define_srna_target_file(wildcards):
         )
 
 def define_final_srna_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
     te_analysis = config['te_analysis']
     analysis_name = config['analysis_name']
     srna_min = config['srna_min_size']
     srna_max = config['srna_max_size']
-    trimmed_fastqs = config['trimmed_fastqs']
-    rna_depletion = STRUCTURAL_RNA_DEPLETION
-    nextflex_v3 = config['nextflex_v3_deduplication']
     map_files = []
     bigwig_files = []
     qc_files = []
@@ -101,9 +78,7 @@ def define_final_srna_output(ref_genome):
         map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
         # fastp's trimming report, linked from the sample cache (link_trim_report)
         map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
-        for cached, linked in srna_read_qc(sname, mname):
-            map_files.append(cached)
-            qc_files.append(linked)
+        qc_files += [f for pair in read_qc(row) for f in pair]
         
         for size in range(srna_min, srna_max + 1):
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
@@ -129,8 +104,7 @@ def define_final_srna_output(ref_genome):
     
     results = map_files + bigwig_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
         
     if analysis:
         results += analysis_files

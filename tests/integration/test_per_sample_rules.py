@@ -236,6 +236,13 @@ class TestStatsLogs:
             assert not any(l.strip().startswith("rm -f") for l in j["shell"].splitlines())
 
 
+    def test_map_only_makes_fastqc(self, repo_root, tmp_path):
+        # FastQC always runs, while the temp reads exist: asked for later,
+        # it would remake them and rerun the alignment.
+        opts, _ = _multi_genome_setup(tmp_path, "ChIP")
+        rules = {j["rule"] for j in _plan(repo_root, opts, "map_only")}
+        assert {"fastqc_raw", "fastqc_trimmed"} <= rules
+
 class TestRnaIndex:
     def test_dispatch_declares_the_bai(self, repo_root, tmp_path):
         opts, res = _multi_genome_setup(tmp_path, "RNA")

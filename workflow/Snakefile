@@ -219,6 +219,12 @@ if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
 
+# FastQC runs on every read set (read_qc): QC_option no longer decides it
+if workflow.is_main_process and "QC_option" in config:
+    print("WARNING: QC_option is no longer read: FastQC reports are made for every "
+          "sample, since a report made after the run remade its temporary reads and "
+          "reran the alignment. Remove it from the options file.", file=sys.stderr)
+
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in
 # ---------------------------------------------------------------------------
@@ -566,10 +572,9 @@ def map_only_sample_targets(df):
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
-            # sRNA's FastQC in the cache, made while its temp reads exist
-            # (srna_read_qc), so a later full run does not remake them
-            if env == "sRNA":
-                targets += [c for c, _ in srna_read_qc(row["sample_name"], mname)]
+        # FastQC in the cache, made while the temp reads exist (read_qc), so
+        # a later full run does not remake them
+        targets += [c for c, _ in read_qc(row)]
     return targets
         
 # The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). Every
@@ -932,6 +937,30 @@ def tree_read_qc(sample_name, step, read):
     if step == "deduplicated":
         return f"{tdir}/nextflex/qc/deduplicated_fastqc.html"
     return f"{tdir}/qc/trim__{read}_fastqc.html"
+
+def read_qc(row):
+    """FastQC of a replicate's read sets, as (report in the sample cache,
+    its link in results/<env>/reports/): trimmed and, unless trimmed_fastqs,
+    raw reads, plus for sRNA the NEXTflex-deduplicated and depleted reads
+    (the depleted ones per genome). None for dmC or aligned_bams, which
+    have no reads. Always asked for, map_only included: the reads are temp,
+    so a report asked for after they were gone remade them, and the remade
+    reads, newer than the alignment, reran it."""
+    env, sname, mname = row['env'], row['sample_name'], row['mapped_name']
+    if row['Assay'] in DIRECT_ASSAYS or (config['aligned_bams'] and env in ("ChIP", "ATAC")):
+        return []
+    reads = ["R1", "R2"] if row['paired'] == "PE" else ["R0"]
+    steps = [("trim", sname, r) for r in reads]
+    if not config['trimmed_fastqs']:
+        steps += [("raw", sname, r) for r in reads]
+        if env == "sRNA":
+            if config['nextflex_v3_deduplication']:
+                steps.append(("deduplicated", sname, "R0"))
+            if STRUCTURAL_RNA_DEPLETION:
+                steps.append(("filtered", mname, "R0"))
+    return [(tree_read_qc(name, step, read),
+             f"{RESULTS_DIR}/{env}/reports/{step}__{name}__{read}_fastqc.html")
+            for step, name, read in steps]
 
 # Exit message
 onsuccess:

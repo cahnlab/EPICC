@@ -20,7 +20,6 @@ genomes:
 # Analysis options
 full_analysis: true
 te_analysis: false
-QC_option: "none"
 GO: false
 trimmed_fastqs: false
 aligned_bams: false

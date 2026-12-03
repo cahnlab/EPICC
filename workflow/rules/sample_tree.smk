@@ -878,8 +878,8 @@ rule map_srna:
         """
 
 rule fastqc_srna_reads:
-    # FastQC of the deduplicated or depleted reads (QC_option: all), linked
-    # by link_read_qc.
+    # FastQC of the deduplicated or depleted reads (read_qc), linked by
+    # link_read_qc.
     input:
         f"{SAMPLES_DIR}/{{rdir}}/{{kind}}.fastq.gz"
     output:
