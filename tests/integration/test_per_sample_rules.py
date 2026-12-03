@@ -104,7 +104,7 @@ class TestMapOnly:
         assert "map_sRNA__WT_sRNA_rep1.done" not in wanted
         # One alignment per (sample, genome), none under a bare name.
         mapped = {j["output"][0].split("/mapped/")[1].split("/")[0]
-                  for j in _by_rule(jobs, "shortstack_map")}
+                  for j in _by_rule(jobs, "dispatch_srna_alignment")}
         assert mapped == {f"{s}__{g}" for s in (
             "WT_sRNA_rep1", "WT_sRNA_rep2", "mutant_sRNA_rep1",
             "mutant_sRNA_rep2", "mutant2_sRNA_rep1") for g in (G1, G2)}
@@ -156,6 +156,9 @@ class TestRampageFallback:
 # sRNA structural-RNA depletion and size stats
 # ---------------------------------------------------------------------------
 
+B32 = "[0-9a-z]{8}"
+
+
 class TestSrnaPerGenome:
     @pytest.fixture(scope="class")
     @classmethod
@@ -167,38 +170,40 @@ class TestSrnaPerGenome:
         return _plan(repo_root, opts, *targets)
 
     def test_depletion_runs_once_per_genome(self, jobs):
-        filt = _by_rule(jobs, "filter_structural_rna")
-        assert {o for j in filt for o in _names(j["output"])
-                if o.endswith(".fastq.gz")} == {
-            f"filtered__WT_sRNA_rep1__{g}__R0.fastq.gz" for g in (G1, G2)}
+        filt = _by_rule(jobs, "deplete_structural_rnas")
+        assert len(filt) == 2
         for j in filt:
-            g = G2 if f"__{G2}__" in j["output"][0] else G1
+            (reads,) = [o for o in j["output"] if o.endswith("/filtered.fastq.gz")]
+            g = G2 if f"/{G2}/" in reads else G1
+            assert re.search(rf"/sample_cache/s{B32}/t{B32}/{g}/d{B32}/filtered\.fastq\.gz$", reads)
             assert f"{g}_bt2_index" in " ".join(j["input"])
             # Its input is the shared, genome-free deduplicated read set.
-            assert "deduplicated__WT_sRNA_rep1__R0.fastq.gz" in _names(j["input"])
+            assert any(i.endswith("/nextflex/deduplicated.fastq.gz") for i in j["input"])
 
-    def test_dedup_is_shared_and_overwrites_its_report(self, jobs):
-        (dedup,) = _by_rule(jobs, "deduplicate_srna_nextflexv3")
-        assert "deduplicated_sizes_stats__WT_sRNA_rep1.txt" in _names(dedup["output"])
-        assert "deduplicated_sizes_stats__WT_sRNA_rep1.txt\"" in dedup["shell"]
-        assert ">> \"" not in dedup["shell"].split("uniq -c", 1)[1].split("\n", 1)[0]
+    def test_dedup_is_shared(self, jobs):
+        (dedup,) = _by_rule(jobs, "deduplicate_srna")
+        assert _names(dedup["output"]) == {"deduplicated.fastq.gz", "lengths.txt"}
 
-    def test_shortstack_reads_the_genome_clean_fastq(self, jobs):
-        for j in _by_rule(jobs, "shortstack_map"):
-            g = G2 if f"__{G2}/" in j["output"][0] else G1
-            assert f"clean__WT_sRNA_rep1__{g}.fastq.gz" in _names(j["input"])
-            # ShortStack names its outputs after that FASTQ: no rename left.
-            assert "mv " not in j["shell"]
+    def test_shortstack_reads_the_genome_depleted_fastq(self, jobs):
+        maps = _by_rule(jobs, "map_srna")
+        assert len(maps) == 2
+        for j in maps:
+            g = G2 if f"/{G2}/" in j["output"][0] else G1
+            (reads,) = [i for i in j["input"] if i.endswith(".fastq.gz")]
+            assert re.search(rf"/{g}/d{B32}/filtered\.fastq\.gz$", reads)
+            # The read file is linked under the UID, so no sample name
+            # reaches the cache.
+            assert "WT_sRNA" not in j["shell"]
 
-    def test_size_stats_declare_the_step_reports(self, jobs):
+    def test_size_stats_read_the_cached_length_tables(self, jobs):
         stats = _by_rule(jobs, "make_srna_size_stats")
         assert len(stats) == 2
         for j in stats:
             g = G2 if j["output"][0].endswith(f"__{G2}.txt") else G1
-            inputs = _names(j["input"])
-            assert "deduplicated_sizes_stats__WT_sRNA_rep1.txt" in inputs
-            assert f"filtered_sizes_stats__WT_sRNA_rep1__{g}.txt" in inputs
-            assert "-s " not in j["shell"]
+            tables = [i for i in j["input"] if i.endswith(".txt")]
+            assert any(t.endswith("/trim_lengths.txt") for t in tables)
+            assert any(t.endswith("/nextflex/lengths.txt") for t in tables)
+            assert any(re.search(rf"/{g}/d{B32}/lengths\.txt$", t) for t in tables)
 
 
 # ---------------------------------------------------------------------------

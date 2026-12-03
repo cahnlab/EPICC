@@ -31,9 +31,9 @@ def _load_epicc():
 epicc = _load_epicc()
 
 BASE = {
-    "set-resources": {"shortstack_map": {"mem_mb": 32000, "runtime": "8h"},
+    "set-resources": {"map_srna": {"mem_mb": 32000, "runtime": "8h"},
                       "analyze_all_srna_samples_on_target_file": {"mem_mb": 16000, "runtime": "24h"}},
-    "set-threads": {"shortstack_map": 8, "bismark_map_pe": 12},
+    "set-threads": {"map_srna": 8, "bismark_map_pe": 12},
     "retries": 0,
 }
 
@@ -74,23 +74,23 @@ class TestMerge:
         m = epicc._merge_per_rule(BASE, user)
         assert m["set-resources"]["analyze_all_srna_samples_on_target_file"] == \
             {"mem_mb": 16000, "runtime": "4d", "slurm_partition": "nolimit"}
-        assert m["set-resources"]["shortstack_map"] == BASE["set-resources"]["shortstack_map"]
-        assert m["set-threads"] == {"shortstack_map": 8, "bismark_map_pe": 24}
+        assert m["set-resources"]["map_srna"] == BASE["set-resources"]["map_srna"]
+        assert m["set-threads"] == {"map_srna": 8, "bismark_map_pe": 24}
 
     def test_new_rule_is_added(self):
         m = epicc._merge_per_rule(BASE, {"set-resources": {"some_rule": {"mem_mb": 1}}})
         assert m["set-resources"]["some_rule"] == {"mem_mb": 1}
 
     def test_list_form(self):
-        user = {"set-resources": ["shortstack_map:mem_mb=77000", "shortstack_map:runtime=2d"],
-                "set-threads": ["shortstack_map=16"]}
+        user = {"set-resources": ["map_srna:mem_mb=77000", "map_srna:runtime=2d"],
+                "set-threads": ["map_srna=16"]}
         m = epicc._merge_per_rule(BASE, user)
-        assert m["set-resources"]["shortstack_map"] == {"mem_mb": "77000", "runtime": "2d"}
-        assert m["set-threads"]["shortstack_map"] == "16"
+        assert m["set-resources"]["map_srna"] == {"mem_mb": "77000", "runtime": "2d"}
+        assert m["set-threads"]["map_srna"] == "16"
 
     def test_base_untouched(self):
         before = yaml.safe_dump(BASE)
-        epicc._merge_per_rule(BASE, {"set-resources": {"shortstack_map": {"mem_mb": 1}}})
+        epicc._merge_per_rule(BASE, {"set-resources": {"map_srna": {"mem_mb": 1}}})
         assert yaml.safe_dump(BASE) == before
 
 
@@ -100,12 +100,12 @@ class TestWorkflowProfile:
         wp = _profile(tmp_path / "default", BASE)
         user = _profile(tmp_path / "extreme", {
             "executor": "slurm",
-            "set-resources": {"shortstack_map": {"mem_mb": 77000}}})
+            "set-resources": {"map_srna": {"mem_mb": 77000}}})
         out = epicc._workflow_profile_with_user_rules(str(wp), str(user))
         assert out != str(wp)
         assert Path(out).parent == (tmp_path / ".snakemake" / "epicc").resolve()
         merged = yaml.safe_load((Path(out) / "config.yaml").read_text())
-        assert merged["set-resources"]["shortstack_map"] == {"mem_mb": 77000, "runtime": "8h"}
+        assert merged["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "8h"}
         assert merged["retries"] == 0               # the workflow profile's other keys stay
         assert "executor" not in merged             # the user profile's go on via --profile
 
@@ -116,11 +116,11 @@ class TestWorkflowProfile:
         wp = _profile(tmp_path / "default", BASE)
         user = _profile(tmp_path / "site", {
             "set-resources": {"STAR_map_pe": {"mem_mb": 64000},
-                              "shortstack_map": {"mem_mb": 77000}},
+                              "map_srna": {"mem_mb": 77000}},
             "set-threads": {"filter_bam_pe": 16}})
         epicc._workflow_profile_with_user_rules(str(wp), str(user))
         err = capsys.readouterr().err
-        assert "applied over the workflow profile for: shortstack_map\n" in err
+        assert "applied over the workflow profile for: map_srna\n" in err
         assert "sets resources/threads for STAR_map_pe, which no longer exists" in err
         assert "done by align_rna now" in err
         assert "for filter_bam_pe, which no longer exists" in err and "align_chip" in err

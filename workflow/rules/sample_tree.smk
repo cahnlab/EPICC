@@ -37,6 +37,8 @@ wildcard_constraints:
     pdig = PILEUP_DIGEST_PATTERN,
     idig = IMPORT_DIGEST_PATTERN,
     cdig = CX_DIGEST_PATTERN,
+    ddig = DEPLETE_DIGEST_PATTERN,
+    kdig = SHORTSTACK_DIGEST_PATTERN,
     # a dmC pileup directory: modBAM alignment and pileup, or bedMethyl import
     pdir = (f"{UID_PATTERN}/[^/]+/(?:{MODBAM_DIGEST_PATTERN}/{PILEUP_DIGEST_PATTERN}"
             f"|{IMPORT_DIGEST_PATTERN})")
@@ -739,6 +741,158 @@ rule convert_dmc_cx:
         }} 2>&1 | tee -a "{log}"
         """
 
+# --- sRNA (NEXTflex deduplication, structural-RNA depletion, ShortStack) ----
+#
+# After the shared download and trimming: NEXTflex deduplication (when
+# nextflex_v3_deduplication) once per trimmed read set, in the trim
+# directory's nextflex/ (its seqkit options are fixed, so it has no digest),
+# shared by every genome; then per genome structural-RNA
+# depletion (when structural_rna_classes.filter is not empty) and ShortStack,
+# each under its own digest. Each digest names the reads it takes
+# (_srna_settings). The read-length tables beside each read set feed
+# make_srna_size_stats, which before read the temp trimmed FASTQ.
+
+# Read lengths of a FASTQ on stdin (sequence lines), as "length<TAB>count".
+SRNA_LENGTHS = r"""awk 'NR % 4 == 2 {n[length($0)]++} END {for (l in n) print l "\t" n[l]}' | sort -n"""
+
+def _srna_reads(wildcards, reads):
+    """The FASTQ a depletion or ShortStack digest takes: trimmed,
+    deduplicated, or the depletion of that digest."""
+    tdir = f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}"
+    if reads == "trimmed":
+        return f"{tdir}/trim__R0.fastq.gz"
+    if reads == "deduplicated":
+        return f"{tdir}/nextflex/deduplicated.fastq.gz"
+    return f"{tdir}/{wildcards.genome}/{reads}/filtered.fastq.gz"
+
+rule count_srna_trimmed_lengths:
+    input:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz"
+    output:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim_lengths.txt"
+    threads: 1
+    shell:
+        """
+        zcat "{input}" | {SRNA_LENGTHS} > "{output}"
+        """
+
+rule deduplicate_srna:
+    # NEXTflex v3: its adapters end in 4 random nt on each side of the
+    # insert, so two reads with the same sequence, random ends included, are
+    # taken as PCR copies of one ligated molecule: keep the first (seqkit
+    # rmdup -s, exact; -P, as by default it also takes a read's reverse
+    # complement for a copy, which on stranded reads drops real molecules),
+    # then cut the random ends and keep inserts of 15 nt or more. Collapsing after the cut would merge distinct molecules of an
+    # sRNA, and so its count.
+    input:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz"
+    output:
+        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz"),
+        lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.reads}")
+        rm -rf "$dir"/work.*
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m 15 > "$work/deduplicated.fastq"
+        cat "$work/deduplicated.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
+        pigz -p {threads} -c "$work/deduplicated.fastq" > "{output.reads}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule deplete_structural_rnas:
+    # Reads that do not align to the genome's structural RNAs (rRNA, tRNA,
+    # snRNA, ...: structural_rna_classes, or the genome's
+    # structural_rna_fafile).
+    input:
+        reads = lambda wildcards: _srna_reads(wildcards, _settings(wildcards.ddig, "reads")),
+        index = f"{GENOMES_DIR}/structural_RNAs/{{genome}}_bt2_index"
+    output:
+        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz"),
+        lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/lengths.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/logs/deplete.log"
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.reads}")
+        rm -rf "$dir"/work.*
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        bowtie2 --very-sensitive -p {threads} -x "{input.index}/{wildcards.genome}" -U "{input.reads}" \\
+            | samtools view -@ {threads} -f 0x4 | samtools fastq -@ {threads} > "$work/filtered.fastq"
+        cat "$work/filtered.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
+        pigz -p {threads} -c "$work/filtered.fastq" > "{output.reads}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule map_srna:
+    # ShortStack on one library. It names its files and condensed reads
+    # after the read file, so that is linked under the UID: nothing in the
+    # cache carries a sample name. The joint ShortStack run reads the
+    # results-side links (clean__{mapped_name}_condensed.bam), whose names
+    # give the Counts.txt columns. Everything else ShortStack writes goes
+    # to shortstack/.
+    input:
+        reads = lambda wildcards: _srna_reads(wildcards, _settings(wildcards.kdig, "reads")),
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
+        indices = lambda wildcards: bt1_indices(wildcards.genome)
+    output:
+        bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/condensed.bam",
+        csi = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/condensed.bam.csi",
+        results = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/Results.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        options = lambda wildcards: _settings(wildcards.kdig, "options"),
+        dn_mirna = lambda wildcards: "--dn_mirna" if _settings(wildcards.kdig, "dn_mirna") else ""
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/logs/shortstack.log"
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.bam}")
+        rm -rf "$dir"/work.* "$dir/shortstack"
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        ln -s "$(realpath "{input.reads}")" "$work/{wildcards.uid}.fastq.gz"
+        printf "\\nMapping to {wildcards.genome} with ShortStack version:\\n"
+        ShortStack --version
+        ShortStack --readfile "$work/{wildcards.uid}.fastq.gz" --genomefile "{input.fasta}" \\
+            --threads {threads} {params.options} {params.dn_mirna} --outdir "$work/out"
+        mv "$work/out/{wildcards.uid}_condensed.bam" "{output.bam}"
+        mv "$work/out/{wildcards.uid}_condensed.bam.csi" "{output.csi}"
+        mv "$work/out/Results.txt" "{output.results}"
+        mv "$work/out" "$dir/shortstack"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule fastqc_srna_reads:
+    # FastQC of the deduplicated or depleted reads (QC_option: all), linked
+    # by link_read_qc.
+    input:
+        f"{SAMPLES_DIR}/{{rdir}}/{{kind}}.fastq.gz"
+    output:
+        f"{SAMPLES_DIR}/{{rdir}}/qc/{{kind}}_fastqc.html"
+    wildcard_constraints:
+        kind = "deduplicated|filtered",
+        rdir = f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/(?:nextflex|[^/]+/{DEPLETE_DIGEST_PATTERN})"
+    conda: CONDA_ENV
+    threads: 1
+    shell:
+        """
+        fastqc --outdir "$(dirname {output})" "{input}"
+        """
+
 # --- links from the results tree ---------------------------------------------
 
 # reports/<kind>_<pe|se>__<mapped_name>.txt -> the align directory's file
@@ -752,7 +906,7 @@ rule link_read_qc:
         f"{RESULTS_DIR}/{{env}}/reports/{{step}}__{{sample_name}}__{{read}}_fastqc.html"
     wildcard_constraints:
         env = TREE_ENV_PATTERN,
-        step = "raw|trim"
+        step = "raw|trim|deduplicated|filtered"
     params:
         target = _rel_link
     localrule: True

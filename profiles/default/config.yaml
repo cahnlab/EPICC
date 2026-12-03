@@ -73,17 +73,12 @@ set-resources:
   build_structural_rna_db: *max
   check_te_file: *standard
   # sample_download
-  get_fastq_pe: *download
-  get_fastq_se: *download
-  run_fastqc: *single
   fetch_reads_pe: *download
   fetch_reads_se: *download
   fastqc_raw: *single
   fastqc_trimmed: *single
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  process_fastq_pe: *heavy
-  process_fastq_se: *heavy
   get_available_bam: *standard
   # ChIPseq
   make_bt2_indices: *heavy
@@ -154,12 +149,15 @@ set-resources:
   perform_GO_on_target_file: *single
   call_rampage_TSS: *heavy
   # smallRNA
-  deduplicate_srna_nextflexv3: *standard
+  count_srna_trimmed_lengths: *low
+  deduplicate_srna: *standard
   make_bt2_indices_for_structural_RNAs: *heavy
-  filter_structural_rna: *heavy
+  deplete_structural_rnas: *heavy
   make_bowtie1_indices: *single
   make_bowtie1_indices_large: *single
-  shortstack_map: *heavier
+  map_srna: *heavier
+  dispatch_srna_alignment: *standard
+  fastqc_srna_reads: *single
   make_cluster_bedfiles: *low
   make_srna_size_stats: *standard
   filter_size_srna_sample: *standard
@@ -207,17 +205,12 @@ set-threads:
   build_structural_rna_db: 16
   check_te_file: 4
   # sample_download
-  get_fastq_pe: 8
-  get_fastq_se: 8
-  run_fastqc: 1
   fetch_reads_pe: 8
   fetch_reads_se: 8
   fastqc_raw: 1
   fastqc_trimmed: 1
   trim_reads_pe: 4
   trim_reads_se: 4
-  process_fastq_pe: 4
-  process_fastq_se: 4
   get_available_bam: 4
   # ChIPseq
   make_bt2_indices: 4
@@ -288,12 +281,15 @@ set-threads:
   perform_GO_on_target_file: 1
   call_rampage_TSS: 4
   # smallRNA
-  deduplicate_srna_nextflexv3: 4
+  count_srna_trimmed_lengths: 1
+  deduplicate_srna: 4
   make_bt2_indices_for_structural_RNAs: 4
-  filter_structural_rna: 4
+  deplete_structural_rnas: 4
   make_bowtie1_indices: 1
   make_bowtie1_indices_large: 1
-  shortstack_map: 8
+  map_srna: 8
+  dispatch_srna_alignment: 1   # links (local job)
+  fastqc_srna_reads: 1
   make_cluster_bedfiles: 1
   make_srna_size_stats: 4
   filter_size_srna_sample: 4

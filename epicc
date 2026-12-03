@@ -896,6 +896,13 @@ RENAMED_RULES = {
     "modkit_summary_dmc": "summarize_modbam",
     "convert_bedmethyl_to_cx_report": "convert_dmc_cx",
     "merge_pileup_sources": "dispatch_dmc",
+    "get_fastq_pe": "fetch_reads_pe", "get_fastq_se": "fetch_reads_se",
+    "process_fastq_pe": "trim_reads_pe", "process_fastq_se": "trim_reads_se",
+    "run_fastqc": "fastqc_trimmed",
+    "deduplicate_srna_nextflexv3": "deduplicate_srna",
+    "filter_structural_rna": "deplete_structural_rnas",
+    "shortstack_map": "map_srna",
+    "dispatch_srna_fastq": "map_srna",
 }
 
 

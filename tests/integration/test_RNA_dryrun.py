@@ -121,8 +121,6 @@ class TestRNAseqWorkflow:
         for rule in ("fetch_reads_pe", "trim_reads_pe", "align_rna", "dispatch_rna_alignment"):
             assert rule in output, f"RNAseq PE should use {rule}"
         assert "/sample_cache/" in output
-        for rule in ("get_fastq_pe", "process_fastq_pe"):
-            assert f"rule {rule}:" not in output, f"{rule} is for envs outside the cache"
 
     def test_rnaseq_pe_includes_stranded_bigwig_rule(self, snakemake_available, repo_root, test_options):
         """Test that RNAseq PE workflow includes make_rna_stranded_bigwigs."""
