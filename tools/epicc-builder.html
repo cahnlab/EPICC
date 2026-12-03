@@ -3729,8 +3729,11 @@ function plotOrderExampleRows() {
 
 // Chips for an ordered list, reordered by dragging or with the arrows;
 // `removable(item)` says which get a remove button. `list` is changed in
-// place, then onChange() runs.
-function buildOrderChips(list, removable, onChange, note) {
+// place, then onChange() runs. `what` names the list in the buttons' labels
+// ("genotype level", "mark"), which refreshPlotOrderRows uses to give focus
+// back to the same button after a rebuild.
+function buildOrderChips(list, removable, onChange, note, what) {
+  var name = function(item) { return (what ? what + " " : "") + item; };
   var box = el("div", { className: "order-chips" });
   var dragFrom = null;
   list.forEach(function(item, i) {
@@ -3742,13 +3745,13 @@ function buildOrderChips(list, removable, onChange, note) {
       onChange();
     }
     chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "‹",
-      "aria-label": "Move " + item + " earlier", onclick: function() { move(i - 1); } }));
+      "aria-label": "Move " + name(item) + " earlier", onclick: function() { move(i - 1); } }));
     chip.appendChild(el("span", { className: "order-chip-text", textContent: item }));
     chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "›",
-      "aria-label": "Move " + item + " later", onclick: function() { move(i + 1); } }));
+      "aria-label": "Move " + name(item) + " later", onclick: function() { move(i + 1); } }));
     if (removable(item)) {
       chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "×",
-        "aria-label": "Remove " + item, onclick: function() { list.splice(i, 1); onChange(); } }));
+        "aria-label": "Remove " + name(item), onclick: function() { list.splice(i, 1); onChange(); } }));
     }
     chip.addEventListener("dragstart", function(e) {
       dragFrom = i;
@@ -3757,12 +3760,23 @@ function buildOrderChips(list, removable, onChange, note) {
     });
     chip.addEventListener("dragover", function(e) { e.preventDefault(); chip.classList.add("order-chip-over"); });
     chip.addEventListener("dragleave", function() { chip.classList.remove("order-chip-over"); });
+    // Dropped on the left half of a chip, the dragged one goes before it;
+    // on the right half, after it, whichever way it was dragged.
     chip.addEventListener("drop", function(e) {
       e.preventDefault();
-      if (dragFrom === null || dragFrom === i) return;
-      list.splice(i, 0, list.splice(dragFrom, 1)[0]);
+      chip.classList.remove("order-chip-over");
+      var from = dragFrom;
       dragFrom = null;
+      if (from === null || from === i) return;
+      var r = chip.getBoundingClientRect ? chip.getBoundingClientRect() : null;
+      var to = i + (r && e.clientX > r.left + r.width / 2 ? 1 : 0);
+      if (from < to) to -= 1;   // removing the dragged chip shifts the later ones
+      list.splice(to, 0, list.splice(from, 1)[0]);
       onChange();
+    });
+    chip.addEventListener("dragend", function() {
+      dragFrom = null;
+      chip.classList.remove("order-chip-over");
     });
     box.appendChild(chip);
   });
@@ -3775,7 +3789,21 @@ function buildOrderChips(list, removable, onChange, note) {
 function refreshPlotOrderRows() {
   var host = document.getElementById("plot-order-rows");
   if (!host) return;
+  // The block is rebuilt on every change: note the focused control (by id,
+  // else by its label) to give focus back to it afterwards.
+  var active = document.activeElement, focusId = null, focusLabel = null;
+  if (active && active !== host && host.contains && host.contains(active)) {
+    focusId = active.id || null;
+    focusLabel = active.getAttribute ? active.getAttribute("aria-label") : null;
+  }
   while (host.firstChild) host.removeChild(host.firstChild);
+  buildPlotOrderRows(host);
+  var back = focusId ? document.getElementById(focusId)
+    : focusLabel ? host.querySelector('[aria-label="' + focusLabel.replace(/["\\]/g, "\\$&") + '"]') : null;
+  if (back && back.focus) back.focus();
+}
+
+function buildPlotOrderRows(host) {
   var rows = plotOrderSheetRows();
   var sizes = plotOrderSrnaSizes(), contexts = plotOrderContexts();
   var sheetFactors = plotOrderSheetFactors(rows);
@@ -3822,11 +3850,20 @@ function refreshPlotOrderRows() {
           if (i < fl.length - 1) { fl.splice(i + 1, 0, fl.splice(i, 1)[0]); refreshPlotOrderRows(); }
         } }));
       head.appendChild(el("span", { textContent: (i + 1) + ". " + f[0] + ":" }));
+      var factorInSheet = sheetFactors.some(function(s) { return s[0] === f[0]; });
+      if (!factorInSheet) {
+        // A renamed factor, or one from an imported options file.
+        head.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "\u00D7",
+          title: "not in the sample sheet", "aria-label": "Remove factor " + f[0], onclick: function() {
+            fl.splice(i, 1); refreshPlotOrderRows();
+          } }));
+      }
       row.appendChild(head);
       var inSheet = (sheetFactors.filter(function(s) { return s[0] === f[0]; })[0] || [f[0], []])[1];
       row.appendChild(buildOrderChips(f[1],
         function(level) { return inSheet.indexOf(level) === -1; }, refreshPlotOrderRows,
-        function(level) { return inSheet.indexOf(level) === -1 ? "not in the sample sheet" : ""; }));
+        function(level) { return inSheet.indexOf(level) === -1 ? "not in the sample sheet" : ""; },
+        f[0] + " level"));
       host.appendChild(row);
     });
     if (fl.length) {
@@ -3844,7 +3881,7 @@ function refreshPlotOrderRows() {
     row.appendChild(el("label", { textContent: "Marks:" }));
     row.appendChild(buildOrderChips(ml,
       function(m) { return sheetMarks.indexOf(m) === -1; }, refreshPlotOrderRows,
-      function(m) { return sheetMarks.indexOf(m) === -1 ? "not in the sample sheet" : ""; }));
+      function(m) { return sheetMarks.indexOf(m) === -1 ? "not in the sample sheet" : ""; }, "mark"));
     host.appendChild(row);
     var addRow = el("div", { className: "cfg-row" });
     addRow.appendChild(el("label", { htmlFor: "plot-order-add-mark", textContent: "Add a mark:" }));
@@ -4379,6 +4416,16 @@ function buildConfigForm() {
   _configFormBuilt = true;
   refreshHeatmapColorRows();
   refreshPlotOrderRows();
+  // The plot-order preview depends on the sRNA heatmap sizes and the mC
+  // contexts, set in other sections: redraw it when a setting outside the
+  // block changes. The container outlives rebuilds, so add this once.
+  if (!container._plotOrderRefresh) {
+    container._plotOrderRefresh = true;
+    container.addEventListener("change", function(e) {
+      var host = document.getElementById("plot-order-rows");
+      if (host && !host.contains(e.target)) refreshPlotOrderRows();
+    });
+  }
 }
 
 // Get unique genome names from sample sheet data
@@ -4846,7 +4893,8 @@ function plotOrderFromConfig(po) {
   else if (po.samples && typeof po.samples === "object" && !Array.isArray(po.samples)) {
     out.plot_order_samples = "custom";
     out.plot_order_factor_levels = Object.keys(po.samples).map(function(f) {
-      return [f, (po.samples[f] || []).map(String)];
+      var levels = po.samples[f];
+      return [f, Array.isArray(levels) ? levels.map(String) : []];
     });
   }
   if (po.marks === "sheet") out.plot_order_marks = "sheet";

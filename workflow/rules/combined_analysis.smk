@@ -453,6 +453,12 @@ def _plot_columns(wildcards):
     sortkeys = [plot_column_key(e, PLOT_ORDER, s_keys, first_row) for e in entries]
     plot_index = sorted(range(len(entries)), key=lambda i: sortkeys[i])
     types = plot_colour_order(genome_names, genome_samples["levels_label"].tolist(), PLOT_ORDER, s_keys)
+    # tab20 repeats past 20 colours: when the genome has more levels than
+    # that, colour each plot over its own samples (in the same order) so no
+    # two of them share one, at the cost of a sample's colour across plots.
+    if len(types) > len(_PALETTES["tab20"]):
+        shown = {e["type"] for e in entries}
+        types = [t for t in types if t in shown]
 
     back_palette = assign_colors(types, "tab20", ordered=True)
     track_palette = assign_colors(marksforbrowser, "Set2")

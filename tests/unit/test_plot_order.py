@@ -59,9 +59,17 @@ class TestSpec:
         assert spec["samples"] == [("genotype", ["WT", "met1"]), ("tissue", ["leaf"])]
         assert spec["marks"] == ["H3K9me2", "mC", "ATAC"]
 
-    def test_numeric_levels_are_text(self):
-        spec = plot_order_spec({"plot_order": {"samples": {"day": [10, 2]}}})
-        assert spec["samples"] == [("day", ["10", "2"])]
+    @pytest.mark.parametrize("levels", [[1, 2], [1.1], [True], ["WT", None]])
+    def test_unquoted_levels_are_refused(self, levels):
+        # YAML turns 01 into 1 and yes into True, which would never match the
+        # Levels text: the user is asked to quote them.
+        with pytest.raises(ValueError, match="quote"):
+            plot_order_spec({"plot_order": {"samples": {"day": levels}}})
+
+    def test_quoted_numeric_levels(self):
+        import yaml
+        cfg = yaml.safe_load('plot_order: {samples: {day: ["01", "1.10"]}}')
+        assert plot_order_spec(cfg)["samples"] == [("day", ["01", "1.10"])]
 
     @pytest.mark.parametrize("value,match", [
         ("sheet", "must be a mapping"),
@@ -338,3 +346,92 @@ def test_order_samples_moves_columns_with_their_values(tmp_path):
     assert lines[0].split() == ["c__X", "a__X", "b__X"]
     assert lines[1].split() == ["5", "6"]
     assert lines[2].strip() == "TRUE"
+
+
+# --- R: the heatmap and profile scripts on a reordered display table ----------
+
+from . import test_heatmap as th  # noqa: E402
+from . import test_profile as tp  # noqa: E402
+
+
+@th.needs_ch
+def test_heatmap_draws_display_order_with_each_column_keeping_its_scale(tmp_path):
+    """R_heatmap.R reads params_heatmap (matrix order) before moving the
+    columns to the display order: each heatmap keeps its own z limits."""
+    matrix, cols, scales = tmp_path / "m.gz", tmp_path / "cols.tsv", tmp_path / "s.txt"
+    th.build(matrix)
+    order = list(reversed(th.ALL_KEYS))
+    th.columns_tsv(cols, order)
+    th.scales_txt(scales)                     # zMin of the i-th matrix column = i
+    proc, pdf, _ = th.run_script(tmp_path, matrix, cols, scales)
+    assert proc.returncode == 0, proc.stderr
+    assert pdf.stat().st_size > 0
+    # The script's own steps, to look at the figure it draws.
+    out = th.run_r_ok(f"""
+    m <- read_matrix_table("{matrix}")
+    display <- read_display_table("{cols}")
+    zlim <- read_heatmap_zlim("{scales}", m$samples$label)
+    m <- order_samples(m, display$key)
+    t <- epicc_theme(NULL)
+    prep <- prepare_heatmap(m, display, t, "descend", "mean", "mean", "all")
+    ylim <- profile_limits(m, prep$d, "type")
+    fig <- build_heatmap(m, display, t, prep, zlim, ylim, "regions")
+    cat(names(fig$list), "\\n")
+    cat(vapply(m$samples$label, function(k) scale_for_column(zlim, k)$zmin, 0), "\\n")
+    """)
+    names, zmins = out.splitlines()[:2]
+    assert names.split() == order
+    assert [float(z) for z in zmins.split()] == [float(th.ALL_KEYS.index(k)) for k in order]
+
+
+@_needs_r
+def test_profile_panels_follow_display_order(tmp_path):
+    matrix, cols = tmp_path / "m.gz", tmp_path / "cols.tsv"
+    tp.build(matrix, tp.MOST_KEYS, tp.MOST_GROUPS)
+    order = tp.MOST_KEYS[2:] + tp.MOST_KEYS[:2]
+    tp.columns_tsv(cols, order)
+    proc, p1, p2 = tp.run_script(tmp_path, matrix, cols)
+    assert proc.returncode == 0, proc.stderr
+    assert p1.stat().st_size > 0 and p2.stat().st_size > 0
+    out = tp.run_r_ok(f"""
+    original <- read_matrix("{matrix}")
+    display <- read_display_table("{cols}")
+    m <- order_samples(original, display$key)
+    t <- epicc_theme(NULL)
+    d <- profile_data(m, "mean", .spread(t))
+    limits <- profile_limits(m, d, scale_mode("type"))
+    p <- plot_profile_per_column(m, display, t, limits, "mean", "regions", "signal", data = d)
+    cat(levels(p$plot$data$panel), "\\n")
+    # each panel's curve is its own column's
+    a <- group_means(original)
+    b <- group_means(m)
+    ok <- all(vapply(display$key, function(k)
+      isTRUE(all.equal(a$value[a$sample == k], b$value[b$sample == k])), TRUE))
+    cat(ok, "\\n")
+    """)
+    panels, ok = out.splitlines()[:2]
+    assert panels.split() == order
+    assert ok.strip() == "TRUE"
+
+
+def _wide_sheet(path, n=22):
+    head = "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl\tPeak_type\tComments\n"
+    rows = [f"RNAseq\tG\tgenotype:g{i:02d}\trep1\tSRR{1000 + i}\tSE\t\t\t\t" for i in range(1, n + 1)]
+    rows += [f"ATAC\tG\tgenotype:g{i:02d}\trep1\tSRR{2000 + i}\tSE\t\t\t\t" for i in (1, n)]
+    path.write_text(head + "\n".join(rows) + "\n")
+
+
+@pytest.mark.parametrize("n,shared", [(19, True), (24, False)])
+def test_colours_shared_across_plots_up_to_20_levels(tmp_path, n, shared):
+    """tab20 repeats past 20 colours: past 20 levels in a genome, each plot is
+    coloured over its own samples so none of them share a colour."""
+    sheet = tmp_path / "wide.tsv"
+    _wide_sheet(sheet, n)
+    ns, genome = tpl._builders(str(sheet), False)
+    atac = ns["_plot_columns"](SimpleNamespace(ref_genome=genome, env="ATAC", strand="unstranded"))
+    rna = ns["_plot_columns"](SimpleNamespace(ref_genome=genome, env="RNA", strand="unstranded"))
+    assert len(set(atac["colors"])) == 2
+    rna_colour = {k.split("__")[1]: c for k, c in zip(rna["keys"], rna["colors"])}
+    atac_colour = {k.split("__")[1]: c for k, c in zip(atac["keys"], atac["colors"])}
+    last = f"g{n:02d}"
+    assert (atac_colour["g01"] == rna_colour["g01"] and atac_colour[last] == rna_colour[last]) == shared
