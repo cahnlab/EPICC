@@ -351,7 +351,8 @@ class TestPeakTypeOption:
     """
 
     @pytest.fixture(scope="class")
-    def broad_options(self, tmp_path_factory, repo_root):
+    @classmethod
+    def broad_options(cls, tmp_path_factory, repo_root):
         src = repo_root / "tests" / "integration" / "data" / "test_options_ATAC.yaml"
         cfg = yaml.safe_load(src.read_text())
         cfg.setdefault("atac_callpeaks", {})["peaktype"] = "broad"

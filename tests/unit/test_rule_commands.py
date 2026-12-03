@@ -339,7 +339,8 @@ class TestMakeCoverageChip:
     """Tests for bamCoverage (deeptools). Skipped if bamCoverage not in PATH."""
 
     @pytest.fixture(scope="class")
-    def coverage_outputs(self, se_chip_outputs):
+    @classmethod
+    def coverage_outputs(cls, se_chip_outputs):
         """Run bamCoverage on the filtered SE ChIP BAM."""
         if not shutil.which("bamCoverage"):
             pytest.skip("bamCoverage not found (not in epicc env)")

@@ -158,7 +158,8 @@ class TestRampageFallback:
 
 class TestSrnaPerGenome:
     @pytest.fixture(scope="class")
-    def jobs(self, repo_root, tmp_path_factory):
+    @classmethod
+    def jobs(cls, repo_root, tmp_path_factory):
         tmp = tmp_path_factory.mktemp("srna")
         opts, res = _multi_genome_setup(tmp, "sRNA", nextflex_v3_deduplication=True)
         targets = [f"{res}/sRNA/reports/sizes_stats__WT_sRNA_rep1__{g}.txt"

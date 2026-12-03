@@ -183,7 +183,8 @@ class TestBismarkParameterRouting:
     """
 
     @pytest.fixture(scope="class")
-    def wgbs_output(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def wgbs_output(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WGBS_PE_TARGET, ["--printshellcmds"])
@@ -191,7 +192,8 @@ class TestBismarkParameterRouting:
         return result.stdout + result.stderr
 
     @pytest.fixture(scope="class")
-    def wgbs_nd_output(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def wgbs_nd_output(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WGBS_ND_SE_TARGET, ["--printshellcmds"])
@@ -199,7 +201,8 @@ class TestBismarkParameterRouting:
         return result.stdout + result.stderr
 
     @pytest.fixture(scope="class")
-    def pbat_output(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def pbat_output(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, PBAT_PE_TARGET, ["--printshellcmds"])
@@ -207,7 +210,8 @@ class TestBismarkParameterRouting:
         return result.stdout + result.stderr
 
     @pytest.fixture(scope="class")
-    def emseq_output(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def emseq_output(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, EMSEQ_PE_TARGET, ["--printshellcmds"])
@@ -697,7 +701,8 @@ class TestBismarkOutputNamesMatchAligner:
     MV_RE = re.compile(r'mv "([^"]+)" "([^"]+)"')
 
     @pytest.fixture(scope="class")
-    def se_shell(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def se_shell(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(
@@ -706,7 +711,8 @@ class TestBismarkOutputNamesMatchAligner:
         return result.stdout + result.stderr
 
     @pytest.fixture(scope="class")
-    def pe_shell(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def pe_shell(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(

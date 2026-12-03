@@ -462,7 +462,8 @@ class TestShortStackOutputNamesMatchAligner:
     """
 
     @pytest.fixture(scope="class")
-    def shell_text(self, snakemake_available, repo_root, test_options):
+    @classmethod
+    def shell_text(cls, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(
