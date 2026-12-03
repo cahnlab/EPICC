@@ -49,8 +49,7 @@
 
 ### Per-sample caching
 
-* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) and bisulfite mC (this branch). Left, in order:
-  * [ ] dmC (modBAM / bedMethyl inputs, modkit pileup) into the cache.
+* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150) and dmC (this branch). Left, in order:
   * [ ] sRNA (trimming and structural-RNA filtering per sample; ShortStack already runs once per genome and library set).
   * [ ] Per-replicate bigwigs into the cache, one PR for every env after the above: ChIP `coverage__`, RNA stranded tracks, mC per-context tracks, each keyed on its track settings. Fold-change and merged-replicate tracks stay in `results/` (they depend on a control or an analysis). For mC this saves re-extracting a released CX report just to redraw a renamed sample's tracks.
   * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).

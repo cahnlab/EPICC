@@ -3811,8 +3811,8 @@ function buildConfigForm() {
     "Per-replicate CX reports will be retained",
     "Per-replicate CX reports will be removed at the end of a successful run (a renamed sample then re-extracts)"));
   customPanel.appendChild(buildToggleRow("Keep dmC intermediates", "keep_dmc_intermediates",
-    "dmC aligned modBAMs and bedMethyl pileups will be retained",
-    "dmC aligned modBAMs and bedMethyl pileups will be cleaned after downstream steps"));
+    "dmC aligned modBAMs and bedMethyl pileups will be linked into results/mC/dmc/",
+    "dmC aligned modBAMs will be removed at the end of a successful run (pileups stay cached)"));
   outSec.appendChild(customPanel);
 
   // Show/hide custom panel based on tier selection

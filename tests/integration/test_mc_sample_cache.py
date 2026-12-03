@@ -2,8 +2,8 @@
 extraction run under <output_dir>/sample_cache/ as two jobs, a renamed sample
 reuses both, and keep_cx_reports: false releases the cached CX report.
 
-Plans the mC test sheet (local mock FASTQs) with registration off. dmC keeps
-its own rules outside the cache.
+Plans the mC test sheet (local mock FASTQs) with registration off. dmC's
+cache rules are tested in test_dmc_sample_cache.py.
 """
 
 import re
@@ -227,10 +227,3 @@ def test_released_bam_does_not_realign_a_renamed_sample(tmp_path, sheets):
 
     renamed = plan(tmp_path, b, checkpoint(tmp_path, NEW), config=config)
     assert jobs(renamed) == {"dispatch_mc_alignment"}, renamed
-
-
-def test_dmc_stays_outside_the_cache(tmp_path, sheets):
-    out = plan(tmp_path, sheets[0], f"{tmp_path}/results/mC/dmc/pileup__WT_leaf_dmC_rep1__{G}.bedmethyl.gz")
-    assert "get_dmc_input" in jobs(out)
-    assert not jobs(out) & {"fetch_reads_se", "align_bismark", "extract_bismark"}
-    assert not any("/sample_cache/" in p for p in outputs(out))

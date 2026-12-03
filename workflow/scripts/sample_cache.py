@@ -6,6 +6,8 @@ Per-sample work is written under ``<output_dir>/sample_cache/``:
   <UID>/<trim digest>/trim__R1.fastq.gz         fastp, its reports and FastQC
   <UID>/<trim digest>/<genome>/<align digest>/  alignment: final.bam and reports
   <UID>/<trim digest>/<genome>/<b…>/<x…>/       mC: Bismark methylation extraction
+  <UID>/<genome>/<m…>/<p…>/<c…>/                dmC modBAM: alignment, pileup, CX report
+  <UID>/<genome>/<i…>/<c…>/                     dmC bedMethyl: import, CX report
 
 The UID names the input data (sample_registry); a digest names the settings
 that change a step's output bytes, so a rename reuses everything and a
@@ -85,10 +87,12 @@ def _size(path):
 
 LINKED = "linked"   # in a cache directory: a results link was made to its file
 
-# Results-side links that may point into the cache: every final__ BAM, and
-# mC's per-replicate CX reports.
+# Results-side links that may point into the cache: every final__ BAM, mC's
+# per-replicate CX reports, and dmC's CX reports and aligned modBAMs.
 LINK_GLOBS = (os.path.join("*", "mapped", "final__*.bam"),
-              os.path.join("mC", "methylcall", "*.CX_report.txt.gz"))
+              os.path.join("mC", "methylcall", "*.CX_report.txt.gz"),
+              os.path.join("mC", "dmc", "cx_report__*.CX_report.txt.gz"),
+              os.path.join("mC", "dmc", "aligned__*.bam"))
 
 
 def _linked_targets(results_dir):

@@ -1,0 +1,134 @@
+"""dmC cache rules (sample_tree.smk): what they depend on, and prepare_modbam's
+shell run on synthetic BAMs.
+
+The cache rules must not rerun when nothing about the data or settings
+changed. Snakemake reruns a job whose params or set of input files changed,
+so a path into the checkout as a param or input reran the cached modBAM
+preparation, pileup and CX conversion whenever the checkout moved or epicc
+was reinstalled, and the input's path as the sheet spells it reran the
+conversion when the same file was written another way.
+"""
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
+SNAKEFILE = (REPO / "workflow" / "Snakefile").read_text()
+
+DMC_RULES = ["fetch_dmc_input", "prepare_modbam", "summarize_modbam",
+             "pileup_modbam", "import_bedmethyl", "convert_dmc_cx"]
+# Everything in the sample cache: none may hold a path into the checkout.
+TREE_RULES = re.findall(r"^rule (\w+):", TREE, re.M)
+
+
+def _rule(name):
+    start = TREE.index(f"rule {name}:")
+    nxt = re.search(r"^(?:rule|checkpoint|# ---) ", TREE[start + 1:], re.M)
+    return TREE[start:start + 1 + nxt.start()] if nxt else TREE[start:]
+
+
+def _block(rule, key):
+    """The text of one directive (params:, input:) of a rule."""
+    m = re.search(rf"^    {key}:\n((?:        .*\n|\s*\n)*)", _rule(rule), re.M)
+    return m.group(1) if m else ""
+
+
+@pytest.mark.parametrize("rule", TREE_RULES)
+def test_no_checkout_path_in_params_or_inputs(rule):
+    for key in ("params", "input"):
+        text = _block(rule, key)
+        for name in ("REPO_FOLDER", "DMC_VALIDATE", "BEDMETHYL_TO_CX", "scripts", "workflow"):
+            assert name not in text, f"{rule} {key} names {name}:\n{text}"
+
+
+def test_modkit_lives_under_the_output_directory():
+    """pileup_modbam and summarize_modbam take modkit as an input."""
+    m = re.search(r"^MODKIT_BIN = (.*)$", SNAKEFILE, re.M)
+    assert m and m.group(1).startswith('f"{RESULTS_DIR}/') and "MODKIT_VERSION" in m.group(1)
+    assert "MODKIT_BIN" in _block("pileup_modbam", "input")
+
+
+def test_conversion_label_is_the_uid_not_the_path():
+    params = _block("convert_dmc_cx", "params")
+    assert "UID_SOURCE" not in params
+    assert "pdir.split('/')[0]" in params
+
+
+# --- prepare_modbam's shell ---------------------------------------------------
+
+SAMTOOLS = shutil.which("samtools")
+
+
+def _shell(rule):
+    body = _rule(rule)
+    return body[body.index('shell:\n        """') + len('shell:\n        """'):body.rindex('"""')]
+
+
+def _dmc_place():
+    return re.search(r'^DMC_PLACE = """(.*?)"""', TREE, re.M | re.S).group(1)
+
+
+def _run_prepare(tmp_path, sam_text, chroms):
+    sam = tmp_path / "in.sam"
+    sam.write_text(sam_text)
+    bam = tmp_path / "input.bam"
+    subprocess.run([SAMTOOLS, "view", "-b", "-o", str(bam), str(sam)], check=True)
+    sizes = tmp_path / "chrom.sizes"
+    sizes.write_text("".join(f"{c}\t1000\n" for c in chroms))
+    validate = tmp_path / "validate.py"
+    validate.write_text("")
+    out = tmp_path / "m"
+    out.mkdir()
+    ns = dict(
+        input=SimpleNamespace(bam=bam, fasta=tmp_path / "ref.fa", chrom_sizes=sizes),
+        output=SimpleNamespace(bam=out / "aligned.bam", bai=out / "aligned.bam.bai",
+                               counts=out / "read_counts.txt"),
+        params=SimpleNamespace(preset="lr:hqae"), wildcards=SimpleNamespace(genome="g"),
+        threads=1, log=tmp_path / "prepare.log", DMC_VALIDATE=validate,
+        DMC_PLACE=_dmc_place())
+    cmd = _shell("prepare_modbam").format(**ns)
+    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True,
+                         text=True, env={"PATH": f"{Path(SAMTOOLS).parent}:{Path(sys.executable).parent}:/usr/bin:/bin",
+                                         "TMPDIR": str(tmp_path)})
+    return res, out
+
+
+def _sam(chroms, sort_order, reads):
+    head = f"@HD\tVN:1.6\tSO:{sort_order}\n" + "".join(f"@SQ\tSN:{c}\tLN:1000\n" for c in chroms)
+    return head + "".join(
+        f"r{i}\t{flag}\t{chrom}\t{pos}\t{mapq}\t4M\t*\t0\t0\tACGT\tIIII\tMM:Z:C+m?,0;\tML:B:C,200\n"
+        for i, (flag, chrom, pos, mapq) in enumerate(reads))
+
+
+@pytest.mark.skipif(SAMTOOLS is None, reason="samtools not on PATH")
+def test_many_contigs_and_unsorted_bam_are_claimed_sorted(tmp_path):
+    """10,000 contigs: the old sort | head -20 died of SIGPIPE under
+    pipefail. An unsorted aligned BAM is sorted into the cache rather than
+    linked (samtools index refuses it)."""
+    chroms = [f"scaffold_{i:05d}" for i in range(10000)]
+    reads = [(0, "scaffold_00002", 500, 60), (0, "scaffold_00001", 100, 10),
+             (16, "scaffold_00002", 50, 30), (4, "*", 0, 0)]
+    res, out = _run_prepare(tmp_path, _sam(chroms, "unsorted", reads), chroms)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "not coordinate-sorted, sorting it" in res.stdout
+    assert not (out / "aligned.bam").is_symlink()
+    assert (out / "aligned.bam.bai").exists()
+    assert (out / "read_counts.txt").read_text() == "total\tmapped\tq20\n4\t3\t2\n"
+
+
+@pytest.mark.skipif(SAMTOOLS is None, reason="samtools not on PATH")
+def test_sorted_bam_is_claimed_as_it_is(tmp_path):
+    chroms = ["chr1", "chr2"]
+    reads = [(0, "chr1", 100, 60), (0, "chr2", 50, 5)]
+    res, out = _run_prepare(tmp_path, _sam(chroms, "coordinate", reads), chroms)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "and sorted, using it as it is" in res.stdout
+    assert (out / "aligned.bam").samefile(tmp_path / "input.bam")
+    assert (out / "read_counts.txt").read_text() == "total\tmapped\tq20\n2\t2\t1\n"

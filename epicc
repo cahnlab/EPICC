@@ -889,6 +889,13 @@ RENAMED_RULES = {
     "bismark_map_pe": "align_bismark",
     "bismark_map_se": "align_bismark",
     "pe_or_se_mc_dispatch": "dispatch_mc_alignment",
+    "get_dmc_input": "fetch_dmc_input",
+    "prepare_modbam_for_pileup": "prepare_modbam",
+    "modkit_pileup_dmc": "pileup_modbam",
+    "copy_bedmethyl_input": "import_bedmethyl",
+    "modkit_summary_dmc": "summarize_modbam",
+    "convert_bedmethyl_to_cx_report": "convert_dmc_cx",
+    "merge_pileup_sources": "dispatch_dmc",
 }
 
 
