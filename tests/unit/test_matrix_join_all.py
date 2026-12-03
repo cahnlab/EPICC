@@ -271,16 +271,22 @@ def _deeptools():
 
 @pytest.mark.requires_deeptools
 @pytest.mark.skipif(not _deeptools(), reason="deeptools not on PATH")
+@pytest.mark.skipif(shutil.which("bedGraphToBigWig") is None,
+                    reason="bedGraphToBigWig not on PATH")
 def test_against_computematrix(tmp_path):
     """A bigwig with an uncovered region: the old `all` options give 0, the
     join NaN; and every deeptools tool the pipeline points at the matrix
     reads it."""
-    pyBigWig = pytest.importorskip("pyBigWig")
+    # The bigwigs are written the way the pipeline writes its own, with
+    # bedGraphToBigWig: mc.bw has no entry over 3000-10000, so the second
+    # region reads as missing data, not as 0.
+    sizes = tmp_path / "chrom.sizes"
+    sizes.write_text("chr1\t10000\n")
     for name, (start, end, value) in {"mc.bw": (0, 3000, 80.0), "chip.bw": (0, 10000, 2.0)}.items():
-        bw = pyBigWig.open(str(tmp_path / name), "w")
-        bw.addHeader([("chr1", 10000)])
-        bw.addEntries(["chr1"], [start], ends=[end], values=[value])
-        bw.close()
+        bg = tmp_path / f"{name}.bedGraph"
+        bg.write_text(f"chr1\t{start}\t{end}\t{value}\n")
+        subprocess.run(["bedGraphToBigWig", str(bg), str(sizes), str(tmp_path / name)],
+                       check=True, capture_output=True)
     bed = tmp_path / "r.bed"
     bed.write_text("chr1\t1000\t2000\tcovered\t0\t+\nchr1\t6000\t7000\tuncovered\t0\t+\n")
     common = ["-R", str(bed), "-b", "500", "-a", "500", "-m", "1000"]
