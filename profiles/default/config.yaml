@@ -104,6 +104,8 @@ set-resources:
   atac_bam_to_bed: *low
   calling_peaks_atac: *heavy
   make_coverage_atac: *heavier
+  # per-replicate tracks in the sample cache (sample_tracks.smk)
+  track_coverage: *heavier   # ChIP; ATAC shifts first
   # mC
   make_bismark_indices: *heavy
   align_bismark: *max
@@ -114,6 +116,7 @@ set-resources:
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
   make_mc_bigwig_files: *single
+  track_mc: *single
   cache_mc_replicate_for_context: *heavy
   calibrate_dmr_min_diff: *heavy
   call_DMRs_for_pair_context: *dmr
@@ -140,6 +143,8 @@ set-resources:
   merging_rna_replicates: *heavy
   make_rna_stranded_bigwigs: *heavy
   make_rna_unstranded_bigwigs: *heavy
+  track_rna_stranded: *heavy
+  track_rna_unstranded: *heavy
   prep_files_for_DEGs: *single
   call_all_DEGs: *single
   call_all_differential_srna_clusters: *single
@@ -163,6 +168,7 @@ set-resources:
   filter_size_srna_sample: *standard
   merging_srna_replicates: *standard
   make_srna_stranded_bigwigs: *intermediate
+  track_srna: *intermediate
   analyze_all_srna_samples_on_target_file:
     <<: *heavy
     runtime: "24h"
@@ -236,6 +242,7 @@ set-threads:
   atac_bam_to_bed: 1
   calling_peaks_atac: 4
   make_coverage_atac: 8
+  track_coverage: 8
   # mC
   make_bismark_indices: 4
   align_bismark: 16
@@ -246,6 +253,7 @@ set-threads:
   make_mc_stats_se: 1
   merging_mc_replicates: 4
   make_mc_bigwig_files: 1
+  track_mc: 1
   cache_mc_replicate_for_context: 2
   calibrate_dmr_min_diff: 2
   call_DMRs_for_pair_context: 16
@@ -272,6 +280,8 @@ set-threads:
   merging_rna_replicates: 4
   make_rna_stranded_bigwigs: 4
   make_rna_unstranded_bigwigs: 4
+  track_rna_stranded: 4
+  track_rna_unstranded: 4
   prep_files_for_DEGs: 1
   call_all_DEGs: 1
   call_all_differential_srna_clusters: 1
@@ -295,6 +305,7 @@ set-threads:
   filter_size_srna_sample: 4
   merging_srna_replicates: 4
   make_srna_stranded_bigwigs: 4
+  track_srna: 4
   analyze_all_srna_samples_on_target_file: 4
   prep_files_for_differential_srna_clusters: 1
   # combined_analysis

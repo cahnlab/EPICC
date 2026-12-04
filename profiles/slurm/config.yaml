@@ -115,10 +115,10 @@ default-resources:
 #     slurm_extra: "'--tmp=65536'"
 #   make_bigwig_chip:
 #     slurm_extra: "'--tmp=65536'"
-#   make_coverage_chip:
+#   track_coverage:                    # replicate ChIP/ATAC coverage (sample cache)
 #     slurm_extra: "'--tmp=65536'"
-#   make_coverage_atac:
-#     slurm_extra: "'--tmp=65536'"
+#   make_coverage_atac:                # merged ATAC coverage (and ATAC
+#     slurm_extra: "'--tmp=65536'"     # replicates under aligned_bams)
 #   make_fingerprint_plot:
 #     slurm_extra: "'--tmp=32768'"
 #   merging_bam_replicates:

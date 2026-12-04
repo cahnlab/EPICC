@@ -114,7 +114,7 @@ class TestChIPBroadWorkflow:
         expected_rules = [
             "trim_reads_pe",
             "align_chip",
-            "make_coverage_chip",
+            "track_coverage",
         ]
 
         for rule in expected_rules:
@@ -177,7 +177,7 @@ class TestChIPNarrowWorkflow:
         expected_rules = [
             "trim_reads_se",
             "align_chip",
-            "make_coverage_chip",
+            "track_coverage",
         ]
 
         for rule in expected_rules:

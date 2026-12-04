@@ -135,6 +135,29 @@ class TestWorkflowProfile:
                for n in ((v,) if isinstance(v, str) else v)}
         assert new <= rules
 
+    def test_shared_rule_names_its_cache_rule(self, tmp_path, monkeypatch, capsys):
+        # make_mc_bigwig_files makes merged tracks only now; replicate tracks
+        # are track_mc's, so an entry for the old rule alone is flagged
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"make_mc_bigwig_files": {"runtime": "12h"},
+                              "make_rna_stranded_bigwigs": {"mem_mb": 8000},
+                              "track_rna_stranded": {"mem_mb": 8000}}})
+        epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        err = capsys.readouterr().err
+        assert "make_mc_bigwig_files" in err.split("applied over the workflow profile for:")[1]
+        assert "for make_mc_bigwig_files, but track_mc makes the replicate tracks" in err
+        assert "but track_rna_stranded makes" not in err
+
+    def test_shared_rules_exist(self):
+        rules = {line.split()[1].rstrip(":")
+                 for f in (REPO / "workflow" / "rules").glob("*.smk")
+                 for line in f.read_text().splitlines()
+                 if line.startswith(("rule ", "checkpoint "))}
+        assert set(epicc.SHARED_RULES) <= rules
+        assert {v[0] for v in epicc.SHARED_RULES.values()} <= rules
+
     def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)

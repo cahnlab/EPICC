@@ -904,6 +904,17 @@ RENAMED_RULES = {
     "shortstack_map": "map_srna",
     "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
 }
+# Rules that still exist but now make only part of what they did: the rest
+# runs under the cache rule named. An entry for one of them applies, but no
+# longer reaches that part of the work, so the cache rule is named too.
+SHARED_RULES = {
+    "make_coverage_chip": ("track_coverage", "replicate tracks; this rule only under aligned_bams"),
+    "make_coverage_atac": ("track_coverage", "replicate tracks; this rule makes merged ones"),
+    "make_rna_stranded_bigwigs": ("track_rna_stranded", "replicate tracks; this rule makes merged ones"),
+    "make_rna_unstranded_bigwigs": ("track_rna_unstranded", "replicate tracks; this rule makes merged ones"),
+    "make_srna_stranded_bigwigs": ("track_srna", "replicate tracks; this rule makes merged ones"),
+    "make_mc_bigwig_files": ("track_mc", "replicate tracks; this rule makes merged ones"),
+}
 
 
 def _profile_config_path(profile):
@@ -996,6 +1007,12 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     if applied:
         print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
               f"profile for: {', '.join(applied)}", file=sys.stderr)
+    for r in applied:
+        if r in SHARED_RULES and SHARED_RULES[r][0] not in rules:
+            cache_rule, part = SHARED_RULES[r]
+            print(f"WARNING: {user_cfg} sets resources/threads for {r}, but {cache_rule} "
+                  f"makes the {part}. Add an entry for {cache_rule} too, or the workflow "
+                  f"profile's defaults apply to it.", file=sys.stderr)
     for r in stale:
         new = RENAMED_RULES[r]
         new = (new,) if isinstance(new, str) else new

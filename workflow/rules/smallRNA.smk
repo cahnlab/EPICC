@@ -341,6 +341,11 @@ rule make_srna_stranded_bigwigs:
         temp_minus_sort = temp(f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}/{{sample_name}}__{{size}}nt__minus_sort.bg"),
         bw_plus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__plus.bw",
         bw_minus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__minus.bw"
+    wildcard_constraints:
+        # merged replicates: a replicate's tracks are made in the sample
+        # cache (sample_tracks.smk) and linked
+        sample_name = MERGED_TRACK_NAME,
+        size = r"\d+"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         size = lambda wildcards: wildcards.size,
