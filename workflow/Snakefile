@@ -27,6 +27,7 @@ from scripts.rfam_classes import (
     selection_label as rfam_selection_label,
 )
 from scripts.heatmap_memory import heatmap_mem_mb
+from scripts.plot_order import plot_order_spec, plot_order_warnings
 from scripts.deg_options import deg_settings, deg_args
 from scripts.samplefile_validation import (
     check_table, check_genome_config, check_extra_output_files, resolve_data_path,
@@ -194,6 +195,13 @@ except ValueError as e:
 
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
+# Column order of heatmaps, profiles and browsers (plot_order; plot_order.py).
+# Applied by the plot rules only, so a change reruns plots, never a matrix.
+try:
+    PLOT_ORDER = plot_order_spec(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -412,6 +420,9 @@ if workflow.is_main_process and not analysis_samples.empty:
     for _entry in unmatched_theme_entries(config, _theme_marks):
         print(f"WARNING: {_entry} names no data type or mark of this run; "
               "its columns keep their data type's entry.", file=sys.stderr)
+    _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
+    for _warning in plot_order_warnings(PLOT_ORDER, _factors):
+        print(f"WARNING: {_warning}.", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
 # Backward-compat helper functions (used by rule files during migration)

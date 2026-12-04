@@ -232,3 +232,70 @@ class TestActiveSlurmJobIds:
 
         monkeypatch.setattr(epicc.subprocess, "run", _timeout)
         assert epicc.active_slurm_job_ids() is None
+
+
+# ---------------------------------------------------------------------------
+# cmd_clean: which output directory it sweeps
+# ---------------------------------------------------------------------------
+
+class TestCleanOutputDir:
+    """`epicc clean` finds the output directory as the pipeline does:
+    --output-dir, else the options file's output_dir (which the builder can
+    write), else results/."""
+
+    def _clean(self, monkeypatch, tmp_path, argv):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        monkeypatch.setattr(epicc, "active_slurm_job_ids", lambda: set())
+        parser = epicc.build_parser()
+        args = parser.parse_args(["clean", "--tmp", "--tmp-min-age", "0"] + argv)
+        return epicc.cmd_clean(args, [])
+
+    def _leak(self, root):
+        (root / ".tmp").mkdir(parents=True)
+        return _make_dir(root / ".tmp", "local.4242", age_hours=1)
+
+    def test_options_file_output_dir(self, monkeypatch, tmp_path):
+        leaked = self._leak(tmp_path / "elsewhere")
+        decoy = self._leak(tmp_path / "results")
+        (tmp_path / "opts.yaml").write_text("output_dir: elsewhere\n")
+        self._clean(monkeypatch, tmp_path, ["--options", "opts.yaml"])
+        assert not leaked.exists() and decoy.exists()
+
+    def test_absolute_output_dir(self, monkeypatch, tmp_path):
+        leaked = self._leak(tmp_path / "abs")
+        (tmp_path / "opts.yaml").write_text(f"output_dir: {tmp_path / 'abs'}\n")
+        self._clean(monkeypatch, tmp_path, ["--options", "opts.yaml"])
+        assert not leaked.exists()
+
+    def test_flag_wins_over_options_file(self, monkeypatch, tmp_path):
+        leaked = self._leak(tmp_path / "flag")
+        kept = self._leak(tmp_path / "elsewhere")
+        (tmp_path / "opts.yaml").write_text("output_dir: elsewhere\n")
+        self._clean(monkeypatch, tmp_path, ["--options", "opts.yaml", "--output-dir", "flag"])
+        assert not leaked.exists() and kept.exists()
+
+    def test_default_results_without_options_file(self, monkeypatch, tmp_path):
+        leaked = self._leak(tmp_path / "results")
+        self._clean(monkeypatch, tmp_path, [])
+        assert not leaked.exists()
+
+    def test_bad_options_stops_before_deleting(self, monkeypatch, tmp_path):
+        log_dir = tmp_path / ".snakemake" / "log"
+        log_dir.mkdir(parents=True)
+        for i in range(2):
+            (log_dir / f"{i}.snakemake.log").write_text("x")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        args = epicc.build_parser().parse_args(
+            ["clean", "--logs", "--tmp", "--options", "missing.yaml"])
+        with pytest.raises(SystemExit):
+            epicc.cmd_clean(args, [])
+        assert len(list(log_dir.iterdir())) == 2
+
+    def test_logs_alone_reads_no_options_file(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        args = epicc.build_parser().parse_args(
+            ["clean", "--logs", "--options", "missing.yaml"])
+        assert epicc.cmd_clean(args, []) in (0, None)

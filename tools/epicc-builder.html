@@ -305,6 +305,16 @@
     transition: background 0.15s;
   }
   .genome-panel button:hover { background: var(--accent); }
+  .cfg-row button {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 4px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .cfg-row button:hover { background: var(--accent); }
   .genome-help { color: var(--text-dim); font-size: 12px; }
   /* Config section */
   #config-section {
@@ -317,6 +327,17 @@
     padding: 24px 20px 60px;
   }
   .cfg-section { margin-bottom: 24px; }
+  /* "Required" / "Optional": the two tiers every section below falls under. */
+  .cfg-tier {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 32px 0 6px;
+    padding-bottom: 6px;
+    border-bottom: 3px solid var(--accent);
+    color: var(--text);
+  }
+  .cfg-tier:first-child { margin-top: 0; }
+  .cfg-tier-note { color: var(--text-dim); font-size: 13px; margin-bottom: 16px; }
   .cfg-section h2 {
     font-size: 16px;
     font-weight: 600;
@@ -355,7 +376,7 @@
     font-size: 13px;
   }
   .cfg-row input::placeholder { color: var(--text-dim); }
-  .cfg-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
+  .cfg-row .cfg-help, .cfg-toggle-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
     font-size: 12px;
     color: var(--text-dim);
     flex-basis: 100%;
@@ -364,6 +385,20 @@
   .cfg-row .cfg-error { font-size: 12px; color: var(--err); flex-basis: 100%; }
   .cfg-row .cfg-error:empty { display: none; }
   .cfg-subhead { font-size: 12px; font-weight: 600; color: var(--text-dim); margin: 10px 0 6px; }
+  .order-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 200px; }
+  .order-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px;
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; cursor: grab; }
+  .order-chip-extra { border-style: dashed; }
+  .order-chip-over { border-color: var(--accent2); }
+  .order-chip-text { padding: 0 4px; font-size: 12px; }
+  .order-chip-btn { background: none; border: none; color: var(--text-dim); cursor: pointer;
+    padding: 0 3px; font-size: 13px; line-height: 1; }
+  .order-chip-btn:hover, .order-chip-btn:focus-visible { color: var(--accent2); }
+  .order-factor-head { display: inline-flex; align-items: center; gap: 2px; min-width: 160px; }
+  .order-preview { border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
+  .order-preview th, .order-preview td { border: 1px solid var(--border); padding: 3px 10px; text-align: left; }
+  .order-preview th { color: var(--text-dim); font-weight: 600; }
+  .order-preview-more { color: var(--text-dim); font-style: italic; }
   .class-checklist { display: flex; flex-wrap: wrap; gap: 4px 14px; flex: 1; min-width: 200px; }
   .class-check { display: inline-flex; align-items: center; gap: 4px; }
   .cfg-row .class-check label { min-width: 0; cursor: pointer; }
@@ -3303,6 +3338,8 @@ var _configFormBuilt = false;
 var configState = {
   // Optional — auto-detected from Snakefile location if omitted
   repo_folder: "",
+  // Optional — blank = the pipeline's default ("results")
+  output_dir: "",
   // Required
   analysis_name: "epicc",
   sample_file: "sample_sheet.tsv",
@@ -3327,7 +3364,7 @@ var configState = {
   keep_dmc_intermediates: false,
   // Motifs
   motifs: true,
-  jaspar_db: "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt",
+  jaspar_pin_release: true,
   motifs_allreps: false,
   // ChIP advanced
   quality_threshold_ChIP: 10,
@@ -3347,7 +3384,7 @@ var configState = {
   cut_callpeaks_broad_caller: "epic2",
   cut_callpeaks_narrow_caller: "seacr",
   cut_epic2_params: "--bin-size 150 --gaps-allowed 2",
-  cut_seacr_norm: "non",
+  cut_seacr_norm: "norm",
   cut_seacr_threshold: "stringent",
   cut_macs2_params_pe: "--keep-dup all --nomodel",
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
@@ -3422,6 +3459,12 @@ var configState = {
   plot_profiles: ["regions", "tss", "tes"],
   upset_allreps: false,
   heatmaps_scales: "type",
+  // Plot order (plot_order): plotOrderToConfig / plotOrderFromConfig
+  plot_order_group_by: "mark",
+  plot_order_samples: "alphabetical",
+  plot_order_factor_levels: [],
+  plot_order_marks: "default",
+  plot_order_mark_list: [],
   stranded_heatmaps: true,
   heatmaps_sort_options: "mean",
   profiles_scale: "mean",
@@ -3503,9 +3546,12 @@ function buildSelectRow(label, key, options, help) {
     id: "cfg-" + key,
     onchange: function() { configState[key] = this.value; }
   });
+  // An option is a value, or a [value, label] pair to show something plainer.
   for (var i = 0; i < options.length; i++) {
-    var opt = el("option", { value: options[i], textContent: options[i] });
-    if (configState[key] === options[i]) opt.selected = true;
+    var value = Array.isArray(options[i]) ? options[i][0] : options[i];
+    var text = Array.isArray(options[i]) ? options[i][1] : options[i];
+    var opt = el("option", { value: value, textContent: text });
+    if (configState[key] === value) opt.selected = true;
     sel.appendChild(opt);
   }
   row.appendChild(sel);
@@ -3627,18 +3673,27 @@ function buildClassChecklist(label, key) {
   return row;
 }
 
-// One row per data type, then one per mark of the sample sheet (and any
-// entry of an imported YAML that is neither). Rebuilt on each Options-tab
-// visit and after an import, since the marks follow the sample sheet.
+// Marks typed into the form ("Add a mark") that have no colour yet; kept for
+// the session so their rows survive a rebuild until a colour is typed.
+var heatmapExtraMarks = [];
+
+// One row per data type, then one per mark of the sample sheet, then any
+// other mark: typed into the form, or an entry of an imported YAML. Rebuilt
+// on each Options-tab visit, after an import and when the sRNA heatmap sizes
+// change, since the marks follow the sample sheet and those sizes.
 function refreshHeatmapColorRows() {
   var host = document.getElementById("heatmap-color-rows");
   if (!host) return;
   while (host.firstChild) host.removeChild(host.firstChild);
   var names = heatmapColormapNames();
   var colors = configState.heatmap_colors = configState.heatmap_colors || {};
-  function addRow(key, deflt) {
+  var types = heatmapThemeTypes();
+  var typeKeys = types.map(function(t) { return t[0]; });
+  var typeLabel = {};
+  types.forEach(function(t) { typeLabel[t[0]] = t[2] || t[0]; });
+  function addRow(key, deflt, label) {
     var row = el("div", { className: "cfg-row" });
-    row.appendChild(el("label", { htmlFor: "cfg-hc-" + key, textContent: key + ":" }));
+    row.appendChild(el("label", { htmlFor: "cfg-hc-" + key, textContent: (label || key) + ":" }));
     var err = el("div", { className: "cfg-error" });
     var inp = el("input", { type: "text", id: "cfg-hc-" + key, list: "heatmap-colormap-names",
       placeholder: deflt, value: colors[key] || "" });
@@ -3655,23 +3710,260 @@ function refreshHeatmapColorRows() {
     row.appendChild(err);
     host.appendChild(row);
   }
-  var types = heatmapThemeTypes();
-  var typeKeys = types.map(function(t) { return t[0]; });
+  function addMarkRow(m) {
+    addRow(m, "as " + typeLabel[heatmapMarkType(m)], m === "RAMPAGE" ? "RAMPAGE (mark)" : m);
+  }
   host.appendChild(el("div", { className: "cfg-subhead", textContent: "Data types" }));
-  types.forEach(function(t) { addRow(t[0], t[1]); });
+  types.forEach(function(t) { addRow(t[0], t[1], t[2]); });
+  // RAMPAGE is a type of its own, listed above; its mark would be a second row.
   var marks = heatmapColorMarks(table.getData(), configState.srna_heatmap_sizes)
-    .filter(function(m) { return typeKeys.indexOf(m) === -1; });
+    .filter(function(m) { return typeKeys.indexOf(m) === -1 && m !== "RAMPAGE"; });
   host.appendChild(el("div", { className: "cfg-subhead", textContent:
     marks.length ? "Marks in the sample sheet" : "Marks in the sample sheet (none yet)" }));
-  marks.forEach(function(m) { addRow(m, "as its data type"); });
-  var other = Object.keys(colors).filter(function(k) {
-    return typeKeys.indexOf(k) === -1 && marks.indexOf(k) === -1;
+  marks.forEach(addMarkRow);
+  var listed = typeKeys.concat(marks);
+  var other = Object.keys(colors).concat(heatmapExtraMarks).filter(function(k, i, all) {
+    return listed.indexOf(k) === -1 && all.indexOf(k) === i;
   });
   if (other.length) {
     host.appendChild(el("div", { className: "cfg-subhead", textContent:
-      "Not in the sample sheet (kept in the export)" }));
-    other.forEach(function(k) { addRow(k, ""); });
+      "Other marks (not in the sample sheet; kept in the export once given a colour)" }));
+    other.forEach(addMarkRow);
   }
+  // A mark of the user's choosing: an IP_target, or an sRNA size (sRNA_23nt).
+  // Its id is outside the cfg-hc-<mark> namespace, so a mark named "new" can't clash.
+  var addRowEl = el("div", { className: "cfg-row" });
+  addRowEl.appendChild(el("label", { htmlFor: "cfg-hcnew", textContent: "Add a mark:" }));
+  var newInp = el("input", { type: "text", id: "cfg-hcnew", placeholder: "e.g. H3K4me3 or sRNA_23nt" });
+  var newErr = el("div", { className: "cfg-error" });
+  function addMark() {
+    var m = heatmapMarkName(newInp.value);
+    if (m === "RAMPAGE") m = "RNA_RAMPAGE";   // its type's row, shown as RAMPAGE
+    if (m === null) {
+      newErr.textContent = newInp.value.trim() === "" ? ""
+        : "a mark name has no spaces, ':', ',' or '='";
+      return;
+    }
+    if (listed.indexOf(m) === -1 && heatmapExtraMarks.indexOf(m) === -1) heatmapExtraMarks.push(m);
+    refreshHeatmapColorRows();
+    var target = document.getElementById("cfg-hc-" + m);
+    if (target) target.focus();
+  }
+  newInp.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); addMark(); } });
+  addRowEl.appendChild(newInp);
+  addRowEl.appendChild(el("button", { type: "button", textContent: "Add", onclick: addMark }));
+  addRowEl.appendChild(newErr);
+  host.appendChild(addRowEl);
+}
+
+// The sheet's rows as the plot-order helpers take them: active rows only,
+// with Levels built from the factor columns and the derived Sample_ID.
+function plotOrderSheetRows() {
+  if (!table) return [];
+  return table.getData().filter(function(r) { return !r._commented && !r._example; }).map(function(r) {
+    var levels = factors.length > 0 ? buildLevelsFromFactors(r) : String(r.Levels || "").trim();
+    return { Assay: r.Assay, Levels: levels, IP_target: r.IP_target, Control: r.Control,
+             Sample_ID: deriveSampleId(r) };
+  });
+}
+
+function plotOrderContexts() {
+  return ["CG", "CHG", "CHH"].filter(function(c) { return configState["mc_context_" + c]; });
+}
+
+function plotOrderSrnaSizes() {
+  return String(configState.srna_heatmap_sizes || "").split(",").map(function(x) {
+    return parseInt(x.trim(), 10);
+  }).filter(function(n) { return !isNaN(n); });
+}
+
+// A small example sheet for the preview while the sample sheet is empty.
+function plotOrderExampleRows() {
+  return [
+    { Assay: "ChIP", Levels: "genotype:WT", IP_target: "H3K9me2", Control: "WT_ChIP_Input_rep1", Sample_ID: "WT_ChIP_H3K9me2_rep1" },
+    { Assay: "ChIP", Levels: "genotype:met1", IP_target: "H3K9me2", Control: "met1_ChIP_Input_rep1", Sample_ID: "met1_ChIP_H3K9me2_rep1" },
+    { Assay: "RNAseq", Levels: "genotype:WT", IP_target: "", Control: "", Sample_ID: "WT_RNA_rep1" },
+    { Assay: "RNAseq", Levels: "genotype:met1", IP_target: "", Control: "", Sample_ID: "met1_RNA_rep1" },
+    { Assay: "ChIP", Levels: "genotype:WT", IP_target: "H3K27me3", Control: "WT_ChIP_Input_rep1", Sample_ID: "WT_ChIP_H3K27me3_rep1" },
+    { Assay: "ChIP", Levels: "genotype:met1", IP_target: "H3K27me3", Control: "met1_ChIP_Input_rep1", Sample_ID: "met1_ChIP_H3K27me3_rep1" }
+  ];
+}
+
+// Chips for an ordered list, reordered by dragging or with the arrows;
+// `removable(item)` says which get a remove button. `list` is changed in
+// place, then onChange() runs.
+function buildOrderChips(list, removable, onChange, note) {
+  var box = el("div", { className: "order-chips" });
+  var dragFrom = null;
+  list.forEach(function(item, i) {
+    var chip = el("span", { className: "order-chip", draggable: "true", title: note ? note(item) || "" : "" });
+    if (note && note(item)) chip.classList.add("order-chip-extra");
+    function move(to) {
+      if (to < 0 || to >= list.length) return;
+      list.splice(to, 0, list.splice(i, 1)[0]);
+      onChange();
+    }
+    chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "‹",
+      "aria-label": "Move " + item + " earlier", onclick: function() { move(i - 1); } }));
+    chip.appendChild(el("span", { className: "order-chip-text", textContent: item }));
+    chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "›",
+      "aria-label": "Move " + item + " later", onclick: function() { move(i + 1); } }));
+    if (removable(item)) {
+      chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "×",
+        "aria-label": "Remove " + item, onclick: function() { list.splice(i, 1); onChange(); } }));
+    }
+    chip.addEventListener("dragstart", function(e) {
+      dragFrom = i;
+      e.dataTransfer.effectAllowed = "move";
+      try { e.dataTransfer.setData("text/plain", item); } catch (err) { /* some browsers */ }
+    });
+    chip.addEventListener("dragover", function(e) { e.preventDefault(); chip.classList.add("order-chip-over"); });
+    chip.addEventListener("dragleave", function() { chip.classList.remove("order-chip-over"); });
+    chip.addEventListener("drop", function(e) {
+      e.preventDefault();
+      if (dragFrom === null || dragFrom === i) return;
+      list.splice(i, 0, list.splice(dragFrom, 1)[0]);
+      dragFrom = null;
+      onChange();
+    });
+    box.appendChild(chip);
+  });
+  return box;
+}
+
+// The Plot order block: settings, the custom lists, and a preview table of
+// the columns in the order a heatmap or browser would draw them. Rebuilt on
+// each Options-tab visit, after an import and on every change.
+function refreshPlotOrderRows() {
+  var host = document.getElementById("plot-order-rows");
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  var rows = plotOrderSheetRows();
+  var sizes = plotOrderSrnaSizes(), contexts = plotOrderContexts();
+  var sheetFactors = plotOrderSheetFactors(rows);
+  var sheetMarks = plotOrderSheetMarks(rows, sizes, contexts);
+  configState.plot_order_factor_levels = plotOrderMergeFactors(configState.plot_order_factor_levels, sheetFactors);
+  configState.plot_order_mark_list = plotOrderMergeMarks(configState.plot_order_mark_list, sheetMarks);
+
+  function select(label, key, options, help) {
+    var row = el("div", { className: "cfg-row" });
+    row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
+    var sel = el("select", { id: "cfg-" + key, onchange: function() {
+      configState[key] = this.value; refreshPlotOrderRows();
+    } });
+    options.forEach(function(o) {
+      var opt = el("option", { value: o[0], textContent: o[1] });
+      if ((configState[key] || options[0][0]) === o[0]) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    row.appendChild(sel);
+    if (help) row.appendChild(el("div", { className: "cfg-help", textContent: help }));
+    host.appendChild(row);
+  }
+
+  select("Group columns by:", "plot_order_group_by",
+    [["mark", "mark (every sample of a mark side by side)"],
+     ["sample", "sample (every mark of a sample side by side)"]]);
+  select("Sample order:", "plot_order_samples",
+    [["alphabetical", "alphabetical (by assay, then levels)"], ["sheet", "sample sheet order"],
+     ["custom", "custom (by factor levels)"]]);
+  if (configState.plot_order_samples === "custom") {
+    var fl = configState.plot_order_factor_levels;
+    if (!fl.length) {
+      host.appendChild(el("div", { className: "cfg-help", textContent: "No factors yet: add samples with Levels first." }));
+    }
+    fl.forEach(function(f, i) {
+      var row = el("div", { className: "cfg-row order-factor-row" });
+      var head = el("span", { className: "order-factor-head" });
+      head.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "↑",
+        "aria-label": "Sort by " + f[0] + " earlier", onclick: function() {
+          if (i > 0) { fl.splice(i - 1, 0, fl.splice(i, 1)[0]); refreshPlotOrderRows(); }
+        } }));
+      head.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "↓",
+        "aria-label": "Sort by " + f[0] + " later", onclick: function() {
+          if (i < fl.length - 1) { fl.splice(i + 1, 0, fl.splice(i, 1)[0]); refreshPlotOrderRows(); }
+        } }));
+      head.appendChild(el("span", { textContent: (i + 1) + ". " + f[0] + ":" }));
+      row.appendChild(head);
+      var inSheet = (sheetFactors.filter(function(s) { return s[0] === f[0]; })[0] || [f[0], []])[1];
+      row.appendChild(buildOrderChips(f[1],
+        function(level) { return inSheet.indexOf(level) === -1; }, refreshPlotOrderRows,
+        function(level) { return inSheet.indexOf(level) === -1 ? "not in the sample sheet" : ""; }));
+      host.appendChild(row);
+    });
+    if (fl.length) {
+      host.appendChild(el("div", { className: "cfg-help", textContent:
+        "Samples sort on the first factor, then the next. Drag a level, or use the arrows, "
+        + "to set its place." }));
+    }
+  }
+  select("Mark order:", "plot_order_marks",
+    [["default", "default (ChIP marks, ATAC, RNA, sRNA, mC)"], ["sheet", "sample sheet order"],
+     ["custom", "custom list"]]);
+  if (configState.plot_order_marks === "custom") {
+    var ml = configState.plot_order_mark_list;
+    var row = el("div", { className: "cfg-row" });
+    row.appendChild(el("label", { textContent: "Marks:" }));
+    row.appendChild(buildOrderChips(ml,
+      function(m) { return sheetMarks.indexOf(m) === -1; }, refreshPlotOrderRows,
+      function(m) { return sheetMarks.indexOf(m) === -1 ? "not in the sample sheet" : ""; }));
+    host.appendChild(row);
+    var addRow = el("div", { className: "cfg-row" });
+    addRow.appendChild(el("label", { htmlFor: "plot-order-add-mark", textContent: "Add a mark:" }));
+    var dl = el("datalist", { id: "plot-order-mark-names" });
+    ["ChIP", "ATAC", "RNA", "RNAseq", "RAMPAGE", "sRNA", "mC", "mCG", "mCHG", "mCHH"].forEach(function(n) {
+      dl.appendChild(el("option", { value: n }));
+    });
+    addRow.appendChild(dl);
+    var inp = el("input", { type: "text", id: "plot-order-add-mark", list: "plot-order-mark-names",
+      placeholder: "H3K4me3, sRNA_24nt, mC ..." });
+    var err = el("div", { className: "cfg-error" });
+    function addMark() {
+      var m = inp.value.trim();
+      if (!m) return;
+      if (/[\s,]/.test(m)) { err.textContent = "one mark at a time, without spaces or commas"; return; }
+      if (ml.indexOf(m) !== -1) { err.textContent = m + " is already in the list"; return; }
+      ml.push(m);
+      refreshPlotOrderRows();
+      var again = document.getElementById("plot-order-add-mark");
+      if (again) again.focus();
+    }
+    inp.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); addMark(); } });
+    addRow.appendChild(inp);
+    addRow.appendChild(el("button", { type: "button", textContent: "Add", onclick: addMark }));
+    addRow.appendChild(err);
+    host.appendChild(addRow);
+    host.appendChild(el("div", { className: "cfg-help", textContent:
+      "A mark is an IP_target (H3K9me2), ATAC, RNAseq, RAMPAGE, sRNA_<size>nt or an mC context "
+      + "(mCG); a family name (ChIP, RNA, sRNA, mC) places all of its marks at once. Marks not in "
+      + "the sample sheet can be added, so one options file can serve several sheets; they are "
+      + "ignored where no sample has them. Marks left out follow in the default order." }));
+  }
+
+  // Preview
+  var example = !rows.length || !plotOrderSamples(rows, sizes, contexts).length;
+  var cols = plotOrderColumns(example ? plotOrderExampleRows() : rows, plotOrderSpec(configState),
+                              sizes, contexts);
+  host.appendChild(el("div", { className: "cfg-subhead", textContent: example
+    ? "Preview, on an example sheet (add samples to see your own)"
+    : "Preview: heatmap columns and browser tracks, first to last" }));
+  var max = 12;
+  var tbl = el("table", { className: "order-preview" });
+  tbl.appendChild(el("thead", null, el("tr", null, [
+    el("th", { textContent: "#" }), el("th", { textContent: "Sample (levels)" }),
+    el("th", { textContent: "Assay" }), el("th", { textContent: "Mark" })])));
+  var body = el("tbody");
+  cols.slice(0, max).forEach(function(c, i) {
+    body.appendChild(el("tr", null, [
+      el("td", { textContent: String(i + 1) }), el("td", { textContent: c.label }),
+      el("td", { textContent: c.assay }), el("td", { textContent: c.mark })]));
+  });
+  if (cols.length > max) {
+    body.appendChild(el("tr", null, el("td", { colspan: "4", className: "order-preview-more",
+      textContent: "… and " + (cols.length - max) + " more" })));
+  }
+  tbl.appendChild(body);
+  host.appendChild(tbl);
 }
 
 function buildBoundTextRow(label, stateObj, key, placeholder, ariaHint) {
@@ -3685,6 +3977,38 @@ function buildBoundTextRow(label, stateObj, key, placeholder, ariaHint) {
   return row;
 }
 
+function buildJasparRow(g) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { textContent: "JASPAR motif database" }));
+  var sel = el("select", { "aria-label": "JASPAR motif database" });
+  var options = [["auto", "auto (from the genome's taxonomy)"]];
+  jasparGroups().forEach(function(grp) { options.push([grp, grp]); });
+  options.push(["all", "all taxa"], ["custom", "custom file or URL\u2026"]);
+  options.forEach(function(o) {
+    var opt = el("option", { value: o[0], textContent: o[1] });
+    if ((g.jaspar_choice || "auto") === o[0]) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  var custom = el("input", { type: "text", placeholder: "/path/to/motifs.meme or https://\u2026",
+                             value: g.jaspar_custom || "", "aria-label": "JASPAR motif file or URL" });
+  custom.style.display = g.jaspar_choice === "custom" ? "" : "none";
+  sel.addEventListener("change", function() {
+    g.jaspar_choice = this.value;
+    g.jaspar_set = true;
+    custom.style.display = this.value === "custom" ? "" : "none";
+  });
+  custom.addEventListener("input", function() { g.jaspar_custom = this.value; });
+  row.appendChild(sel);
+  row.appendChild(custom);
+  row.appendChild(el("div", { className: "cfg-help", textContent:
+    "Motifs found in this genome's peaks are compared with JASPAR's CORE collection (Motifs "
+    + "analysis). auto picks the JASPAR group from the genome's genus and species (or NCBI TaxId), "
+    + "and all taxa when it is in none of them; the file is downloaded once and shared by the "
+    + "genomes of one group. custom takes a MEME motif file or its URL. "
+    + "epicc --jaspar-db sets it for one run." }));
+  return row;
+}
+
 function buildGenomeSection(genomeName) {
   if (!configState.genomes[genomeName]) {
     configState.genomes[genomeName] = {
@@ -3692,7 +4016,7 @@ function buildGenomeSection(genomeName) {
       fasta_file: "", gff_file: "", gtf_file: "",
       gaf_file: "", gene_info_file: "", te_file: "", structural_rna_fafile: "",
       star_index: "", genomesize: "",
-      ncbi_taxid: ""
+      ncbi_taxid: "", jaspar_choice: "auto", jaspar_custom: ""
     };
   }
   var g = configState.genomes[genomeName];
@@ -3734,6 +4058,7 @@ function buildGenomeSection(genomeName) {
     var ariaHint = optFields[i].length > 3 ? optFields[i][3] : null;
     body.appendChild(buildBoundTextRow(optFields[i][0], g, optFields[i][1], optFields[i][2], ariaHint));
   }
+  body.appendChild(buildJasparRow(g));
   details.appendChild(body);
   group.appendChild(details);
   return group;
@@ -3744,18 +4069,41 @@ function buildConfigForm() {
   while (container.firstChild) container.removeChild(container.firstChild);
 
   // --- Required Parameters ---
+  // Two tiers: "Required" holds what every run needs; everything after the
+  // "Optional" heading, the collapsible advanced sections included, has a
+  // default.
+  container.appendChild(el("h2", { className: "cfg-tier", textContent: "Required Parameters" }));
   var reqSec = el("div", { className: "cfg-section" });
-  reqSec.appendChild(el("h2", { textContent: "Required Parameters" }));
   reqSec.appendChild(buildTextRow("Analysis name:", "analysis_name", "epicc", "Label for analysis plots."));
   reqSec.appendChild(buildTextRow("Sample file path:", "sample_file", "config/example_samples.tsv",
     "Path to the sample sheet created in the Sample Sheet tab."));
   container.appendChild(reqSec);
 
   // --- Optional Parameters ---
+  container.appendChild(el("h2", { className: "cfg-tier", textContent: "Optional Parameters" }));
+  container.appendChild(el("div", { className: "cfg-tier-note", textContent:
+    "Everything from here down, the advanced sections included, has a default that suits most "
+    + "analyses. Change only what you need." }));
   var optSec = el("div", { className: "cfg-section" });
-  optSec.appendChild(el("h2", { textContent: "Optional Parameters" }));
-  optSec.appendChild(buildTextRow("Path to repo folder (optional):", "repo_folder", "",
-    "Auto-detected from the Snakefile location at runtime. Override only if the repository is accessed from a non-standard path."));
+  optSec.appendChild(el("h2", { textContent: "Folders" }));
+  optSec.appendChild(buildTextRow("Results folder:", "output_dir", "results",
+    "Where EPICC writes its results. Blank = a folder named \"results\": inside the EPICC folder "
+    + "when epicc runs from a clone of the EPICC repository, or in the folder you start epicc "
+    + "from when it is installed with conda. A relative path is read from that same folder; an "
+    + "absolute path (/scratch/me/project/results) puts the results anywhere. "
+    + "epicc --output-dir sets it for one run."));
+  optSec.appendChild(buildTextRow("EPICC folder:", "repo_folder", "",
+    "The folder that holds EPICC itself (its workflow/Snakefile), not your data. Found "
+    + "automatically; leave blank unless a run says it can't find EPICC's own files."));
+  var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
+    "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
+    + "on each node). Worth it when that is a large, fast local disk.",
+    "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
+    + "fill a small /tmp and stop a job with \"no space left on device\".");
+  tmpRow.appendChild(el("div", { className: "cfg-help", textContent:
+    "Where tools such as sort and samtools put their temporary files while a job runs. "
+    + "If unsure, leave this off." }));
+  optSec.appendChild(tmpRow);
   container.appendChild(optSec);
 
   // --- Output Options ---
@@ -3780,9 +4128,18 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Motifs analysis for TFs", "motifs",
     "Motifs analysis selected! \uD83D\uDE00",
     "No motifs analysis will be performed! \uD83D\uDE22"));
-  outSec.appendChild(buildTextRow("JASPAR database:", "jaspar_db",
-    "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt",
-    "MEME-format motif database used when Motifs analysis is on."));
+  var jasparRow = buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release",
+    "JASPAR 2026: results stay the same until EPICC moves the pin.",
+    "Latest JASPAR release: a new release reruns the motif comparison (tomtom) of every "
+    + "analysis on a downloaded database. Ignore this if every genome uses its own file.");
+  jasparRow.appendChild(el("div", { className: "cfg-help" }, [
+    "Motifs found in the peaks are compared with JASPAR's CORE motifs. Each genome picks its "
+    + "database under its Reference Genome entry (Optional files); by default, the JASPAR group "
+    + "of its taxonomy. Browse the collections on the ",
+    el("a", { href: "https://jaspar.elixir.no/downloads/", target: "_blank", rel: "noopener",
+              textContent: "JASPAR downloads page" }),
+    "."]));
+  outSec.appendChild(jasparRow);
   outSec.appendChild(buildToggleRow("Motifs on all replicates", "motifs_allreps",
     "Let's go! Motifs on all individual replicates it is! \uD83D\uDCB8",
     "Motifs only on merged replicates."));
@@ -3820,10 +4177,6 @@ function buildConfigForm() {
   tierSelect.addEventListener("change", function() {
     customPanel.style.display = this.value === "custom" ? "block" : "none";
   });
-
-  outSec.appendChild(buildToggleRow("Inherit cluster TMPDIR (skip workflow override)", "use_node_tmpdir",
-    "Using cluster default TMPDIR (typically /tmp). Use this when /tmp is fast local scratch.",
-    "TMPDIR routed under {output_dir}/.tmp/<jobid>/ — avoids ENOSPC on RAM-tmpfs /tmp."));
 
   container.appendChild(outSec);
 
@@ -3879,8 +4232,9 @@ function buildConfigForm() {
   chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
     "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
   chipBody.appendChild(buildTextRow("Fingerprint samples (auto or integer):", "fingerprint_samples", "auto",
-    "How many 500-bp genomic bins plotFingerprint samples to draw each sample's enrichment curve "
-    + "against its control. \"auto\" (default) takes half of the genome's bins, from its "
+    "A fingerprint plot is a quality check: it shows how far each sample's signal stands out "
+    + "from its control. It is drawn from a random set of 500-bp genomic bins, and this sets "
+    + "how many (deeptools plotFingerprint). \"auto\" (default) takes half of the genome's bins, from its "
     + "effective size; an integer sets the number directly. Fewer bins run faster but give "
     + "noisier curves (deeptools' own default is 500000)."));
 
@@ -3896,8 +4250,12 @@ function buildConfigForm() {
     ["seacr", "macs2"],
     "Peak caller for CUT&RUN/CUT&Tag narrow marks (TFs, sharp marks). \"seacr\" (default) is tuned for the low background of CUT& data; \"macs2\" is the general fallback."));
   chipBody.appendChild(buildTextRow("epic2 parameters:", "cut_epic2_params", "--bin-size 150 --gaps-allowed 2"));
-  chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm", ["non", "norm"],
-    "\"non\" (default) when an IgG control is supplied; \"norm\" normalises target and control first."));
+  chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm",
+    [["norm", "norm"], ["non", "non (no normalisation)"]],
+    "\"norm\" (default) scales the control to the target before comparing them; SEACR "
+    + "recommends it unless the two are already normalised to each other (e.g. with a "
+    + "spike-in), and EPICC gives SEACR raw coverage. \"non\" (SEACR's own keyword for no "
+    + "normalisation) compares them as they are."));
   chipBody.appendChild(buildSelectRow("SEACR threshold:", "cut_seacr_threshold", ["stringent", "relaxed"]));
   chipBody.appendChild(buildTextRow("MACS2 parameters (PE):", "cut_macs2_params_pe", "--keep-dup all --nomodel",
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
@@ -4020,7 +4378,12 @@ function buildConfigForm() {
     "De novo miRNA discovery disabled"));
   srnaBody.appendChild(buildNumberRow("Min sRNA size:", "srna_min_size", 15, 100));
   srnaBody.appendChild(buildNumberRow("Max sRNA size:", "srna_max_size", 15, 100));
-  srnaBody.appendChild(buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24"));
+  var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
+    "sRNA sizes (in nt) drawn as their own heatmap columns; each gets a colour row under "
+    + "Plotting Options > Heatmap colours.");
+  // The colour rows list one mark per size (sRNA_24nt): follow edits here.
+  srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);
+  srnaBody.appendChild(srnaSizesRow);
   srnaBody.appendChild(el("h3", { textContent: "Differential sRNA clusters (edgeR)" }));
   srnaBody.appendChild(el("div", { className: "cfg-help",
     textContent: "Blank = same as RNA-seq (RNA-seq Advanced Options)." }));
@@ -4060,14 +4423,26 @@ function buildConfigForm() {
     [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
     "Metaplots a full run draws, likewise."));
   plotBody.appendChild(buildSelectRow("Heatmap scales:", "heatmaps_scales",
-    ["type", "sample", "default", "shared"]));
+    ["type", "sample", "default", "shared"],
+    "Which columns share a colour range in the heatmaps (and a y axis in the profiles). "
+    + "\"type\" (default): each kind of signal on its own range: each ChIP mark (IP target), "
+    + "ATAC, RNA-seq, RAMPAGE, each sRNA size and each mC context. \"sample\": every sample on "
+    + "its own range. \"default\": one automatic range per data type, so all ChIP marks share "
+    + "one. \"shared\": one range for every column."));
   plotBody.appendChild(buildToggleRow("Stranded heatmaps", "stranded_heatmaps",
     "If possible, heatmaps will be split by strand and then merged! Awesome! \uD83D\uDD00",
     "No strandedness in my heatmaps, thank you. \u27A1\uFE0F"));
   plotBody.appendChild(buildSelectRow("Heatmap sort:", "heatmaps_sort_options",
-    ["mean", "median", "no"]));
-  plotBody.appendChild(buildSelectRow("Profile scale:", "profiles_scale", ["mean", "median"]));
-  plotBody.appendChild(buildSelectRow("Browser scales:", "browser_scales", ["sample", "type"]));
+    ["mean", "median", "no"],
+    "Order of the regions in each heatmap: by their mean (default) or median signal, highest "
+    + "first, or \"no\" to keep the order of the regions file."));
+  plotBody.appendChild(buildSelectRow("Profile average:", "profiles_scale", ["mean", "median"],
+    "How each profile curve averages the regions at each position: their mean (default) or "
+    + "their median, which a few very strong regions sway less. The profiles' y axes follow "
+    + "the same average."));
+  plotBody.appendChild(buildSelectRow("Browser scales:", "browser_scales", ["sample", "type"],
+    "\"sample\" (default): each browser track on its own range. \"type\": tracks of the same "
+    + "kind of signal (a ChIP mark, RNA-seq, an mC context, ...) share one."));
   plotBody.appendChild(buildToggleRow("Include TE track in browser", "browser_TE_file",
     "Wait, it's all repeats?! \uD83D\uDD2B",
     "No TE track in browser."));
@@ -4075,13 +4450,20 @@ function buildConfigForm() {
   plotBody.appendChild(el("div", { className: "cfg-help", textContent:
     "Each data type, or a single mark, can have its own colour map: a colour-map name "
     + "(viridis, Reds, RdBu_r; _r reverses one) or two or more colours separated by ':' "
-    + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown. A mark's entry wins "
-    + "over its data type's; colour scales stay per data type either way. The marks listed are "
-    + "those of the sample sheet, and refresh each time you open the Options tab." }));
+    + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown: a mark left blank "
+    + "takes its data type's colours (\"as ChIP\"). A mark's entry wins over its data type's; "
+    + "the colour ranges are set by Heatmap scales either way. The marks listed are those of the "
+    + "sample sheet, refreshed each time you open the Options tab; use \"Add a mark\" for one "
+    + "that isn't in it, for instance when writing an options file without its sample sheet." }));
   var hcDl = el("datalist", { id: "heatmap-colormap-names" });
   heatmapColormapNames().forEach(function(n) { hcDl.appendChild(el("option", { value: n })); });
   plotBody.appendChild(hcDl);
   plotBody.appendChild(el("div", { id: "heatmap-color-rows" }));
+  plotBody.appendChild(el("h3", { textContent: "Plot order" }));
+  plotBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "The order of the columns of heatmaps and profiles and of the browser tracks. "
+    + "Changing it redraws the plots only; nothing is recomputed." }));
+  plotBody.appendChild(el("div", { id: "plot-order-rows" }));
   plotDet.appendChild(plotBody);
   container.appendChild(plotDet);
 
@@ -4143,6 +4525,7 @@ function buildConfigForm() {
   ]));
   _configFormBuilt = true;
   refreshHeatmapColorRows();
+  refreshPlotOrderRows();
 }
 
 // Get unique genome names from sample sheet data
@@ -4193,6 +4576,7 @@ function updateConfigDynamicSections() {
   }
   refreshMotifGenomeOptions();
   refreshHeatmapColorRows();
+  refreshPlotOrderRows();
 }
 
 // ===========================================================================
@@ -4262,6 +4646,41 @@ function matrixKindsToConfig(list) {
   return ["regions", "tss", "tes"].filter(function(k) { return (list || []).indexOf(k) !== -1; });
 }
 
+// JASPAR motif database of a genome (genomes.<G>.jaspar_db): auto (the
+// JASPAR group of its taxonomy; not exported), a group, all taxa, or a custom
+// path or URL. Mirrors workflow/scripts/jaspar.py.
+function jasparGroups() {
+  return ["plants", "fungi", "insects", "nematodes", "urochordates", "vertebrates"];
+}
+
+function jasparChoice(value) {
+  var v = value == null ? "" : String(value).trim();
+  var low = v.toLowerCase();
+  if (low === "" || low === "auto" || low === "<auto>") return { choice: "auto", custom: "" };
+  if (low === "all" || jasparGroups().indexOf(low) >= 0) return { choice: low, custom: "" };
+  return { choice: "custom", custom: v };
+}
+
+// Why a custom JASPAR value would stop the pipeline (jaspar.parse_value: a
+// bare word, with no '/' and no '.', must be a group), or "" when it is fine.
+function jasparCustomError(custom) {
+  var v = custom == null ? "" : String(custom).trim();
+  if (v === "" || /^https?:\/\//.test(v) || v.indexOf("/") >= 0 || v.indexOf(".") >= 0) return "";
+  var c = jasparChoice(v);
+  if (c.choice !== "custom") return "";
+  return "'" + v + "' is no JASPAR group; give a group, a URL, or a path to a MEME file"
+    + " (./" + v + " for a file of that name)";
+}
+
+function jasparToConfig(choice, custom) {
+  if (choice === "custom") {
+    var c = custom == null ? "" : String(custom).trim();
+    return c === "" ? null : c;
+  }
+  if (!choice || choice === "auto") return null;
+  return choice;
+}
+
 function degToConfig(state) {
   var keys = ["test", "fdr", "min_log2fc", "prior_count"];
   var rna = {}, srna = {};
@@ -4310,14 +4729,35 @@ function heatmapColormapNames() {
   ];
 }
 
-// Data types of the plot theme (THEME_TYPES in config_validation.py) and the
-// colour map each gets by default (plot_theme.R).
+// Data types of the plot theme (THEME_TYPES in config_validation.py), the
+// colour map each gets by default (plot_theme.R) and the name the form shows
+// (the key itself where none is given).
 function heatmapThemeTypes() {
   return [
-    ["default", "seismic"], ["ChIP", "seismic"], ["TF", "seismic"], ["ATAC", "seismic"],
-    ["RNA", "seismic"], ["RNA_RAMPAGE", "PRGn"], ["sRNA", "seismic"], ["mC", "Oranges"],
+    ["default", "seismic"], ["ChIP", "seismic"], ["ATAC", "seismic"],
+    ["RNA", "seismic"], ["RNA_RAMPAGE", "seismic", "RAMPAGE"], ["sRNA", "seismic"], ["mC", "Oranges"],
     ["mCG", "as mC"], ["mCHG", "as mC"], ["mCHH", "as mC"]
   ];
+}
+
+// The theme type a mark's heatmap columns belong to, the one whose colours
+// it takes without an entry of its own: RNAseq is RNA-seq, RAMPAGE has a type
+// of its own, sRNA_<n>nt is an sRNA size, and any other mark is the
+// IP_target of a ChIP / CUT&RUN / CUT&Tag sample.
+function heatmapMarkType(mark) {
+  var m = String(mark || "").trim();
+  if (m === "RNAseq") return "RNA";
+  if (m === "RAMPAGE") return "RNA_RAMPAGE";
+  if (/^sRNA_\d+nt$/.test(m)) return "sRNA";
+  return "ChIP";
+}
+
+// A mark typed into the form to colour it before (or without) a sample
+// sheet: a non-empty name without spaces, ':', ',' or '=' (the separators
+// of epicc --heatmap-colors). Returns the trimmed name, or null.
+function heatmapMarkName(text) {
+  var m = String(text == null ? "" : text).trim();
+  return m !== "" && !/[\s:,=]/.test(m) ? m : null;
 }
 
 // A heatmap_colors entry as typed: a colour-map name, or two or more colours
@@ -4384,6 +4824,252 @@ function heatmapColorMarks(rows, srnaSizes) {
   return marks;
 }
 
+// --- Plot order (plot_order; workflow/scripts/plot_order.py) -----------------
+// The pure helpers below mirror plot_order.py and _plot_columns, so the
+// preview under the Plot order settings shows the order the pipeline draws.
+
+// The data-type family of an Assay (plot_order.FAMILIES), or "" for none.
+function plotOrderFamily(assay) {
+  var a = String(assay || "").trim();
+  if (["ChIP", "CUT_RUN", "CUT_TAG"].indexOf(a) !== -1) return "ChIP";
+  if (a === "ATAC") return "ATAC";
+  if (a === "RNAseq" || a === "RAMPAGE") return "RNA";
+  if (a === "sRNA") return "sRNA";
+  if (["WGBS", "WGBS_nd", "PBAT", "EMseq", "dmC"].indexOf(a) !== -1) return "mC";
+  return "";
+}
+
+// The plotted marks of one sample row, as the pipeline names them.
+function plotOrderRowMarks(row, srnaSizes, contexts) {
+  var family = plotOrderFamily(row.Assay);
+  var a = String(row.Assay || "").trim();
+  if (family === "ChIP") return [String(row.IP_target || "").trim()];
+  if (family === "ATAC") return ["ATAC"];
+  if (family === "RNA") return [a];
+  if (family === "sRNA") return (srnaSizes || []).map(function(n) { return "sRNA_" + n + "nt"; });
+  if (family === "mC") return (contexts || []).map(function(c) { return "m" + c; });
+  return [];
+}
+
+// Analysis samples of the sheet, in the pipeline's own (alphabetical) order:
+// rows sorted by Assay, Levels and Sample_ID, one per Assay + Levels +
+// IP_target, pulldown rows without a Control left out (they draw nothing).
+// rows: [{Assay, Levels, IP_target, Control, Sample_ID}] in sheet order.
+function plotOrderSamples(rows, srnaSizes, contexts) {
+  var active = [];
+  (rows || []).forEach(function(r, i) {
+    var family = plotOrderFamily(r.Assay);
+    if (!family || !String(r.Levels || "").trim()) return;
+    if (family === "ChIP" && !String(r.Control || "").trim()) return;
+    active.push({ row: r, sheetRow: i });
+  });
+  function cmp(x, y) { return x < y ? -1 : x > y ? 1 : 0; }
+  var sorted = active.slice().sort(function(p, q) {
+    return cmp(String(p.row.Assay), String(q.row.Assay)) || cmp(String(p.row.Levels), String(q.row.Levels))
+      || cmp(String(p.row.Sample_ID || ""), String(q.row.Sample_ID || ""));
+  });
+  var byKey = {}, out = [];
+  sorted.forEach(function(p) {
+    var r = p.row;
+    var label = String(r.Levels).split(",").map(function(x) { return x.split(":").slice(1).join(":").trim(); }).join("_");
+    var key = [r.Assay, label, String(r.IP_target || "").trim()].join("\t");
+    if (byKey[key]) { byKey[key].sheetRow = Math.min(byKey[key].sheetRow, p.sheetRow); return; }
+    var s = { name: key, assay: String(r.Assay).trim(), levels: String(r.Levels), label: label,
+              family: plotOrderFamily(r.Assay), marks: plotOrderRowMarks(r, srnaSizes, contexts),
+              sheetRow: p.sheetRow, pos: out.length };
+    byKey[key] = s;
+    out.push(s);
+  });
+  return out;
+}
+
+// plot_order.sample_keys: [levelsKey, key] per sample (arrays). key orders
+// samples within a mark; levelsKey orders the Levels, which group_by: sample
+// keeps together. levelsFirstRow: {Levels: first sheet row}.
+function plotOrderSampleKey(s, samplesSpec, levelsFirstRow) {
+  if (samplesSpec === "sheet") return [[levelsFirstRow[s.levels]], [s.sheetRow, s.pos]];
+  if (!Array.isArray(samplesSpec)) return [[s.levels], [s.pos]];
+  var parsed = {};
+  s.levels.split(",").forEach(function(pair) {
+    var i = pair.indexOf(":");
+    if (i !== -1) parsed[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+  });
+  var parts = [];
+  samplesSpec.forEach(function(f) {
+    var level = parsed[f[0]] || "", i = f[1].indexOf(level);
+    parts.push(i !== -1 ? i : f[1].length, i !== -1 ? "" : level);
+  });
+  return [parts.concat([s.levels]), parts.concat([s.pos])];
+}
+
+// plot_order.mark_key.
+function plotOrderMarkKey(family, mark, marksSpec, firstRow) {
+  var fam = ["ChIP", "ATAC", "RNA", "sRNA", "mC"].indexOf(family);
+  var base = [fam === -1 ? 5 : fam, mark];
+  if (marksSpec === "sheet") {
+    var r = firstRow[mark];
+    return [r === undefined ? Infinity : r].concat(base);
+  }
+  if (!Array.isArray(marksSpec)) return [0].concat(base);
+  var i = marksSpec.indexOf(mark);
+  if (i === -1) i = marksSpec.indexOf(family);
+  return [i === -1 ? marksSpec.length : i].concat(base);
+}
+
+function plotOrderCompare(a, b) {
+  for (var i = 0; i < Math.max(a.length, b.length); i++) {
+    if (a[i] === undefined) return -1;
+    if (b[i] === undefined) return 1;
+    if (a[i] < b[i]) return -1;
+    if (a[i] > b[i]) return 1;
+  }
+  return 0;
+}
+
+// The plotted columns in plot order: [{label, mark, family}], one per sample
+// and mark (merged replicates, unstranded). spec: {group_by, samples, marks}
+// as exported (samples: mode or [[factor, [levels]]]; marks: mode or list).
+function plotOrderColumns(rows, spec, srnaSizes, contexts) {
+  var samples = plotOrderSamples(rows, srnaSizes, contexts);
+  var firstRow = {}, levelsFirstRow = {}, cols = [];
+  samples.forEach(function(s) {
+    s.marks.forEach(function(m) {
+      if (firstRow[m] === undefined || s.sheetRow < firstRow[m]) firstRow[m] = s.sheetRow;
+    });
+    if (levelsFirstRow[s.levels] === undefined || s.sheetRow < levelsFirstRow[s.levels]) {
+      levelsFirstRow[s.levels] = s.sheetRow;
+    }
+  });
+  samples.forEach(function(s) {
+    var sk = plotOrderSampleKey(s, spec.samples, levelsFirstRow);
+    s.marks.forEach(function(m) {
+      var mk = plotOrderMarkKey(s.family, m, spec.marks, firstRow);
+      cols.push({ label: s.label, assay: s.assay, mark: m, family: s.family,
+                  key: spec.group_by === "sample" ? [sk[0], mk, sk[1]] : [mk, sk[1]] });
+    });
+  });
+  cols.sort(function(x, y) {
+    for (var i = 0; i < x.key.length; i++) {
+      var c = plotOrderCompare(x.key[i], y.key[i]);
+      if (c) return c;
+    }
+    return 0;
+  });
+  return cols.map(function(c) { return { label: c.label, assay: c.assay, mark: c.mark, family: c.family }; });
+}
+
+// Factors of the sheet and their levels, in sheet order: [[factor, [levels]]].
+function plotOrderSheetFactors(rows) {
+  var out = [], idx = {};
+  (rows || []).forEach(function(r) {
+    String(r.Levels || "").split(",").forEach(function(pair) {
+      var i = pair.indexOf(":");
+      if (i === -1) return;
+      var f = pair.slice(0, i).trim(), v = pair.slice(i + 1).trim();
+      if (!f || !v) return;
+      if (idx[f] === undefined) { idx[f] = out.length; out.push([f, []]); }
+      if (out[idx[f]][1].indexOf(v) === -1) out[idx[f]][1].push(v);
+    });
+  });
+  return out;
+}
+
+// The marks of the sheet in sheet order, then the family names.
+function plotOrderSheetMarks(rows, srnaSizes, contexts) {
+  var out = [];
+  (rows || []).forEach(function(r) {
+    if (plotOrderFamily(r.Assay) === "ChIP" && !String(r.Control || "").trim()) return;
+    plotOrderRowMarks(r, srnaSizes, contexts).forEach(function(m) {
+      if (m && out.indexOf(m) === -1) out.push(m);
+    });
+  });
+  return out;
+}
+
+// A stored custom order with the sheet's entries it lacks appended, so new
+// samples show up and entries of an imported YAML are kept.
+function plotOrderMergeList(stored, sheet) {
+  var out = (stored || []).slice();
+  (sheet || []).forEach(function(x) { if (out.indexOf(x) === -1) out.push(x); });
+  return out;
+}
+
+// The family of a mark name (plot_order.FAMILIES).
+function plotOrderMarkFamily(mark) {
+  if (["mCG", "mCHG", "mCHH"].indexOf(mark) !== -1) return "mC";
+  if (/^sRNA_\d+nt$/.test(mark)) return "sRNA";
+  if (mark === "RNAseq" || mark === "RAMPAGE") return "RNA";
+  if (mark === "ATAC") return "ATAC";
+  return "ChIP";
+}
+
+// The custom mark list with the sheet's marks it doesn't place appended: a
+// mark whose family is listed is placed already, and naming it after the
+// family would move it to the end.
+function plotOrderMergeMarks(stored, sheet) {
+  var out = (stored || []).slice();
+  (sheet || []).forEach(function(m) {
+    if (out.indexOf(m) === -1 && out.indexOf(plotOrderMarkFamily(m)) === -1) out.push(m);
+  });
+  return out;
+}
+
+function plotOrderMergeFactors(stored, sheet) {
+  var out = (stored || []).map(function(f) { return [f[0], f[1].slice()]; });
+  (sheet || []).forEach(function(f) {
+    var cur = out.filter(function(o) { return o[0] === f[0]; })[0];
+    if (cur) cur[1] = plotOrderMergeList(cur[1], f[1]);
+    else out.push([f[0], f[1].slice()]);
+  });
+  return out;
+}
+
+// configState -> the plot_order block of the options file.
+function plotOrderToConfig(st) {
+  var samples = st.plot_order_samples || "alphabetical";
+  if (samples === "custom") {
+    var map = {};
+    (st.plot_order_factor_levels || []).forEach(function(f) { if (f[1].length) map[f[0]] = f[1].slice(); });
+    samples = Object.keys(map).length ? map : "alphabetical";
+  }
+  var marks = st.plot_order_marks || "default";
+  if (marks === "custom") {
+    marks = (st.plot_order_mark_list || []).length ? st.plot_order_mark_list.slice() : "default";
+  }
+  return { group_by: st.plot_order_group_by || "mark", samples: samples, marks: marks };
+}
+
+// The plot_order block of an options file -> configState fields.
+function plotOrderFromConfig(po) {
+  po = po || {};
+  var out = { plot_order_group_by: po.group_by === "sample" ? "sample" : "mark",
+              plot_order_samples: "alphabetical", plot_order_factor_levels: [],
+              plot_order_marks: "default", plot_order_mark_list: [] };
+  if (po.samples === "sheet") out.plot_order_samples = "sheet";
+  else if (po.samples && typeof po.samples === "object" && !Array.isArray(po.samples)) {
+    out.plot_order_samples = "custom";
+    out.plot_order_factor_levels = Object.keys(po.samples).map(function(f) {
+      return [f, (po.samples[f] || []).map(String)];
+    });
+  }
+  if (po.marks === "sheet") out.plot_order_marks = "sheet";
+  else if (Array.isArray(po.marks)) {
+    out.plot_order_marks = "custom";
+    out.plot_order_mark_list = po.marks.map(String);
+  }
+  return out;
+}
+
+// The spec plotOrderColumns takes, from configState.
+function plotOrderSpec(st) {
+  var c = plotOrderToConfig(st);
+  var samples = c.samples;
+  if (samples && typeof samples === "object") {
+    samples = Object.keys(samples).map(function(f) { return [f, samples[f]]; });
+  }
+  return { group_by: c.group_by, samples: samples, marks: c.marks };
+}
+
 // Rfam classes for structural RNA depletion (KNOWN_CLASSES in
 // rfam_classes.py), with what each covers.
 function structuralRnaClasses() {
@@ -4410,6 +5096,10 @@ function configStateToYAML() {
   }
   cfg.analysis_name = configState.analysis_name;
   cfg.sample_file = configState.sample_file;
+  // output_dir likewise: blank leaves the pipeline's default, results/
+  if (configState.output_dir && configState.output_dir.trim() !== "") {
+    cfg.output_dir = configState.output_dir.trim();
+  }
 
   // Genomes (namespaced under genomes: key)
   cfg.genomes = {};
@@ -4430,6 +5120,8 @@ function configStateToYAML() {
       cfg.genomes[gn].genomesize = isNaN(gs) ? g.genomesize : gs;
     }
     if (g.ncbi_taxid && g.ncbi_taxid !== "<auto>") cfg.genomes[gn].ncbi_taxid = g.ncbi_taxid;
+    var jdb = jasparToConfig(g.jaspar_choice, g.jaspar_custom);
+    if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;
     if (g.genus) cfg.genomes[gn].genus = g.genus;
   }
 
@@ -4538,13 +5230,14 @@ function configStateToYAML() {
   // Motifs
   cfg.motifs = configState.motifs;
   cfg.motifs_allreps = configState.motifs_allreps;
-  cfg.jaspar_db = configState.jaspar_db;
+  if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;
 
   // Plotting
   cfg.plot_allreps = configState.plot_allreps;
   cfg.plot_heatmaps = matrixKindsToConfig(configState.plot_heatmaps);
   cfg.plot_profiles = matrixKindsToConfig(configState.plot_profiles);
   cfg.heatmaps_scales = configState.heatmaps_scales;
+  cfg.plot_order = plotOrderToConfig(configState);
   cfg.stranded_heatmaps = configState.stranded_heatmaps;
   cfg.heatmaps_sort_options = configState.heatmaps_sort_options;
   cfg.profiles_scale = configState.profiles_scale;
@@ -4583,6 +5276,17 @@ function exportYAML() {
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
     return;
   }
+  var jasparBad = [];
+  for (var jg in configState.genomes) {
+    var gs = configState.genomes[jg];
+    var je = gs.jaspar_choice === "custom" ? jasparCustomError(gs.jaspar_custom) : "";
+    if (je) jasparBad.push("  " + jg + ": " + je);
+  }
+  if (jasparBad.length) {
+    alert("Fix these JASPAR motif databases (Reference Genome entries) before exporting:\n"
+      + jasparBad.join("\n"));
+    return;
+  }
   var cfg = configStateToYAML();
   var yamlStr = jsyaml.dump(cfg, { sortKeys: false, lineWidth: -1, noRefs: true });
   downloadBlob(yamlStr, "application/x-yaml", "epicc-options.yaml");
@@ -4603,6 +5307,7 @@ function handleYAMLImport(text) {
 
   // Simple fields
   if (cfg.repo_folder != null) configState.repo_folder = cfg.repo_folder;
+  configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";
   if (cfg.analysis_name != null) configState.analysis_name = cfg.analysis_name;
   if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
   if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
@@ -4621,7 +5326,7 @@ function handleYAMLImport(text) {
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
   if (cfg.motifs != null) configState.motifs = !!cfg.motifs;
-  if (cfg.jaspar_db != null) configState.jaspar_db = cfg.jaspar_db;
+  configState.jaspar_pin_release = cfg.jaspar_pin_release == null ? true : !!cfg.jaspar_pin_release;
   if (cfg.motifs_allreps != null) configState.motifs_allreps = !!cfg.motifs_allreps;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
@@ -4663,6 +5368,7 @@ function handleYAMLImport(text) {
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
   if (cfg.upset_allreps != null) configState.upset_allreps = !!cfg.upset_allreps;
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
+  if (cfg.plot_order != null) Object.assign(configState, plotOrderFromConfig(cfg.plot_order));
   if (cfg.stranded_heatmaps != null) configState.stranded_heatmaps = !!cfg.stranded_heatmaps;
   if (cfg.heatmaps_sort_options != null) configState.heatmaps_sort_options = cfg.heatmaps_sort_options;
   if (cfg.profiles_scale != null) configState.profiles_scale = cfg.profiles_scale;
@@ -4744,6 +5450,11 @@ function handleYAMLImport(text) {
       genomesize: String(val.genomesize || ""),
       ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : (val.ncbiID ? String(val.ncbiID) : "")
     };
+    var jc = jasparChoice(val.jaspar_db);
+    configState.genomes[key].jaspar_choice = jc.choice;
+    configState.genomes[key].jaspar_custom = jc.custom;
+    // Set at all (explicit auto included): the old top-level key doesn't reach it.
+    configState.genomes[key].jaspar_set = val.jaspar_db != null && String(val.jaspar_db).trim() !== "";
   }
 
   if (cfg.genomes && typeof cfg.genomes === "object") {
@@ -4754,10 +5465,10 @@ function handleYAMLImport(text) {
   } else {
     // Old format fallback: detect bare genome keys + separate species blocks
     var oldSpecies = {};
-    var knownKeys = new Set(["repo_folder","analysis_name","sample_file","full_analysis","te_analysis",
+    var knownKeys = new Set(["repo_folder","output_dir","analysis_name","sample_file","full_analysis","te_analysis",
       "QC_option","GO","rna_deduplicate","trimmed_fastqs","aligned_bams","use_node_tmpdir",
       "keep_intermediates","keep_trimmed_fastqs","keep_final_bams","keep_merged_bams",
-      "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","motifs_allreps",
+      "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","jaspar_pin_release","motifs_allreps",
       "quality_threshold","min_read_length","trim_front","adapter1","adapter2",
       "chip_fingerprint_plots","fingerprint_samples",
       "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
@@ -4777,7 +5488,8 @@ function handleYAMLImport(text) {
       "heatmap_target_file","browser_target_file_label","browser_target_file",
       "low_resources","standard_resources","heavy_resources","heavier_resources",
       "max_resources","single_thread","resources","plot_theme","plot_theme_overrides",
-      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller","plot_heatmaps","plot_profiles"]);
+      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller","plot_heatmaps","plot_profiles",
+      "plot_order"]);
 
     // First pass: collect species blocks
     for (var key in cfg) {
@@ -4805,6 +5517,21 @@ function handleYAMLImport(text) {
           for (var gk in val) merged[gk] = val[gk];
           importGenomeBlock(key, merged);
         }
+      }
+    }
+  }
+
+  // A top-level jaspar_db (before it moved into the genome entries) goes to
+  // every genome that sets none, as the pipeline reads it; the plant file
+  // EPICC used to ship reads as auto.
+  var legacyJaspar = jasparChoice(cfg.jaspar_db);
+  if (cfg.jaspar_db != null
+      && String(cfg.jaspar_db).trim() !== "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"
+      && legacyJaspar.choice !== "auto") {
+    for (var lg in configState.genomes) {
+      if (!configState.genomes[lg].jaspar_set) {
+        configState.genomes[lg].jaspar_choice = legacyJaspar.choice;
+        configState.genomes[lg].jaspar_custom = legacyJaspar.custom;
       }
     }
   }

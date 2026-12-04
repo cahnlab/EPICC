@@ -147,6 +147,8 @@ epicc run --samples config/my_samples.tsv --profile profiles/uge
    - `--forcerun RULE [RULE ...]` — force re-execution of specific rules
    - `--ref-genome GENOME` — analyze only the samples mapped to `GENOME` (sets `only_genome`); other genomes in a multi-genome sample sheet are skipped and need no entry in the options file
    - `--te-file PATH` — TE annotation (`.bed(.gz)` or `.gff3(.gz)`, local or URL) for the analyzed genome, used in place of `genomes.<GENOME>.te_file` for this run. It applies to `--ref-genome`, or to the sample sheet's genome when there is only one. The file is prepared under a tag taken from its name (`genomes/<GENOME>/<GENOME>__TE_file_<tag>.bed`), and the TE outputs it produces are named `all_TEs_<tag>`, so the options-file TE file and its results are left as they are and nothing reruns when you switch back. Combine with `--te-analysis` to turn the TE analyses on
+   - `--jaspar-db VALUE` or `--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2` — JASPAR motif database tomtom compares the motifs with: one value for every genome, or one per genome. A value is what `genomes.<GENOME>.jaspar_db` takes (`auto`, a JASPAR group, `all`, a URL or a MEME file; see Finding motifs below). Also on `epicc validate` and `epicc output`
+   - `--no-jaspar-pin-release` / `--jaspar-pin-release` — use the latest JASPAR release instead of the pinned 2026 (sets `jaspar_pin_release`)
    - `-- SNAKEMAKE_ARGS` — anything after `--` is forwarded directly to Snakemake
 
 5. Optional: validate configuration and generate a workflow graph before running:
@@ -196,6 +198,8 @@ Each scratch directory is removed by an `EXIT` trap when its job finishes, inclu
 ```bash
 epicc clean --tmp
 ```
+
+It looks in the run's output directory: `--output-dir`, else `output_dir` from the options file (`--options`, default `config/epicc-options.yaml`), else `results/`. `--intermediates` uses the same one.
 
 This only removes a directory when both safety conditions hold: it does not belong to a SLURM job that is still queued or running, and it has not been modified for `--tmp-min-age` hours (default 6). Directories it leaves alone are listed with the reason. If `squeue` is unavailable, every SLURM-named directory is skipped rather than assumed dead.
 
@@ -292,6 +296,7 @@ genomes:
     #genomesize: 1.3e8        # optional; auto-computed from FASTA if omitted
     #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
     #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
+    #jaspar_db: "auto"                       # optional; JASPAR motif database for tomtom (see Finding motifs)
 ```
 Several fields are auto-derived at runtime and do not need to be specified in most cases: `gtf_file` (generated from GFF via gffread), `genomesize` (total non-N bases in FASTA), `star_index` parameters, `structural_rna_fafile` (fetched from Rfam via Infernal), and `ncbi_taxid` (looked up from NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
 
@@ -328,7 +333,7 @@ To use different controls for different marks (e.g. H3 for one mark, H4 for anot
 - **Peak_type**: `broad` for diffuse marks (H3K27me3, H3K9me2, etc.); `narrow` for sharp marks and TFs (H3K4me3, CTCF, etc.).
 - **IP_target**: Required for all CUT&x samples including controls. Use the antibody target (e.g. `H3K27me3`, `CTCF`) for IPs and `IgG` for controls.
 - **Control**: For IP samples, the Sample_ID of the IgG control sample. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). Because control-row replicate merging keys on `(Levels, IP_target, Genome)` and ignores the assay label, one biological IgG can serve broad and narrow IPs — and CUT&RUN and CUT&Tag IPs — at once.
-- **Peak callers**: defaults are peak-shape-aware — `broad` → epic2, `narrow` → SEACR. MACS2 is available as a fallback. Override via `cut_callpeaks.broad_caller` / `narrow_caller` in `config/epicc-options.yaml`.
+- **Peak callers**: defaults are peak-shape-aware — `broad` → epic2, `narrow` → SEACR. MACS2 is available as a fallback. Override via `cut_callpeaks.broad_caller` / `narrow_caller` in `config/epicc-options.yaml`. SEACR normalises the control to the target by default (`cut_callpeaks.seacr_norm: "norm"`, SEACR's recommendation unless the two are already normalised to each other, e.g. by spike-in); set `"non"` to skip it. Earlier versions defaulted to `"non"`. Each peak-calling job now takes only its own caller's settings, so this version calls every ChIP-seq, CUT&RUN and CUT&Tag peak set once more, and from then on a change to one caller's settings (`seacr_*`, `epic2_params`, a MACS2 string) reruns only that caller's peak calls.
 
 CUT&RUN example (sharing a single IgG across reps):
 ```
@@ -480,7 +485,15 @@ Output includes two pdf treemaps under `results/RNA/plots/` (`topGO__<analysis_n
 
 ### **3. Finding motifs on target regions**
 Given a bed file containing different regions, it will perform a motifs analysis with meme.\
-By default motifs analysis is only performed on the final selected TF peak files (`motifs: true` in the options file). Edit to `motifs_allreps: true` in the options file for motifs analysis to be performed on all replicates and pairwise IDR peaks if available. A plant motifs database is used by default for tomtom. Download the appropriate file from JASPAR and replace its name in the options file `jaspar_db` and change the `motif_ref_genome` to match the samples.\
+By default motifs analysis is only performed on the final selected TF peak files (`motifs: true` in the options file). Edit to `motifs_allreps: true` in the options file for motifs analysis to be performed on all replicates and pairwise IDR peaks if available. Change `motif_ref_genome` to match the samples.\
+The motifs found are compared with JASPAR's CORE non-redundant collection by tomtom. Each genome takes its own database, `genomes.<GENOME>.jaspar_db`:
+- `auto` (the default, also when blank or absent): the JASPAR group of the genome's taxonomy. EPICC reads the lineage of the NCBI TaxId it already looks up for GO (from `genus` and `species`, or `ncbi_taxid` when set) and picks `plants` (Viridiplantae), `fungi`, `insects`, `nematodes`, `urochordates` (Tunicata) or `vertebrates`; a genome in none of them gets the all-taxa collection, with a warning in `results/logs/jaspar_group__<GENOME>.log`.
+- a group (`plants`, `fungi`, `insects`, `nematodes`, `urochordates`, `vertebrates`), or `all` for the all-taxa collection;
+- a URL or a local MEME motif file, used as given.
+
+Group files are downloaded once into `genomes/JASPAR/` under JASPAR's own names (`JASPAR2026_CORE_plants_non-redundant_pfms_meme.txt`) and shared by every genome of the group; a URL is downloaded there too. A run over several taxa needs nothing more: each motif analysis takes the database of its own genome. `epicc run/validate/output --jaspar-db` sets the database for one run, for every genome or genome by genome.\
+If the taxonomy lookup itself fails (NCBI unreachable), that job fails and the next run retries; a genome with no TaxId on record is looked up again by genus and species. A TaxId NCBI doesn't recognise stops the run and names `ncbi_taxid`.\
+The release is pinned to JASPAR 2026 (`jaspar_pin_release: true`). Set it to `false` (or pass `--no-jaspar-pin-release`) for the latest release whose files are all on JASPAR's site, read at each start and recorded in `results/.epicc/jaspar_release.json`; while another run is going in the same EPICC folder, the recorded release (or 2026) is used and nothing is queried. A new release changes the database file, so the comparison step (tomtom, not meme-chip) of every motif analysis on a downloaded database reruns. EPICC no longer ships a JASPAR file; a top-level `jaspar_db` left in an older options file still applies to every genome that sets none, with a warning, and the old plant file's path reads as `auto`.\
 To run the analysis:
 ```bash
 epicc output --plot-type motifs \
@@ -520,11 +533,13 @@ epicc output --plot-type heatmap \
 With `--env all`, every sample column sits in one figure, in one row order: ChIP, ATAC, RNA and sRNA columns smoothed in their colour ramp next to mC columns drawn as blocks, with uncovered cytosines in grey. The rows are sorted on the non-mC columns, so methylation is read against the other marks; to sort on methylation itself, make the mC-only heatmap with `--env mC`. A full analysis makes `Heatmap__{regions,tss,tes}__all__…` on all genes (and on TEs with `te_analysis`). The `heatmap_sort_mc_after_others` option and the `Heatmap_sorted__` plots are gone; an options file that still sets the option stops the run.
 
 Output is a pdf file, plus the regions in the order drawn (`combined/matrix/Heatmap__…_sorted_regions.bed`).\
-By default, heatmaps are scaled by data type (`heatmaps_scales: "type"` in the options file; each ChIP mark, TF, RNA, sRNA size, and mC context on its own scale). Change to `"default"` for automatic limits per data type (all ChIP marks on one range), `"shared"` for one range over every column (deeptools' look), or `"sample"` for per-sample scaling; `--heatmaps-scales` sets it for one run.\
+By default, heatmaps are scaled by data type (`heatmaps_scales: "type"` in the options file; each ChIP mark (histone or TF), ATAC, RNA, RAMPAGE, sRNA size, and mC context on its own scale). Change to `"default"` for automatic limits per data type (all ChIP marks on one range), `"shared"` for one range over every column (deeptools' look), or `"sample"` for per-sample scaling; `--heatmaps-scales` sets it for one run.\
 By default, regions are sorted by mean signal (`heatmaps_sort_options: "mean"`). Change to `"median"` or `"no"` to preserve the bedfile order.\
 If the bedfile is stranded, heatmaps use the sense-strand track for properly stranded data types (RNAseq, sRNA), so each region contributes one column per sample rather than separate plus and minus columns. Regions whose strand column is neither `+` nor `-` (GFF3 `?`, or `.`) have no sense strand and are plotted as their own region group — a TE annotation with a handful of these is still treated as stranded. Disable with `stranded_heatmaps: false` in the options file.\
-Color scheme defaults: `seismic` for the non-mC samples, `PRGn` for RAMPAGE, `Oranges` for mC, smoothed (`bilinear`) for continuous tracks and drawn as blocks (`nearest`) for mC. Change them per data type, or per mark, with `plot_theme_overrides` (`heatmap_colors`, `heatmap_interpolation`, `heatmap_missing_color`; see the options file). A mark's entry (an IP_target such as `H3K9me2`, `RAMPAGE`, `sRNA_24nt`) wins over its data type's, and a mark with none takes its data type's. For one run, `--heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNA=white:darkgreen` sets the same entries (a colour-map name, or colours joined by `:`). An entry naming no data type or mark of the run gets a warning at startup. The old `heatmaps_plot_params` option is gone; an options file that still sets it stops the run.
+Color scheme defaults: `seismic` for the non-mC samples (RAMPAGE included), `Oranges` for mC, smoothed (`bilinear`) for continuous tracks and drawn as blocks (`nearest`) for mC. Change them per data type, or per mark, with `plot_theme_overrides` (`heatmap_colors`, `heatmap_interpolation`, `heatmap_missing_color`; see the options file). A mark's entry (an IP_target such as `H3K9me2`, `RAMPAGE`, `sRNA_24nt`) wins over its data type's, and a mark with none takes its data type's. RAMPAGE has an entry of its own (`RNA_RAMPAGE`), so changing `RNA` leaves it as it is. The builder's Plotting Options list a colour row for each data type and each mark of the sample sheet, and take any other mark typed under "Add a mark". For one run, `--heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNA=white:darkgreen` sets the same entries (a colour-map name, or colours joined by `:`). An entry naming no data type or mark of the run gets a warning at startup. The old `heatmaps_plot_params` option is gone; an options file that still sets it stops the run.
 Window sizes (`before`, `after`, scaled-region `middle`) and bin size (`binsize`) are configurable in `heatmaps` per matrix type in the options file.
+
+Column order: heatmap and profile columns and browser tracks are grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC), samples in alphabetical order. `plot_order` in the options file changes it: `group_by: sample` puts every mark of one sample (its Levels) side by side; `samples: sheet` follows the sample sheet's rows, and `samples: {genotype: [WT, met1, ddm1], tissue: [leaf, root]}` sorts on the levels as listed, first factor first; `marks: sheet` or a list such as `[H3K9me2, ATAC, RNAseq, mC]` orders the marks (a family name, `ChIP`, `RNA`, `sRNA` or `mC`, places all its marks; marks left out follow in the default order, and marks no sample has are ignored). For one run, `--plot-group-by sample --sample-order genotype=WT:met1 --mark-order H3K9me2,mC`. Only the plots are redrawn; nothing is recomputed. The builder's Plotting section has the same settings, with a preview of the order. Sample colours follow the same order and stay the same in every plot of a run.
 
 ### **6. Plotting metaplot profiles on regions**
 Given a bed file, it will plot a metaplot profile using deeptools.

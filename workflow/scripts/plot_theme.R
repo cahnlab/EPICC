@@ -76,12 +76,11 @@ suppressPackageStartupMessages({
   heatmap_colors = list(
     default = .EPICC_SEISMIC,
     ChIP = .EPICC_SEISMIC,
-    TF = .EPICC_SEISMIC,
     ATAC = .EPICC_SEISMIC,
     RNA = .EPICC_SEISMIC,
-    # TSS-capture counts, on a range of their own: a ramp of their own too,
-    # so they don't read as RNA-seq next to it.
-    RNA_RAMPAGE = "PRGn",
+    # TSS-capture counts, on a range of their own. Seismic like the rest, but
+    # an entry of its own, so an RNA entry doesn't recolour RAMPAGE.
+    RNA_RAMPAGE = .EPICC_SEISMIC,
     sRNA = .EPICC_SEISMIC,
     mC = .EPICC_ORANGES
   ),
@@ -94,7 +93,6 @@ suppressPackageStartupMessages({
   heatmap_interpolation = list(
     default = "bilinear",
     ChIP = "bilinear",
-    TF = "bilinear",
     ATAC = "bilinear",
     RNA = "bilinear",
     sRNA = "bilinear",

@@ -232,6 +232,51 @@ class TestCallerOverride:
 
 
 # ===========================================================================
+# Each peak-calling job carries only its own caller's settings
+# ===========================================================================
+
+class TestCallerArgs:
+    """calling_peaks_pe/_se serve MACS2, epic2 and SEACR. A job's params hold
+    only its own caller's settings (peak_caller_args), so changing, say,
+    seacr_norm reruns the SEACR jobs and not every peak call."""
+
+    _JOB = re.compile(
+        r"Calling (?:broad|narrow) peaks \(caller=(?P<caller>\w+)\) "
+        r"for (?:paired|single)-end (?P<name>\S+).*?"
+        r'read -r seacr_norm seacr_threshold <<< "(?P<args>[^"]*)"', re.S)
+
+    def _jobs(self, repo_root, test_options, extra=()):
+        result = run_snakemake_dryrun(repo_root, test_options, None,
+                                      ["--printshellcmds", *extra])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        jobs = {m.group("name"): (m.group("caller"), m.group("args"))
+                for m in self._JOB.finditer(result.stdout + result.stderr)}
+        assert jobs, "no peak-calling jobs in the dry-run output"
+        return jobs
+
+    def test_each_caller_gets_its_own_settings(self, snakemake_available, repo_root, test_options):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        want = {"seacr": "non stringent", "epic2": "--bin-size 150 --gaps-allowed 2"}
+        jobs = self._jobs(repo_root, test_options)
+        assert {c for c, _ in jobs.values()} == set(want)
+        for name, (caller, args) in jobs.items():
+            assert args == want[caller], f"{name} ({caller}) got {args!r}"
+
+    def test_macs2_gets_the_layouts_options(self, snakemake_available, repo_root, test_options):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        jobs = self._jobs(repo_root, test_options, [
+            "--config", "cut_callpeaks={'broad_caller':'macs2','narrow_caller':'macs2'}"])
+        assert {c for c, _ in jobs.values()} == {"macs2"}
+        pe = "--keep-dup all --nomodel"
+        se = "--keep-dup all --nomodel --shift -75 --extsize 150"
+        for name, (_, args) in jobs.items():
+            # CR samples are paired-end, CT samples single-end.
+            assert args == (pe if "_CR_" in name or name.startswith("CUT_RUN") else se), name
+
+
+# ===========================================================================
 # Per-replicate peak calling must agree with its analysis group
 # ===========================================================================
 

@@ -751,6 +751,15 @@ def _collect_nested_overrides(args):
     for key, value in (getattr(args, "heatmap_colors", None) or {}).items():
         nested.append((("plot_theme_overrides", "heatmap_colors", key), value))
 
+    if getattr(args, "jaspar_pin_release", None) is not None:
+        nested.append((("jaspar_pin_release",), args.jaspar_pin_release))
+
+    # Plot order (plot_order.*), key by key so the options file's other keys stay.
+    for dest, key in (("plot_group_by", "group_by"), ("sample_order", "samples"),
+                      ("mark_order", "marks")):
+        if getattr(args, dest, None) is not None:
+            nested.append((("plot_order", key), getattr(args, dest)))
+
     # Heatmaps / profiles of a full run: lists, which --config can't carry.
     for key in ("plot_heatmaps", "plot_profiles"):
         if getattr(args, key, None) is not None:
@@ -834,6 +843,45 @@ def _sheet_genomes(sample_file):
     return sorted(genomes)
 
 
+def _shipped_option(*keys):
+    """A value of the shipped config/epicc-options.yaml, None when absent."""
+    try:
+        import yaml
+        with open(find_repo_root() / "config" / "epicc-options.yaml") as f:
+            value = yaml.safe_load(f) or {}
+    except (OSError, ImportError):
+        return None
+    for key in keys:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
+
+def _motif_genomes(sample_file, atac_narrow):
+    """Genomes with a sample whose peaks get a motif analysis.
+
+    Mirrors the motif targets: a ChIP / CUT&RUN / CUT&Tag row with narrow
+    peaks and a Control (only those call peaks), and ATAC rows when ATAC
+    peaks are called narrow. Skips '#'-commented rows.
+    """
+    import csv
+    genomes = set()
+    with open(sample_file, newline="") as fh:
+        rows = csv.DictReader(
+            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
+        )
+        for row in rows:
+            assay = (row.get("Assay") or "").strip()
+            pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
+                        and (row.get("Peak_type") or "").strip() == "narrow"
+                        and (row.get("Control") or "").strip())
+            if pulldown or (assay == "ATAC" and atac_narrow):
+                genomes.update(g.strip() for g in (row.get("Genome") or "").split(",")
+                               if g.strip())
+    return genomes
+
+
 def _resolve_te_genome(args, config):
     """Pick the genome whose alt_te_file --te-file sets.
 
@@ -864,6 +912,22 @@ def _resolve_te_genome(args, config):
     if not is_url(args.te_file) and not Path(args.te_file).exists():
         sys.exit(f"Error: --te-file not found: {args.te_file}")
     return genome
+
+
+def _jaspar_db_by_genome(parsed, configured):
+    """--jaspar-db's {genome or '*': value} -> {genome: value}.
+
+    '*' covers every genome under genomes: (only those the run analyses ever
+    read it); a named genome must be configured.
+    """
+    if "*" in parsed:
+        return {g: parsed["*"] for g in configured}
+    unknown = [g for g in parsed if g not in configured]
+    if unknown:
+        sys.exit(f"Error: --jaspar-db: genome(s) {', '.join(unknown)} have no "
+                 f"entry under genomes: in the options file "
+                 f"(configured: {', '.join(configured) or 'none'}).")
+    return dict(parsed)
 
 
 MERGED_CONFIG_MAX_AGE_H = 6.0
@@ -1037,7 +1101,8 @@ def _prepare_options_file(args):
     nested overrides are set, returns args.options unchanged.
     """
     nested = _collect_nested_overrides(args)
-    if not nested and not getattr(args, "te_file", None):
+    if (not nested and not getattr(args, "te_file", None)
+            and not getattr(args, "jaspar_db", None)):
         return args.options
 
     try:
@@ -1061,6 +1126,31 @@ def _prepare_options_file(args):
         # analysed under its own tag (workflow/scripts/te_files.py), so the
         # options-file TE file and everything built on it stay untouched.
         nested.append((("genomes", genome, "alt_te_file"), args.te_file))
+
+    # --jaspar-db: one value for every configured genome, or one per genome.
+    # The Snakefile merges the options file over the shipped one, so a genome
+    # defined only there (ColCEN) is configured too.
+    if getattr(args, "jaspar_db", None):
+        configured = list(config.get("genomes") or {})
+        shipped = find_repo_root() / "config" / "epicc-options.yaml"
+        try:
+            with open(shipped) as f:
+                shipped_genomes = (yaml.safe_load(f) or {}).get("genomes") or {}
+        except OSError:
+            shipped_genomes = {}
+        configured += [g for g in shipped_genomes if g not in configured]
+        jdb = args.jaspar_db
+        if isinstance(jdb, _JasparDbArg):
+            # Split again now the genomes are known: a piece after a URL that
+            # names no genome is the URL's query string.
+            jaspar = _load_workflow_module("jaspar")
+            try:
+                jdb = _jaspar_values(jaspar.parse_cli(jdb.raw, genomes=configured),
+                                     jaspar, jdb.cwd)
+            except ValueError as e:
+                sys.exit(f"Error: {e}")
+        for genome, value in _jaspar_db_by_genome(jdb, configured).items():
+            nested.append((("genomes", genome, "jaspar_db"), value))
 
     for dotpath, value in nested:
         parts = list(dotpath) if isinstance(dotpath, tuple) else dotpath.split(".")
@@ -1387,10 +1477,24 @@ def cmd_validate(args, extra_args):
     only_genome = getattr(args, "ref_genome", None)
     if only_genome and only_genome not in genomes:
         errors.append(f"--ref-genome {only_genome}: no entry under genomes: in {options_file}")
+    # The JASPAR database is read only by motif analyses: check it only when
+    # the options file turns motifs on and the genome has a sample with
+    # narrow peaks to run them on.
+    motif_genomes = set()
+    if config.get("motifs") or config.get("motifs_allreps"):
+        atac_cfg = config.get("atac_callpeaks") or {}
+        atac_narrow = atac_cfg.get("peaktype", _shipped_option("atac_callpeaks", "peaktype")) == "narrow"
+        if Path(sample_file).exists():
+            motif_genomes = _motif_genomes(sample_file, atac_narrow)
     for gname, gconf in genomes.items():
         if only_genome and gname != only_genome:
             continue
-        for field, label in genome_fields:
+        fields = list(genome_fields)
+        # Only a path or a URL is a file to check (not auto or a group).
+        jdb = gconf.get("jaspar_db") or ""
+        if gname in motif_genomes and (is_url(jdb) or "/" in str(jdb) or "." in str(jdb)):
+            fields.append(("jaspar_db", "JASPAR database"))
+        for field, label in fields:
             value = gconf.get(field, "")
             if not value:
                 continue
@@ -1925,20 +2029,27 @@ def cmd_register(args, extra_args):
     return 0
 
 
+def _resolved_output_dir(args):
+    """The run's output directory: --output-dir, else the options file's
+    output_dir, else "results". Read after chdir, as the pipeline reads it.
+    A missing options file is an error only when one was named."""
+    if args.output_dir is not None:
+        return args.output_dir
+    config = {}
+    if Path(args.options).exists():
+        import yaml
+        with open(args.options) as f:
+            config = yaml.safe_load(f) or {}
+    elif args.options != DEFAULT_OPTIONS:
+        sys.exit(f"Error: Options file not found: {args.options}")
+    return config.get("output_dir") or "results"
+
+
 def cmd_cache(args, extra_args):
     """Report the UID tree: what each sample directory holds and why."""
     if not _is_installed_mode():
         os.chdir(find_repo_root())
-    output_dir = args.output_dir
-    if output_dir is None:
-        config = {}
-        if Path(args.options).exists():
-            import yaml
-            with open(args.options) as f:
-                config = yaml.safe_load(f) or {}
-        elif args.options != DEFAULT_OPTIONS:
-            sys.exit(f"Error: Options file not found: {args.options}")
-        output_dir = config.get("output_dir") or "results"
+    output_dir = _resolved_output_dir(args)
     cache = _load_workflow_module("sample_cache")
     for line in cache.status(output_dir):
         print(line)
@@ -1979,6 +2090,14 @@ def cmd_clean(args, extra_args):
               "--logs, --tmp, or --all.", file=sys.stderr)
         return 1
 
+    # The output directory, from the options file too (a builder-written file
+    # may set output_dir). Resolved before anything is deleted, so a bad
+    # --options stops the command untouched, and only when a step needs it.
+    # Joined to run_dir, an absolute output_dir stays as it is.
+    out_root = None
+    if args.intermediates or args.tmp or args.all:
+        out_root = run_dir / _resolved_output_dir(args)
+
     if args.logs or args.all:
         log_dir = run_dir / ".snakemake" / "log"
         if log_dir.exists():
@@ -2009,8 +2128,7 @@ def cmd_clean(args, extra_args):
 
     if args.intermediates or args.all:
         # Delete checkpoint files to force reanalysis
-        output_dir = args.output_dir or "results"
-        chkpt_dirs = list(run_dir.glob(f"{output_dir}/*/chkpts"))
+        chkpt_dirs = list(out_root.glob("*/chkpts"))
         if chkpt_dirs:
             print(f"Removing checkpoint files from {len(chkpt_dirs)} "
                   f"environment(s)...", file=sys.stderr)
@@ -2026,8 +2144,7 @@ def cmd_clean(args, extra_args):
         # The shell.prefix traps EXIT to clean these up, but SIGKILL escapes
         # the trap -- so SLURM timeouts, OOM kills and node failures leak a
         # scratch dir each. Nothing else ever reclaims them.
-        output_dir = args.output_dir or "results"
-        tmp_root = run_dir / output_dir / ".tmp"
+        tmp_root = out_root / ".tmp"
         if not tmp_root.is_dir():
             print("No scratch directory to reclaim.", file=sys.stderr)
         else:
@@ -2269,6 +2386,104 @@ def _parse_heatmap_colors(s):
     return out
 
 
+def _parse_sample_order(s):
+    """--sample-order: 'alphabetical', 'sheet', or level orders per factor,
+    'genotype=WT:met1:ddm1,tissue=leaf:root' -> plot_order.samples. Levels
+    can't hold ':' or ',' (the Levels column reserves them). Checked again
+    at startup (plot_order.plot_order_spec)."""
+    value = s.strip()
+    if value in ("alphabetical", "sheet"):
+        return value
+    out = {}
+    for item in (p.strip() for p in value.split(",")):
+        if not item:
+            continue
+        factor, eq, levels = item.partition("=")
+        factor = factor.strip()
+        levels = [lv.strip() for lv in levels.split(":")]
+        if not eq or not factor or not all(levels):
+            raise argparse.ArgumentTypeError(
+                f"'{item}': expected FACTOR=LEVEL:LEVEL[:...] (or 'alphabetical' / 'sheet')")
+        if factor in out:
+            raise argparse.ArgumentTypeError(f"factor '{factor}' given twice")
+        out[factor] = levels
+    if not out:
+        raise argparse.ArgumentTypeError("expected 'alphabetical', 'sheet' or FACTOR=LEVEL:LEVEL,...")
+    return out
+
+
+def _parse_mark_order(s):
+    """--mark-order: 'default', 'sheet', or a comma list of marks and families
+    ('H3K9me2,ATAC,RNAseq,mC') -> plot_order.marks."""
+    value = s.strip()
+    if value in ("default", "sheet"):
+        return value
+    marks = [m.strip() for m in value.split(",")]
+    if not all(marks):
+        raise argparse.ArgumentTypeError(f"{s!r}: empty mark in the list")
+    return marks
+
+
+class _JasparDbArg(dict):
+    """--jaspar-db as parsed at the command line, with its raw text and the
+    directory it was given in, so _prepare_options_file can split it again
+    against the configured genomes (a URL's query string may hold ',k=v')."""
+
+    def __init__(self, parsed, raw, cwd):
+        super().__init__(parsed)
+        self.raw, self.cwd = raw, cwd
+
+
+def _jaspar_values(parsed, jaspar, cwd):
+    """Local paths in a parsed --jaspar-db made absolute against ``cwd``."""
+    def absolute(v):
+        if jaspar.parse_value(v)[0] != "path":
+            return v
+        return str((Path(cwd) / Path(v).expanduser()).resolve())
+    return {g: absolute(v) for g, v in parsed.items()}
+
+
+def _parse_jaspar_db(value):
+    """argparse type for --jaspar-db: {genome or '*': value}, local paths absolute.
+
+    'VALUE' is for every genome, 'G1=VALUE1,G2=VALUE2' one by one; a value is
+    what genomes.<GENOME>.jaspar_db takes (auto, a JASPAR group, a URL or a
+    MEME file). Paths are made absolute here, before epicc changes directory.
+    """
+    jaspar = _load_workflow_module("jaspar")
+    try:
+        parsed = jaspar.parse_cli(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    cwd = os.getcwd()
+    return _JasparDbArg(_jaspar_values(parsed, jaspar, cwd), value, cwd)
+
+
+def add_jaspar_options(parser):
+    """JASPAR motif database for tomtom, for run/validate/output."""
+    group = parser.add_argument_group("motif database (tomtom)")
+    group.add_argument(
+        "--jaspar-db", "--jaspar_db", dest="jaspar_db", type=_parse_jaspar_db,
+        metavar="VALUE|GENOME=VALUE[,...]",
+        help="JASPAR database tomtom compares motifs with: one VALUE for every "
+             "genome, or GENOME1=VALUE1,GENOME2=VALUE2. A value is auto (the "
+             "JASPAR group of the genome's taxonomy), a group (plants, fungi, "
+             "insects, nematodes, urochordates, vertebrates, or all), a URL or "
+             "a MEME motif file. Sets genomes.<GENOME>.jaspar_db for this run.",
+    )
+    pin = group.add_mutually_exclusive_group()
+    pin.add_argument(
+        "--jaspar-pin-release", dest="jaspar_pin_release", action="store_true",
+        help="Use JASPAR 2026 (the default; sets jaspar_pin_release).",
+    )
+    pin.add_argument(
+        "--no-jaspar-pin-release", dest="jaspar_pin_release", action="store_false",
+        help="Use the latest JASPAR release. A new release reruns the tomtom "
+             "step of every motif analysis on a downloaded database.",
+    )
+    parser.set_defaults(jaspar_pin_release=None)
+
+
 def add_plot_options(parser):
     """Heatmap/profile look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap and profile plots")
@@ -2287,6 +2502,26 @@ def add_plot_options(parser):
         help="Heatmap colour ranges and profile y axes: type (one per mark), "
              "sample (one per column), default (one per data type, automatic), "
              "shared (one range for every column). Sets heatmaps_scales.",
+    )
+    group.add_argument(
+        "--plot-group-by", dest="plot_group_by", choices=("mark", "sample"),
+        help="Column order of heatmaps, profiles and browsers: mark (every sample "
+             "of a mark side by side, the default) or sample (every mark of a "
+             "sample side by side). Sets plot_order.group_by.",
+    )
+    group.add_argument(
+        "--sample-order", dest="sample_order", type=_parse_sample_order, metavar="ORDER",
+        help="Sample order in heatmaps, profiles and browsers: alphabetical (the "
+             "default), sheet (the sample sheet's row order), or level orders per "
+             "factor, first factor first: genotype=WT:met1:ddm1,tissue=leaf:root "
+             "(unlisted levels go last). Sets plot_order.samples.",
+    )
+    group.add_argument(
+        "--mark-order", dest="mark_order", type=_parse_mark_order, metavar="ORDER",
+        help="Mark order in heatmaps, profiles and browsers: default (ChIP marks, "
+             "ATAC, RNA, sRNA, mC), sheet (the sample sheet's order), or a comma "
+             "list of marks or families: H3K9me2,ATAC,RNAseq,sRNA_24nt,mC "
+             "(unlisted marks follow in the default order). Sets plot_order.marks.",
     )
 
 
@@ -2525,6 +2760,7 @@ def build_parser():
     add_analysis_options(p_run)
     add_plot_options(p_run)
     add_deg_options(p_run)
+    add_jaspar_options(p_run)
 
     # --- validate ---
     p_val = subparsers.add_parser(
@@ -2538,6 +2774,7 @@ def build_parser():
     add_analysis_options(p_val)
     add_plot_options(p_val)
     add_deg_options(p_val)
+    add_jaspar_options(p_val)
     p_val.add_argument(
         "--build-envs", action="store_true",
         help="After validation passes, pre-build all rule conda envs "
@@ -2556,6 +2793,7 @@ def build_parser():
     add_common_options(p_out)
     add_plot_options(p_out)
     add_deg_options(p_out)
+    add_jaspar_options(p_out)
     p_out.add_argument(
         "--plot-type", required=True, choices=sorted(OUTPUT_TYPES.keys()),
         help="Output product to generate.",
@@ -2730,9 +2968,13 @@ def build_parser():
         description="Selectively remove pipeline artifacts like old logs, "
                     "unused conda environments, and checkpoint files.",
     )
+    p_clean.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+                         help=f"Options file whose output_dir is cleaned "
+                              f"(default: {DEFAULT_OPTIONS})")
     p_clean.add_argument(
         "--output-dir", metavar="DIR",
-        help="Output directory to clean (default: results)",
+        help="Output directory to clean (default: the options file's "
+             "output_dir, else results)",
     )
     p_clean.add_argument(
         "--intermediates", action="store_true",
