@@ -18,7 +18,7 @@ ChIP	ColCEN	genotype:Col0,tissue:seedling	rep2	SRR27821935	SE	SUVH1	Col0_seedlin
 CUT_RUN	ColCEN	genotype:Col0,tissue:endosperm	rep1	SRR8310960	PE	H3K27me3	Col0_endosperm_CR_IgG_rep1	broad
 CUT_RUN	ColCEN	genotype:Col0,tissue:endosperm	rep2	SRR8310958	PE	H3K27me3	Col0_endosperm_CR_IgG_rep1	broad
 CUT_RUN	ColCEN	genotype:Col0,tissue:endosperm	rep1	SRR8310961	PE	IgG		broad
-dmC	ColCEN	genotype:rdr126ddm1,tissue:leaf	rep1	https://transfer.lemna.org/modbams-shimada2024/as5-1_Rep1.bam	SE			
+dmC	ColCEN	genotype:rdr126ddm1,tissue:leaf	rep1	https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/as5-1_Rep1.bam	SE			
 WGBS	ColCEN	genotype:suvh1,tissue:seedling	rep1	SRR27821959	SE			
 WGBS	ColCEN	genotype:Col0,tissue:seedling	rep1	SRR27821907	SE			
 WGBS	ColCEN	genotype:Col0,tissue:seedling	rep2	SRR35564203	PE			
@@ -59,9 +59,9 @@ sRNA	ColCEN	genotype:Col0,tissue:inflorescence	rep1	SRR8792539	SE
 # ChIP	ColCEN	genotype:rdr126ddm1hp5,tissue:leaf	rep2	SRR28453408	SE	H3K9me2	rdr126ddm1hp5_leaf_ChIP_Input_rep2	broad
 # ChIP	ColCEN	genotype:rdr126ddm1hp5,tissue:leaf	rep1	SRR28453407	SE	Input		broad
 # ChIP	ColCEN	genotype:rdr126ddm1hp5,tissue:leaf	rep2	SRR28453409	SE	Input		broad
-# dmC	ColCEN	genotype:rdr126ddm1het,tissue:leaf	rep1	https://transfer.lemna.org/modbams-shimada2024/as5-1-wt_Rep1.bam	SE
-# dmC	ColCEN	genotype:rdr126ddm1hp5,tissue:leaf	rep1	https://transfer.lemna.org/modbams-shimada2024/as6-1_Rep1.bam	SE
-# dmC	ColCEN	genotype:rdr126ddm1hethp5,tissue:leaf	rep1	https://transfer.lemna.org/modbams-shimada2024/as6-1-wt_Rep1.bam	SE
+# dmC	ColCEN	genotype:rdr126ddm1het,tissue:leaf	rep1	https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/as5-1-wt_Rep1.bam	SE
+# dmC	ColCEN	genotype:rdr126ddm1hp5,tissue:leaf	rep1	https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/as6-1_Rep1.bam	SE
+# dmC	ColCEN	genotype:rdr126ddm1hethp5,tissue:leaf	rep1	https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/as6-1-wt_Rep1.bam	SE
 # EMseq	ColCEN	genotype:rdr6,tissue:flower	rep1	SRR29036836	PE
 # EMseq	ColCEN	genotype:rdr6,tissue:flower	rep2	SRR29036835	PE
 # PBAT	ColCEN	genotype:tarp1tarp2,tissue:seedling	rep1	DRR400326	PE

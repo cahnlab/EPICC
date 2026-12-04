@@ -405,7 +405,7 @@ Two other choices follow from this:
 
 **Decision**: Read_files in the sample sheet and genome config fields (`fasta_file`, `gff_file`, `te_file`) accept HTTP(S) URLs in addition to local paths and SRA accessions. URLs are downloaded via curl at rule execution time with retry logic, redirect following, and scheme restriction (`--proto '=https,http'`).
 
-**Rationale**: Making integration test cases self-contained and reproducible requires that all inputs can be fetched from public sources without pre-staging data on local filesystems. The ColCEN test case uses GitHub-hosted genome files and lemna.org-hosted modBAMs, which cannot be addressed as SRA accessions. URL support also benefits users who store data on institutional web servers or cloud storage rather than SRA.
+**Rationale**: Making integration test cases self-contained and reproducible requires that all inputs can be fetched from public sources without pre-staging data on local filesystems. The ColCEN test case uses GitHub-hosted genome files and modBAMs hosted on a lab web share (labshare.cshl.edu), which cannot be addressed as SRA accessions. URL support also benefits users who store data on institutional web servers or cloud storage rather than SRA.
 
 **Design**: URL detection occurs at two levels:
 1. **Sample sheet parsing** (`sample_sheet.py`): `get_seq_id_and_path()` detects `http://`/`https://` prefixes. BAM/bedMethyl URLs behave like local paths (URL string IS the path). FASTQ URLs use `seq_id="URL"` as a dispatch sentinel, analogous to `"EXPLICIT"` for local paths.
