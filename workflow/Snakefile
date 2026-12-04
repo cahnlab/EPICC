@@ -572,6 +572,10 @@ def map_only_sample_targets(df):
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
+            # RNA's gene counts come from the alignment job, linked apart
+            # from the BAM (link_rna_counts)
+            if env == "RNA":
+                targets.append(f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab")
         # FastQC in the cache, made while the temp reads exist (read_qc), so
         # a later full run does not remake them
         targets += [c for c, _ in read_qc(row)]
@@ -610,6 +614,15 @@ IMPORT_DIGEST_PATTERN = f"i{_B32}+"     # dmC bedMethyl import (import_bedmethyl
 CX_DIGEST_PATTERN = f"c{_B32}+"         # dmC bedMethyl -> CX report (convert_dmc_cx)
 DEPLETE_DIGEST_PATTERN = f"d{_B32}+"    # sRNA structural-RNA depletion (deplete_structural_rnas)
 SHORTSTACK_DIGEST_PATTERN = f"k{_B32}+" # sRNA ShortStack mapping (map_srna)
+TRACK_DIGEST_PATTERN = f"w{_B32}+"      # a replicate's bigwig tracks (track_* rules)
+# The track names the env rules still make; a replicate's other tracks are
+# links into the cache (sample_tracks.smk), and the two never match one name.
+# A merged track's name is an analysis name, with at least two __ fields
+# (Assay__levels__...__Genome); a replicate's is Sample_ID__Genome, and a
+# Sample_ID has no __. ChIP and ATAC replicates under aligned_bams read the
+# copied BAM, so their tracks stay in results/.
+MERGED_TRACK_NAME = r"[^/]+__[^/]+__[^/]+"
+REPLICATE_TRACKS_IN_RESULTS = bool(config["aligned_bams"])   # ChIP and ATAC
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -810,6 +823,46 @@ def _srna_settings(row):
                 "reads": reads}
     return out
 
+def _track_settings(row):
+    """A replicate's bigwig tracks, built in the cache under the directory
+    they read (alignment, ShortStack, or CX report): everything that
+    changes their bytes. Merged-replicate and fold-change tracks stay in
+    results/ (they depend on an analysis or a control)."""
+    env, genome = row["env"], row["ref_genome"]
+    st = {"step": "tracks", "genome": genome}
+    if env == "ChIP":
+        st.update(tool="bamCoverage", binsize=config["chip_tracks"]["binsize"])
+    elif env == "ATAC":
+        st.update(tool="bamCoverage", shift="alignmentSieve --ATACshift",
+                  binsize=config["atac_tracks"]["binsize"],
+                  params=config["atac_tracks"]["params"] or "")
+    elif env == "RNA":
+        rt = config["rna_tracks"][row["Assay"]]
+        st.update(tool="STAR inputAlignmentsFromBAM", param_bg=rt["param_bg"],
+                  strandedness=rt["strandedness"], multimap=rt["multimap"])
+    elif env == "sRNA":
+        st.update(tool="ShortTracks", mode="simple --stranded")
+    else:
+        st.update(tool="bedGraphToBigWig", contexts=get_methylation_contexts())
+    return st
+
+def _track_links(row, tdir):
+    """The results-side track paths of a replicate (relative to RESULTS_DIR,
+    without .bw) and the cached file behind each."""
+    env, m = row["env"], row["mapped_name"]
+    if env == "ChIP":
+        return {f"ChIP/tracks/coverage__{m}": f"{tdir}/coverage.bw"}
+    if env == "ATAC":
+        return {f"ATAC/tracks/coverage__final__{m}": f"{tdir}/coverage.bw"}
+    if env == "RNA":
+        return {f"RNA/tracks/{m}__{s}": f"{tdir}/{s}.bw" for s in ("plus", "minus", "unstranded")}
+    if env == "sRNA":
+        return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdir}/{n}nt__{s}.bw"
+                for n in range(config["srna_min_size"], config["srna_max_size"] + 1)
+                for s in ("plus", "minus")}
+    return {f"mC/tracks/{m}__{c}{s}": f"{tdir}/{c}{s}.bw"
+            for c in ("CG", "CHG", "CHH") for s in ("", "__plus", "__minus")}
+
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
@@ -826,6 +879,8 @@ TREE_DMC = {}       # mapped_name -> its dmC cache directories (dmc_dirs)
 TREE_DMC_KEPT = {}  # cached dmC aligned modBAM -> its results-side links (released)
 DMC_KIND = {}       # uid -> modBAM or bedMethyl
 TREE_SRNA = {}      # mapped_name -> its sRNA cache directories (srna_dirs)
+TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
+TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
     UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
@@ -882,6 +937,37 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         EXTRACT_BUFFER.setdefault(TREE_EXTRACT[_row["mapped_name"]], _extract_options(_row)[1])
         TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
             f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
+# Per-replicate tracks, under the directory each reads. ChIP and ATAC under
+# aligned_bams read the copied BAM, not the cache, so they stay in results/.
+for _, _row in samples[in_sample_cache(samples)].iterrows():
+    _m = _row["mapped_name"]
+    if _row["env"] in ("ChIP", "ATAC"):
+        if config["aligned_bams"]:
+            continue
+        _src = TREE_ALIGN[_m]
+    elif _row["env"] == "RNA":
+        _src = TREE_ALIGN[_m]
+    elif _row["env"] == "sRNA":
+        _src = TREE_SRNA[_m]["kdir"]
+    elif _row["Assay"] in DIRECT_ASSAYS:
+        _src = TREE_DMC[_m]["cdir"]
+    else:
+        _src = TREE_EXTRACT[_m]
+    _ws = _track_settings(_row)
+    _wdig = settings_digest("w", _ws)
+    TREE_DIGESTS[_wdig] = _ws
+    if _row["env"] == "mC":
+        TREE_MC_TRACKS[_m] = f"{_src}/{_wdig}"
+    else:
+        TREE_TRACKS.update(_track_links(_row, f"{_src}/{_wdig}"))
+
+def _alternation(names):
+    """A regex matching exactly these strings (none: matches nothing)."""
+    return "(?:" + "|".join(re.escape(n) for n in sorted(names)) + ")" if names else "(?!)"
+
+TRACK_LINK_PATTERN = _alternation(TREE_TRACKS)
+MC_TRACK_NAME_PATTERN = _alternation(TREE_MC_TRACKS)
+
 if workflow.is_main_process and TREE_DIGESTS and not UNLOCKING:
     try:
         record_digests(RESULTS_DIR, TREE_DIGESTS, _UID_USERS)
@@ -962,6 +1048,10 @@ def read_qc(row):
     return [(tree_read_qc(name, step, read),
              f"{RESULTS_DIR}/{env}/reports/{step}__{name}__{read}_fastqc.html")
             for step, name, read in steps]
+
+# Per-replicate bigwigs in the cache: its link rules match only the names in
+# TREE_TRACKS / TREE_MC_TRACKS, so it comes after them.
+include: "rules/sample_tracks.smk"
 
 # Exit message
 onsuccess:

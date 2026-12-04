@@ -301,8 +301,8 @@ class TestDmcModBAMWorkflow:
             "prepare_modbam",
             "pileup_modbam",
             "convert_dmc_cx",
-            "dispatch_dmc",
-            "make_mc_bigwig_files",
+            "track_mc",
+            "link_mc_tracks",
         ]
         for rule in expected_rules:
             assert rule in output, f"Expected dmC rule '{rule}' not found in dry-run output"
@@ -353,8 +353,8 @@ class TestBedMethylWorkflow:
             "fetch_dmc_input",
             "import_bedmethyl",
             "convert_dmc_cx",
-            "dispatch_dmc",
-            "make_mc_bigwig_files",
+            "track_mc",
+            "link_mc_tracks",
         ]
         for rule in expected_rules:
             assert rule in output, f"Expected bedMethyl rule '{rule}' not found in dry-run output"
@@ -436,7 +436,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, WGBS_PE_TARGET)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("align_bismark", "extract_bismark", "make_bismark_indices", "make_mc_bigwig_files"):
+        for rule in ("align_bismark", "extract_bismark", "make_bismark_indices", "track_mc"):
             assert rule in dag_output, f"Rule '{rule}' not found in bismark DAG"
 
     def test_dag_contains_dmc_rules(self, snakemake_available, repo_root, test_options):
@@ -446,7 +446,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, DMC_MODBAM_TARGET)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("fetch_dmc_input", "convert_dmc_cx", "dispatch_dmc", "make_mc_bigwig_files"):
+        for rule in ("fetch_dmc_input", "convert_dmc_cx", "track_mc", "link_mc_tracks"):
             assert rule in dag_output, f"Rule '{rule}' not found in dmC DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):

@@ -119,8 +119,8 @@ class TestSRNAWorkflow:
         output = result.stdout + result.stderr
         expected_rules = [
             "map_srna",
-            "filter_size_srna_sample",
-            "make_srna_stranded_bigwigs",
+            "track_srna",
+            "link_track",
         ]
         for rule in expected_rules:
             assert rule in output, f"Expected sRNA rule '{rule}' not found in dry-run output"
@@ -305,14 +305,15 @@ class TestSizeFiltering:
         assert result.returncode == 0, f"Dry-run failed for 21nt minus: {result.stderr}"
 
     def test_filter_size_rule_in_dag(self, snakemake_available, repo_root, test_options):
-        """Test that filter_size_srna_sample is in the DAG for sized bigwigs."""
+        """A replicate's sized tracks filter the condensed BAM by size in the
+        cache job (track_srna); filter_size_srna_sample serves merging only."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_21NT_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_size_srna_sample" in output, \
-            "filter_size_srna_sample should be in the DAG for sized bigwigs"
+        assert "track_srna" in output and "awk -v n=21 '(length($10) == n)" in output
+        assert "filter_size_srna_sample" not in output
 
 
 # ===========================================================================
@@ -416,7 +417,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, WT_REP1_21NT_PLUS)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("map_srna", "filter_size_srna_sample", "make_srna_stranded_bigwigs"):
+        for rule in ("map_srna", "track_srna", "link_track"):
             assert rule in dag_output, f"Rule '{rule}' not found in sRNA DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):

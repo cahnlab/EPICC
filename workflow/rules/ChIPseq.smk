@@ -377,7 +377,10 @@ def define_logs_final_input(wildcards):
     for sid in rep_sids:
         rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'paired')
         log_files.append(return_log_chip(env, sid, f"final__{peaktype}peak_calling", rep_paired))
-        log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
+        # ATAC's replicate coverage is made in the sample cache (track_coverage),
+        # with its log there, unless aligned_bams; ChIP's is the fold-change track
+        if env != "ATAC" or REPLICATE_TRACKS_IN_RESULTS:
+            log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
         if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
 
@@ -723,7 +726,10 @@ rule make_coverage_chip:
     output:
         bigwigcov = f"{RESULTS_DIR}/{{env}}/tracks/coverage__{{sample_name}}.bw"
     wildcard_constraints:
-        env = "ChIP"
+        env = "ChIP",
+        # replicates only, and those under aligned_bams: the others are
+        # made in the sample cache (track_coverage) and linked
+        sample_name = "[^/]+" if REPLICATE_TRACKS_IN_RESULTS else "(?!)"
     params:
         binsize = config['chip_tracks']['binsize']
     conda: CONDA_ENV_CHIP
