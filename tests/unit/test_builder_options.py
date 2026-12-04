@@ -145,6 +145,27 @@ class TestBuilderWording:
         assert 'href: "https://jaspar.elixir.no/downloads/"' in html
         assert 'rel: "noopener"' in html
 
+    def test_jaspar_is_per_genome_with_a_pin_toggle(self, html):
+        # No global database path any more: each genome has its menu, and the
+        # Motifs section only pins the release.
+        assert 'buildTextRow("JASPAR database:"' not in html
+        assert "JASPAR2024_CORE_plants" not in html.replace(
+            '"data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"', "")
+        assert "body.appendChild(buildJasparRow(g));" in html
+        assert 'buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release"' in html
+        assert "if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;" in html
+        assert "if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;" in html
+        # The old top-level key reaches only genomes that set nothing, as in the
+        # pipeline: an explicit auto stays auto.
+        assert "if (!configState.genomes[lg].jaspar_set) {" in html
+        # export refuses a custom value the pipeline would reject
+        assert "Fix these JASPAR motif databases" in html
+
+    def test_jaspar_groups_match_the_pipeline(self, html):
+        from jaspar import GROUPS
+        m = re.search(r"function jasparGroups\(\) \{\s*return (\[[^\]]*\]);", html)
+        assert m and yaml.safe_load(m.group(1)) == list(GROUPS)
+
     def test_tmpdir_says_leave_the_default(self, html):
         assert '"use_node_tmpdir"' in html
         # It sits in the Folders section, before Output Options.
