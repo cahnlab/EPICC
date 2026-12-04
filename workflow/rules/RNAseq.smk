@@ -68,11 +68,9 @@ def assign_rna_input(wildcards):
     raise ValueError(f"\nSample '{sname}' does not have corresponding RNA control for calling TSS")
 
 def define_final_rna_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
     analysis_name = config['analysis_name']
     go_analysis = config['GO']
-    trimmed_fastqs = config['trimmed_fastqs']
     map_files = []
     bigwig_files = []
     qc_files = []
@@ -83,19 +81,12 @@ def define_final_rna_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
+        qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         if paired == "PE":
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R1_fastqc.html") # fastqc of trimmed Read1 fastq files
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R2_fastqc.html") # fastqc of trimmed Read2 fastq files
             map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R1_fastqc.html") # fastqc of raw Read1 fastq file
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R2_fastqc.html") # fastqc of raw Read2 fastq file
         elif paired == "SE":
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R0_fastqc.html") # fastqc of trimmed (Read0) fastq files
             map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R0_fastqc.html") # fastqc of raw (Read0) fastq file
 
         strand = config['rna_tracks'][row['Assay']]['strandedness']
         if strand == "unstranded":
@@ -146,8 +137,7 @@ def define_final_rna_output(ref_genome):
 
     results = map_files + bigwig_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
 
     if analysis:
         results += deg_files + tss_files

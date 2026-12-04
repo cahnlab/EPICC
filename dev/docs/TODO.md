@@ -49,10 +49,11 @@
 
 ### Per-sample caching
 
-* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150) and dmC (this branch). Left, in order:
-  * [ ] sRNA (trimming and structural-RNA filtering per sample; ShortStack already runs once per genome and library set).
+* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152) and sRNA (this branch). Left, in order:
   * [ ] Per-replicate bigwigs into the cache, one PR for every env after the above: ChIP `coverage__`, RNA stranded tracks, mC per-context tracks, each keyed on its track settings. Fold-change and merged-replicate tracks stay in `results/` (they depend on a control or an analysis). For mC this saves re-extracting a released CX report just to redraw a renamed sample's tracks.
   * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
+  * [ ] Name-substituted copies of the reports written inside the cache. Steps there know a sample only by its UID, so their own logs and tables name the UID or nothing (ShortStack's logs, its `Results.txt` and condensed read names, Bismark's reports, the FastQC pages). Produce copies in `results/` with the UID replaced by the pipeline's sample names (from the manifest's `uid_samples`), rather than links, where a reader would otherwise see only a UID.
+* [ ] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it.
 
 ### Plotting (from the review of cahnlab/EPICC#125 and more)
 

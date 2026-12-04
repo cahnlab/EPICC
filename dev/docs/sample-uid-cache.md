@@ -2,8 +2,8 @@
 
 **Status:** step 2 of §10 (registration, manifest, UIDs) implemented in
 `workflow/scripts/sample_registry.py`. Step 3 is implemented for ChIP, CUT&RUN,
-CUT&Tag and ATAC (`workflow/rules/sample_tree.smk`, `workflow/scripts/sample_cache.py`);
-RNA, sRNA, mC and dmC follow one at a time. Tier-2 content hashing is not
+CUT&Tag and ATAC (`workflow/rules/sample_tree.smk`, `workflow/scripts/sample_cache.py`),
+then RNA, bisulfite mC, dmC and sRNA, one at a time. Tier-2 content hashing is not
 implemented. All design choices are settled (reviewed in #69); §11 records the three
 that were open and how they were decided. §13 and §14 list where the implementation
 departs from or adds to this text.
@@ -575,6 +575,17 @@ nothing to ship.
   `keep_dmc_intermediates: false` releases the aligned modBAM after a
   successful run; the pileup stays cached, so changing the contexts reruns
   only the conversion.
+- **sRNA** (fifth stage) downloads and trims like the others. NEXTflex
+  deduplication has fixed options, so it has no digest: it writes
+  `<tdig>/nextflex/` once per trimmed read set, shared by every genome. Per
+  genome, structural-RNA depletion (`<tdig>/<genome>/<d…>/`) and ShortStack
+  (`<tdig>/<genome>/<k…>/`) each have a digest that names the reads it takes,
+  so the directories stay flat while a change upstream still moves them.
+  ShortStack names its files and condensed reads after the read file, which is
+  linked under the UID; the results side links
+  `sRNA/mapped/<mapped_name>/clean__<mapped_name>_condensed.bam`, and the
+  joint ShortStack run takes its `Counts.txt` columns from those link names.
+  The size stats read length tables written beside each read set.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the

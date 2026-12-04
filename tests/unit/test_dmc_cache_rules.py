@@ -9,6 +9,7 @@ was reinstalled, and the input's path as the sheet spells it reran the
 conversion when the same file was written another way.
 """
 
+import ast
 import re
 import shutil
 import subprocess
@@ -67,8 +68,11 @@ SAMTOOLS = shutil.which("samtools")
 
 
 def _shell(rule):
+    """The shell text as Snakemake sees it: the Python string literal,
+    decoded (\\ line continuations, \\n)."""
     body = _rule(rule)
-    return body[body.index('shell:\n        """') + len('shell:\n        """'):body.rindex('"""')]
+    start = body.index('shell:\n        """') + len('shell:\n        ')
+    return ast.literal_eval(body[start:body.rindex('"""') + 3])
 
 
 def _dmc_place():

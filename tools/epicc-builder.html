@@ -3323,7 +3323,6 @@ var configState = {
   // Output options
   full_analysis: true,
   te_analysis: false,
-  QC_option: "none",
   GO: false,
   rna_deduplicate: "none",
   // Input options
@@ -4059,13 +4058,6 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Analysis on transposable elements", "te_analysis",
     "TE analysis is ON! You know where it's at! \uD83D\uDC4F",
     "TE analysis is deactivated. It's only junk DNA afterall... \uD83D\uDC40"));
-  var qcRow = buildSelectRow("FastQC option:", "QC_option", ["none", "all"]);
-  var qcMsg = el("div", { className: "cfg-msg" });
-  qcMsg.textContent = configState.QC_option === "all" ? "How good is that raw data, hum? \uD83E\uDDD0" : "";
-  qcRow.appendChild(qcMsg);
-  var qcSel = qcRow.querySelector("select");
-  qcSel.addEventListener("change", function() { qcMsg.textContent = this.value === "all" ? "How good is that raw data, hum? \uD83E\uDDD0" : ""; });
-  outSec.appendChild(qcRow);
   outSec.appendChild(buildToggleRow("Gene Ontology analysis", "GO",
     "Gene Ontology will be performed! Good luck! \uD83E\uDD1E",
     "Gene ontology deactivated. Probably safer! \uD83D\uDE25"));
@@ -5016,7 +5008,6 @@ function configStateToYAML() {
   // Output options
   cfg.full_analysis = configState.full_analysis;
   cfg.te_analysis = configState.te_analysis;
-  cfg.QC_option = configState.QC_option;
   cfg.GO = configState.GO;
   cfg.rna_deduplicate = configState.rna_deduplicate;
 
@@ -5188,7 +5179,6 @@ function handleYAMLImport(text) {
   if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
   if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
   if (cfg.te_analysis != null) configState.te_analysis = !!cfg.te_analysis;
-  if (cfg.QC_option != null) configState.QC_option = String(cfg.QC_option);
   if (cfg.GO != null) configState.GO = !!cfg.GO;
   if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;

@@ -590,7 +590,6 @@ def define_final_stats_output():
     return stat_files
 
 def define_final_combined_output(ref_genome):
-    qc_option = config["QC_option"]
     full_analysis = config['full_analysis']
     te_analysis = config['te_analysis']
     analysis_name = config['analysis_name']

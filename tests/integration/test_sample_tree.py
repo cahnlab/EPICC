@@ -225,7 +225,7 @@ def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
     out = plan(tmp_path, rna_sheets[0], rna_checkpoint(tmp_path, RNA_OLD))
     assert {"fetch_reads_se", "trim_reads_se", "align_rna", "count_rna",
             "dispatch_rna_alignment"} <= jobs(out)
-    assert not jobs(out) & {"get_fastq_se", "process_fastq_se"}
+    assert not jobs(out) & {"get_available_bam"}
     bam = [p for p in outputs(out) if p.endswith("/final.bam")]
     assert len(bam) == 1
     # STAR's digest letter is r, so align_chip never claims this directory

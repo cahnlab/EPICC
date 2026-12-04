@@ -13,7 +13,6 @@ genome_dir: "genomes_test_colcen"
 # Analysis options
 full_analysis: true
 te_analysis: true
-QC_option: "none"
 GO: true   # exercises create_GO_database (org.Athaliana.eg.db build + install); see test_colcen_postrun.py
 trimmed_fastqs: false
 aligned_bams: false
