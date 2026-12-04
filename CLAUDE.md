@@ -40,6 +40,16 @@ Per-rule `set-resources:` / `set-threads:` in the `--profile` in use (given, or 
 
 Nested settings (`dmr_thresholds.*`, `deg_options.*`, `chip_callpeaks.params`, `cut_callpeaks.*`) are applied via a temp merged config file, written under the run directory's `.snakemake/epicc/` rather than `/tmp` because cluster jobs re-read `--configfile` on their own node; sibling keys not specified on the CLI are preserved from the options YAML.
 
+## Development Stage
+
+EPICC is in development and has no release yet. Until the conda package ships:
+- Reruns caused by changing the pipeline's code don't matter. A PR may edit a rule's shell text, params or outputs, or a script, even when that reruns jobs of existing results trees; the "must stay byte-identical" notes below (`TE_PREP_SHELL`, `build_structural_rna_db`) are there to be kept for now, not reasons to hold back a change that needs them edited.
+- There is no backward compatibility, for the same reason: no compatibility layer for old options, sample sheets, output paths or results trees. A replaced option stops the run with its replacement named, rather than being translated.
+- Each PR still aims at a finished design, so that what it touches, rules above all, needs no further edit: settle names, paths, params and shell text before it merges, and fix in the same PR (comments included) what a later one would otherwise reword.
+- What does matter now is the pipeline's own behaviour for users: a *setting* change (plot order, labels, theme, a caller's options) reruns only the steps it affects. That is design, not compatibility, and stays.
+
+Once the conda release has shipped, reruns caused by code changes count, and this section is to be revised.
+
 ## Architecture
 
 ### Snakemake Structure
