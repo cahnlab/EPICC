@@ -111,7 +111,7 @@ class TestATACWorkflow:
         output = result.stdout + result.stderr
         assert "track_coverage" in output and "link_track" in output
         assert "alignmentSieve --ATACshift" in output
-        assert "atac_shift_bam" not in output and "make_coverage_atac" not in output
+        assert "atac_shift_bam" not in output and "track_merged_atac" not in output
 
     def test_atac_includes_bam_to_bed(self, snakemake_available, repo_root, test_options):
         """Test that ATAC peak calling workflow includes atac_bam_to_bed rule."""
@@ -123,14 +123,14 @@ class TestATACWorkflow:
         assert "atac_bam_to_bed" in output, "ATAC peak calling should use atac_bam_to_bed rule"
 
     def test_atac_merged_track_uses_make_coverage(self, snakemake_available, repo_root, test_options):
-        """Merged-replicate tracks stay in results/: make_coverage_atac on
+        """Merged-replicate tracks stay in results/: track_merged_atac on
         the shifted merged BAM."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_MERGED_BIGWIG, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "make_coverage_atac" in output, "ATAC merged bigwig should use make_coverage_atac rule"
+        assert "track_merged_atac" in output, "ATAC merged bigwig should use track_merged_atac rule"
 
 
 # ===========================================================================

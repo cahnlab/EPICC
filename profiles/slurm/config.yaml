@@ -117,7 +117,7 @@ default-resources:
 #     slurm_extra: "'--tmp=65536'"
 #   track_coverage:                    # replicate ChIP/ATAC coverage (sample cache)
 #     slurm_extra: "'--tmp=65536'"
-#   make_coverage_atac:                # merged ATAC coverage (and ATAC
+#   track_merged_atac:                # merged ATAC coverage (and ATAC
 #     slurm_extra: "'--tmp=65536'"     # replicates under aligned_bams)
 #   make_fingerprint_plot:
 #     slurm_extra: "'--tmp=32768'"

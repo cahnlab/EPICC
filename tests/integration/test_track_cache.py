@@ -122,8 +122,8 @@ def test_replicate_tracks_are_made_in_the_cache(tmp_path, env):
     assert ({"link_mc_tracks"} if env == "mC" else {"link_track"}) <= jobs(out)
     assert any(re.search(tail, p) and "/sample_cache/" in p for p in outputs(out)), out
     # the env rules make merged tracks only
-    assert not jobs(out) & {"make_coverage_chip", "make_coverage_atac", "make_mc_bigwig_files",
-                            "make_rna_stranded_bigwigs", "make_srna_stranded_bigwigs",
+    assert not jobs(out) & {"track_copied_chip", "track_merged_atac", "track_merged_mc",
+                            "track_merged_rna_stranded", "track_merged_srna",
                             "filter_size_srna_sample", "atac_shift_bam"}
 
 
@@ -211,7 +211,7 @@ def test_aligned_bams_keeps_chip_replicate_tracks_in_results(tmp_path):
     tag, _, _, old, _, track, _, _ = CASES["ChIP"]
     out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",
                f"{tmp_path}/results/{track.format(sid=old)}", config=("aligned_bams=True",))
-    assert "make_coverage_chip" in jobs(out)
+    assert "track_copied_chip" in jobs(out)
     assert not jobs(out) & {"track_coverage", "link_track"}
 
 
@@ -219,7 +219,7 @@ def test_merged_tracks_stay_in_results(tmp_path):
     out = plan(tmp_path, "pombe", DATA / "test_samples_pombe.tsv",
                f"{tmp_path}/results/sRNA/tracks/sRNA__WT__Spombe__21nt__plus.bw",
                f"{tmp_path}/results/RNA/tracks/RNAseq__WT__Spombe__plus.bw")
-    assert {"make_srna_stranded_bigwigs", "make_rna_stranded_bigwigs"} <= jobs(out)
+    assert {"track_merged_srna", "track_merged_rna_stranded"} <= jobs(out)
     # their replicates' tracks are not asked for: merging reads the BAMs
     assert not jobs(out) & {"track_srna", "track_rna_stranded"}
 

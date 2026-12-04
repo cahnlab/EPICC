@@ -719,7 +719,7 @@ rule dispatch_final_bam:
         touch {output.touch}
         """
 
-rule make_coverage_chip:
+rule track_copied_chip:
     input:
         bamfile = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam",
         bambai = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai"

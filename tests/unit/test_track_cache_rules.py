@@ -1,8 +1,8 @@
 """Per-replicate track rules in the sample cache (sample_tracks.smk), run from
 the shipped shell text against the results-side rules they replace for
-replicates (make_mc_bigwig_files; filter_size_srna_sample and
-make_srna_stranded_bigwigs; make_rna_*_bigwigs; make_coverage_chip, and
-atac_shift_bam then make_coverage_atac): on the same input, the same tracks.
+replicates (track_merged_mc; filter_size_srna_sample and
+track_merged_srna; track_merged_rna_*; track_copied_chip, and
+atac_shift_bam then track_merged_atac): on the same input, the same tracks.
 
 The tools come from the pipeline's conda envs; each test runs when they
 are on PATH (bedGraphToBigWig and bigWigToBedGraph for mC, ShortTracks,
@@ -106,7 +106,7 @@ def test_mc_tracks_match_the_results_rule(tmp_path, contexts):
                                      touch=tmp_path / "done"),
               params=SimpleNamespace(sample_name="S", contexts=contexts, bg2bw=BG2BW),
               config={"output_dir": str(out)}, log=tmp_path / "old.log")
-    res = _run(_shell(MC, "make_mc_bigwig_files").format(**ns), tmp_path)
+    res = _run(_shell(MC, "track_merged_mc").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     for f in MC_FILES:
         assert _bedgraph(wdir / f"{f}.bw") == _bedgraph(tracks / f"S__{f}.bw"), f
@@ -165,7 +165,7 @@ def test_srna_tracks_match_the_results_rules(tmp_path, size):
                                      temp_minus_sort=tdir / "ms.bg", bw_plus=old / "plus.bw",
                                      bw_minus=old / "minus.bw"),
               params=SimpleNamespace(sample_name="S", size=size, bg2bw=BG2BW), log=old / "t.log")
-    res = _run(_shell(SRNA, "make_srna_stranded_bigwigs").format(**ns), tmp_path)
+    res = _run(_shell(SRNA, "track_merged_srna").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     for s in ("plus", "minus"):
         assert _bedgraph(wdir / f"{size}nt__{s}.bw") == _bedgraph(old / f"{s}.bw"), s
@@ -225,7 +225,7 @@ def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
                config={"output_dir": str(out)}, log=tmp_path / "old.log",
                output=SimpleNamespace(bw_plus=tracks / "S__plus.bw", bw_minus=tracks / "S__minus.bw",
                                       bw_unstranded=tracks / "S__unstranded.bw"))
-    for rule in ("make_rna_stranded_bigwigs", "make_rna_unstranded_bigwigs"):
+    for rule in ("track_merged_rna_stranded", "track_merged_rna_unstranded"):
         res = _run(_shell((RULES / "RNAseq.smk").read_text(), rule).format(**old), tmp_path)
         assert res.returncode == 0, res.stdout + res.stderr
     for s in ("plus", "minus", "unstranded"):
@@ -255,8 +255,8 @@ def _coverage_bam(tmp_path):
 @need_deeptools
 @pytest.mark.parametrize("env", ["ChIP", "ATAC"])
 def test_coverage_track_matches_the_results_rules(tmp_path, env):
-    """track_coverage: ChIP's bamCoverage as make_coverage_chip runs it, and
-    ATAC's after the Tn5 shift, as atac_shift_bam then make_coverage_atac."""
+    """track_coverage: ChIP's bamCoverage as track_copied_chip runs it, and
+    ATAC's after the Tn5 shift, as atac_shift_bam then track_merged_atac."""
     bam = _coverage_bam(tmp_path)
     extra = "--normalizeUsing RPKM" if env == "ATAC" else ""
     wdir = tmp_path / "w"
@@ -273,7 +273,7 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
     if env == "ChIP":
         ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(bigwigcov=old / "c.bw"),
                   params=SimpleNamespace(binsize=10), threads=1)
-        res = _run(_shell(CHIP, "make_coverage_chip").format(**ns), tmp_path)
+        res = _run(_shell(CHIP, "track_copied_chip").format(**ns), tmp_path)
     else:
         shifted = old / "shifted.bam"
         ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(shifted_bam=shifted),
@@ -282,6 +282,6 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
         assert res.returncode == 0, res.stdout + res.stderr
         ns = dict(input=SimpleNamespace(bamfile=shifted), output=SimpleNamespace(bigwig=old / "c.bw"),
                   params=SimpleNamespace(binsize=10, params=extra), threads=1, log=old / "c.log")
-        res = _run(_shell(ATAC, "make_coverage_atac").format(**ns), tmp_path)
+        res = _run(_shell(ATAC, "track_merged_atac").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     assert _bedgraph(wdir / "coverage.bw") == _bedgraph(old / "c.bw")

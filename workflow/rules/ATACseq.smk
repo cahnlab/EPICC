@@ -167,7 +167,7 @@ rule calling_peaks_atac:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_coverage_atac:
+rule track_merged_atac:
     input:
         bamfile = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam",
         bai = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.bai"

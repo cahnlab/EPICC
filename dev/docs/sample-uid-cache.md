@@ -604,8 +604,9 @@ nothing to ship.
   checks the inputs of a job only when the job has to run, and the track job's
   outputs exist. The env rules still make merged-replicate and fold-change
   tracks (they depend on an analysis or a control), and ChIP and ATAC replicate
-  tracks under `aligned_bams` (whose BAM is copied, not cached); they are
-  constrained to those names (`MERGED_TRACK_NAME`, `REPLICATE_TRACKS_IN_RESULTS`),
+  tracks under `aligned_bams` (whose BAM is copied, not cached), renamed for
+  that (`track_merged_*`, `track_copied_chip`; a profile entry for an old
+  name stops the run); they are constrained to those names (`MERGED_TRACK_NAME`, `REPLICATE_TRACKS_IN_RESULTS`),
   since with two rules able to make one file Snakemake keeps the losing
   candidate job in the DAG and calls the pair ambiguous, whatever `ruleorder`
   says. Tracks are small and always kept. ATAC's shifted BAM is scratch in the

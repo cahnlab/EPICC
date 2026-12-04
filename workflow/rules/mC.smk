@@ -419,7 +419,7 @@ rule merging_mc_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_mc_bigwig_files:
+rule track_merged_mc:
     """Generate bigwig files from CX_report data.
 
     Handles all sample types (Bismark and dmC) via unified CX_report format.

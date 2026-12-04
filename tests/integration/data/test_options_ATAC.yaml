@@ -145,7 +145,7 @@ resources:
   atac_shift_bam: *standard
   atac_bam_to_bed: *low
   calling_peaks_atac: *heavy
-  make_coverage_atac: *heavy
+  track_merged_atac: *heavy
 
   # ChIP/ATAC shared replicate and peak analysis rules
   merging_bam_replicates: *heavy

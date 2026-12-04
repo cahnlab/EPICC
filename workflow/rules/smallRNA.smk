@@ -329,7 +329,7 @@ rule merging_srna_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_srna_stranded_bigwigs:
+rule track_merged_srna:
     input: 
         bamfile = lambda wildcards: f"{RESULTS_DIR}/sRNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'sized'}__{wildcards.size}nt__{wildcards.sample_name}.bam",
         baifile = lambda wildcards: f"{RESULTS_DIR}/sRNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'sized'}__{wildcards.size}nt__{wildcards.sample_name}.bam.bai",

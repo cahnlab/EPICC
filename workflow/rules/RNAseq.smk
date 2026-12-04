@@ -318,7 +318,7 @@ rule merging_rna_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_rna_stranded_bigwigs:
+rule track_merged_rna_stranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
@@ -369,7 +369,7 @@ rule make_rna_stranded_bigwigs:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_rna_unstranded_bigwigs:
+rule track_merged_rna_unstranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
