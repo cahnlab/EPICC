@@ -89,3 +89,47 @@ class TestReachesTheConfig:
     @pytest.mark.parametrize("parser", ["p_run", "p_val", "p_out"])
     def test_run_validate_and_output_take_them(self, parser):
         assert f"add_plot_options({parser})" in _EPICC_SRC.read_text()
+
+
+class TestPlotOrder:
+    """--plot-group-by / --sample-order / --mark-order set plot_order key by
+    key through the merged options file."""
+
+    def test_parse(self):
+        assert epicc._parse_sample_order("sheet") == "sheet"
+        assert epicc._parse_sample_order("genotype=WT:met1, tissue=leaf") == \
+            {"genotype": ["WT", "met1"], "tissue": ["leaf"]}
+        assert epicc._parse_mark_order("default") == "default"
+        assert epicc._parse_mark_order("H3K9me2, ATAC,mC") == ["H3K9me2", "ATAC", "mC"]
+
+    @pytest.mark.parametrize("bad", ["genotype", "genotype=", "genotype=WT::met1",
+                                     "genotype=WT,genotype=met1", ","])
+    def test_bad_sample_order(self, bad):
+        with pytest.raises(argparse.ArgumentTypeError):
+            epicc._parse_sample_order(bad)
+
+    def test_bad_mark_order(self):
+        with pytest.raises(argparse.ArgumentTypeError):
+            epicc._parse_mark_order("ATAC,,mC")
+
+    def test_group_by_choices(self):
+        assert _parse("--plot-group-by", "sample").plot_group_by == "sample"
+        with pytest.raises(SystemExit):
+            _parse("--plot-group-by", "assay")
+
+    def test_unset_by_default(self):
+        args = _parse()
+        assert args.plot_group_by is None and args.sample_order is None and args.mark_order is None
+
+    def test_keys_merge_into_the_options_block(self, tmp_path, monkeypatch):
+        opts = tmp_path / "opts.yaml"
+        opts.write_text(yaml.safe_dump({"plot_order": {
+            "group_by": "mark", "samples": {"genotype": ["WT"]}, "marks": ["ATAC"]}}))
+        monkeypatch.chdir(tmp_path)
+        args = _parse("--plot-group-by", "sample", "--sample-order", "tissue=leaf:root")
+        args.options = str(opts)
+        args.te_file = None
+        merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
+        # A flag replaces its key whole; the key no flag names is kept.
+        assert merged["plot_order"] == {"group_by": "sample", "samples": {"tissue": ["leaf", "root"]},
+                                        "marks": ["ATAC"]}

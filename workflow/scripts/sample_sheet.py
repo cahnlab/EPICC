@@ -498,6 +498,9 @@ def read_sample_sheet(filepath):
         )
     df.insert(0, "Sample_ID", _row_apply(df, derive_sample_id).astype(str)
               if len(df) else pd.Series(dtype=str))
+    # The row's place in the sheet, before the sort below: `plot_order:
+    # samples: sheet` and `marks: sheet` order plots by it (plot_order.py).
+    df["sheet_row"] = range(len(df))
 
     df = explode_genomes(df)
 
@@ -808,6 +811,10 @@ def get_analysis_samples(df):
             mixed_groups.append((key, name, sids))
 
     deduped = non_control.drop_duplicates(subset=["_analysis_key"]).copy()
+    # An analysis sample sits where its first replicate does in the sheet.
+    if "sheet_row" in deduped.columns:
+        first = non_control.groupby("_analysis_key")["sheet_row"].min()
+        deduped["sheet_row"] = deduped["_analysis_key"].map(first)
 
     # Force SE for mixed groups (PE reads treated as SE for merged analysis)
     if mixed_groups:
