@@ -55,7 +55,10 @@ def _load_define_samples_for_upset(allreps):
     reps = {n: [f"{n}_{r}" for r in rr] for n, _, _, _, rr in ROWS}
     ns = {
         "config": {"srna_heatmap_sizes": [], "upset_allreps": allreps,
-                   "srna_min_size": 20, "srna_max_size": 24},
+                   # track sizes: the UpSet size classes ignore them
+                   "srna_min_size": 18, "srna_max_size": 30},
+        # the Dicer range of shortstack_params sets the size classes
+        "SHORTSTACK_DICER": (20, 24),
         "analysis_samples": analysis_samples,
         "samples": None,
         "RESULTS_DIR": "results",

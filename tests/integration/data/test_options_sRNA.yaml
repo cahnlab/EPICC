@@ -45,7 +45,7 @@ adapter2:
 # sRNA-specific parameters
 nextflex_v3_deduplication: false
 shortstack_dn_mirna: false
-srna_mapping_params: "--mmap u --dicermin 21 --dicermax 24"
+shortstack_params: "--mmap u --dicermin 21 --dicermax 24"
 srna_min_size: 21
 srna_max_size: 24
 srna_heatmap_sizes: [21, 22, 24]

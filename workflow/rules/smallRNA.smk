@@ -216,8 +216,12 @@ rule make_cluster_bedfiles:
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        srna_min = config['srna_min_size'],
-        srna_max = config['srna_max_size']
+        # size classes are ShortStack's DicerCall, so the Dicer range of
+        # shortstack_params, not the track sizes (srna_min/max_size). The
+        # param names are kept so the shell text, and so the code rerun
+        # trigger, are unchanged.
+        srna_min = SHORTSTACK_DICER[0],
+        srna_max = SHORTSTACK_DICER[1]
     log:
         temp(return_log_smallrna("{sample_name}", "make_cluster_bedfiles", "all"))
     conda: CONDA_ENV_SRNA
@@ -406,8 +410,11 @@ rule analyze_all_srna_samples_on_target_file:
         libraries = lambda wildcards: srna_libraries(wildcards.ref_genome),
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
-        srna_min = config['srna_min_size'],
-        srna_max = config['srna_max_size']
+        # the per-sample runs' Dicer range (shortstack_params), not the
+        # track sizes (srna_min/max_size). The param names are kept so the
+        # shell text, and so the code rerun trigger, are unchanged.
+        srna_min = SHORTSTACK_DICER[0],
+        srna_max = SHORTSTACK_DICER[1]
     log:
         temp(return_log_smallrna("{ref_genome}", "shortstack_{sample_set}", "{target_name}"))
     conda: CONDA_ENV_SRNA

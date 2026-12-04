@@ -17,6 +17,7 @@ from scripts.config_validation import (
     unmatched_theme_entries,
     plot_matrix_kinds,
     rna_dedup_mode,
+    shortstack_settings,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -218,6 +219,14 @@ except ValueError as e:
 if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
+
+# ShortStack's options and the Dicer size range they set (map_srna, the
+# joint run, the cluster size classes); apart from srna_min/max_size, which
+# pick the read sizes of the tracks
+try:
+    SHORTSTACK_PARAMS, SHORTSTACK_DICER = shortstack_settings(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
 
 # FastQC runs on every read set (read_qc): QC_option no longer decides it
 if workflow.is_main_process and "QC_option" in config:
@@ -818,7 +827,7 @@ def _srna_settings(row):
                                         else f"rfam {STRUCTURAL_RNA_SELECTION}")}
         reads = settings_digest("d", out["d"])
     out["k"] = {"step": "map", "tool": "ShortStack", "genome": genome, "fasta": fasta,
-                "options": config["srna_mapping_params"],
+                "options": SHORTSTACK_PARAMS,
                 "dn_mirna": bool(config.get("shortstack_dn_mirna", True)),
                 "reads": reads}
     return out
