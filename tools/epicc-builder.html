@@ -3700,8 +3700,8 @@ function plotOrderSheetRows() {
   if (!table) return [];
   return table.getData().filter(function(r) { return !r._commented && !r._example; }).map(function(r) {
     var levels = factors.length > 0 ? buildLevelsFromFactors(r) : String(r.Levels || "").trim();
-    return { Assay: r.Assay, Levels: levels, IP_target: r.IP_target, Control: r.Control,
-             Sample_ID: deriveSampleId(r) };
+    return { Assay: r.Assay, Genome: String(r.Genome || ""), Levels: levels, IP_target: r.IP_target,
+             Control: r.Control, Sample_ID: deriveSampleId(r) };
   });
 }
 
@@ -3786,6 +3786,9 @@ function buildOrderChips(list, removable, onChange, note, what) {
 // The Plot order block: settings, the custom lists, and a preview table of
 // the columns in the order a heatmap or browser would draw them. Rebuilt on
 // each Options-tab visit, after an import and on every change.
+// Genome the preview shows (multi-genome sheets); never exported.
+var plotOrderPreviewGenome = "";
+
 function refreshPlotOrderRows() {
   var host = document.getElementById("plot-order-rows");
   if (!host) return;
@@ -3915,13 +3918,35 @@ function buildPlotOrderRows(host) {
       + "ignored where no sample has them. Marks left out follow in the default order." }));
   }
 
-  // Preview
-  var example = !rows.length || !plotOrderSamples(rows, sizes, contexts).length;
-  var cols = plotOrderColumns(example ? plotOrderExampleRows() : rows, plotOrderSpec(configState),
+  // Preview, one genome at a time: each genome's plots are drawn apart.
+  var genomes = plotOrderGenomes(rows);
+  if (genomes.indexOf(plotOrderPreviewGenome) < 0) plotOrderPreviewGenome = genomes[0] || "";
+  var shown = genomes.length > 1 ? plotOrderGenomeRows(rows, plotOrderPreviewGenome) : rows;
+  var example = !shown.length || !plotOrderSamples(shown, sizes, contexts).length;
+  var cols = plotOrderColumns(example ? plotOrderExampleRows() : shown, plotOrderSpec(configState),
                               sizes, contexts);
   host.appendChild(el("div", { className: "cfg-subhead", textContent: example
     ? "Preview, on an example sheet (add samples to see your own)"
-    : "Preview: heatmap columns and browser tracks, first to last" }));
+    : genomes.length > 1
+      ? "Preview for " + plotOrderPreviewGenome + ": heatmap columns and browser tracks, first to last"
+      : "Preview: heatmap columns and browser tracks, first to last" }));
+  if (genomes.length > 1) {
+    var grow = el("div", { className: "cfg-row" });
+    grow.appendChild(el("label", { htmlFor: "plot-order-preview-genome", textContent: "Preview genome:" }));
+    var gsel = el("select", { id: "plot-order-preview-genome", onchange: function() {
+      plotOrderPreviewGenome = this.value; refreshPlotOrderRows();
+    } });
+    genomes.forEach(function(g) {
+      var opt = el("option", { value: g, textContent: g });
+      if (g === plotOrderPreviewGenome) opt.selected = true;
+      gsel.appendChild(opt);
+    });
+    grow.appendChild(gsel);
+    grow.appendChild(el("div", { className: "cfg-help", textContent:
+      "Each genome's plots are drawn apart; the order settings apply to every genome. "
+      + "Preview only, not exported." }));
+    host.appendChild(grow);
+  }
   var max = 12;
   var tbl = el("table", { className: "order-preview" });
   tbl.appendChild(el("thead", null, el("tr", null, [
@@ -4693,6 +4718,30 @@ function plotOrderRowMarks(row, srnaSizes, contexts) {
   if (family === "sRNA") return (srnaSizes || []).map(function(n) { return "sRNA_" + n + "nt"; });
   if (family === "mC") return (contexts || []).map(function(c) { return "m" + c; });
   return [];
+}
+
+// Genomes of the sheet in order of first appearance; a row's Genome may list
+// several (B73,W22).
+function plotOrderGenomes(rows) {
+  var out = [];
+  (rows || []).forEach(function(r) {
+    String(r.Genome || "").split(",").forEach(function(g) {
+      g = g.trim();
+      if (g && out.indexOf(g) < 0) out.push(g);
+    });
+  });
+  return out;
+}
+
+// The rows mapped to one genome, in sheet order: the pipeline draws each
+// genome's plots apart, so the preview shows one genome at a time. A row
+// with no Genome yet stays in every genome's preview.
+function plotOrderGenomeRows(rows, genome) {
+  return (rows || []).filter(function(r) {
+    var gs = String(r.Genome || "").split(",").map(function(g) { return g.trim(); })
+      .filter(function(g) { return g; });
+    return !gs.length || gs.indexOf(genome) >= 0;
+  });
 }
 
 // Analysis samples of the sheet, in the pipeline's own (alphabetical) order:

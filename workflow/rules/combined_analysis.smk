@@ -1232,8 +1232,8 @@ rule plotting_heatmap_on_targetfile:
         """
         {{
         printf "Plotting heatmap {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
-        # Labels, colours and data types, one row per matrix column in column
-        # order, looked up by the column keys.
+        # Labels, colours and data types, one row per matrix column in plot
+        # order (plot_order), looked up by the column keys.
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
@@ -1274,8 +1274,9 @@ rule plotting_profile_on_targetfile:
         """
         {{
         printf "Plotting profiles {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
-        # Labels and colours, one row per matrix column in column order, looked
-        # up by the column keys (key, label, colour, track, series).
+        # Labels and colours, one row per matrix column in plot order
+        # (plot_order), looked up by the column keys (key, label, colour,
+        # track, series, type).
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
