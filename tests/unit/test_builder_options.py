@@ -65,12 +65,17 @@ class TestTrimmingSetting:
                 assert trimming_setting(cfg, key, assay, env) == cfg[key][env]
 
     def test_trimming_rules_use_it(self):
-        smk = (REPO / "workflow" / "rules" / "sample_download.smk").read_text()
-        for key in TRIMMING_KEYS:
-            assert f"config['{key}'][" not in smk
-        assert smk.count("trimming_param(wildcards.sample_name, ") == 9
+        """The trim rules (sample cache) take their fastp settings from the
+        trim digest, which _trim_settings fills with trimming_setting."""
+        for rules in ("sample_tree.smk", "sample_download.smk"):
+            smk = (REPO / "workflow" / "rules" / rules).read_text()
+            for key in TRIMMING_KEYS:
+                assert f"config['{key}'][" not in smk
+                assert f'config["{key}"][' not in smk
         snakefile = (REPO / "workflow" / "Snakefile").read_text()
-        assert "def trimming_param(sname, key):" in snakefile
+        trim = snakefile[snakefile.index("def _trim_settings(row):"):]
+        trim = trim[:trim.index("\ndef ")]
+        assert 'trimming_setting(config, k, row["Assay"], row["env"])' in trim
 
 
 @pytest.fixture(scope="module")

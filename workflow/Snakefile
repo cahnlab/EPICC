@@ -219,6 +219,12 @@ if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
 
+# FastQC runs on every read set (read_qc): QC_option no longer decides it
+if workflow.is_main_process and "QC_option" in config:
+    print("WARNING: QC_option is no longer read: FastQC reports are made for every "
+          "sample, since a report made after the run remade its temporary reads and "
+          "reran the alignment. Remove it from the options file.", file=sys.stderr)
+
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in
 # ---------------------------------------------------------------------------
@@ -306,6 +312,9 @@ MODKIT_VERSION = "0.6.1"   # downloaded by download_modkit (mC.smk)
 # moves or epicc is reinstalled (and an installed epicc may be read-only).
 MODKIT_BIN = f"{RESULTS_DIR}/.epicc/bin/modkit-{MODKIT_VERSION}/modkit"
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
+# sRNA's tools (ShortStack) share the RNA env; here for the
+# sRNA cache rules in sample_tree.smk, which is included before smallRNA.smk.
+CONDA_ENV_SRNA = CONDA_ENV_RNA
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")
@@ -514,13 +523,6 @@ def get_sample_info_from_name(sname, df, field):
         return None
     return match[field].iloc[0]
 
-def trimming_param(sname, key):
-    """fastp setting `key` for a (bare) sample: its assay's entry in the
-    options block, else its data type's (sample_sheet.trimming_setting)."""
-    return trimming_setting(config, key,
-                            get_sample_info_from_name(sname, samples, "Assay"),
-                            get_sample_info_from_name(sname, samples, "env"))
-
 def get_sample_names_by_env(env, df):
     """Get all bare sample_names for a given env (pre-alignment paths)."""
     return df.loc[df['env'] == env, "sample_name"].tolist()
@@ -570,17 +572,19 @@ def map_only_sample_targets(df):
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
+        # FastQC in the cache, made while the temp reads exist (read_qc), so
+        # a later full run does not remake them
+        targets += [c for c, _ in read_qc(row)]
     return targets
         
-# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
-# envs in TREE_ENVS download, trim and align there; dmC (DIRECT_ASSAYS) has
-# no reads to trim, and fetches, aligns or imports, piles up and converts
-# its modBAM or bedMethyl there instead. sRNA still downloads and trims by
-# Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
+# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). Every
+# env downloads, trims and aligns there; sRNA deduplicates (NEXTflex),
+# depletes structural RNAs and maps with ShortStack there; dmC
+# (DIRECT_ASSAYS) has no reads to trim, and fetches, aligns or imports,
+# piles up and converts its modBAM or bedMethyl there instead.
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
-TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC")
+TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC", "sRNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-LEGACY_READ_ENVS = "sRNA"
 DIRECT_ASSAYS = ("dmC",)
 
 def in_sample_cache(df):
@@ -604,6 +608,8 @@ MODBAM_DIGEST_PATTERN = f"m{_B32}+"     # dmC modBAM alignment (prepare_modbam)
 PILEUP_DIGEST_PATTERN = f"p{_B32}+"     # dmC modkit pileup (pileup_modbam)
 IMPORT_DIGEST_PATTERN = f"i{_B32}+"     # dmC bedMethyl import (import_bedmethyl)
 CX_DIGEST_PATTERN = f"c{_B32}+"         # dmC bedMethyl -> CX report (convert_dmc_cx)
+DEPLETE_DIGEST_PATTERN = f"d{_B32}+"    # sRNA structural-RNA depletion (deplete_structural_rnas)
+SHORTSTACK_DIGEST_PATTERN = f"k{_B32}+" # sRNA ShortStack mapping (map_srna)
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -781,6 +787,29 @@ def _dmc_settings(row):
                 "fasta": fasta, "contexts": get_methylation_contexts()}
     return out
 
+def _srna_settings(row):
+    """sRNA's digests after trimming: structural-RNA depletion (when on) and
+    ShortStack. NEXTflex deduplication has no settings of its own (its
+    seqkit options are fixed), so it has no digest: it sits in
+    the trim directory's nextflex/, shared by every genome. Each step names
+    the reads it takes, so a change upstream moves it too."""
+    genome = row["ref_genome"]
+    fasta = str(config["genomes"][genome].get("fasta_file", ""))
+    reads = "deduplicated" if config["nextflex_v3_deduplication"] else "trimmed"
+    out = {}
+    if STRUCTURAL_RNA_DEPLETION:
+        override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
+        out["d"] = {"step": "deplete", "tool": "bowtie2", "options": "--very-sensitive",
+                    "genome": genome, "fasta": fasta, "reads": reads,
+                    "structural_rnas": (str(override) if override and override != "<auto>"
+                                        else f"rfam {STRUCTURAL_RNA_SELECTION}")}
+        reads = settings_digest("d", out["d"])
+    out["k"] = {"step": "map", "tool": "ShortStack", "genome": genome, "fasta": fasta,
+                "options": config["srna_mapping_params"],
+                "dn_mirna": bool(config.get("shortstack_dn_mirna", True)),
+                "reads": reads}
+    return out
+
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
@@ -796,6 +825,7 @@ TREE_CX_LINKS = {}  # cached CX report -> the results-side links to it
 TREE_DMC = {}       # mapped_name -> its dmC cache directories (dmc_dirs)
 TREE_DMC_KEPT = {}  # cached dmC aligned modBAM -> its results-side links (released)
 DMC_KIND = {}       # uid -> modBAM or bedMethyl
+TREE_SRNA = {}      # mapped_name -> its sRNA cache directories (srna_dirs)
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
     UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
@@ -824,10 +854,21 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         continue
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
+    TREE_DIGESTS[_tdig] = _ts
+    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    if _row["env"] == "sRNA":
+        _ss = _srna_settings(_row)
+        _dig = {k: settings_digest(k, v) for k, v in _ss.items()}
+        TREE_DIGESTS.update({_dig[k]: _ss[k] for k in _ss})
+        _gdir = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}"
+        TREE_SRNA[_row["mapped_name"]] = {
+            "tdir": TREE_TRIM[_row["sample_name"]],
+            "ddir": f"{_gdir}/{_dig['d']}" if "d" in _dig else None,
+            "kdir": f"{_gdir}/{_dig['k']}"}
+        continue
     _as = _align_settings(_row)
     _adig = settings_digest(_align_letter(_row), _as)
-    TREE_DIGESTS[_tdig], TREE_DIGESTS[_adig] = _ts, _as
-    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    TREE_DIGESTS[_adig] = _as
     TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
     TREE_LINKS.setdefault(TREE_ALIGN[_row["mapped_name"]], []).append(
         f"{RESULTS_DIR}/{_row['env']}/mapped/final__{_row['mapped_name']}.bam")
@@ -875,12 +916,52 @@ def dmc_dirs(mapped_name):
                          "of a dmC replicate")
     return TREE_DMC[mapped_name]
 
+def srna_dirs(mapped_name):
+    """An sRNA replicate's cache directories: tdir (trimming; nextflex/ in it
+    holds the deduplicated reads), ddir (structural-RNA depletion, None when
+    off) and kdir (ShortStack)."""
+    if mapped_name not in TREE_SRNA:
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         "of an sRNA replicate")
+    return TREE_SRNA[mapped_name]
+
 def tree_read_qc(sample_name, step, read):
-    """The FastQC report of a sample's raw or trimmed reads in the UID tree."""
+    """The FastQC report of a sample's raw, trimmed, deduplicated (NEXTflex)
+    or structural-RNA-depleted reads in the UID tree. Depletion is per
+    genome, so its sample_name is a mapped_name."""
+    if step == "filtered":
+        return f"{srna_dirs(sample_name)['ddir']}/qc/filtered_fastqc.html"
     tdir = tree_trim_dir(sample_name)
     if step == "raw":
         return f"{os.path.dirname(tdir)}/qc/raw__{read}_fastqc.html"
+    if step == "deduplicated":
+        return f"{tdir}/nextflex/qc/deduplicated_fastqc.html"
     return f"{tdir}/qc/trim__{read}_fastqc.html"
+
+def read_qc(row):
+    """FastQC of a replicate's read sets, as (report in the sample cache,
+    its link in results/<env>/reports/): trimmed reads, raw reads unless
+    trimmed_fastqs, and for sRNA the NEXTflex-deduplicated and depleted reads
+    (the depleted ones per genome). None for dmC or aligned_bams, which
+    have no reads. Always asked for, map_only included: the reads are temp,
+    so a report asked for after they were gone remade them, and the remade
+    reads, newer than the alignment, reran it."""
+    env, sname, mname = row['env'], row['sample_name'], row['mapped_name']
+    if row['Assay'] in DIRECT_ASSAYS or (config['aligned_bams'] and env in ("ChIP", "ATAC")):
+        return []
+    reads = ["R1", "R2"] if row['paired'] == "PE" else ["R0"]
+    steps = [("trim", sname, r) for r in reads]
+    if not config['trimmed_fastqs']:
+        steps += [("raw", sname, r) for r in reads]
+    # deduplication and depletion run on trimmed_fastqs input too
+    if env == "sRNA":
+        if config['nextflex_v3_deduplication']:
+            steps.append(("deduplicated", sname, "R0"))
+        if STRUCTURAL_RNA_DEPLETION:
+            steps.append(("filtered", mname, "R0"))
+    return [(tree_read_qc(name, step, read),
+             f"{RESULTS_DIR}/{env}/reports/{step}__{name}__{read}_fastqc.html")
+            for step, name, read in steps]
 
 # Exit message
 onsuccess:

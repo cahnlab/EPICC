@@ -1,0 +1,193 @@
+"""sRNA cache rules (sample_tree.smk) and the size stats (smallRNA.smk), run
+from the shipped shell text.
+
+map_srna runs a stub ShortStack: it must hand ShortStack a read file named
+by the UID (ShortStack names its files and condensed reads after it) and
+land the BAM, index and Results.txt under fixed names. make_srna_size_stats
+runs on synthetic length tables and a BAM of condensed reads.
+deduplicate_srna runs seqkit (epibutton.yaml); that test runs when seqkit is
+on PATH.
+"""
+
+import ast
+import gzip
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
+SRNA = (REPO / "workflow" / "rules" / "smallRNA.smk").read_text()
+SAMTOOLS = shutil.which("samtools")
+UID = "s7k2m9qhx"
+
+
+def _rule(text, name):
+    start = text.index(f"rule {name}:")
+    nxt = re.search(r"^(?:rule|checkpoint|def|# ---) ", text[start + 1:], re.M)
+    return text[start:start + 1 + nxt.start()] if nxt else text[start:]
+
+
+def _shell(text, name):
+    """The shell text as Snakemake sees it: the Python string literal,
+    decoded (\\ line continuations, \\n)."""
+    body = _rule(text, name)
+    start = body.index('shell:\n        """') + len('shell:\n        ')
+    return ast.literal_eval(body[start:body.index('"""', start + 3) + 3])
+
+
+def _srna_lengths():
+    return re.search(r'^SRNA_LENGTHS = r"""(.*?)"""', TREE, re.M | re.S).group(1)
+
+
+def _run(cmd, tmp_path, path_dirs=()):
+    path = ":".join([*map(str, path_dirs), str(Path(sys.executable).parent), "/usr/bin", "/bin"])
+    return subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True,
+                          text=True, cwd=tmp_path, env={"PATH": path, "TMPDIR": str(tmp_path)})
+
+
+STUB_SHORTSTACK = """#!/usr/bin/env bash
+# Stub: writes what ShortStack names after the read file.
+[[ "$1" == --version ]] && { echo "ShortStack 4.1.2 (stub)"; exit 0; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in --readfile) rf=$2; shift 2;; --outdir) out=$2; shift 2;; *) shift;; esac
+done
+[[ -e "$out" ]] && { echo "outdir exists" >&2; exit 1; }
+base=$(basename "$rf"); base=${base%.gz}; base=${base%.*}
+mkdir -p "$out/strucVis"
+zcat "$rf" > /dev/null
+echo bam > "$out/${base}_condensed.bam"
+echo csi > "$out/${base}_condensed.bam.csi"
+printf 'Locus\\tName\\n' > "$out/Results.txt"
+echo gff > "$out/Results.gff3"
+echo "$base" > "$out/readfile_base.txt"
+"""
+
+
+def test_map_srna_names_the_read_file_by_uid(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "ShortStack"
+    stub.write_text(STUB_SHORTSTACK)
+    stub.chmod(0o755)
+    reads = tmp_path / "filtered.fastq.gz"
+    with gzip.open(reads, "wt") as fh:
+        fh.write("@r\nACGT\n+\nIIII\n")
+    kdir = tmp_path / "k"
+    kdir.mkdir()
+    (kdir / "shortstack").mkdir()           # left over from an earlier run
+    ns = dict(input=SimpleNamespace(reads=reads, fasta=tmp_path / "g.fa"),
+              output=SimpleNamespace(bam=kdir / "condensed.bam", csi=kdir / "condensed.bam.csi",
+                                     results=kdir / "Results.txt"),
+              params=SimpleNamespace(options="--mmap u", dn_mirna="--dn_mirna"),
+              wildcards=SimpleNamespace(uid=UID, genome="g"), threads=1,
+              log=tmp_path / "map.log")
+    res = _run(_shell(TREE, "map_srna").format(**ns), tmp_path, [bindir])
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (kdir / "condensed.bam").read_text() == "bam\n"
+    assert (kdir / "condensed.bam.csi").read_text() == "csi\n"
+    assert (kdir / "Results.txt").exists()
+    assert (kdir / "shortstack" / "readfile_base.txt").read_text() == f"{UID}\n"
+    assert (kdir / "shortstack" / "Results.gff3").exists()
+    assert not list(kdir.glob("work.*"))
+
+
+def _stats_ns(tmp_path, bam, tables, nextflex):
+    out = tmp_path / "sizes_stats.txt"
+    return out, dict(
+        input=SimpleNamespace(bamfile=bam, trimmed=tables["trimmed"]),
+        output=SimpleNamespace(report=out),
+        params=SimpleNamespace(sample_name="WT_sRNA_rep1__G",
+                               nextflex="true" if nextflex else "false",
+                               deduplicated=tables.get("deduplicated", ""),
+                               filtered=tables.get("filtered", "")),
+        log=tmp_path / "stats.log")
+
+
+def _condensed_bam(tmp_path):
+    # Condensed reads: <readfile base>_Cd<n>_<count>; two alignments of one
+    # read count once (sort -u on length and name).
+    sam = tmp_path / "c.sam"
+    sam.write_text(
+        "@SQ\tSN:chr1\tLN:1000\n"
+        f"{UID}_Cd1_5\t0\tchr1\t10\t255\t21M\t*\t0\t0\t{'A' * 21}\t{'I' * 21}\n"
+        f"{UID}_Cd1_5\t16\tchr1\t50\t255\t21M\t*\t0\t0\t{'A' * 21}\t{'I' * 21}\n"
+        f"{UID}_Cd2_3\t0\tchr1\t90\t255\t24M\t*\t0\t0\t{'C' * 24}\t{'I' * 24}\n"
+        f"{UID}_Cd3_2\t16\tchr1\t200\t255\t21M\t*\t0\t0\t{'G' * 21}\t{'I' * 21}\n")
+    bam = tmp_path / "c.bam"
+    subprocess.run([SAMTOOLS, "view", "-b", "-o", str(bam), str(sam)], check=True)
+    return bam
+
+
+@pytest.mark.skipif(SAMTOOLS is None, reason="samtools not on PATH")
+@pytest.mark.parametrize("nextflex", [False, True])
+def test_size_stats_label_the_cached_tables(tmp_path, nextflex):
+    tables = {"trimmed": tmp_path / "trim_lengths.txt", "filtered": tmp_path / "f_lengths.txt"}
+    tables["trimmed"].write_text("20\t4\n29\t7\n32\t9\n")
+    tables["filtered"].write_text("21\t6\n24\t3\n")
+    if nextflex:
+        tables["deduplicated"] = tmp_path / "d_lengths.txt"
+        tables["deduplicated"].write_text("21\t8\n")
+    out, ns = _stats_ns(tmp_path, _condensed_bam(tmp_path), tables, nextflex)
+    res = _run(_shell(SRNA, "make_srna_size_stats").format(**ns), tmp_path,
+               [Path(SAMTOOLS).parent])
+    assert res.returncode == 0, res.stdout + res.stderr
+    rows = [r.split("\t") for r in out.read_text().splitlines()]
+    assert rows[0] == ["Sample", "Type", "Size", "Count"]
+    by_type = {}
+    for sample, kind, size, count in rows[1:]:
+        assert sample == "WT_sRNA_rep1__G"
+        by_type.setdefault(kind, {})[int(size)] = int(count)
+    # NEXTflex reads still carry 8 nt of random adapters: counted at their
+    # insert length, 15 nt or more (20 nt -> 12, dropped)
+    assert by_type["trimmed"] == ({21: 7, 24: 9} if nextflex else {20: 4, 29: 7, 32: 9})
+    assert by_type.get("deduplicated") == ({21: 8} if nextflex else None)
+    assert by_type["filtered"] == {21: 6, 24: 3}
+    assert by_type["mapped"] == {21: 7, 24: 3}
+
+
+def test_read_length_table(tmp_path):
+    fq = tmp_path / "r.fastq"
+    fq.write_text("@a\nACGT\n+\nIIII\n@b\nACG\n+\nIII\n@c\nTTTT\n+\nIIII\n")
+    res = _run(f'cat "{fq}" | {_srna_lengths()}', tmp_path)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == "3\t1\n4\t2\n"
+
+
+SEQKIT = shutil.which("seqkit")
+
+
+@pytest.mark.skipif(SEQKIT is None, reason="seqkit not on PATH (workflow/envs/epibutton.yaml)")
+def test_deduplicate_srna_with_seqkit(tmp_path):
+    """Duplicates collapse on the full read, random ends included, before the
+    ends are cut: two molecules of one insert with different random ends
+    both stay, and so does a read's reverse complement (seqkit's default
+    would drop it)."""
+    trim = tmp_path / "trim__R0.fastq.gz"
+    reads = ["AAAAACCCCCGGGGGTTTTTACGTAAAA", "AAAAACCCCCGGGGGTTTTTACGTAAAA",
+             "TTTTACGTACGTACGTACGTACGTCCCC", "GGGGACGTACGTCCCC",
+             "CCCCACCCCCGGGGGTTTTTACGTGGGG",   # same insert as the first, other ends
+             "TTTTACGTAAAAACCCCCGGGGGTTTTT"]   # the first read's reverse complement
+    with gzip.open(trim, "wt") as fh:
+        for i, r in enumerate(reads):
+            fh.write(f"@r{i}\n{r}\n+\n{'I' * len(r)}\n")
+    nf = tmp_path / "nextflex"
+    nf.mkdir()
+    ns = dict(SRNA_LENGTHS=_srna_lengths(), input=trim, threads=1, log=tmp_path / "d.log",
+              output=SimpleNamespace(reads=nf / "deduplicated.fastq.gz",
+                                     lengths=nf / "lengths.txt"))
+    res = _run(_shell(TREE, "deduplicate_srna").format(**ns), tmp_path,
+               [Path(SEQKIT).resolve().parent])
+    assert res.returncode == 0, res.stdout + res.stderr
+    with gzip.open(nf / "deduplicated.fastq.gz", "rt") as fh:
+        seqs = fh.read().splitlines()[1::4]
+    # PCR copies collapsed, 4 nt off each end, under 15 nt dropped
+    assert sorted(seqs) == ["ACCCCCGGGGGTTTTTACGT", "ACCCCCGGGGGTTTTTACGT",
+                            "ACGTAAAAACCCCCGGGGGT", "ACGTACGTACGTACGTACGT"]
+    assert (nf / "lengths.txt").read_text() == "20\t4\n"
+    assert not list(nf.glob("work.*"))

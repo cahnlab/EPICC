@@ -109,7 +109,7 @@ default-resources:
 #     slurm_extra: "'--tmp=65536'"    # 64G
 #   align_rna:
 #     slurm_extra: "'--tmp=65536'"
-#   shortstack_map:
+#   map_srna:
 #     slurm_extra: "'--tmp=65536'"
 #   prepare_modbam:
 #     slurm_extra: "'--tmp=65536'"
@@ -131,12 +131,8 @@ default-resources:
 #     slurm_extra: "'--tmp=16384'"
 #   atac_shift_bam:
 #     slurm_extra: "'--tmp=32768'"
-#   get_fastq_pe:
-#     slurm_extra: "'--tmp=65536'"    # fasterq-dump spools FASTQs through TMPDIR
-#   get_fastq_se:
-#     slurm_extra: "'--tmp=65536'"
 #   fetch_reads_pe:
-#     slurm_extra: "'--tmp=65536'"
+#     slurm_extra: "'--tmp=65536'"    # fasterq-dump spools FASTQs through TMPDIR
 #   fetch_reads_se:
 #     slurm_extra: "'--tmp=65536'"
 #   call_DMRs_pairwise:

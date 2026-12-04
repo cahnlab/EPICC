@@ -21,7 +21,6 @@ genomes:
 # Analysis options
 full_analysis: true
 te_analysis: false
-QC_option: "none"
 GO: false
 trimmed_fastqs: false
 aligned_bams: false
@@ -100,11 +99,11 @@ resources:
   resolve_taxid: *low
 
   # Sample download / processing
-  get_fastq_pe: *standard
-  get_fastq_se: *standard
-  run_fastqc: *low
-  process_fastq_pe: *heavy
-  process_fastq_se: *heavy
+  fetch_reads_pe: *standard
+  fetch_reads_se: *standard
+  fastqc_raw: *low
+  trim_reads_pe: *heavy
+  trim_reads_se: *heavy
   get_available_bam: *standard
 
   # RNA-seq rules

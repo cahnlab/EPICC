@@ -1,9 +1,7 @@
 CONDA_ENV_ATAC=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_chip.yaml")
 
 def define_final_atac_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
-    trimmed_fastqs = config['trimmed_fastqs']
     aligned_bams = config['aligned_bams']
     motifs = config['motifs']
     motifs_allreps = config['motifs_allreps']
@@ -19,20 +17,13 @@ def define_final_atac_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
+        qc_files += [f for pair in read_qc(row) for f in pair]
         paired = get_sample_info_from_name(sname, samples, 'paired')
         env = "ATAC"
         if paired == "PE" and not aligned_bams:
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R1_fastqc.html")
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R2_fastqc.html")
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_pe_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R1_fastqc.html")
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R2_fastqc.html")
         elif paired == "SE" and not aligned_bams:
-            qc_files.append(f"{RESULTS_DIR}/{env}/reports/trim__{sname}__R0_fastqc.html")
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_se_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/{env}/reports/raw__{sname}__R0_fastqc.html")
 
     # ATAC has no Input samples to filter out
     peaktype = config["atac_callpeaks"]["peaktype"]
@@ -71,8 +62,7 @@ def define_final_atac_output(ref_genome):
 
     results = map_files + bigwig_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
 
     if analysis:
         results += peak_files + stat_files

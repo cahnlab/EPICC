@@ -12,7 +12,6 @@ genome_dir: "genomes_test_hg38_chr21"
 # Analysis options
 full_analysis: true
 te_analysis: false
-QC_option: true
 GO: false
 trimmed_fastqs: false
 aligned_bams: false

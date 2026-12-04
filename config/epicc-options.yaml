@@ -89,7 +89,6 @@ te_analysis: false
 # Individual plots stay available on demand with `epicc output`.
 plot_heatmaps: ["regions", "tss", "tes"]
 plot_profiles: ["regions", "tss", "tes"]
-QC_option: "none" # options: ["none"|"all"] for fastqc
 GO: false # If switching to true, make sure the database is created, or the required files below are edited
 
 # Input options: By default, will perform the analysis from the raw fastqs. If intermediate files are already available, switch the corresponding format to "true".
