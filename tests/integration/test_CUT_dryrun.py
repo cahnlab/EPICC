@@ -254,11 +254,18 @@ class TestCallerArgs:
         assert jobs, "no peak-calling jobs in the dry-run output"
         return jobs
 
-    def test_each_caller_gets_its_own_settings(self, snakemake_available, repo_root, test_options):
+    # The fixture leaves seacr_norm out, so SEACR gets the shipped default
+    # unless the run overrides it.
+    @pytest.mark.parametrize("extra, seacr", [
+        ((), "norm stringent"),
+        (("--config", "cut_callpeaks={'seacr_norm':'non'}"), "non stringent"),
+    ], ids=["shipped_default", "seacr_norm_non"])
+    def test_epic2_and_seacr_get_their_own_settings(self, snakemake_available, repo_root,
+                                                    test_options, extra, seacr):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        want = {"seacr": "non stringent", "epic2": "--bin-size 150 --gaps-allowed 2"}
-        jobs = self._jobs(repo_root, test_options)
+        want = {"seacr": seacr, "epic2": "--bin-size 150 --gaps-allowed 2"}
+        jobs = self._jobs(repo_root, test_options, extra)
         assert {c for c, _ in jobs.values()} == set(want)
         for name, (caller, args) in jobs.items():
             assert args == want[caller], f"{name} ({caller}) got {args!r}"
@@ -266,8 +273,10 @@ class TestCallerArgs:
     def test_macs2_gets_the_layouts_options(self, snakemake_available, repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
+        # seacr_norm is changed too: it must not reach the MACS2 jobs.
         jobs = self._jobs(repo_root, test_options, [
-            "--config", "cut_callpeaks={'broad_caller':'macs2','narrow_caller':'macs2'}"])
+            "--config", "cut_callpeaks={'broad_caller':'macs2','narrow_caller':'macs2',"
+            "'seacr_norm':'non'}"])
         assert {c for c, _ in jobs.values()} == {"macs2"}
         pe = "--keep-dup all --nomodel"
         se = "--keep-dup all --nomodel --shift -75 --extsize 150"

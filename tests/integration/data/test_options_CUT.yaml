@@ -77,7 +77,6 @@ cut_callpeaks:
   broad_caller: "epic2"
   narrow_caller: "seacr"
   epic2_params: "--bin-size 150 --gaps-allowed 2"
-  seacr_norm: "non"
   seacr_threshold: "stringent"
   macs2_params_pe: "--keep-dup all --nomodel"
   macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150"
