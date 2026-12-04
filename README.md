@@ -147,6 +147,8 @@ epicc run --samples config/my_samples.tsv --profile profiles/uge
    - `--forcerun RULE [RULE ...]` — force re-execution of specific rules
    - `--ref-genome GENOME` — analyze only the samples mapped to `GENOME` (sets `only_genome`); other genomes in a multi-genome sample sheet are skipped and need no entry in the options file
    - `--te-file PATH` — TE annotation (`.bed(.gz)` or `.gff3(.gz)`, local or URL) for the analyzed genome, used in place of `genomes.<GENOME>.te_file` for this run. It applies to `--ref-genome`, or to the sample sheet's genome when there is only one. The file is prepared under a tag taken from its name (`genomes/<GENOME>/<GENOME>__TE_file_<tag>.bed`), and the TE outputs it produces are named `all_TEs_<tag>`, so the options-file TE file and its results are left as they are and nothing reruns when you switch back. Combine with `--te-analysis` to turn the TE analyses on
+   - `--jaspar-db VALUE` or `--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2` — JASPAR motif database tomtom compares the motifs with: one value for every genome, or one per genome. A value is what `genomes.<GENOME>.jaspar_db` takes (`auto`, a JASPAR group, `all`, a URL or a MEME file; see Finding motifs below). Also on `epicc validate` and `epicc output`
+   - `--no-jaspar-pin-release` / `--jaspar-pin-release` — use the latest JASPAR release instead of the pinned 2026 (sets `jaspar_pin_release`)
    - `-- SNAKEMAKE_ARGS` — anything after `--` is forwarded directly to Snakemake
 
 5. Optional: validate configuration and generate a workflow graph before running:
@@ -294,6 +296,7 @@ genomes:
     #genomesize: 1.3e8        # optional; auto-computed from FASTA if omitted
     #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
     #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
+    #jaspar_db: "auto"                       # optional; JASPAR motif database for tomtom (see Finding motifs)
 ```
 Several fields are auto-derived at runtime and do not need to be specified in most cases: `gtf_file` (generated from GFF via gffread), `genomesize` (total non-N bases in FASTA), `star_index` parameters, `structural_rna_fafile` (fetched from Rfam via Infernal), and `ncbi_taxid` (looked up from NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
 
@@ -482,7 +485,15 @@ Output includes two pdf treemaps under `results/RNA/plots/` (`topGO__<analysis_n
 
 ### **3. Finding motifs on target regions**
 Given a bed file containing different regions, it will perform a motifs analysis with meme.\
-By default motifs analysis is only performed on the final selected TF peak files (`motifs: true` in the options file). Edit to `motifs_allreps: true` in the options file for motifs analysis to be performed on all replicates and pairwise IDR peaks if available. A plant motifs database is used by default for tomtom. Download the appropriate file from JASPAR and replace its name in the options file `jaspar_db` and change the `motif_ref_genome` to match the samples.\
+By default motifs analysis is only performed on the final selected TF peak files (`motifs: true` in the options file). Edit to `motifs_allreps: true` in the options file for motifs analysis to be performed on all replicates and pairwise IDR peaks if available. Change `motif_ref_genome` to match the samples.\
+The motifs found are compared with JASPAR's CORE non-redundant collection by tomtom. Each genome takes its own database, `genomes.<GENOME>.jaspar_db`:
+- `auto` (the default, also when blank or absent): the JASPAR group of the genome's taxonomy. EPICC reads the lineage of the NCBI TaxId it already looks up for GO (from `genus` and `species`, or `ncbi_taxid` when set) and picks `plants` (Viridiplantae), `fungi`, `insects`, `nematodes`, `urochordates` (Tunicata) or `vertebrates`; a genome in none of them gets the all-taxa collection, with a warning in `results/logs/jaspar_group__<GENOME>.log`.
+- a group (`plants`, `fungi`, `insects`, `nematodes`, `urochordates`, `vertebrates`), or `all` for the all-taxa collection;
+- a URL or a local MEME motif file, used as given.
+
+Group files are downloaded once into `genomes/JASPAR/` under JASPAR's own names (`JASPAR2026_CORE_plants_non-redundant_pfms_meme.txt`) and shared by every genome of the group; a URL is downloaded there too. A run over several taxa needs nothing more: each motif analysis takes the database of its own genome. `epicc run/validate/output --jaspar-db` sets the database for one run, for every genome or genome by genome.\
+If the taxonomy lookup itself fails (NCBI unreachable), that job fails and the next run retries; a genome with no TaxId on record is looked up again by genus and species. A TaxId NCBI doesn't recognise stops the run and names `ncbi_taxid`.\
+The release is pinned to JASPAR 2026 (`jaspar_pin_release: true`). Set it to `false` (or pass `--no-jaspar-pin-release`) for the latest release whose files are all on JASPAR's site, read at each start and recorded in `results/.epicc/jaspar_release.json`; while another run is going in the same EPICC folder, the recorded release (or 2026) is used and nothing is queried. A new release changes the database file, so the comparison step (tomtom, not meme-chip) of every motif analysis on a downloaded database reruns. EPICC no longer ships a JASPAR file; a top-level `jaspar_db` left in an older options file still applies to every genome that sets none, with a warning, and the old plant file's path reads as `auto`.\
 To run the analysis:
 ```bash
 epicc output --plot-type motifs \

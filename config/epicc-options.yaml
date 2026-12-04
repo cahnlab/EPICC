@@ -34,6 +34,9 @@ genomes:
     #star_index: "--genomeSAindexNbases 12"  # optional override (auto-computed from FASTA if omitted)
     #genomesize: 1.3e8  # optional override (auto-computed as total bases − N bases if omitted)
     ncbi_taxid: "3702"
+    #jaspar_db: "auto"  # JASPAR motif database for tomtom (motifs: true). auto (default): the JASPAR group of the
+                        # genome's taxonomy (plants, fungi, insects, nematodes, urochordates, vertebrates; all taxa
+                        # otherwise). Or one of those groups, "all", a URL or a local MEME file.
 
   # ── Additional genome examples (commented out) ────────────────────────
   # The blocks below are starting templates for popular references.
@@ -566,7 +569,10 @@ heat_mchh: 40
 # analysis sample's selected peaks (and IDR peaks when >=2 reps).
 motifs: true # set false to disable motif discovery
 motifs_allreps: false # set true to also run motifs on every individual replicate
-jaspar_db: "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt" # other databases can be downloaded at https://jaspar.elixir.no/downloads/
+# tomtom compares the motifs found with JASPAR's CORE non-redundant collection: each genome takes its own
+# database, genomes.<GENOME>.jaspar_db (above; default auto), downloaded once into <genome_dir>/JASPAR/.
+jaspar_pin_release: true # use JASPAR 2026. false: the latest release, read from JASPAR at each start; a new release
+                         # reruns the tomtom step of every motif analysis on a downloaded database.
 
 # meme-chip / motif-discovery parameters
 motif_params:

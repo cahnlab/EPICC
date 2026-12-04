@@ -27,7 +27,7 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -243,6 +243,33 @@ test("rna_deduplicate: none / pe / all, old booleans map to none and pe", () => 
   assert.strictEqual(f(true), "pe");
   assert.strictEqual(f(false), "none");
   assert.strictEqual(f("bogus"), "none");
+});
+
+test("jaspar_db: auto / group / all / custom, and back", () => {
+  const choice = H("jasparChoice"), to = H("jasparToConfig");
+  for (const v of [undefined, null, "", "auto", "AUTO", "<auto>"]) {
+    assert.deepStrictEqual(plain(choice(v)), { choice: "auto", custom: "" });
+  }
+  assert.deepStrictEqual(plain(choice("Plants")), { choice: "plants", custom: "" });
+  assert.deepStrictEqual(plain(choice("all")), { choice: "all", custom: "" });
+  assert.deepStrictEqual(plain(choice(" /d/m.meme ")), { choice: "custom", custom: "/d/m.meme" });
+  assert.strictEqual(to("auto", ""), null);
+  assert.strictEqual(to("vertebrates", "ignored"), "vertebrates");
+  assert.strictEqual(to("custom", "  "), null);
+  assert.strictEqual(to("custom", "https://x.org/m.txt"), "https://x.org/m.txt");
+  // Every group round-trips.
+  for (const g of H("jasparGroups")().concat(["all"])) {
+    const c = choice(g);
+    assert.strictEqual(to(c.choice, c.custom), g);
+  }
+});
+
+test("custom jaspar_db: a bare word must be a group, as the pipeline says", () => {
+  const err = H("jasparCustomError");
+  assert.ok(err("plant").includes("no JASPAR group"));
+  for (const ok of ["", "plants", "/d/m.meme", "m.txt", "https://x.org/m", "./plant"]) {
+    assert.strictEqual(err(ok), "", ok);
+  }
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }
