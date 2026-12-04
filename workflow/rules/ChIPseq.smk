@@ -61,6 +61,31 @@ def _resolve_peakcaller(sample_name_or_assay):
     return "macs2"
 
 
+def peak_caller_args(sample_name, layout):
+    """The settings of the one caller that calls this sample's peaks.
+
+    ``calling_peaks_pe``/``_se`` call ChIP-seq (MACS2) and CUT&RUN/CUT&Tag
+    (epic2, SEACR or MACS2) peaks. Each job takes only its own caller's
+    settings as a param, so a change to one caller's settings reruns only
+    that caller's jobs (Snakemake reruns a job whose params changed):
+    MACS2 options for macs2 (``chip_callpeaks.params`` for ChIP-seq,
+    ``cut_callpeaks.macs2_params_{pe,se}`` for CUT&x), ``epic2_params`` for
+    epic2, and ``"<norm> <threshold>"`` for SEACR.
+    """
+    caller = _resolve_peakcaller(sample_name)
+    cut_cfg = config.get("cut_callpeaks", {})
+    if caller == "epic2":
+        return cut_cfg.get("epic2_params", "--bin-size 150 --gaps-allowed 2")
+    if caller == "seacr":
+        return "{} {}".format(cut_cfg.get("seacr_norm", "norm"),
+                              cut_cfg.get("seacr_threshold", "stringent"))
+    if _resolve_assay(sample_name).startswith(("CUT_RUN", "CUT_TAG")):
+        if layout == "PE":
+            return cut_cfg.get("macs2_params_pe", "--keep-dup all --nomodel")
+        return cut_cfg.get("macs2_params_se", "--keep-dup all --nomodel --shift -75 --extsize 150")
+    return config["chip_callpeaks"]["params"]
+
+
 def _resolve_assay(sample_name_or_assay):
     """Resolve an internal assay token or a sample/analysis name to its Assay.
 
@@ -832,14 +857,11 @@ rule calling_peaks_pe:
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
         caller = lambda wildcards: _resolve_peakcaller(wildcards.sample_name),
-        is_cut = lambda wildcards: "1" if _resolve_assay(wildcards.sample_name).startswith(("CUT_RUN", "CUT_TAG")) else "0",
         file_type = lambda wildcards: wildcards.file_type,
         env = lambda wildcards: wildcards.env,
-        chip_macs2_params = config["chip_callpeaks"]["params"],
-        cut_macs2_params_pe = config.get("cut_callpeaks", {}).get("macs2_params_pe", "--keep-dup all --nomodel"),
-        epic2_params = config.get("cut_callpeaks", {}).get("epic2_params", "--bin-size 150 --gaps-allowed 2"),
-        seacr_norm = config.get("cut_callpeaks", {}).get("seacr_norm", "non"),
-        seacr_threshold = config.get("cut_callpeaks", {}).get("seacr_threshold", "stringent"),
+        # Only this job's caller's settings (peak_caller_args), so changing
+        # one caller's settings doesn't rerun the others' jobs.
+        caller_args = lambda wildcards: peak_caller_args(wildcards.sample_name, "PE"),
         genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
     log:
         temp(return_log_chip("{env}","{sample_name}", "{file_type}__{peaktype}peak_calling", "PE"))
@@ -858,11 +880,7 @@ rule calling_peaks_pe:
         printf "\\nCalling {params.peaktype} peaks (caller={params.caller}) for paired-end {params.sample_name} (vs {params.inputname})\\n"
         case "{params.caller}" in
         macs2)
-            if [[ "{params.is_cut}" == "1" ]]; then
-                macs_params="{params.cut_macs2_params_pe}"
-            else
-                macs_params="{params.chip_macs2_params}"
-            fi
+            macs_params="{params.caller_args}"
             extra=""
             if [[ "{params.peaktype}" == "broad" ]]; then extra="--broad"; fi
             macs2 --version
@@ -879,7 +897,7 @@ rule calling_peaks_pe:
             epic2 -t {input.ipfile} -c {input.inputfile} \
                   --chromsizes {input.chrom_sizes} \
                   --effective-genome-fraction "$efrac" \
-                  {params.epic2_params} \
+                  {params.caller_args} \
                   --output "$raw"
             python3 {input.converter} --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
             rm -f "$raw"
@@ -896,8 +914,9 @@ rule calling_peaks_pe:
                   | bedtools genomecov -bg -i - -g {input.chrom_sizes} > "$tmpd/$tag.bg"
             done
             raw="$outdir/${{prefix}}.seacr.bed"
-            SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" {params.seacr_norm} {params.seacr_threshold} "$outdir/$prefix"
-            mv "$outdir/${{prefix}}.{params.seacr_threshold}.bed" "$raw"
+            read -r seacr_norm seacr_threshold <<< "{params.caller_args}"
+            SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" "$seacr_norm" "$seacr_threshold" "$outdir/$prefix"
+            mv "$outdir/${{prefix}}.${{seacr_threshold}}.bed" "$raw"
             python3 {input.converter} --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;
@@ -928,14 +947,11 @@ rule calling_peaks_se:
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
         caller = lambda wildcards: _resolve_peakcaller(wildcards.sample_name),
-        is_cut = lambda wildcards: "1" if _resolve_assay(wildcards.sample_name).startswith(("CUT_RUN", "CUT_TAG")) else "0",
         file_type = lambda wildcards: wildcards.file_type,
         env = lambda wildcards: wildcards.env,
-        chip_macs2_params = config["chip_callpeaks"]["params"],
-        cut_macs2_params_se = config.get("cut_callpeaks", {}).get("macs2_params_se", "--keep-dup all --nomodel --shift -75 --extsize 150"),
-        epic2_params = config.get("cut_callpeaks", {}).get("epic2_params", "--bin-size 150 --gaps-allowed 2"),
-        seacr_norm = config.get("cut_callpeaks", {}).get("seacr_norm", "non"),
-        seacr_threshold = config.get("cut_callpeaks", {}).get("seacr_threshold", "stringent"),
+        # Only this job's caller's settings (peak_caller_args), so changing
+        # one caller's settings doesn't rerun the others' jobs.
+        caller_args = lambda wildcards: peak_caller_args(wildcards.sample_name, "SE"),
         genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
     log:
         temp(return_log_chip("{env}","{sample_name}", "{file_type}__{peaktype}peak_calling", "SE"))
@@ -954,11 +970,7 @@ rule calling_peaks_se:
         printf "\\nCalling {params.peaktype} peaks (caller={params.caller}) for single-end {params.sample_name} (vs {params.inputname})\\n"
         case "{params.caller}" in
         macs2)
-            if [[ "{params.is_cut}" == "1" ]]; then
-                macs_params="{params.cut_macs2_params_se}"
-            else
-                macs_params="{params.chip_macs2_params}"
-            fi
+            macs_params="{params.caller_args}"
             extra=""
             if [[ "{params.peaktype}" == "broad" ]]; then extra="--broad"; fi
             macs2 --version
@@ -975,7 +987,7 @@ rule calling_peaks_se:
             epic2 -t {input.ipfile} -c {input.inputfile} \
                   --chromsizes {input.chrom_sizes} \
                   --effective-genome-fraction "$efrac" \
-                  {params.epic2_params} \
+                  {params.caller_args} \
                   --output "$raw"
             python3 {input.converter} --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
             rm -f "$raw"
@@ -988,8 +1000,9 @@ rule calling_peaks_se:
                 bedtools genomecov -bg -ibam "$bam" > "$tmpd/$tag.bg"
             done
             raw="$outdir/${{prefix}}.seacr.bed"
-            SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" {params.seacr_norm} {params.seacr_threshold} "$outdir/$prefix"
-            mv "$outdir/${{prefix}}.{params.seacr_threshold}.bed" "$raw"
+            read -r seacr_norm seacr_threshold <<< "{params.caller_args}"
+            SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" "$seacr_norm" "$seacr_threshold" "$outdir/$prefix"
+            mv "$outdir/${{prefix}}.${{seacr_threshold}}.bed" "$raw"
             python3 {input.converter} --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;

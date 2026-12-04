@@ -305,6 +305,16 @@
     transition: background 0.15s;
   }
   .genome-panel button:hover { background: var(--accent); }
+  .cfg-row button {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 4px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .cfg-row button:hover { background: var(--accent); }
   .genome-help { color: var(--text-dim); font-size: 12px; }
   /* Config section */
   #config-section {
@@ -317,6 +327,17 @@
     padding: 24px 20px 60px;
   }
   .cfg-section { margin-bottom: 24px; }
+  /* "Required" / "Optional": the two tiers every section below falls under. */
+  .cfg-tier {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 32px 0 6px;
+    padding-bottom: 6px;
+    border-bottom: 3px solid var(--accent);
+    color: var(--text);
+  }
+  .cfg-tier:first-child { margin-top: 0; }
+  .cfg-tier-note { color: var(--text-dim); font-size: 13px; margin-bottom: 16px; }
   .cfg-section h2 {
     font-size: 16px;
     font-weight: 600;
@@ -355,7 +376,7 @@
     font-size: 13px;
   }
   .cfg-row input::placeholder { color: var(--text-dim); }
-  .cfg-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
+  .cfg-row .cfg-help, .cfg-toggle-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
     font-size: 12px;
     color: var(--text-dim);
     flex-basis: 100%;
@@ -3317,6 +3338,8 @@ var _configFormBuilt = false;
 var configState = {
   // Optional — auto-detected from Snakefile location if omitted
   repo_folder: "",
+  // Optional — blank = the pipeline's default ("results")
+  output_dir: "",
   // Required
   analysis_name: "epicc",
   sample_file: "sample_sheet.tsv",
@@ -3361,7 +3384,7 @@ var configState = {
   cut_callpeaks_broad_caller: "epic2",
   cut_callpeaks_narrow_caller: "seacr",
   cut_epic2_params: "--bin-size 150 --gaps-allowed 2",
-  cut_seacr_norm: "non",
+  cut_seacr_norm: "norm",
   cut_seacr_threshold: "stringent",
   cut_macs2_params_pe: "--keep-dup all --nomodel",
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
@@ -3523,9 +3546,12 @@ function buildSelectRow(label, key, options, help) {
     id: "cfg-" + key,
     onchange: function() { configState[key] = this.value; }
   });
+  // An option is a value, or a [value, label] pair to show something plainer.
   for (var i = 0; i < options.length; i++) {
-    var opt = el("option", { value: options[i], textContent: options[i] });
-    if (configState[key] === options[i]) opt.selected = true;
+    var value = Array.isArray(options[i]) ? options[i][0] : options[i];
+    var text = Array.isArray(options[i]) ? options[i][1] : options[i];
+    var opt = el("option", { value: value, textContent: text });
+    if (configState[key] === value) opt.selected = true;
     sel.appendChild(opt);
   }
   row.appendChild(sel);
@@ -3647,18 +3673,27 @@ function buildClassChecklist(label, key) {
   return row;
 }
 
-// One row per data type, then one per mark of the sample sheet (and any
-// entry of an imported YAML that is neither). Rebuilt on each Options-tab
-// visit and after an import, since the marks follow the sample sheet.
+// Marks typed into the form ("Add a mark") that have no colour yet; kept for
+// the session so their rows survive a rebuild until a colour is typed.
+var heatmapExtraMarks = [];
+
+// One row per data type, then one per mark of the sample sheet, then any
+// other mark: typed into the form, or an entry of an imported YAML. Rebuilt
+// on each Options-tab visit, after an import and when the sRNA heatmap sizes
+// change, since the marks follow the sample sheet and those sizes.
 function refreshHeatmapColorRows() {
   var host = document.getElementById("heatmap-color-rows");
   if (!host) return;
   while (host.firstChild) host.removeChild(host.firstChild);
   var names = heatmapColormapNames();
   var colors = configState.heatmap_colors = configState.heatmap_colors || {};
-  function addRow(key, deflt) {
+  var types = heatmapThemeTypes();
+  var typeKeys = types.map(function(t) { return t[0]; });
+  var typeLabel = {};
+  types.forEach(function(t) { typeLabel[t[0]] = t[2] || t[0]; });
+  function addRow(key, deflt, label) {
     var row = el("div", { className: "cfg-row" });
-    row.appendChild(el("label", { htmlFor: "cfg-hc-" + key, textContent: key + ":" }));
+    row.appendChild(el("label", { htmlFor: "cfg-hc-" + key, textContent: (label || key) + ":" }));
     var err = el("div", { className: "cfg-error" });
     var inp = el("input", { type: "text", id: "cfg-hc-" + key, list: "heatmap-colormap-names",
       placeholder: deflt, value: colors[key] || "" });
@@ -3675,23 +3710,50 @@ function refreshHeatmapColorRows() {
     row.appendChild(err);
     host.appendChild(row);
   }
-  var types = heatmapThemeTypes();
-  var typeKeys = types.map(function(t) { return t[0]; });
+  function addMarkRow(m) {
+    addRow(m, "as " + typeLabel[heatmapMarkType(m)], m === "RAMPAGE" ? "RAMPAGE (mark)" : m);
+  }
   host.appendChild(el("div", { className: "cfg-subhead", textContent: "Data types" }));
-  types.forEach(function(t) { addRow(t[0], t[1]); });
+  types.forEach(function(t) { addRow(t[0], t[1], t[2]); });
+  // RAMPAGE is a type of its own, listed above; its mark would be a second row.
   var marks = heatmapColorMarks(table.getData(), configState.srna_heatmap_sizes)
-    .filter(function(m) { return typeKeys.indexOf(m) === -1; });
+    .filter(function(m) { return typeKeys.indexOf(m) === -1 && m !== "RAMPAGE"; });
   host.appendChild(el("div", { className: "cfg-subhead", textContent:
     marks.length ? "Marks in the sample sheet" : "Marks in the sample sheet (none yet)" }));
-  marks.forEach(function(m) { addRow(m, "as its data type"); });
-  var other = Object.keys(colors).filter(function(k) {
-    return typeKeys.indexOf(k) === -1 && marks.indexOf(k) === -1;
+  marks.forEach(addMarkRow);
+  var listed = typeKeys.concat(marks);
+  var other = Object.keys(colors).concat(heatmapExtraMarks).filter(function(k, i, all) {
+    return listed.indexOf(k) === -1 && all.indexOf(k) === i;
   });
   if (other.length) {
     host.appendChild(el("div", { className: "cfg-subhead", textContent:
-      "Not in the sample sheet (kept in the export)" }));
-    other.forEach(function(k) { addRow(k, ""); });
+      "Other marks (not in the sample sheet; kept in the export once given a colour)" }));
+    other.forEach(addMarkRow);
   }
+  // A mark of the user's choosing: an IP_target, or an sRNA size (sRNA_23nt).
+  // Its id is outside the cfg-hc-<mark> namespace, so a mark named "new" can't clash.
+  var addRowEl = el("div", { className: "cfg-row" });
+  addRowEl.appendChild(el("label", { htmlFor: "cfg-hcnew", textContent: "Add a mark:" }));
+  var newInp = el("input", { type: "text", id: "cfg-hcnew", placeholder: "e.g. H3K4me3 or sRNA_23nt" });
+  var newErr = el("div", { className: "cfg-error" });
+  function addMark() {
+    var m = heatmapMarkName(newInp.value);
+    if (m === "RAMPAGE") m = "RNA_RAMPAGE";   // its type's row, shown as RAMPAGE
+    if (m === null) {
+      newErr.textContent = newInp.value.trim() === "" ? ""
+        : "a mark name has no spaces, ':', ',' or '='";
+      return;
+    }
+    if (listed.indexOf(m) === -1 && heatmapExtraMarks.indexOf(m) === -1) heatmapExtraMarks.push(m);
+    refreshHeatmapColorRows();
+    var target = document.getElementById("cfg-hc-" + m);
+    if (target) target.focus();
+  }
+  newInp.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); addMark(); } });
+  addRowEl.appendChild(newInp);
+  addRowEl.appendChild(el("button", { type: "button", textContent: "Add", onclick: addMark }));
+  addRowEl.appendChild(newErr);
+  host.appendChild(addRowEl);
 }
 
 // The sheet's rows as the plot-order helpers take them: active rows only,
@@ -4036,18 +4098,41 @@ function buildConfigForm() {
   while (container.firstChild) container.removeChild(container.firstChild);
 
   // --- Required Parameters ---
+  // Two tiers: "Required" holds what every run needs; everything after the
+  // "Optional" heading, the collapsible advanced sections included, has a
+  // default.
+  container.appendChild(el("h2", { className: "cfg-tier", textContent: "Required Parameters" }));
   var reqSec = el("div", { className: "cfg-section" });
-  reqSec.appendChild(el("h2", { textContent: "Required Parameters" }));
   reqSec.appendChild(buildTextRow("Analysis name:", "analysis_name", "epicc", "Label for analysis plots."));
   reqSec.appendChild(buildTextRow("Sample file path:", "sample_file", "config/example_samples.tsv",
     "Path to the sample sheet created in the Sample Sheet tab."));
   container.appendChild(reqSec);
 
   // --- Optional Parameters ---
+  container.appendChild(el("h2", { className: "cfg-tier", textContent: "Optional Parameters" }));
+  container.appendChild(el("div", { className: "cfg-tier-note", textContent:
+    "Everything from here down, the advanced sections included, has a default that suits most "
+    + "analyses. Change only what you need." }));
   var optSec = el("div", { className: "cfg-section" });
-  optSec.appendChild(el("h2", { textContent: "Optional Parameters" }));
-  optSec.appendChild(buildTextRow("Path to repo folder (optional):", "repo_folder", "",
-    "Auto-detected from the Snakefile location at runtime. Override only if the repository is accessed from a non-standard path."));
+  optSec.appendChild(el("h2", { textContent: "Folders" }));
+  optSec.appendChild(buildTextRow("Results folder:", "output_dir", "results",
+    "Where EPICC writes its results. Blank = a folder named \"results\": inside the EPICC folder "
+    + "when epicc runs from a clone of the EPICC repository, or in the folder you start epicc "
+    + "from when it is installed with conda. A relative path is read from that same folder; an "
+    + "absolute path (/scratch/me/project/results) puts the results anywhere. "
+    + "epicc --output-dir sets it for one run."));
+  optSec.appendChild(buildTextRow("EPICC folder:", "repo_folder", "",
+    "The folder that holds EPICC itself (its workflow/Snakefile), not your data. Found "
+    + "automatically; leave blank unless a run says it can't find EPICC's own files."));
+  var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
+    "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
+    + "on each node). Worth it when that is a large, fast local disk.",
+    "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
+    + "fill a small /tmp and stop a job with \"no space left on device\".");
+  tmpRow.appendChild(el("div", { className: "cfg-help", textContent:
+    "Where tools such as sort and samtools put their temporary files while a job runs. "
+    + "If unsure, leave this off." }));
+  optSec.appendChild(tmpRow);
   container.appendChild(optSec);
 
   // --- Output Options ---
@@ -4072,9 +4157,16 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Motifs analysis for TFs", "motifs",
     "Motifs analysis selected! \uD83D\uDE00",
     "No motifs analysis will be performed! \uD83D\uDE22"));
-  outSec.appendChild(buildTextRow("JASPAR database:", "jaspar_db",
-    "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt",
-    "MEME-format motif database used when Motifs analysis is on."));
+  var jasparRow = buildTextRow("JASPAR database:", "jaspar_db",
+    "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt");
+  jasparRow.appendChild(el("div", { className: "cfg-help" }, [
+    "Motif file (MEME format) the peaks' motifs are compared with when Motifs analysis is on. "
+    + "The default, shipped with EPICC, holds the plant motifs of JASPAR 2024 (CORE, "
+    + "non-redundant). For other organisms, download the matching MEME file from the ",
+    el("a", { href: "https://jaspar.elixir.no/downloads/", target: "_blank", rel: "noopener",
+              textContent: "JASPAR downloads page" }),
+    " and give its path here."]));
+  outSec.appendChild(jasparRow);
   outSec.appendChild(buildToggleRow("Motifs on all replicates", "motifs_allreps",
     "Let's go! Motifs on all individual replicates it is! \uD83D\uDCB8",
     "Motifs only on merged replicates."));
@@ -4112,10 +4204,6 @@ function buildConfigForm() {
   tierSelect.addEventListener("change", function() {
     customPanel.style.display = this.value === "custom" ? "block" : "none";
   });
-
-  outSec.appendChild(buildToggleRow("Inherit cluster TMPDIR (skip workflow override)", "use_node_tmpdir",
-    "Using cluster default TMPDIR (typically /tmp). Use this when /tmp is fast local scratch.",
-    "TMPDIR routed under {output_dir}/.tmp/<jobid>/ — avoids ENOSPC on RAM-tmpfs /tmp."));
 
   container.appendChild(outSec);
 
@@ -4171,8 +4259,9 @@ function buildConfigForm() {
   chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
     "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
   chipBody.appendChild(buildTextRow("Fingerprint samples (auto or integer):", "fingerprint_samples", "auto",
-    "How many 500-bp genomic bins plotFingerprint samples to draw each sample's enrichment curve "
-    + "against its control. \"auto\" (default) takes half of the genome's bins, from its "
+    "A fingerprint plot is a quality check: it shows how far each sample's signal stands out "
+    + "from its control. It is drawn from a random set of 500-bp genomic bins, and this sets "
+    + "how many (deeptools plotFingerprint). \"auto\" (default) takes half of the genome's bins, from its "
     + "effective size; an integer sets the number directly. Fewer bins run faster but give "
     + "noisier curves (deeptools' own default is 500000)."));
 
@@ -4188,8 +4277,12 @@ function buildConfigForm() {
     ["seacr", "macs2"],
     "Peak caller for CUT&RUN/CUT&Tag narrow marks (TFs, sharp marks). \"seacr\" (default) is tuned for the low background of CUT& data; \"macs2\" is the general fallback."));
   chipBody.appendChild(buildTextRow("epic2 parameters:", "cut_epic2_params", "--bin-size 150 --gaps-allowed 2"));
-  chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm", ["non", "norm"],
-    "\"non\" (default) when an IgG control is supplied; \"norm\" normalises target and control first."));
+  chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm",
+    [["norm", "norm"], ["non", "non (no normalisation)"]],
+    "\"norm\" (default) scales the control to the target before comparing them; SEACR "
+    + "recommends it unless the two are already normalised to each other (e.g. with a "
+    + "spike-in), and EPICC gives SEACR raw coverage. \"non\" (SEACR's own keyword for no "
+    + "normalisation) compares them as they are."));
   chipBody.appendChild(buildSelectRow("SEACR threshold:", "cut_seacr_threshold", ["stringent", "relaxed"]));
   chipBody.appendChild(buildTextRow("MACS2 parameters (PE):", "cut_macs2_params_pe", "--keep-dup all --nomodel",
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
@@ -4312,7 +4405,12 @@ function buildConfigForm() {
     "De novo miRNA discovery disabled"));
   srnaBody.appendChild(buildNumberRow("Min sRNA size:", "srna_min_size", 15, 100));
   srnaBody.appendChild(buildNumberRow("Max sRNA size:", "srna_max_size", 15, 100));
-  srnaBody.appendChild(buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24"));
+  var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
+    "sRNA sizes (in nt) drawn as their own heatmap columns; each gets a colour row under "
+    + "Plotting Options > Heatmap colours.");
+  // The colour rows list one mark per size (sRNA_24nt): follow edits here.
+  srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);
+  srnaBody.appendChild(srnaSizesRow);
   srnaBody.appendChild(el("h3", { textContent: "Differential sRNA clusters (edgeR)" }));
   srnaBody.appendChild(el("div", { className: "cfg-help",
     textContent: "Blank = same as RNA-seq (RNA-seq Advanced Options)." }));
@@ -4352,14 +4450,26 @@ function buildConfigForm() {
     [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
     "Metaplots a full run draws, likewise."));
   plotBody.appendChild(buildSelectRow("Heatmap scales:", "heatmaps_scales",
-    ["type", "sample", "default", "shared"]));
+    ["type", "sample", "default", "shared"],
+    "Which columns share a colour range in the heatmaps (and a y axis in the profiles). "
+    + "\"type\" (default): each kind of signal on its own range: each ChIP mark (IP target), "
+    + "ATAC, RNA-seq, RAMPAGE, each sRNA size and each mC context. \"sample\": every sample on "
+    + "its own range. \"default\": one automatic range per data type, so all ChIP marks share "
+    + "one. \"shared\": one range for every column."));
   plotBody.appendChild(buildToggleRow("Stranded heatmaps", "stranded_heatmaps",
     "If possible, heatmaps will be split by strand and then merged! Awesome! \uD83D\uDD00",
     "No strandedness in my heatmaps, thank you. \u27A1\uFE0F"));
   plotBody.appendChild(buildSelectRow("Heatmap sort:", "heatmaps_sort_options",
-    ["mean", "median", "no"]));
-  plotBody.appendChild(buildSelectRow("Profile scale:", "profiles_scale", ["mean", "median"]));
-  plotBody.appendChild(buildSelectRow("Browser scales:", "browser_scales", ["sample", "type"]));
+    ["mean", "median", "no"],
+    "Order of the regions in each heatmap: by their mean (default) or median signal, highest "
+    + "first, or \"no\" to keep the order of the regions file."));
+  plotBody.appendChild(buildSelectRow("Profile average:", "profiles_scale", ["mean", "median"],
+    "How each profile curve averages the regions at each position: their mean (default) or "
+    + "their median, which a few very strong regions sway less. The profiles' y axes follow "
+    + "the same average."));
+  plotBody.appendChild(buildSelectRow("Browser scales:", "browser_scales", ["sample", "type"],
+    "\"sample\" (default): each browser track on its own range. \"type\": tracks of the same "
+    + "kind of signal (a ChIP mark, RNA-seq, an mC context, ...) share one."));
   plotBody.appendChild(buildToggleRow("Include TE track in browser", "browser_TE_file",
     "Wait, it's all repeats?! \uD83D\uDD2B",
     "No TE track in browser."));
@@ -4367,9 +4477,11 @@ function buildConfigForm() {
   plotBody.appendChild(el("div", { className: "cfg-help", textContent:
     "Each data type, or a single mark, can have its own colour map: a colour-map name "
     + "(viridis, Reds, RdBu_r; _r reverses one) or two or more colours separated by ':' "
-    + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown. A mark's entry wins "
-    + "over its data type's; colour scales stay per data type either way. The marks listed are "
-    + "those of the sample sheet, and refresh each time you open the Options tab." }));
+    + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown: a mark left blank "
+    + "takes its data type's colours (\"as ChIP\"). A mark's entry wins over its data type's; "
+    + "the colour ranges are set by Heatmap scales either way. The marks listed are those of the "
+    + "sample sheet, refreshed each time you open the Options tab; use \"Add a mark\" for one "
+    + "that isn't in it, for instance when writing an options file without its sample sheet." }));
   var hcDl = el("datalist", { id: "heatmap-colormap-names" });
   heatmapColormapNames().forEach(function(n) { hcDl.appendChild(el("option", { value: n })); });
   plotBody.appendChild(hcDl);
@@ -4619,14 +4731,35 @@ function heatmapColormapNames() {
   ];
 }
 
-// Data types of the plot theme (THEME_TYPES in config_validation.py) and the
-// colour map each gets by default (plot_theme.R).
+// Data types of the plot theme (THEME_TYPES in config_validation.py), the
+// colour map each gets by default (plot_theme.R) and the name the form shows
+// (the key itself where none is given).
 function heatmapThemeTypes() {
   return [
-    ["default", "seismic"], ["ChIP", "seismic"], ["TF", "seismic"], ["ATAC", "seismic"],
-    ["RNA", "seismic"], ["RNA_RAMPAGE", "PRGn"], ["sRNA", "seismic"], ["mC", "Oranges"],
+    ["default", "seismic"], ["ChIP", "seismic"], ["ATAC", "seismic"],
+    ["RNA", "seismic"], ["RNA_RAMPAGE", "seismic", "RAMPAGE"], ["sRNA", "seismic"], ["mC", "Oranges"],
     ["mCG", "as mC"], ["mCHG", "as mC"], ["mCHH", "as mC"]
   ];
+}
+
+// The theme type a mark's heatmap columns belong to, the one whose colours
+// it takes without an entry of its own: RNAseq is RNA-seq, RAMPAGE has a type
+// of its own, sRNA_<n>nt is an sRNA size, and any other mark is the
+// IP_target of a ChIP / CUT&RUN / CUT&Tag sample.
+function heatmapMarkType(mark) {
+  var m = String(mark || "").trim();
+  if (m === "RNAseq") return "RNA";
+  if (m === "RAMPAGE") return "RNA_RAMPAGE";
+  if (/^sRNA_\d+nt$/.test(m)) return "sRNA";
+  return "ChIP";
+}
+
+// A mark typed into the form to colour it before (or without) a sample
+// sheet: a non-empty name without spaces, ':', ',' or '=' (the separators
+// of epicc --heatmap-colors). Returns the trimmed name, or null.
+function heatmapMarkName(text) {
+  var m = String(text == null ? "" : text).trim();
+  return m !== "" && !/[\s:,=]/.test(m) ? m : null;
 }
 
 // A heatmap_colors entry as typed: a colour-map name, or two or more colours
@@ -4990,6 +5123,10 @@ function configStateToYAML() {
   }
   cfg.analysis_name = configState.analysis_name;
   cfg.sample_file = configState.sample_file;
+  // output_dir likewise: blank leaves the pipeline's default, results/
+  if (configState.output_dir && configState.output_dir.trim() !== "") {
+    cfg.output_dir = configState.output_dir.trim();
+  }
 
   // Genomes (namespaced under genomes: key)
   cfg.genomes = {};
@@ -5184,6 +5321,7 @@ function handleYAMLImport(text) {
 
   // Simple fields
   if (cfg.repo_folder != null) configState.repo_folder = cfg.repo_folder;
+  configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";
   if (cfg.analysis_name != null) configState.analysis_name = cfg.analysis_name;
   if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
   if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
@@ -5336,7 +5474,7 @@ function handleYAMLImport(text) {
   } else {
     // Old format fallback: detect bare genome keys + separate species blocks
     var oldSpecies = {};
-    var knownKeys = new Set(["repo_folder","analysis_name","sample_file","full_analysis","te_analysis",
+    var knownKeys = new Set(["repo_folder","output_dir","analysis_name","sample_file","full_analysis","te_analysis",
       "QC_option","GO","rna_deduplicate","trimmed_fastqs","aligned_bams","use_node_tmpdir",
       "keep_intermediates","keep_trimmed_fastqs","keep_final_bams","keep_merged_bams",
       "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","motifs_allreps",

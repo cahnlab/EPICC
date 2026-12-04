@@ -247,12 +247,18 @@ class TestTheme:
         assert proc.stdout.split() == ["white", "black", "|", "white", "blue", "|",
                                        "white", "blue", "|", "nearest", "bilinear"]
 
-    def test_rampage_has_a_ramp_of_its_own(self, tmp_path):
+    def test_rampage_is_seismic_with_an_entry_of_its_own(self, tmp_path):
+        # Seismic by default, like RNA-seq, but an RNA entry leaves it alone.
         proc = _r("cat(identical(epicc_heatmap_colors(th, 'RNA_RAMPAGE', 'RAMPAGE'), "
-                  "epicc_colormap('PRGn')), identical(epicc_heatmap_colors(th, 'RNA_RAMPAGE'), "
                   "epicc_heatmap_colors(th, 'RNA')))")
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.split() == ["TRUE", "FALSE"]
+        assert proc.stdout.split() == ["TRUE"]
+        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RNA": "Reds"}}}
+        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RNA_RAMPAGE', 'RAMPAGE'), "
+                  "epicc_heatmap_colors(th, 'ChIP')), identical(epicc_heatmap_colors(th, 'RNA'), "
+                  "epicc_colormap('Reds')))", spec, tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.split() == ["TRUE", "TRUE"]
 
     def test_heatmap_colour_single_name_must_be_a_colour_map(self, tmp_path):
         # One string is a colour-map name; a single colour is not a ramp.

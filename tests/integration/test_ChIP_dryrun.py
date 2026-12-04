@@ -367,3 +367,25 @@ class TestMotifs:
                                       ["--config", "motif_params={'streme_nmotifs': -1}"])
         assert result.returncode != 0
         assert "motif_params.streme_nmotifs must be a whole number" in result.stderr
+
+
+class TestChipCallerArgs:
+    """ChIP-seq peak calls take chip_callpeaks.params and nothing from
+    cut_callpeaks (peak_caller_args), so a CUT&x setting reruns no ChIP-seq
+    peak call."""
+
+    def test_macs2_jobs_get_chip_params(self, snakemake_available, repo_root, test_options):
+        import re
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        result = run_snakemake_dryrun(
+            repo_root, test_options, None,
+            ["--printshellcmds", "--config", "cut_callpeaks={'seacr_norm':'CANARY'}"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        out = result.stdout + result.stderr
+        args = re.findall(r'macs_params="([^"]*)"', out)
+        assert args, "no peak-calling jobs in the dry-run output"
+        assert set(args) == {"--keep-dup all --nomodel"}
+        # The snakemake command line is echoed; no job's shell may hold it.
+        shells = [l for l in out.splitlines() if "--config" not in l]
+        assert not any("CANARY" in l for l in shells)
