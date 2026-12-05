@@ -33,6 +33,19 @@ def test_bounds_are_read_from_the_params():
     assert dicer == (20, 25)
 
 
+@pytest.mark.parametrize("params", ["--dicermi 20 --dicerma 25", "--dicermi=20 --dicerma=25",
+                                    "--dicermin 20 --dicermax=25"])
+def test_abbreviations_argparse_accepts_are_read(params):
+    # ShortStack's argparse takes an unambiguous prefix, so the joint run
+    # and the cluster classes must read the same bounds the sample runs get
+    assert shortstack_settings({"shortstack_params": params})[1] == (20, 25)
+
+
+def test_ambiguous_or_unrelated_prefixes_are_not_bounds():
+    # --dicerm names neither (argparse refuses it); --dn_mirna is another option
+    assert shortstack_settings({"shortstack_params": "--dicerm 20 --dn_mirna"})[1] == (21, 24)
+
+
 def test_equals_form_and_last_occurrence_win():
     _, dicer = shortstack_settings(
         {"shortstack_params": "--dicermin=18 --dicermax 30 --dicermax=26"})

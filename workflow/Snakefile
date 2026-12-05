@@ -659,9 +659,15 @@ rule map_only:
 
 # Rule to specify final target if only chip coverage is wanted
 rule coverage_chip:
-    input: 
+    # The map checkpoint too: replicate coverage reads the sample cache, so
+    # without it nothing makes the BAM link, whose LINKED marker
+    # keep_final_bams: false needs to release the cached BAM afterwards.
+    input:
         [
             f"{RESULTS_DIR}/ChIP/tracks/coverage__{sample_name}.bw"
+            for sample_name in get_mapped_names_by_env("ChIP", samples)
+        ] + [
+            f"{RESULTS_DIR}/ChIP/chkpts/map_ChIP__{sample_name}.done"
             for sample_name in get_mapped_names_by_env("ChIP", samples)
         ]
     localrule: True
@@ -834,43 +840,57 @@ def _srna_settings(row):
 
 def _track_settings(row):
     """A replicate's bigwig tracks, built in the cache under the directory
-    they read (alignment, ShortStack, or CX report): everything that
-    changes their bytes. Merged-replicate and fold-change tracks stay in
-    results/ (they depend on an analysis or a control)."""
+    they read (alignment, ShortStack, or CX report), as {kind: settings}:
+    each kind is one track job and gets a digest of everything that changes
+    its bytes, so RNA's unstranded track, which strandedness does not touch,
+    has a digest apart from the stranded pair. Merged-replicate and
+    fold-change tracks stay in results/ (they depend on an analysis or a
+    control)."""
     env, genome = row["env"], row["ref_genome"]
     st = {"step": "tracks", "genome": genome}
     if env == "ChIP":
-        st.update(tool="bamCoverage", binsize=config["chip_tracks"]["binsize"])
-    elif env == "ATAC":
-        st.update(tool="bamCoverage", shift="alignmentSieve --ATACshift",
-                  binsize=config["atac_tracks"]["binsize"],
-                  params=config["atac_tracks"]["params"] or "")
-    elif env == "RNA":
+        return {"coverage": dict(st, tool="bamCoverage", binsize=config["chip_tracks"]["binsize"])}
+    if env == "ATAC":
+        return {"coverage": dict(st, tool="bamCoverage", shift="alignmentSieve --ATACshift",
+                                 binsize=config["atac_tracks"]["binsize"],
+                                 params=config["atac_tracks"]["params"] or "")}
+    if env == "RNA":
         rt = config["rna_tracks"][row["Assay"]]
-        st.update(tool="STAR inputAlignmentsFromBAM", param_bg=rt["param_bg"],
-                  strandedness=rt["strandedness"], multimap=rt["multimap"])
-    elif env == "sRNA":
-        st.update(tool="ShortTracks", mode="simple --stranded")
-    else:
-        st.update(tool="bedGraphToBigWig", contexts=get_methylation_contexts())
-    return st
+        star = dict(st, tool="STAR inputAlignmentsFromBAM", param_bg=rt["param_bg"],
+                    multimap=rt["multimap"])
+        return {"stranded": dict(star, track="stranded", strandedness=rt["strandedness"]),
+                "unstranded": dict(star, track="unstranded")}
+    if env == "sRNA":
+        return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded")}
+    return {"mc": dict(st, tool="bedGraphToBigWig", contexts=get_methylation_contexts())}
 
-def _track_links(row, tdir):
+def srna_track_sizes():
+    """The read sizes a replicate's sRNA tracks are linked for: the track
+    range (srna_min_size..srna_max_size), which a full run builds, plus any
+    srna_heatmap_sizes outside it, which the plots ask for and which are
+    built on demand."""
+    sizes = set(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
+    sizes |= {int(n) for n in config.get("srna_heatmap_sizes") or []}
+    return sorted(sizes)
+
+def _track_links(row, tdirs):
     """The results-side track paths of a replicate (relative to RESULTS_DIR,
-    without .bw) and the cached file behind each."""
+    without .bw) and the cached file behind each; `tdirs` maps each kind of
+    _track_settings to its track directory. mC is linked by link_mc_tracks
+    (TREE_MC_TRACKS), not here."""
     env, m = row["env"], row["mapped_name"]
     if env == "ChIP":
-        return {f"ChIP/tracks/coverage__{m}": f"{tdir}/coverage.bw"}
+        return {f"ChIP/tracks/coverage__{m}": f"{tdirs['coverage']}/coverage.bw"}
     if env == "ATAC":
-        return {f"ATAC/tracks/coverage__final__{m}": f"{tdir}/coverage.bw"}
+        return {f"ATAC/tracks/coverage__final__{m}": f"{tdirs['coverage']}/coverage.bw"}
     if env == "RNA":
-        return {f"RNA/tracks/{m}__{s}": f"{tdir}/{s}.bw" for s in ("plus", "minus", "unstranded")}
+        return {f"RNA/tracks/{m}__plus": f"{tdirs['stranded']}/plus.bw",
+                f"RNA/tracks/{m}__minus": f"{tdirs['stranded']}/minus.bw",
+                f"RNA/tracks/{m}__unstranded": f"{tdirs['unstranded']}/unstranded.bw"}
     if env == "sRNA":
-        return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdir}/{n}nt__{s}.bw"
-                for n in range(config["srna_min_size"], config["srna_max_size"] + 1)
-                for s in ("plus", "minus")}
-    return {f"mC/tracks/{m}__{c}{s}": f"{tdir}/{c}{s}.bw"
-            for c in ("CG", "CHG", "CHH") for s in ("", "__plus", "__minus")}
+        return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdirs['srna']}/{n}nt__{s}.bw"
+                for n in srna_track_sizes() for s in ("plus", "minus")}
+    raise ValueError(f"no linked replicate tracks for env {env}")
 
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
@@ -962,13 +982,15 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         _src = TREE_DMC[_m]["cdir"]
     else:
         _src = TREE_EXTRACT[_m]
-    _ws = _track_settings(_row)
-    _wdig = settings_digest("w", _ws)
-    TREE_DIGESTS[_wdig] = _ws
+    _tdirs = {}
+    for _kind, _ws in _track_settings(_row).items():
+        _wdig = settings_digest("w", _ws)
+        TREE_DIGESTS[_wdig] = _ws
+        _tdirs[_kind] = f"{_src}/{_wdig}"
     if _row["env"] == "mC":
-        TREE_MC_TRACKS[_m] = f"{_src}/{_wdig}"
+        TREE_MC_TRACKS[_m] = _tdirs["mc"]
     else:
-        TREE_TRACKS.update(_track_links(_row, f"{_src}/{_wdig}"))
+        TREE_TRACKS.update(_track_links(_row, _tdirs))
 
 def _alternation(names):
     """A regex matching exactly these strings (none: matches nothing)."""

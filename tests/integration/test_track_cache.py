@@ -273,3 +273,44 @@ def test_every_rna_replicate_gets_its_bam_link(tmp_path):
     count = lambda rule: int(re.search(rf"^{rule}\s+(\d+)$", res.stdout, re.M).group(1))
     assert count("dispatch_rna_alignment") == count("align_rna") == len(rows) - 1 - sum(
         r.split("\t")[3] == "rep2" for r in rows)
+
+
+def test_heatmap_size_outside_the_track_range_is_linked(tmp_path):
+    """A replicate's track for a heatmap size outside srna_min/max_size is
+    made in the cache on demand (the plots of a single-replicate analysis
+    ask for it), not left without a rule."""
+    tag, _, _, old, _, _, _, _ = CASES["sRNA"]
+    out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",
+               f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__19nt__plus.bw",
+               config=("srna_min_size=21", "srna_max_size=24", "srna_heatmap_sizes=[19,21]"))
+    assert {"track_srna", "link_track"} <= jobs(out)
+    assert any(re.search(rf"/k{B32}/w{B32}/19nt__plus\.bw$", p) for p in outputs(out)), out
+
+
+def test_rna_strandedness_moves_only_the_stranded_tracks(tmp_path):
+    """The unstranded track has a digest of its own: strandedness does not
+    change its bytes, so a strandedness change remakes only plus/minus."""
+    tag, _, _, old, _, _, _, _ = CASES["RNA"]
+    sheet = DATA / f"test_samples_{tag}.tsv"
+    targets = [f"{tmp_path}/results/RNA/tracks/{old}__Spombe__{s}.bw"
+               for s in ("plus", "unstranded")]
+    first = plan(tmp_path, tag, sheet, *targets)
+    assert {"track_rna_stranded", "track_rna_unstranded"} <= jobs(first)
+    stranded_dir = next(p for p in outputs(first) if p.endswith("/plus.bw")).rsplit("/", 1)[0]
+    unstranded_dir = next(p for p in outputs(first) if p.endswith("/unstranded.bw")).rsplit("/", 1)[0]
+    assert stranded_dir != unstranded_dir
+    fake_cache(tmp_path, first)
+    extra = tmp_path / "strand.yaml"
+    extra.write_text("rna_tracks:\n  RNAseq:\n    strandedness: forward\n")
+    out = plan(tmp_path, tag, sheet, *targets, configfiles=(str(extra),))
+    assert "track_rna_stranded" in jobs(out)
+    assert "track_rna_unstranded" not in jobs(out), out
+
+
+def test_coverage_chip_target_links_the_bams(tmp_path):
+    """coverage_chip asks for the map checkpoints too: the BAM link leaves
+    the marker keep_final_bams: false needs to release the cached BAM."""
+    tag = CASES["ChIP"][0]
+    out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv", "coverage_chip",
+               config=("keep_final_bams=False",))
+    assert {"track_coverage", "link_track", "dispatch_final_bam"} <= jobs(out)

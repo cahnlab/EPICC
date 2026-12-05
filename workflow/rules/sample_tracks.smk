@@ -22,9 +22,10 @@
 #
 # Like the other cache rules, these take their settings from TREE_DIGESTS only
 # and no path into the checkout as a param or input (BG2BW goes into the shell
-# text). Several jobs can write into one track directory at once (RNA's
-# stranded and unstranded tracks, sRNA's sizes), so each scratch directory has
-# a prefix of its own.
+# text). Several jobs can write into one track directory at once (sRNA's
+# sizes), so each scratch directory has a prefix of its own. RNA's stranded
+# and unstranded tracks have digests of their own (strandedness changes only
+# the stranded pair), so they sit in separate directories.
 
 wildcard_constraints:
     wdig = TRACK_DIGEST_PATTERN
@@ -160,8 +161,8 @@ rule track_rna_unstranded:
 
 rule track_srna:
     # One read size of the condensed alignment, per strand, by ShortTracks;
-    # minus-strand values made positive. A size with no reads gets all-zero
-    # tracks.
+    # minus-strand values made positive. A strand with no reads at the size
+    # gets an all-zero track.
     input:
         bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/condensed.bam",
         chrom_sizes = _track_chrom_sizes
@@ -185,21 +186,26 @@ rule track_srna:
             | samtools view -b -o "$work/sized.bam" -
         samtools index "$work/sized.bam"
         ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
-        if [[ ! -f "$work/sized_p.bw" ]]; then
-            printf "No reads at {wildcards.size}nt: all-zero tracks\n"
-            : > "$work/empty.bg"
-            bash "{BG2BW}" "$work/empty.bg" "{input.chrom_sizes}" "$work/plus.bw"
-            cp "$work/plus.bw" "$work/minus.bw"
-        else
-            # ShortTracks writes chromosomes with reads only: re-derive both
-            # tracks through the padding converter
-            bigWigToBedGraph "$work/sized_p.bw" "$work/p.bg"
-            bash "{BG2BW}" "$work/p.bg" "{input.chrom_sizes}" "$work/plus.bw"
-            bigWigToBedGraph "$work/sized_m.bw" "$work/m.bg"
-            awk -v OFS="\\t" '{{print $1,$2,$3,-$4}}' "$work/m.bg" > "$work/m_rev.bg"
+        # Each strand on its own: ShortTracks writes no bigwig for a strand
+        # with no reads at this size, and the other strand may still have
+        # some. ShortTracks also writes chromosomes with reads only, so both
+        # tracks are re-derived through the padding converter.
+        for s in p m; do
+            if [[ -f "$work/sized_$s.bw" ]]; then
+                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.bg"
+            else
+                printf "No %s-strand reads at {wildcards.size}nt: all-zero track\n" "$s"
+                : > "$work/$s.bg"
+            fi
+        done
+        bash "{BG2BW}" "$work/p.bg" "{input.chrom_sizes}" "$work/plus.bw"
+        awk -v OFS="\\t" '{{print $1,$2,$3,-$4}}' "$work/m.bg" > "$work/m_rev.bg"
+        if [[ -s "$work/m_rev.bg" ]]; then
             bedSort "$work/m_rev.bg" "$work/m_sort.bg"
-            bash "{BG2BW}" "$work/m_sort.bg" "{input.chrom_sizes}" "$work/minus.bw"
+        else
+            : > "$work/m_sort.bg"
         fi
+        bash "{BG2BW}" "$work/m_sort.bg" "{input.chrom_sizes}" "$work/minus.bw"
         mv "$work/plus.bw" "{output.plus}"
         mv "$work/minus.bw" "{output.minus}"
         }} 2>&1 | tee -a "{log}"

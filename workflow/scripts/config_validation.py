@@ -270,17 +270,32 @@ def rna_dedup_mode(config):
 SHORTSTACK_DICER_DEFAULTS = (21, 24)
 
 
+# The shortest prefix argparse (allow_abbrev, ShortStack's default) takes for
+# --dicermin or --dicermax: anything shorter matches both.
+_DICER_STEM = "--dicerm"
+
+
+def _names_flag(name, flag):
+    """Whether an option name (before any `=`) is `flag` as argparse reads
+    it: in full, or an unambiguous prefix (`--dicermi` for --dicermin)."""
+    return name == flag or (len(name) > len(_DICER_STEM) and flag.startswith(name))
+
+
 def _flag_value(tokens, flag):
     """The value of `flag` in a ShortStack argument list, as `--flag V` or
-    `--flag=V`; the last occurrence wins, as with argparse. None if absent."""
+    `--flag=V`, the name in full or abbreviated as argparse allows; the last
+    occurrence wins, as with argparse. None if absent."""
     value = None
     for i, tok in enumerate(tokens):
-        if tok == flag:
+        name, eq, rest = tok.partition("=")
+        if not name.startswith(_DICER_STEM) or not _names_flag(name, flag):
+            continue
+        if eq:
+            value = rest
+        else:
             if i + 1 >= len(tokens):
                 raise ValueError(f"shortstack_params: {flag} has no value")
             value = tokens[i + 1]
-        elif tok.startswith(flag + "="):
-            value = tok[len(flag) + 1:]
     return value
 
 

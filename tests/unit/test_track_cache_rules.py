@@ -126,7 +126,8 @@ def test_mc_tracks_stop_on_a_report_with_no_coverage(tmp_path):
 
 def _condensed_bam(tmp_path):
     reads = [("r1_Cd1_5", 0, 10, "A" * 21), ("r1_Cd2_3", 16, 50, "C" * 21),
-             ("r1_Cd3_2", 0, 80, "G" * 24), ("r1_Cd4_1", 16, 200, "T" * 21)]
+             ("r1_Cd3_2", 0, 80, "G" * 24), ("r1_Cd4_1", 16, 200, "T" * 21),
+             ("r1_Cd5_4", 16, 300, "A" * 23)]   # 24 nt: plus only; 23 nt: minus only
     sam = tmp_path / "c.sam"
     sam.write_text("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:chr2\tLN:500\n" + "".join(
         f"{n}\t{flag}\tchr1\t{pos}\t255\t{len(s)}M\t*\t0\t0\t{s}\t{'I' * len(s)}\n"
@@ -171,6 +172,28 @@ def test_srna_tracks_match_the_results_rules(tmp_path, size):
         assert _bedgraph(wdir / f"{size}nt__{s}.bw") == _bedgraph(old / f"{s}.bw"), s
     if size == 21:
         assert "chr1\t49\t70\t3" in _bedgraph(wdir / "21nt__minus.bw")
+
+
+@need_srna
+@pytest.mark.parametrize("size, strand, other, region", [
+    (24, "plus", "minus", "chr1\t79\t103\t"),
+    (23, "minus", "plus", "chr1\t299\t322\t")])
+def test_srna_tracks_keep_a_size_with_reads_on_one_strand(tmp_path, size, strand, other, region):
+    """ShortTracks writes no bigwig for a strand with no reads at a size: the
+    strand that has reads keeps them, and the other is an all-zero track."""
+    bam, sizes = _condensed_bam(tmp_path), _sizes(tmp_path)
+    wdir = tmp_path / "w"
+    (wdir / "logs").mkdir(parents=True)
+    ns = dict(input=SimpleNamespace(bam=bam, chrom_sizes=sizes),
+              output=SimpleNamespace(plus=wdir / f"{size}nt__plus.bw", minus=wdir / f"{size}nt__minus.bw"),
+              wildcards=SimpleNamespace(size=size), log=wdir / "logs" / f"{size}nt.log", BG2BW=BG2BW)
+    res = _run(_shell(TRACKS, "track_srna").format(**ns), tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    # the read's span carries signal (ShortTracks scales to reads per million)
+    hit = [line for line in _bedgraph(wdir / f"{size}nt__{strand}.bw").splitlines()
+           if line.startswith(region)]
+    assert hit and float(hit[0].split("\t")[3]) > 0
+    assert all(line.endswith("\t0") for line in _bedgraph(wdir / f"{size}nt__{other}.bw").splitlines())
 
 
 need_star = pytest.mark.skipif(not all(shutil.which(t) for t in
