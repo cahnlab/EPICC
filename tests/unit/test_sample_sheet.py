@@ -207,9 +207,9 @@ class TestGetSeqIdAndPath:
         assert fq_path == "/path/to/sample.bam"
 
     def test_bam_url(self):
-        url = "https://lemna.org/data/shimada2024/SRR28453434.bam"
+        url = "https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/as5-1-wt_Rep1.bam"
         seq_id, fq_path = get_seq_id_and_path(url, "SE")
-        assert seq_id == "SRR28453434"
+        assert seq_id == "as5-1-wt_Rep1"
         assert fq_path == url
 
     def test_bedmethyl_url(self):

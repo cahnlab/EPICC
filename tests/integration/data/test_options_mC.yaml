@@ -140,5 +140,5 @@ resources:
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
-  make_mc_bigwig_files: *low
+  track_merged_mc: *low
   call_DMRs_pairwise: *max

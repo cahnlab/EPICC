@@ -57,9 +57,9 @@ def test_pattern_catches_the_old_forms():
 
 
 def _mc_bigwig_cleanup():
-    """The bedGraph cleanup loop of make_mc_bigwig_files, as plain bash."""
+    """The bedGraph cleanup loop of track_merged_mc, as plain bash."""
     text = open(os.path.join(_REPO, "workflow", "rules", "mC.smk")).read()
-    block = text[text.index("rule make_mc_bigwig_files:"):]
+    block = text[text.index("rule track_merged_mc:"):]
     loop = re.search(r"\n(\s*for context in CG CHG CHH; do\n\s*rm -f .*?\n\s*done)",
                      block, re.S).group(1)
     return loop.replace("{{", "{").replace("}}", "}")

@@ -45,7 +45,7 @@ adapter2:
 # sRNA-specific parameters
 nextflex_v3_deduplication: false
 shortstack_dn_mirna: false
-srna_mapping_params: "--mmap u --dicermin 21 --dicermax 24"
+shortstack_params: "--mmap u --dicermin 21 --dicermax 24"
 srna_min_size: 21
 srna_max_size: 24
 srna_heatmap_sizes: [21, 22, 24]
@@ -104,7 +104,7 @@ resources:
   make_srna_size_stats: *standard
   filter_size_srna_sample: *standard
   merging_srna_replicates: *standard
-  make_srna_stranded_bigwigs: *standard
+  track_merged_srna: *standard
   analyze_all_srna_samples_on_target_file: *heavy
   prep_files_for_differential_srna_clusters: *low
   call_all_differential_srna_clusters: *max

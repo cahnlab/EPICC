@@ -114,7 +114,7 @@ snakemake --configfile tests/integration/data/test_options_hg38_chr21.yaml --dry
 
 ### A. thaliana ColCEN (multi-assay)
 
-38 samples covering 6 assay types: ChIP_broad (CenH3, H3K9me2), ATAC, EMseq, PBAT, and dmC. Uses the full Col-CEN v1.2 T2T genome downloaded from GitHub at runtime. Data from 5 publications: Shimada 2024, Trasser 2024, Takei 2024, Crisp 2020 (all via SRA/DDBJ), plus dmC modBAMs from lemna.org.
+38 samples covering 6 assay types: ChIP_broad (CenH3, H3K9me2), ATAC, EMseq, PBAT, and dmC. Uses the full Col-CEN v1.2 T2T genome downloaded from GitHub at runtime. Data from 5 publications: Shimada 2024, Trasser 2024, Takei 2024, Crisp 2020 (all via SRA/DDBJ), plus dmC modBAMs from labshare.cshl.edu.
 
 See `tests/integration/data/colcen_design.md` for the complete design rationale and accession numbers.
 

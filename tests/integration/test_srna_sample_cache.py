@@ -134,7 +134,7 @@ def test_shortstack_setting_moves_only_its_digest(tmp_path):
     first = plan(tmp_path, SHEET, checkpoint(tmp_path))
     fake_cache(tmp_path, first)
     out = plan(tmp_path, SHEET, checkpoint(tmp_path),
-               config=('srna_mapping_params=--mmap u --dicermin 20 --dicermax 24',))
+               config=('shortstack_params=--mmap u --dicermin 20 --dicermax 24',))
     assert "map_srna" in jobs(out)
     assert cached(out, "condensed.bam") != cached(first, "condensed.bam")
     # the depletion digest is unchanged (its temp reads are made again)
@@ -227,3 +227,32 @@ def test_leftover_qc_option_warns(tmp_path):
                     config=("QC_option=none",))
     assert res.returncode == 0, res.stderr[-3000:]
     assert "QC_option is no longer read" in res.stderr
+
+
+def joint_counts(tmp_path):
+    return f"{tmp_path}/results/sRNA/clusters/test_sRNA__{G}__on_new_clusters/Counts.txt"
+
+
+def clusters_bed(tmp_path, sid=SID):
+    return f"{tmp_path}/results/sRNA/mapped/{sid}__{G}/clusters.bed"
+
+
+def test_track_sizes_leave_the_dicer_range_alone(tmp_path):
+    out = plan(tmp_path, SHEET, joint_counts(tmp_path), clusters_bed(tmp_path),
+               config=("srna_min_size=18", "srna_max_size=30"))
+    assert "--dicermin 21 --dicermax 24" in out
+    assert "-v m=21 -v n=24" in out
+
+
+def test_dicer_range_of_shortstack_params_reaches_the_joint_run(tmp_path):
+    out = plan(tmp_path, SHEET, joint_counts(tmp_path), clusters_bed(tmp_path),
+               config=("shortstack_params=--mmap u --dicermin 20 --dicermax 25",))
+    assert out.count("--dicermin 20 --dicermax 25") >= 2  # per-sample and joint
+    assert "-v m=20 -v n=25" in out
+
+
+def test_old_mapping_params_key_stops_the_run(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run",
+                    config=("srna_mapping_params=--mmap u",))
+    assert res.returncode != 0
+    assert "renamed shortstack_params" in res.stderr + res.stdout
