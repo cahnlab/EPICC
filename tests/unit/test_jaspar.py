@@ -93,18 +93,24 @@ class TestGenomeSettings:
         assert out == {"A": ("auto", None), "B": ("group", "fungi")}
         assert warnings == []
 
-    def test_legacy_top_level_applies_to_unset_genomes(self):
-        out, warnings = genome_settings({
-            "jaspar_db": "my/file.meme",
-            "genomes": {"A": {}, "B": {"jaspar_db": "plants"}}})
-        assert out == {"A": ("path", "my/file.meme"), "B": ("group", "plants")}
-        assert len(warnings) == 1 and "deprecated" in warnings[0]
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_top_level_key_is_refused_with_the_line_to_write(self, strict):
+        # refused even with motifs off: a replaced option stops the run
+        with pytest.raises(ValueError) as err:
+            genome_settings({"jaspar_db": "my/file.meme", "genomes": {"A": {}}}, strict=strict)
+        assert "genomes.<GENOME>.jaspar_db" in str(err.value)
+        assert 'jaspar_db: "my/file.meme"' in str(err.value)
+        assert "--jaspar-db my/file.meme" in str(err.value)
 
-    def test_old_shipped_default_reads_as_auto(self):
-        out, warnings = genome_settings({
-            "jaspar_db": jaspar.LEGACY_SHIPPED, "genomes": {"A": {}}})
-        assert out == {"A": ("auto", None)}
-        assert "no longer shipped" in warnings[0]
+    def test_old_shipped_default_is_refused_saying_auto_replaces_it(self):
+        with pytest.raises(ValueError, match="no longer shipped") as err:
+            genome_settings({"jaspar_db": jaspar.LEGACY_SHIPPED, "genomes": {"A": {}}})
+        assert "Remove jaspar_db" in str(err.value)
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_empty_top_level_key_is_refused_too(self, value):
+        with pytest.raises(ValueError, match="Remove jaspar_db from the options file"):
+            genome_settings({"jaspar_db": value, "genomes": {}})
 
     def test_error_names_the_genome(self):
         with pytest.raises(ValueError, match="genomes.A.jaspar_db"):

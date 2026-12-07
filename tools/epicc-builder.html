@@ -5612,9 +5612,10 @@ function handleYAMLImport(text) {
     }
   }
 
-  // A top-level jaspar_db (before it moved into the genome entries) goes to
-  // every genome that sets none, as the pipeline reads it; the plant file
-  // EPICC used to ship reads as auto.
+  // A top-level jaspar_db (before it moved into the genome entries) stops the
+  // pipeline, so an old options file is moved over on import: its value goes
+  // to every genome that sets none, and export writes it there only. The
+  // plant file EPICC used to ship reads as auto.
   var legacyJaspar = jasparChoice(cfg.jaspar_db);
   if (cfg.jaspar_db != null
       && String(cfg.jaspar_db).trim() !== "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"

@@ -53,6 +53,21 @@ RELEASES_API = "https://jaspar.elixir.no/api/v1/releases/?format=json"
 # an options file copied from an older release still names it.
 LEGACY_SHIPPED = "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"
 
+
+def refused_top_level(value):
+    """Why the top-level jaspar_db stops the run, and what to write instead."""
+    head = ("The top-level jaspar_db is gone: each genome now takes its own "
+            "database, genomes.<GENOME>.jaspar_db (default auto, the JASPAR group "
+            "of the genome's taxonomy).")
+    text = "" if value is None else str(value).strip()
+    if text in ("", LEGACY_SHIPPED):
+        return (f"{head} Remove jaspar_db from the options file"
+                + (f"; {LEGACY_SHIPPED} is no longer shipped, and auto picks "
+                   f"plants for a plant genome." if text else "."))
+    return (f"{head} Remove the top-level jaspar_db and add, under each genome "
+            f"entry that should use it:\n    jaspar_db: \"{text}\"\n"
+            f"or pass --jaspar-db {text} for one run.")
+
 # Downloaded file names, as rule wildcards match them.
 GROUP_FILE_RE = r"JASPAR\d{4}_CORE_(?:[a-z]+_)?non-redundant_pfms_meme\.txt"
 URL_FILE_RE = r"url_[0-9a-f]{10}__[A-Za-z0-9._-]+"
@@ -119,34 +134,18 @@ def parse_value(value):
 def genome_settings(config, strict=True):
     """Each configured genome's jaspar_db as (kind, value), and the warnings.
 
-    A top-level jaspar_db (the setting before it moved into the genome
-    entries) applies to every genome that sets none, with a warning; the old
-    shipped plant file, now gone from the repo, reads as auto. A bad value is
-    an error when ``strict`` (motifs on), else a warning and auto: a run
-    without motif analysis never reads it.
+    The top-level jaspar_db (the setting before it moved into the genome
+    entries) is refused, whether or not motifs are on, with the line to
+    write instead. A bad genome value is an error when ``strict`` (motifs
+    on), else a warning and auto: a run without motif analysis never reads it.
     """
+    if "jaspar_db" in config:
+        raise ValueError(refused_top_level(config["jaspar_db"]))
     warnings = []
     genomes = config.get("genomes") or {}
-    legacy = config.get("jaspar_db")
-    fallback = None
-    if legacy not in (None, ""):
-        if str(legacy).strip() == LEGACY_SHIPPED:
-            warnings.append(
-                f"jaspar_db: {LEGACY_SHIPPED} is no longer shipped. Each genome "
-                f"now takes its own database, genomes.<GENOME>.jaspar_db (default "
-                f"auto: the JASPAR group of its taxonomy). Remove the top-level "
-                f"jaspar_db from the options file.")
-        else:
-            fallback = legacy
-            warnings.append(
-                "The top-level jaspar_db is deprecated and applies to every genome "
-                "that sets none. Set genomes.<GENOME>.jaspar_db instead, or pass "
-                "--jaspar-db.")
     out = {}
     for genome, entry in genomes.items():
         value = (entry or {}).get("jaspar_db") if isinstance(entry, dict) else None
-        if value in (None, "") and fallback is not None:
-            value = fallback
         try:
             out[genome] = parse_value(value)
         except ValueError as e:

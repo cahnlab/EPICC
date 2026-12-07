@@ -112,9 +112,14 @@ class TestPerGenomeDatabase:
             assert "tomtom -oc" not in j["shell"]
 
 
-class TestLegacyTopLevel:
-    def test_top_level_applies_to_unset_genomes(self, repo_root, tmp_path):
+class TestTopLevelKeyIsRefused:
+    def test_run_stops_naming_the_genome_key(self, repo_root, tmp_path):
         opts, results = _setup(tmp_path, None, "fungi", jaspar_db="insects")
-        jobs = _plan(repo_root, opts, *_targets(results))
-        dbs = _tomtom_db(jobs)
-        assert "_insects_" in dbs[G1] and "_fungi_" in dbs[G2]
+        cmd = ["snakemake", "--dry-run", "--nolock", "--configfile", str(opts),
+               "--cores", "1", "--", *_targets(results)]
+        result = subprocess.run(cmd, cwd=str(repo_root), capture_output=True,
+                                text=True, timeout=300)
+        assert result.returncode != 0
+        out = result.stdout + result.stderr
+        assert "The top-level jaspar_db is gone" in out
+        assert 'jaspar_db: "insects"' in out

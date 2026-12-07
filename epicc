@@ -930,6 +930,33 @@ def _jaspar_db_by_genome(parsed, configured):
     return dict(parsed)
 
 
+def _jaspar_db_problem(options_file, genome):
+    """Why ``genome``'s jaspar_db, a path or URL, can't be read; None if fine.
+
+    auto and the groups are downloaded by the pipeline, so only a file the
+    user names is checked, as `epicc validate` checks it for a run.
+    """
+    import yaml
+    try:
+        with open(options_file) as f:
+            cfg = yaml.safe_load(f) or {}
+    except OSError:
+        return None
+    entry = (cfg.get("genomes") or {}).get(genome)
+    value = str((entry if isinstance(entry, dict) else {}).get("jaspar_db") or "").strip()
+    if is_url(value):
+        ok, detail = url_resolves(value)
+        if not ok:
+            return f"genomes.{genome}.jaspar_db: URL does not resolve ({detail}): {value}"
+    elif "/" in value or "." in value:
+        # resolve_data_path's places: as given, else under the repo
+        path = Path(value).expanduser()
+        if not (path.exists() or (not path.is_absolute()
+                                  and (find_repo_root() / path).exists())):
+            return f"genomes.{genome}.jaspar_db: JASPAR database not found: {value}"
+    return None
+
+
 MERGED_CONFIG_MAX_AGE_H = 6.0
 
 
@@ -1948,7 +1975,15 @@ def cmd_output(args, extra_args):
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
     # Merged options file when --te-file / --extra-tracks need nested keys
-    cmd += ["--configfile", _prepare_options_file(args)]
+    options_file = _prepare_options_file(args)
+    cmd += ["--configfile", options_file]
+    # tomtom reads the genome's JASPAR database: a file or URL the user named
+    # is checked here, as validate does for a run (motif_target_file is
+    # analysed only through this command).
+    if args.plot_type == "motifs":
+        problem = _jaspar_db_problem(options_file, ref_genome)
+        if problem:
+            sys.exit(f"Error: {problem}")
     workflow_profile = getattr(args, "workflow_profile", None) or str(
         repo / DEFAULT_WORKFLOW_PROFILE
     )

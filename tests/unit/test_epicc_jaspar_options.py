@@ -168,3 +168,54 @@ class TestValidateChecksOnlyMotifGenomes:
         src = _EPICC_SRC.read_text()
         assert 'if config.get("motifs") or config.get("motifs_allreps"):' in src
         assert 'if gname in motif_genomes and (is_url(jdb)' in src
+
+
+class TestOutputChecksTheMotifDatabase:
+    """epicc output --plot-type motifs (motif_target_file's only route) checks
+    a JASPAR file or URL the genome names, as validate does for a run."""
+
+    def _opts(self, tmp_path, value):
+        opts = tmp_path / "opts.yaml"
+        entry = {"genus": "Homo"} if value is None else {"genus": "Homo", "jaspar_db": value}
+        opts.write_text(yaml.safe_dump({"genomes": {"hg38": entry}}))
+        return opts
+
+    @pytest.mark.parametrize("value", [None, "auto", "vertebrates", "all"])
+    def test_downloaded_databases_are_not_checked(self, tmp_path, monkeypatch, value):
+        monkeypatch.setattr(epicc, "url_resolves", lambda *a, **k: pytest.fail("no lookup"))
+        assert epicc._jaspar_db_problem(self._opts(tmp_path, value), "hg38") is None
+
+    def test_missing_file(self, tmp_path):
+        missing = str(tmp_path / "gone.meme")
+        problem = epicc._jaspar_db_problem(self._opts(tmp_path, missing), "hg38")
+        assert problem == f"genomes.hg38.jaspar_db: JASPAR database not found: {missing}"
+
+    def test_existing_file(self, tmp_path):
+        meme = tmp_path / "m.meme"
+        meme.write_text("MEME version 4\n\nMOTIF a\n")
+        assert epicc._jaspar_db_problem(self._opts(tmp_path, str(meme)), "hg38") is None
+
+    def test_repo_relative_file_is_found(self, tmp_path, monkeypatch):
+        # the pipeline resolves a relative path under the repo too
+        monkeypatch.chdir(tmp_path)
+        assert epicc._jaspar_db_problem(self._opts(tmp_path, "config/epicc-options.yaml"),
+                                        "hg38") is None
+
+    def test_dead_url(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(epicc, "url_resolves", lambda url, timeout=10: (False, "HTTP 404"))
+        problem = epicc._jaspar_db_problem(self._opts(tmp_path, "https://x.org/m.meme"), "hg38")
+        assert problem == "genomes.hg38.jaspar_db: URL does not resolve (HTTP 404): https://x.org/m.meme"
+
+    def test_output_stops_before_snakemake(self, tmp_path, monkeypatch):
+        bed = tmp_path / "t.bed"
+        bed.write_text("chr1\t1\t100\n")
+        opts = self._opts(tmp_path, str(tmp_path / "gone.meme"))
+        monkeypatch.chdir(tmp_path)  # cmd_output changes directory; put it back after
+        ran = []
+        monkeypatch.setattr(epicc.subprocess, "run", lambda *a, **k: ran.append(a))
+        args = epicc.build_parser().parse_args(
+            ["output", "--plot-type", "motifs", "--input-file", str(bed),
+             "--plot-label", "tgt", "--ref-genome", "hg38", "--options", str(opts)])
+        with pytest.raises(SystemExit, match="JASPAR database not found"):
+            epicc.cmd_output(args, [])
+        assert not ran
