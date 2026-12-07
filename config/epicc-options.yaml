@@ -101,13 +101,14 @@ aligned_bams: false # if ChIP-seq alignments are already performed (a single sam
 # Intermediate file retention
 # Tier presets control which intermediate files are kept after downstream rules finish.
 #   "standard" (default): keeps per-replicate final BAMs; cleans trimmed FASTQs, merged BAMs, shifted BAMs
+#   (a later run that adds a genome or changes alignment settings then downloads and trims the reads again)
 #   "none": cleans all intermediates including final BAMs (most aggressive)
 #   "all": keeps everything (most disk usage)
 #   "custom": uses the per-category options below
 keep_intermediates: "standard"
 
 # Per-category options (only used when keep_intermediates: "custom")
-keep_trimmed_fastqs: false   # trimmed FASTQ files (consumed by mapping rules)
+keep_trimmed_fastqs: false   # trimmed FASTQ files, and sRNA deduplicated and depleted reads (consumed by mapping rules); keep them if a later run may add a genome or change alignment settings, which otherwise downloads and trims the reads again and realigns the genomes already done
 keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging); ChIP/ATAC BAMs live in sample_cache/ and are removed at the end of a successful run
 keep_merged_bams: false      # merged-replicate BAMs and indices (consumed by analysis-level tracks/peaks)
 keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by ATAC bigwigs/peaks)

@@ -4199,7 +4199,13 @@ function buildConfigForm() {
     "Motifs only on merged replicates."));
 
   // --- Intermediate File Retention ---
-  var retRow = buildSelectRow("Keep intermediate files", "keep_intermediates", ["standard", "none", "custom", "all"]);
+  var retRow = buildSelectRow("Keep intermediate files", "keep_intermediates", ["standard", "none", "custom", "all"],
+    "standard (default) keeps per-replicate BAMs and CX reports and deletes the processed reads " +
+    "(trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned, " +
+    "to save disk space. none deletes the BAMs too; all keeps everything. " +
+    "If you are likely to add a reference genome or change alignment settings " +
+    "in a later run, choose all, or custom with Keep trimmed FASTQs on: otherwise that run " +
+    "downloads and trims every sample's reads again and realigns them for the genomes already done.");
   var retQuote = el("div", { className: "cfg-msg", style: "font-style:italic" });
   retQuote.textContent = "\"Space. It seems to go on and on forever. Then you get to the end, and a monkey starts throwing barrels at you.\" \u2014 Phillip Fry, Futurama";
   retRow.appendChild(retQuote);
@@ -4207,8 +4213,8 @@ function buildConfigForm() {
 
   var customPanel = el("div", { id: "retention-custom-panel", style: "margin-left:1.5em;display:" + (configState.keep_intermediates === "custom" ? "block" : "none") });
   customPanel.appendChild(buildToggleRow("Keep trimmed FASTQs", "keep_trimmed_fastqs",
-    "Trimmed FASTQs will be retained",
-    "Trimmed FASTQs will be cleaned after mapping"));
+    "Trimmed FASTQs (and sRNA deduplicated and depleted reads) will be retained: a genome added or an alignment setting changed later reuses them",
+    "Trimmed FASTQs (and sRNA deduplicated and depleted reads) will be cleaned after mapping: a genome added or an alignment setting changed later downloads and trims the reads again"));
   customPanel.appendChild(buildToggleRow("Keep final BAMs", "keep_final_bams",
     "Per-replicate final BAMs will be retained",
     "Per-replicate final BAMs will be cleaned after downstream steps"));

@@ -756,36 +756,14 @@ rule convert_dmc_cx:
 SRNA_LENGTHS = r"""awk 'NR % 4 == 2 {n[length($0)]++} END {for (l in n) print l "\t" n[l]}' | sort -n"""
 
 def _srna_reads(wildcards, reads):
-    """The FASTQ a depletion or ShortStack digest takes: the kept trimmed or
-    deduplicated reads (keep_srna_reads), or the depletion of that digest."""
+    """The FASTQ a depletion or ShortStack digest takes: trimmed,
+    deduplicated, or the depletion of that digest."""
     tdir = f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}"
-    if reads in ("trimmed", "deduplicated"):
-        return f"{tdir}/srna/{reads}.fastq.gz"
+    if reads == "trimmed":
+        return f"{tdir}/trim__R0.fastq.gz"
+    if reads == "deduplicated":
+        return f"{tdir}/nextflex/deduplicated.fastq.gz"
     return f"{tdir}/{wildcards.genome}/{reads}/filtered.fastq.gz"
-
-rule keep_srna_reads:
-    # The reads the per-genome steps start from (trimmed, or deduplicated
-    # under NEXTflex), kept. Both are temp, and a genome added in a later
-    # run would make them again: Snakemake then reruns every job reading
-    # them, the depletion and ShortStack of the genomes already done
-    # included ("Input files updated by another job"; ancient() does not
-    # help, as it needs the file to exist). Kept here, a new genome reads
-    # them and nothing upstream runs. A hard link, so the read set is on
-    # disk once (twice only where the filesystem refuses the link); sRNA
-    # libraries are small.
-    input:
-        lambda wildcards: (f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}/trim__R0.fastq.gz"
-                           if wildcards.reads == "trimmed" else
-                           f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}/nextflex/deduplicated.fastq.gz")
-    output:
-        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/srna/{{reads}}.fastq.gz"
-    wildcard_constraints:
-        reads = "trimmed|deduplicated"
-    localrule: True
-    shell:
-        """
-        ln -f "{input}" "{output}" 2>/dev/null || cp "{input}" "{output}"
-        """
 
 rule count_srna_trimmed_lengths:
     input:
@@ -810,7 +788,7 @@ rule deduplicate_srna:
     input:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz"
     output:
-        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz"),
+        reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
@@ -836,7 +814,7 @@ rule deplete_structural_rnas:
         reads = lambda wildcards: _srna_reads(wildcards, _settings(wildcards.ddig, "reads")),
         index = f"{GENOMES_DIR}/structural_RNAs/{{genome}}_bt2_index"
     output:
-        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz"),
+        reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/lengths.txt"
     wildcard_constraints:
         genome = "[^/]+"

@@ -140,7 +140,7 @@ epicc run --samples config/my_samples.tsv --profile profiles/uge
    - `--output-dir DIR` — results directory prefix (default: `results`)
    - `--genome-dir DIR` — genome directory prefix (default: `genomes`)
    - `--analysis-name NAME` — override `analysis_name` from the options file (also on `epicc validate` and `epicc output`). It names the run's combined outputs, so it must not contain `__`, `/`, whitespace or shell-special characters, or start/end with `_`
-   - `--keep-intermediates TIER` — intermediate file retention: `none`, `standard` (default), `custom`, `all`
+   - `--keep-intermediates TIER` — intermediate file retention: `none`, `standard` (default), `custom`, `all`. Every tier but `all` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned, to save disk space. If you are likely to add a reference genome or change alignment settings in a later run, use `all`, or `custom` with `keep_trimmed_fastqs: true`: otherwise that run downloads and trims every sample's reads again and realigns them for the genomes already done
    - `--use-node-tmpdir` — skip the workflow's TMPDIR override and use the cluster's default (see TMPDIR routing below)
    - `--no-rerun-incomplete` — skip re-running Snakemake-flagged incomplete jobs from prior interrupted runs
    - `--forcerun RULE [RULE ...]` — force re-execution of specific rules

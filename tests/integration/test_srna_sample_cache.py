@@ -62,17 +62,17 @@ def stats(tmp_path, sid=SID):
     return f"{tmp_path}/results/sRNA/reports/sizes_stats__{sid}__{G}.txt"
 
 
-# Temp outputs: absent after a real run. The srna/ copies (keep_srna_reads)
-# are kept.
+# Temp outputs: absent after a real run. keep_trimmed_fastqs keeps all
+# but the raw reads.
 TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/nextflex/deduplicated.fastq.gz",
         "/filtered.fastq.gz")
 
 
-def fake_cache(tmp_path, out):
+def fake_cache(tmp_path, out, temp=TEMP):
     """Fake every kept cache output and genome file of a plan; temp reads
     and the results side stay absent, as after a real run."""
     for p in outputs(out):
-        if any(t in p for t in TEMP) or (
+        if any(t in p for t in temp) or (
                 "/results/" in p and "/results/sample_cache/" not in p):
             continue
         path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
@@ -251,12 +251,9 @@ def test_second_run_remakes_no_reads(tmp_path):
                         "map_srna"}, again
 
 
-@pytest.mark.parametrize("nextflex", [False, True])
-def test_adding_a_genome_reruns_nothing_of_the_genomes_done(tmp_path, nextflex):
-    """The reads the per-genome steps start from are kept (keep_srna_reads),
-    so a genome added in a later run reads them: nothing is fetched,
-    trimmed or deduplicated again, and the first genome's depletion and
-    ShortStack do not rerun (they did when those reads were temp)."""
+def _add_a_genome(tmp_path, nextflex, keep):
+    """Plan map_only for the sheet, fake the finished run, then plan it
+    again with the sRNA samples also mapped to a second genome."""
     import yaml
     cfg = yaml.safe_load(open(OPTIONS))
     cfg["genomes"]["genome_two"] = dict(cfg["genomes"][G])
@@ -268,6 +265,8 @@ def test_adding_a_genome_reruns_nothing_of_the_genomes_done(tmp_path, nextflex):
         else "\t".join(f)
         for f in (line.split("\t") for line in SHEET.read_text().splitlines(keepends=True))))
     conf = (f"nextflex_v3_deduplication={nextflex}",)
+    if keep:
+        conf += ("keep_intermediates=custom", "keep_trimmed_fastqs=True")
 
     def run_plan(sheet):
         res = snakemake(tmp_path, sheet, "--dry-run", "--printshellcmds",
@@ -276,20 +275,44 @@ def test_adding_a_genome_reruns_nothing_of_the_genomes_done(tmp_path, nextflex):
         return res.stdout
 
     first = run_plan(SHEET)
-    assert "keep_srna_reads" in jobs(first)
-    fake_cache(tmp_path, first)
+    fake_cache(tmp_path, first, TEMP[:1] if keep else TEMP)
     for p in outputs(first):   # the results-side links, as after a real run
         if "/results/" in p and "/sample_cache/" not in p:
             path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("x")
     out = run_plan(two)
-    assert not jobs(out) & {"fetch_reads_se", "trim_reads_se", "deduplicate_srna",
-                            "keep_srna_reads"}, jobs(out)
+    genomes = set()
     for block in out.split("\n\n"):
-        if re.search(r"^rule (deplete_structural_rnas|map_srna|dispatch_srna_alignment):",
-                     block, flags=re.M):
-            assert "genome_two" in block.split("output:", 1)[1].split("\n", 1)[0], block
+        if re.search(r"^rule (deplete_structural_rnas|map_srna):", block, flags=re.M):
+            line = block.split("output:", 1)[1].split("\n", 1)[0]
+            genomes.add("genome_two" if "genome_two" in line else G)
+    return jobs(out), genomes
+
+
+UPSTREAM = {"fetch_reads_se", "trim_reads_se"}
+
+
+@pytest.mark.parametrize("nextflex", [False, True])
+def test_adding_a_genome_remakes_the_temp_reads_by_default(tmp_path, nextflex):
+    """By default the processed reads are temp, so a genome added later
+    makes them again, and Snakemake then reruns the depletion and ShortStack
+    of the genome already done ("Input files updated by another job"). Disk
+    space over repeated compute: keep_trimmed_fastqs is the way out."""
+    ran, genomes = _add_a_genome(tmp_path, nextflex, keep=False)
+    upstream = UPSTREAM | ({"deduplicate_srna"} if nextflex else set())
+    assert upstream <= ran, ran
+    assert genomes == {G, "genome_two"}, genomes
+
+
+@pytest.mark.parametrize("nextflex", [False, True])
+def test_adding_a_genome_reruns_nothing_done_with_kept_reads(tmp_path, nextflex):
+    """keep_trimmed_fastqs keeps the trimmed, deduplicated and depleted sRNA
+    reads, so a genome added later reads them: nothing is fetched, trimmed
+    or deduplicated again, and only the new genome is depleted and mapped."""
+    ran, genomes = _add_a_genome(tmp_path, nextflex, keep=True)
+    assert not ran & (UPSTREAM | {"deduplicate_srna"}), ran
+    assert genomes == {"genome_two"}, genomes
 
 
 def test_trimmed_input_still_gets_dedup_and_depletion_fastqc(tmp_path):
