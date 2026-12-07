@@ -571,3 +571,154 @@ rule check_alt_te_file:
         printf '%s\\n' "{params.te_file}" > {output.source}
         """
 
+
+# ---------------------------------------------------------------------------
+# JASPAR motif databases for tomtom (workflow/scripts/jaspar.py)
+# ---------------------------------------------------------------------------
+# One database per genome, genomes.<G>.jaspar_db: auto (the JASPAR group of
+# its taxonomy, from the checkpoint below), a group, a URL or a local path.
+# Group files and URL downloads go in {genome_dir}/JASPAR/, shared by every
+# genome that asks for the same file.
+import json
+from scripts import jaspar as _jaspar
+
+_motifs_on = bool(config.get("motifs") or config.get("motifs_allreps"))
+# A lock held by another run (this one takes its own only after planning):
+# leave the recorded release alone, its jobs re-read it.
+_locks = os.path.join(os.getcwd(), ".snakemake", "locks")
+try:
+    _jaspar_frozen = os.path.isdir(_locks) and any(os.scandir(_locks))
+except OSError:
+    _jaspar_frozen = False
+try:
+    JASPAR_DBS, _jaspar_warnings = _jaspar.genome_settings(config, strict=_motifs_on)
+    JASPAR_RELEASE, _jaspar_release_warnings = _jaspar.release_settings(
+        config, f"{RESULTS_DIR}/.epicc", main=workflow.is_main_process,
+        needed=_motifs_on, frozen=_jaspar_frozen)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+if workflow.is_main_process:
+    for _w in _jaspar_warnings + _jaspar_release_warnings:
+        print(f"WARNING: {_w}", file=sys.stderr)
+JASPAR_DIR = f"{GENOMES_DIR}/JASPAR"
+# In the shell text, not a param: a moved checkout or a reinstalled epicc
+# would otherwise change the params and download every database again.
+JASPAR_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "jaspar.py")
+JASPAR_URLS = {_jaspar.url_file_name(v): v
+               for kind, v in JASPAR_DBS.values() if kind == "url"}
+
+
+def jaspar_group_file(group):
+    return f"{JASPAR_DIR}/{_jaspar.group_file_name(JASPAR_RELEASE, group)}"
+
+
+def jaspar_db_for(ref_genome):
+    """The JASPAR MEME file tomtom reads for this genome's motifs.
+
+    auto goes through the resolve_jaspar_group checkpoint, so only a genome
+    that asks for it needs the taxonomy lookup.
+    """
+    kind, value = JASPAR_DBS.get(ref_genome, (_jaspar.AUTO, None))
+    if kind == "path":
+        return resolve_repo_data(value)
+    if kind == "url":
+        return f"{JASPAR_DIR}/{_jaspar.url_file_name(value)}"
+    if kind == "group":
+        return jaspar_group_file(value)
+    group_json = checkpoints.resolve_jaspar_group.get(ref_genome=ref_genome).output.group
+    with open(group_json) as fh:
+        return jaspar_group_file(json.load(fh)["group"])
+
+
+def _taxon_name(ref_genome):
+    g = config["genomes"].get(ref_genome) or {}
+    genus, species = str(g.get("genus") or "").strip(), str(g.get("species") or "").strip()
+    return f"{genus} {species}" if genus and species else ""
+
+
+checkpoint resolve_jaspar_group:
+    # The lineage of the TaxId resolve_taxid found (for GO) gives the group;
+    # resolve_taxid itself is left alone, so GO doesn't rerun. When it found
+    # none, genus and species are looked up again here: its null may be a
+    # network failure, and a null kept as all-taxa would stay for good.
+    input:
+        taxid_file = f"{GENOMES_DIR}/{{ref_genome}}/taxid.json"
+    output:
+        group = f"{GENOMES_DIR}/{{ref_genome}}/jaspar_group.json"
+    params:
+        name = lambda wildcards: _taxon_name(wildcards.ref_genome)
+    log:
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "jaspar_group__{ref_genome}.log")
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        report=$(mktemp --suffix=.taxonomy.json)
+        err=$(mktemp --suffix=.taxonomy.err)
+        trap 'rm -f "$report" "$err"' EXIT
+        taxid=$(python3 -c "import json; print(json.load(open('{input.taxid_file}')).get('ncbi_taxid') or '')")
+        name="{params.name}"
+        if [[ -n "$taxid" ]]; then
+            source=taxid
+            printf "Looking up the lineage of NCBI TaxId %s\\n" "$taxid"
+            query="$taxid"
+        elif [[ -n "$name" ]]; then
+            source=name
+            printf "No TaxId in taxid.json; looking up %s\\n" "$name"
+            query="$name"
+        else
+            source=none
+        fi
+        if [[ "$source" != none ]] && ! datasets summary taxonomy taxon "$query" > "$report" 2> "$err"; then
+            cat "$err" >&2
+            # An unknown name is an answer; anything else (network, service)
+            # fails the job so the next run retries.
+            if [[ "$source" == name ]] && grep -q "is not recognized" "$err"; then
+                source=unknown_name
+            else
+                printf "ERROR: the taxonomy lookup of %s failed; rerun, or set genomes.{wildcards.ref_genome}.jaspar_db\\n" "$query" >&2
+                exit 1
+            fi
+        fi
+        python3 "{JASPAR_SCRIPT}" group {input.taxid_file} "$report" {output.group} "$source"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+JASPAR_DOWNLOAD_SHELL = """
+        {{
+        tmpfile="{output.db}.dl.$$"
+        trap 'rm -f "$tmpfile"' EXIT
+        printf "Downloading JASPAR motifs: %s\\n" "{params.url}"
+        curl --fail --silent --show-error --location --max-redirs 5 \\
+             --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \\
+             --proto '=https,http' -o "$tmpfile" "{params.url}"
+        python3 "{JASPAR_SCRIPT}" check "$tmpfile"
+        mv "$tmpfile" {output.db}
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule download_jaspar_group:
+    output:
+        db = f"{JASPAR_DIR}/{{jaspar_file}}"
+    wildcard_constraints:
+        jaspar_file = _jaspar.GROUP_FILE_RE
+    params:
+        url = lambda wildcards: _jaspar.url_from_group_file(wildcards.jaspar_file)
+    log:
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+    conda: CONDA_ENV
+    shell:
+        JASPAR_DOWNLOAD_SHELL
+
+rule download_jaspar_url:
+    output:
+        db = f"{JASPAR_DIR}/{{jaspar_file}}"
+    wildcard_constraints:
+        jaspar_file = _jaspar.URL_FILE_RE
+    params:
+        url = lambda wildcards: JASPAR_URLS[wildcards.jaspar_file]
+    log:
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+    conda: CONDA_ENV
+    shell:
+        JASPAR_DOWNLOAD_SHELL

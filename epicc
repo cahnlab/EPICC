@@ -751,6 +751,9 @@ def _collect_nested_overrides(args):
     for key, value in (getattr(args, "heatmap_colors", None) or {}).items():
         nested.append((("plot_theme_overrides", "heatmap_colors", key), value))
 
+    if getattr(args, "jaspar_pin_release", None) is not None:
+        nested.append((("jaspar_pin_release",), args.jaspar_pin_release))
+
     # Plot order (plot_order.*), key by key so the options file's other keys stay.
     for dest, key in (("plot_group_by", "group_by"), ("sample_order", "samples"),
                       ("mark_order", "marks")):
@@ -840,6 +843,45 @@ def _sheet_genomes(sample_file):
     return sorted(genomes)
 
 
+def _shipped_option(*keys):
+    """A value of the shipped config/epicc-options.yaml, None when absent."""
+    try:
+        import yaml
+        with open(find_repo_root() / "config" / "epicc-options.yaml") as f:
+            value = yaml.safe_load(f) or {}
+    except (OSError, ImportError):
+        return None
+    for key in keys:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return value
+
+
+def _motif_genomes(sample_file, atac_narrow):
+    """Genomes with a sample whose peaks get a motif analysis.
+
+    Mirrors the motif targets: a ChIP / CUT&RUN / CUT&Tag row with narrow
+    peaks and a Control (only those call peaks), and ATAC rows when ATAC
+    peaks are called narrow. Skips '#'-commented rows.
+    """
+    import csv
+    genomes = set()
+    with open(sample_file, newline="") as fh:
+        rows = csv.DictReader(
+            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
+        )
+        for row in rows:
+            assay = (row.get("Assay") or "").strip()
+            pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
+                        and (row.get("Peak_type") or "").strip() == "narrow"
+                        and (row.get("Control") or "").strip())
+            if pulldown or (assay == "ATAC" and atac_narrow):
+                genomes.update(g.strip() for g in (row.get("Genome") or "").split(",")
+                               if g.strip())
+    return genomes
+
+
 def _resolve_te_genome(args, config):
     """Pick the genome whose alt_te_file --te-file sets.
 
@@ -870,6 +912,49 @@ def _resolve_te_genome(args, config):
     if not is_url(args.te_file) and not Path(args.te_file).exists():
         sys.exit(f"Error: --te-file not found: {args.te_file}")
     return genome
+
+
+def _jaspar_db_by_genome(parsed, configured):
+    """--jaspar-db's {genome or '*': value} -> {genome: value}.
+
+    '*' covers every genome under genomes: (only those the run analyses ever
+    read it); a named genome must be configured.
+    """
+    if "*" in parsed:
+        return {g: parsed["*"] for g in configured}
+    unknown = [g for g in parsed if g not in configured]
+    if unknown:
+        sys.exit(f"Error: --jaspar-db: genome(s) {', '.join(unknown)} have no "
+                 f"entry under genomes: in the options file "
+                 f"(configured: {', '.join(configured) or 'none'}).")
+    return dict(parsed)
+
+
+def _jaspar_db_problem(options_file, genome):
+    """Why ``genome``'s jaspar_db, a path or URL, can't be read; None if fine.
+
+    auto and the groups are downloaded by the pipeline, so only a file the
+    user names is checked, as `epicc validate` checks it for a run.
+    """
+    import yaml
+    try:
+        with open(options_file) as f:
+            cfg = yaml.safe_load(f) or {}
+    except OSError:
+        return None
+    entry = (cfg.get("genomes") or {}).get(genome)
+    value = str((entry if isinstance(entry, dict) else {}).get("jaspar_db") or "").strip()
+    if is_url(value):
+        ok, detail = url_resolves(value)
+        if not ok:
+            return f"genomes.{genome}.jaspar_db: URL does not resolve ({detail}): {value}"
+    elif "/" in value or "." in value:
+        # resolve_data_path's places: as given, else under the repo
+        path = Path(value).expanduser()
+        if not (path.exists() or (not path.is_absolute()
+                                  and (find_repo_root() / path).exists())):
+            return f"genomes.{genome}.jaspar_db: JASPAR database not found: {value}"
+    return None
 
 
 MERGED_CONFIG_MAX_AGE_H = 6.0
@@ -1090,7 +1175,8 @@ def _prepare_options_file(args):
     nested overrides are set, returns args.options unchanged.
     """
     nested = _collect_nested_overrides(args)
-    if not nested and not getattr(args, "te_file", None):
+    if (not nested and not getattr(args, "te_file", None)
+            and not getattr(args, "jaspar_db", None)):
         return args.options
 
     try:
@@ -1114,6 +1200,31 @@ def _prepare_options_file(args):
         # analysed under its own tag (workflow/scripts/te_files.py), so the
         # options-file TE file and everything built on it stay untouched.
         nested.append((("genomes", genome, "alt_te_file"), args.te_file))
+
+    # --jaspar-db: one value for every configured genome, or one per genome.
+    # The Snakefile merges the options file over the shipped one, so a genome
+    # defined only there (ColCEN) is configured too.
+    if getattr(args, "jaspar_db", None):
+        configured = list(config.get("genomes") or {})
+        shipped = find_repo_root() / "config" / "epicc-options.yaml"
+        try:
+            with open(shipped) as f:
+                shipped_genomes = (yaml.safe_load(f) or {}).get("genomes") or {}
+        except OSError:
+            shipped_genomes = {}
+        configured += [g for g in shipped_genomes if g not in configured]
+        jdb = args.jaspar_db
+        if isinstance(jdb, _JasparDbArg):
+            # Split again now the genomes are known: a piece after a URL that
+            # names no genome is the URL's query string.
+            jaspar = _load_workflow_module("jaspar")
+            try:
+                jdb = _jaspar_values(jaspar.parse_cli(jdb.raw, genomes=configured),
+                                     jaspar, jdb.cwd)
+            except ValueError as e:
+                sys.exit(f"Error: {e}")
+        for genome, value in _jaspar_db_by_genome(jdb, configured).items():
+            nested.append((("genomes", genome, "jaspar_db"), value))
 
     for dotpath, value in nested:
         parts = list(dotpath) if isinstance(dotpath, tuple) else dotpath.split(".")
@@ -1440,10 +1551,24 @@ def cmd_validate(args, extra_args):
     only_genome = getattr(args, "ref_genome", None)
     if only_genome and only_genome not in genomes:
         errors.append(f"--ref-genome {only_genome}: no entry under genomes: in {options_file}")
+    # The JASPAR database is read only by motif analyses: check it only when
+    # the options file turns motifs on and the genome has a sample with
+    # narrow peaks to run them on.
+    motif_genomes = set()
+    if config.get("motifs") or config.get("motifs_allreps"):
+        atac_cfg = config.get("atac_callpeaks") or {}
+        atac_narrow = atac_cfg.get("peaktype", _shipped_option("atac_callpeaks", "peaktype")) == "narrow"
+        if Path(sample_file).exists():
+            motif_genomes = _motif_genomes(sample_file, atac_narrow)
     for gname, gconf in genomes.items():
         if only_genome and gname != only_genome:
             continue
-        for field, label in genome_fields:
+        fields = list(genome_fields)
+        # Only a path or a URL is a file to check (not auto or a group).
+        jdb = gconf.get("jaspar_db") or ""
+        if gname in motif_genomes and (is_url(jdb) or "/" in str(jdb) or "." in str(jdb)):
+            fields.append(("jaspar_db", "JASPAR database"))
+        for field, label in fields:
             value = gconf.get(field, "")
             if not value:
                 continue
@@ -1850,7 +1975,15 @@ def cmd_output(args, extra_args):
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
     # Merged options file when --te-file / --extra-tracks need nested keys
-    cmd += ["--configfile", _prepare_options_file(args)]
+    options_file = _prepare_options_file(args)
+    cmd += ["--configfile", options_file]
+    # tomtom reads the genome's JASPAR database: a file or URL the user named
+    # is checked here, as validate does for a run (motif_target_file is
+    # analysed only through this command).
+    if args.plot_type == "motifs":
+        problem = _jaspar_db_problem(options_file, ref_genome)
+        if problem:
+            sys.exit(f"Error: {problem}")
     workflow_profile = getattr(args, "workflow_profile", None) or str(
         repo / DEFAULT_WORKFLOW_PROFILE
     )
@@ -2373,6 +2506,66 @@ def _parse_mark_order(s):
     return marks
 
 
+class _JasparDbArg(dict):
+    """--jaspar-db as parsed at the command line, with its raw text and the
+    directory it was given in, so _prepare_options_file can split it again
+    against the configured genomes (a URL's query string may hold ',k=v')."""
+
+    def __init__(self, parsed, raw, cwd):
+        super().__init__(parsed)
+        self.raw, self.cwd = raw, cwd
+
+
+def _jaspar_values(parsed, jaspar, cwd):
+    """Local paths in a parsed --jaspar-db made absolute against ``cwd``."""
+    def absolute(v):
+        if jaspar.parse_value(v)[0] != "path":
+            return v
+        return str((Path(cwd) / Path(v).expanduser()).resolve())
+    return {g: absolute(v) for g, v in parsed.items()}
+
+
+def _parse_jaspar_db(value):
+    """argparse type for --jaspar-db: {genome or '*': value}, local paths absolute.
+
+    'VALUE' is for every genome, 'G1=VALUE1,G2=VALUE2' one by one; a value is
+    what genomes.<GENOME>.jaspar_db takes (auto, a JASPAR group, a URL or a
+    MEME file). Paths are made absolute here, before epicc changes directory.
+    """
+    jaspar = _load_workflow_module("jaspar")
+    try:
+        parsed = jaspar.parse_cli(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+    cwd = os.getcwd()
+    return _JasparDbArg(_jaspar_values(parsed, jaspar, cwd), value, cwd)
+
+
+def add_jaspar_options(parser):
+    """JASPAR motif database for tomtom, for run/validate/output."""
+    group = parser.add_argument_group("motif database (tomtom)")
+    group.add_argument(
+        "--jaspar-db", "--jaspar_db", dest="jaspar_db", type=_parse_jaspar_db,
+        metavar="VALUE|GENOME=VALUE[,...]",
+        help="JASPAR database tomtom compares motifs with: one VALUE for every "
+             "genome, or GENOME1=VALUE1,GENOME2=VALUE2. A value is auto (the "
+             "JASPAR group of the genome's taxonomy), a group (plants, fungi, "
+             "insects, nematodes, urochordates, vertebrates, or all), a URL or "
+             "a MEME motif file. Sets genomes.<GENOME>.jaspar_db for this run.",
+    )
+    pin = group.add_mutually_exclusive_group()
+    pin.add_argument(
+        "--jaspar-pin-release", dest="jaspar_pin_release", action="store_true",
+        help="Use JASPAR 2026 (the default; sets jaspar_pin_release).",
+    )
+    pin.add_argument(
+        "--no-jaspar-pin-release", dest="jaspar_pin_release", action="store_false",
+        help="Use the latest JASPAR release. A new release reruns the tomtom "
+             "step of every motif analysis on a downloaded database.",
+    )
+    parser.set_defaults(jaspar_pin_release=None)
+
+
 def add_plot_options(parser):
     """Heatmap/profile look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap and profile plots")
@@ -2649,6 +2842,7 @@ def build_parser():
     add_analysis_options(p_run)
     add_plot_options(p_run)
     add_deg_options(p_run)
+    add_jaspar_options(p_run)
 
     # --- validate ---
     p_val = subparsers.add_parser(
@@ -2662,6 +2856,7 @@ def build_parser():
     add_analysis_options(p_val)
     add_plot_options(p_val)
     add_deg_options(p_val)
+    add_jaspar_options(p_val)
     p_val.add_argument(
         "--build-envs", action="store_true",
         help="After validation passes, pre-build all rule conda envs "
@@ -2680,6 +2875,7 @@ def build_parser():
     add_common_options(p_out)
     add_plot_options(p_out)
     add_deg_options(p_out)
+    add_jaspar_options(p_out)
     p_out.add_argument(
         "--plot-type", required=True, choices=sorted(OUTPUT_TYPES.keys()),
         help="Output product to generate.",

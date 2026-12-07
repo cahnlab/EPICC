@@ -3363,7 +3363,7 @@ var configState = {
   keep_dmc_intermediates: false,
   // Motifs
   motifs: true,
-  jaspar_db: "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt",
+  jaspar_pin_release: true,
   motifs_allreps: false,
   // ChIP advanced
   quality_threshold_ChIP: 10,
@@ -4038,6 +4038,38 @@ function buildBoundTextRow(label, stateObj, key, placeholder, ariaHint) {
   return row;
 }
 
+function buildJasparRow(g) {
+  var row = el("div", { className: "cfg-row" });
+  row.appendChild(el("label", { textContent: "JASPAR motif database" }));
+  var sel = el("select", { "aria-label": "JASPAR motif database" });
+  var options = [["auto", "auto (from the genome's taxonomy)"]];
+  jasparGroups().forEach(function(grp) { options.push([grp, grp]); });
+  options.push(["all", "all taxa"], ["custom", "custom file or URL\u2026"]);
+  options.forEach(function(o) {
+    var opt = el("option", { value: o[0], textContent: o[1] });
+    if ((g.jaspar_choice || "auto") === o[0]) opt.selected = true;
+    sel.appendChild(opt);
+  });
+  var custom = el("input", { type: "text", placeholder: "/path/to/motifs.meme or https://\u2026",
+                             value: g.jaspar_custom || "", "aria-label": "JASPAR motif file or URL" });
+  custom.style.display = g.jaspar_choice === "custom" ? "" : "none";
+  sel.addEventListener("change", function() {
+    g.jaspar_choice = this.value;
+    g.jaspar_set = true;
+    custom.style.display = this.value === "custom" ? "" : "none";
+  });
+  custom.addEventListener("input", function() { g.jaspar_custom = this.value; });
+  row.appendChild(sel);
+  row.appendChild(custom);
+  row.appendChild(el("div", { className: "cfg-help", textContent:
+    "Motifs found in this genome's peaks are compared with JASPAR's CORE collection (Motifs "
+    + "analysis). auto picks the JASPAR group from the genome's genus and species (or NCBI TaxId), "
+    + "and all taxa when it is in none of them; the file is downloaded once and shared by the "
+    + "genomes of one group. custom takes a MEME motif file or its URL. "
+    + "epicc --jaspar-db sets it for one run." }));
+  return row;
+}
+
 function buildGenomeSection(genomeName) {
   if (!configState.genomes[genomeName]) {
     configState.genomes[genomeName] = {
@@ -4045,7 +4077,7 @@ function buildGenomeSection(genomeName) {
       fasta_file: "", gff_file: "", gtf_file: "",
       gaf_file: "", gene_info_file: "", te_file: "", structural_rna_fafile: "",
       star_index: "", genomesize: "",
-      ncbi_taxid: ""
+      ncbi_taxid: "", jaspar_choice: "auto", jaspar_custom: ""
     };
   }
   var g = configState.genomes[genomeName];
@@ -4087,6 +4119,7 @@ function buildGenomeSection(genomeName) {
     var ariaHint = optFields[i].length > 3 ? optFields[i][3] : null;
     body.appendChild(buildBoundTextRow(optFields[i][0], g, optFields[i][1], optFields[i][2], ariaHint));
   }
+  body.appendChild(buildJasparRow(g));
   details.appendChild(body);
   group.appendChild(details);
   return group;
@@ -4149,15 +4182,17 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Motifs analysis for TFs", "motifs",
     "Motifs analysis selected! \uD83D\uDE00",
     "No motifs analysis will be performed! \uD83D\uDE22"));
-  var jasparRow = buildTextRow("JASPAR database:", "jaspar_db",
-    "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt");
+  var jasparRow = buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release",
+    "JASPAR 2026: results stay the same until EPICC moves the pin.",
+    "Latest JASPAR release: a new release reruns the motif comparison (tomtom) of every "
+    + "analysis on a downloaded database. Ignore this if every genome uses its own file.");
   jasparRow.appendChild(el("div", { className: "cfg-help" }, [
-    "Motif file (MEME format) the peaks' motifs are compared with when Motifs analysis is on. "
-    + "The default, shipped with EPICC, holds the plant motifs of JASPAR 2024 (CORE, "
-    + "non-redundant). For other organisms, download the matching MEME file from the ",
+    "Motifs found in the peaks are compared with JASPAR's CORE motifs. Each genome picks its "
+    + "database under its Reference Genome entry (Optional files); by default, the JASPAR group "
+    + "of its taxonomy. Browse the collections on the ",
     el("a", { href: "https://jaspar.elixir.no/downloads/", target: "_blank", rel: "noopener",
               textContent: "JASPAR downloads page" }),
-    " and give its path here."]));
+    "."]));
   outSec.appendChild(jasparRow);
   outSec.appendChild(buildToggleRow("Motifs on all replicates", "motifs_allreps",
     "Let's go! Motifs on all individual replicates it is! \uD83D\uDCB8",
@@ -4676,6 +4711,41 @@ function matrixKindsToConfig(list) {
   return ["regions", "tss", "tes"].filter(function(k) { return (list || []).indexOf(k) !== -1; });
 }
 
+// JASPAR motif database of a genome (genomes.<G>.jaspar_db): auto (the
+// JASPAR group of its taxonomy; not exported), a group, all taxa, or a custom
+// path or URL. Mirrors workflow/scripts/jaspar.py.
+function jasparGroups() {
+  return ["plants", "fungi", "insects", "nematodes", "urochordates", "vertebrates"];
+}
+
+function jasparChoice(value) {
+  var v = value == null ? "" : String(value).trim();
+  var low = v.toLowerCase();
+  if (low === "" || low === "auto" || low === "<auto>") return { choice: "auto", custom: "" };
+  if (low === "all" || jasparGroups().indexOf(low) >= 0) return { choice: low, custom: "" };
+  return { choice: "custom", custom: v };
+}
+
+// Why a custom JASPAR value would stop the pipeline (jaspar.parse_value: a
+// bare word, with no '/' and no '.', must be a group), or "" when it is fine.
+function jasparCustomError(custom) {
+  var v = custom == null ? "" : String(custom).trim();
+  if (v === "" || /^https?:\/\//.test(v) || v.indexOf("/") >= 0 || v.indexOf(".") >= 0) return "";
+  var c = jasparChoice(v);
+  if (c.choice !== "custom") return "";
+  return "'" + v + "' is no JASPAR group; give a group, a URL, or a path to a MEME file"
+    + " (./" + v + " for a file of that name)";
+}
+
+function jasparToConfig(choice, custom) {
+  if (choice === "custom") {
+    var c = custom == null ? "" : String(custom).trim();
+    return c === "" ? null : c;
+  }
+  if (!choice || choice === "auto") return null;
+  return choice;
+}
+
 function degToConfig(state) {
   var keys = ["test", "fdr", "min_log2fc", "prior_count"];
   var rna = {}, srna = {};
@@ -5140,6 +5210,8 @@ function configStateToYAML() {
       cfg.genomes[gn].genomesize = isNaN(gs) ? g.genomesize : gs;
     }
     if (g.ncbi_taxid && g.ncbi_taxid !== "<auto>") cfg.genomes[gn].ncbi_taxid = g.ncbi_taxid;
+    var jdb = jasparToConfig(g.jaspar_choice, g.jaspar_custom);
+    if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;
     if (g.genus) cfg.genomes[gn].genus = g.genus;
   }
 
@@ -5247,7 +5319,7 @@ function configStateToYAML() {
   // Motifs
   cfg.motifs = configState.motifs;
   cfg.motifs_allreps = configState.motifs_allreps;
-  cfg.jaspar_db = configState.jaspar_db;
+  if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;
 
   // Plotting
   cfg.plot_allreps = configState.plot_allreps;
@@ -5293,6 +5365,17 @@ function exportYAML() {
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
     return;
   }
+  var jasparBad = [];
+  for (var jg in configState.genomes) {
+    var gs = configState.genomes[jg];
+    var je = gs.jaspar_choice === "custom" ? jasparCustomError(gs.jaspar_custom) : "";
+    if (je) jasparBad.push("  " + jg + ": " + je);
+  }
+  if (jasparBad.length) {
+    alert("Fix these JASPAR motif databases (Reference Genome entries) before exporting:\n"
+      + jasparBad.join("\n"));
+    return;
+  }
   var cfg = configStateToYAML();
   var yamlStr = jsyaml.dump(cfg, { sortKeys: false, lineWidth: -1, noRefs: true });
   downloadBlob(yamlStr, "application/x-yaml", "epicc-options.yaml");
@@ -5331,7 +5414,7 @@ function handleYAMLImport(text) {
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
   if (cfg.motifs != null) configState.motifs = !!cfg.motifs;
-  if (cfg.jaspar_db != null) configState.jaspar_db = cfg.jaspar_db;
+  configState.jaspar_pin_release = cfg.jaspar_pin_release == null ? true : !!cfg.jaspar_pin_release;
   if (cfg.motifs_allreps != null) configState.motifs_allreps = !!cfg.motifs_allreps;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
@@ -5458,6 +5541,11 @@ function handleYAMLImport(text) {
       genomesize: String(val.genomesize || ""),
       ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : (val.ncbiID ? String(val.ncbiID) : "")
     };
+    var jc = jasparChoice(val.jaspar_db);
+    configState.genomes[key].jaspar_choice = jc.choice;
+    configState.genomes[key].jaspar_custom = jc.custom;
+    // Set at all (explicit auto included): the old top-level key doesn't reach it.
+    configState.genomes[key].jaspar_set = val.jaspar_db != null && String(val.jaspar_db).trim() !== "";
   }
 
   if (cfg.genomes && typeof cfg.genomes === "object") {
@@ -5471,7 +5559,7 @@ function handleYAMLImport(text) {
     var knownKeys = new Set(["repo_folder","output_dir","analysis_name","sample_file","full_analysis","te_analysis",
       "QC_option","GO","rna_deduplicate","trimmed_fastqs","aligned_bams","use_node_tmpdir",
       "keep_intermediates","keep_trimmed_fastqs","keep_final_bams","keep_merged_bams",
-      "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","motifs_allreps",
+      "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","jaspar_pin_release","motifs_allreps",
       "quality_threshold","min_read_length","trim_front","adapter1","adapter2",
       "chip_fingerprint_plots","fingerprint_samples",
       "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
@@ -5520,6 +5608,22 @@ function handleYAMLImport(text) {
           for (var gk in val) merged[gk] = val[gk];
           importGenomeBlock(key, merged);
         }
+      }
+    }
+  }
+
+  // A top-level jaspar_db (before it moved into the genome entries) stops the
+  // pipeline, so an old options file is moved over on import: its value goes
+  // to every genome that sets none, and export writes it there only. The
+  // plant file EPICC used to ship reads as auto.
+  var legacyJaspar = jasparChoice(cfg.jaspar_db);
+  if (cfg.jaspar_db != null
+      && String(cfg.jaspar_db).trim() !== "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"
+      && legacyJaspar.choice !== "auto") {
+    for (var lg in configState.genomes) {
+      if (!configState.genomes[lg].jaspar_set) {
+        configState.genomes[lg].jaspar_choice = legacyJaspar.choice;
+        configState.genomes[lg].jaspar_custom = legacyJaspar.custom;
       }
     }
   }

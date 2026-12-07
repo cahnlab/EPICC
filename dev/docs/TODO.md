@@ -17,7 +17,7 @@
 * [x] Expose DMR-call thresholds as `config/epicc-options.yaml` options. **Phase 1 done**: `dmr_thresholds:` block in options YAML exposes all per-context and per-caller parameters for both metilene and DMRcaller. Shared: `min_diff` (per-context), `min_cytosines`. DMRcaller-only: `bin_size`, `p_value`, `min_gap`, `min_size`, `min_reads`. Metilene-only: `max_cpgs`, `valley` (per-context), `maxseg` (per-context). Defaults preserve Arabidopsis-leaf-tuned behavior. Both R scripts read from CLI args; Snakemake rule passes all 10 args to both. Documented in README + CLAUDE.md.
    - **Phase 2 done**: `min_diff: "auto"` triggers a `calibrate_dmr_min_diff` rule that estimates `threshold = max(0.05, sigma_n × σ)` per-(pair, context), where σ = SD of per-position between-group methylation differences (noise-floor dominated; naturally scales CG > CHG > CHH with organism methylation levels). Writes a JSON consumed by `call_DMRs_for_pair_context`. Not the default — opt-in. `sigma_n` (default 3.0) is tunable.
 
-* [ ] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128; proposal in draft PR #155).
+* [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
 
 ### UI/UX
 

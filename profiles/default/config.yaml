@@ -70,6 +70,9 @@ set-resources:
   resolve_taxid: *single
   prep_region_file: *low
   download_rfam: *standard
+  resolve_jaspar_group: *single
+  download_jaspar_group: *single
+  download_jaspar_url: *single
   build_structural_rna_db: *max
   check_te_file: *standard
   # sample_download
@@ -97,6 +100,7 @@ set-resources:
   making_pseudo_replicates: *heavy
   best_peaks_pseudoreps: *low
   find_motifs_in_file: *heavy
+  compare_motifs_to_jaspar: *standard
   make_peak_stats: *low
   perform_pairwise_diff_peaks: *heavy
   # ATACseq
@@ -208,6 +212,9 @@ set-threads:
   resolve_taxid: 1
   prep_region_file: 1
   download_rfam: 4
+  resolve_jaspar_group: 1
+  download_jaspar_group: 1
+  download_jaspar_url: 1
   build_structural_rna_db: 16
   check_te_file: 4
   # sample_download
@@ -235,6 +242,7 @@ set-threads:
   making_pseudo_replicates: 4
   best_peaks_pseudoreps: 1
   find_motifs_in_file: 1   # meme-chip is serial: bioconda's MEME has no MPI
+  compare_motifs_to_jaspar: 1
   make_peak_stats: 1
   perform_pairwise_diff_peaks: 4
   # ATACseq
