@@ -910,6 +910,23 @@ RENAMED_RULES = {
     "shortstack_map": "map_srna",
     "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
 }
+# Track rules split by the per-replicate track cache: replicate tracks are
+# made in the sample cache, and the results-side rule was renamed for what it
+# still makes. A profile entry for an old name would tune neither, so it stops
+# the run, naming both.
+REMOVED_TRACK_RULES = {
+    "make_coverage_chip": (("track_coverage", "replicate coverage"),
+                           ("track_copied_chip", "replicate coverage under aligned_bams")),
+    "make_coverage_atac": (("track_coverage", "replicate coverage"),
+                           ("track_merged_atac", "merged coverage, and replicates under aligned_bams")),
+    "make_rna_stranded_bigwigs": (("track_rna_stranded", "replicate tracks"),
+                                  ("track_merged_rna_stranded", "merged tracks")),
+    "make_rna_unstranded_bigwigs": (("track_rna_unstranded", "replicate tracks"),
+                                    ("track_merged_rna_unstranded", "merged tracks")),
+    "make_srna_stranded_bigwigs": (("track_srna", "replicate tracks"),
+                                   ("track_merged_srna", "merged tracks")),
+    "make_mc_bigwig_files": (("track_mc", "replicate tracks"), ("track_merged_mc", "merged tracks")),
+}
 
 
 def _profile_config_path(profile):
@@ -966,6 +983,21 @@ def _merge_per_rule(base, user):
     return merged
 
 
+def _refuse_removed_track_rules(user, user_cfg):
+    """Stop on a per-rule entry for a track rule the track cache split."""
+    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
+                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
+    gone = [r for r in rules if r in REMOVED_TRACK_RULES]
+    if not gone:
+        return
+    lines = [f"Error: {user_cfg} sets resources/threads for track rules that no longer exist:"]
+    for r in gone:
+        parts = "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
+        lines.append(f"  {r}: now {parts}")
+    lines.append("Rename each entry to the rule(s) whose jobs you mean to tune.")
+    sys.exit("\n".join(lines))
+
+
 def _workflow_profile_with_user_rules(workflow_profile, profile):
     """The --workflow-profile to pass: ``workflow_profile`` itself, or, when
     the --profile in use sets per-rule resources or threads, a copy with them
@@ -985,6 +1017,7 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     user = yaml.safe_load(user_cfg.read_text()) or {}
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
+    _refuse_removed_track_rules(user, user_cfg)
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
     base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
     merged = dict(base)

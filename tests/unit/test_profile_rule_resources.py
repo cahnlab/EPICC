@@ -135,6 +135,32 @@ class TestWorkflowProfile:
                for n in ((v,) if isinstance(v, str) else v)}
         assert new <= rules
 
+    def test_removed_track_rule_stops_the_run(self, tmp_path, monkeypatch):
+        # make_mc_bigwig_files split into track_mc (replicates, in the sample
+        # cache) and track_merged_mc; an entry for it would tune neither
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"make_mc_bigwig_files": {"runtime": "12h"},
+                              "map_srna": {"mem_mb": 77000}},
+            "set-threads": ["make_coverage_atac=8"]})
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        msg = str(exc.value)
+        assert "track rules that no longer exist" in msg
+        assert "make_mc_bigwig_files: now track_mc (replicate tracks); track_merged_mc (merged tracks)" in msg
+        assert "make_coverage_atac: now track_coverage (replicate coverage); track_merged_atac" in msg
+        assert "map_srna" not in msg
+        assert not (tmp_path / ".snakemake" / "epicc").exists()
+
+    def test_removed_track_rules_are_gone(self):
+        rules = {line.split()[1].rstrip(":")
+                 for f in (REPO / "workflow" / "rules").glob("*.smk")
+                 for line in f.read_text().splitlines()
+                 if line.startswith(("rule ", "checkpoint "))}
+        assert not set(epicc.REMOVED_TRACK_RULES) & rules
+        assert {n for v in epicc.REMOVED_TRACK_RULES.values() for n, _ in v} <= rules
+
     def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)

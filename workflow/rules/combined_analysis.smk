@@ -119,9 +119,9 @@ def define_samples_for_upset(wildcards, string):
     keys = [e["sid"] for e in entries]
     names = [f"{key}:{file}" for key, file in zip(keys, files)]
     if globenv == "sRNA":
-        srna_min = config['srna_min_size']
-        srna_max = config['srna_max_size']
-        types = [f"{s}nt" for s in range(srna_min, srna_max + 1)]
+        # clusters.bed classes clusters by ShortStack's DicerCall
+        dicer_min, dicer_max = SHORTSTACK_DICER
+        types = [f"{s}nt" for s in range(dicer_min, dicer_max + 1)]
         types += ["MIRNA", "Others"]
         ordered = ":".join(types)
         # combine_clusterfiles suffixes each label with the cluster's size class

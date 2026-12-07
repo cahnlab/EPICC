@@ -419,7 +419,7 @@ rule merging_mc_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_mc_bigwig_files:
+rule track_merged_mc:
     """Generate bigwig files from CX_report data.
 
     Handles all sample types (Bismark and dmC) via unified CX_report format.
@@ -432,6 +432,10 @@ rule make_mc_bigwig_files:
         bigwigchg = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CHG.bw",
         bigwigchh = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CHH.bw",
         touch = f"{RESULTS_DIR}/mC/chkpts/bigwig__{{sample_name}}.done"
+    wildcard_constraints:
+        # merged replicates: a replicate's tracks are made in the sample
+        # cache (sample_tracks.smk) and linked
+        sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],

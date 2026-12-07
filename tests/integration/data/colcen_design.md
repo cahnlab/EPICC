@@ -6,7 +6,7 @@ A multi-omics Arabidopsis test case covering 6 assay types: ChIP_broad
 (CenH3, H3K9me2), ATAC, EMseq, PBAT, and dmC. Uses the full Col-CEN v1.2
 reference genome (~133 Mbp T2T assembly). All inputs are publicly downloadable:
 genome from GitHub, ChIP/ATAC from SRA, EMseq from SRA, PBAT from DDBJ,
-dmC modBAMs from lemna.org.
+dmC modBAMs from the CSHL Martienssen lab share (labshare.cshl.edu).
 
 ## Reference Genome
 
@@ -67,19 +67,22 @@ Inputs (different GEO entries, different library preparations).
 ## Dataset 2: dmC (ONT modBAM) — Shimada et al. 2024
 
 **Source**: Same GEO series (GSE132005). ONT native methylation data deposited
-as modBAMs. These are hosted on lemna.org because the SRA deposits were
-mislabeled as bisulfite-seq.
+as modBAMs. These are hosted on the CSHL Martienssen lab share because the
+SRA deposits were mislabeled as bisulfite-seq. They moved there from
+`transfer.lemna.org/modbams-shimada2024/` (same file names).
 
 - **Tissue**: leaf
 - **Replicates**: 1 per genotype
 - **Layout**: SE (long reads)
 
-| Genotype | URL |
-|----------|-----|
-| rdr126ddm1 | `https://lemna.org/data/shimada2024/SRR28453434.bam` |
-| rdr126ddm1het | `https://lemna.org/data/shimada2024/SRR28453435.bam` |
-| rdr126ddm1hp5 | `https://lemna.org/data/shimada2024/SRR28453436.bam` |
-| rdr126ddm1hethp5 | `https://lemna.org/data/shimada2024/SRR28453437.bam` |
+Base URL: `https://labshare.cshl.edu/shares/martienssen/www-data/eernst-ashimada-20250919/`
+
+| Genotype | File | In sample sheet |
+|----------|------|-----------------|
+| rdr126ddm1 | `as5-1_Rep1.bam` | active |
+| rdr126ddm1het | `as5-1-wt_Rep1.bam` | commented out |
+| rdr126ddm1hp5 | `as6-1_Rep1.bam` | commented out |
+| rdr126ddm1hethp5 | `as6-1-wt_Rep1.bam` | commented out |
 
 ## Dataset 3: EMseq — Trasser et al. 2024
 
@@ -195,7 +198,7 @@ than per IP replicate.
 |-------|-----------|--------|--------|------|---------|--------|
 | ChIP_broad (CenH3) | WT, rdr126, ddm1rdr12 | leaf | PE | 2 | 12 | SRA (GSE132005) |
 | ChIP_broad (H3K9me2) | rdr126ddm1, rdr126ddm1hp5 | leaf | SE | 2 | 8 | SRA (GSE132005) |
-| dmC (ONT modBAM) | rdr126ddm1, rdr126ddm1het, rdr126ddm1hp5, rdr126ddm1hethp5 | leaf | SE | 1 | 4 | lemna.org URLs |
+| dmC (ONT modBAM) | rdr126ddm1, rdr126ddm1het, rdr126ddm1hp5, rdr126ddm1hethp5 | leaf | SE | 1 | 4 | labshare.cshl.edu URLs |
 | EMseq | WT, rdr6 | flower | PE | 2 | 4 | SRA (PRJNA1111825) |
 | PBAT | WT, tarp1tarp2 | seedling | PE | 2 | 4 | DDBJ (PRJDB14218) |
 | ATAC | WT, ddm1, nrpd1 | leaf | PE | 2 | 6 | SRA (GSE155023) |

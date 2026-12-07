@@ -101,14 +101,17 @@ class TestATACWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_BIGWIG)
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
-    def test_atac_includes_shift_bam(self, snakemake_available, repo_root, test_options):
-        """Test that ATAC workflow includes atac_shift_bam rule."""
+    def test_atac_replicate_track_is_shifted_in_the_cache(self, snakemake_available, repo_root, test_options):
+        """A replicate's coverage track is made in the sample cache
+        (track_coverage, which applies the Tn5 shift itself) and linked."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_BIGWIG, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "atac_shift_bam" in output, "ATAC workflow should use atac_shift_bam rule"
+        assert "track_coverage" in output and "link_track" in output
+        assert "alignmentSieve --ATACshift" in output
+        assert "atac_shift_bam" not in output and "track_merged_atac" not in output
 
     def test_atac_includes_bam_to_bed(self, snakemake_available, repo_root, test_options):
         """Test that ATAC peak calling workflow includes atac_bam_to_bed rule."""
@@ -119,14 +122,15 @@ class TestATACWorkflow:
         output = result.stdout + result.stderr
         assert "atac_bam_to_bed" in output, "ATAC peak calling should use atac_bam_to_bed rule"
 
-    def test_atac_includes_make_coverage(self, snakemake_available, repo_root, test_options):
-        """Test that ATAC bigwig generation includes make_coverage_atac rule."""
+    def test_atac_merged_track_uses_make_coverage(self, snakemake_available, repo_root, test_options):
+        """Merged-replicate tracks stay in results/: track_merged_atac on
+        the shifted merged BAM."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_BIGWIG, ["--printshellcmds"])
+        result = run_snakemake_dryrun(repo_root, test_options, WT_MERGED_BIGWIG, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "make_coverage_atac" in output, "ATAC bigwig should use make_coverage_atac rule"
+        assert "track_merged_atac" in output, "ATAC merged bigwig should use track_merged_atac rule"
 
 
 # ===========================================================================
@@ -292,17 +296,18 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, WT_REP1_BIGWIG)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("atac_shift_bam", "make_coverage_atac"):
+        for rule in ("track_coverage", "link_track"):
             assert rule in dag_output, f"Rule '{rule}' not found in ATAC DAG"
 
     def test_dag_contains_shared_chip_rules(self, snakemake_available, repo_root, test_options):
-        """Test that DAG contains shared ChIP rules used by ATAC (align_chip, dispatch_final_bam)."""
+        """Test that DAG contains shared ChIP rules used by ATAC (align_chip, and
+        track_coverage, which reads the cached BAM itself)."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dag(repo_root, test_options, WT_REP1_BIGWIG)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("align_chip", "dispatch_final_bam"):
+        for rule in ("align_chip", "track_coverage"):
             assert rule in dag_output, f"Shared rule '{rule}' not found in ATAC DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):

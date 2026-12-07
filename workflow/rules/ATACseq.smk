@@ -167,14 +167,16 @@ rule calling_peaks_atac:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_coverage_atac:
+rule track_merged_atac:
     input:
         bamfile = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam",
         bai = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.bai"
     output:
         bigwig = f"{RESULTS_DIR}/ATAC/tracks/coverage__{{file_type}}__{{sample_name}}.bw"
     wildcard_constraints:
-        file_type = "final|merged"
+        # a replicate's track is made in the sample cache (track_coverage)
+        # and linked, unless aligned_bams
+        file_type = "final|merged" if REPLICATE_TRACKS_IN_RESULTS else "merged"
     params:
         binsize = config['atac_tracks']['binsize'],
         params = config['atac_tracks']['params']

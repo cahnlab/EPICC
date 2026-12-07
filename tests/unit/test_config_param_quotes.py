@@ -27,8 +27,8 @@ class TestFindQuotedParams:
         assert find_quoted_params(cfg) == []
 
     def test_flags_double_quotes_too(self):
-        cfg = {"srna_mapping_params": '--mmap "u"'}
-        assert find_quoted_params(cfg) == [("srna_mapping_params", '--mmap "u"')]
+        cfg = {"shortstack_params": '--mmap "u"'}
+        assert find_quoted_params(cfg) == [("shortstack_params", '--mmap "u"')]
 
     @pytest.mark.parametrize("key", [
         "params", "chip_callpeaks_params", "chromap_extra_flags"])
