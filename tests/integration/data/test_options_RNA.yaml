@@ -113,8 +113,8 @@ resources:
   make_rna_stats_pe: *low
   make_rna_stats_se: *low
   merging_rna_replicates: *heavy
-  make_rna_stranded_bigwigs: *heavy
-  make_rna_unstranded_bigwigs: *heavy
+  track_merged_rna_stranded: *heavy
+  track_merged_rna_unstranded: *heavy
   prep_files_for_DEGs: *low
   call_all_DEGs: *low
   gather_gene_expression_rpkm: *low

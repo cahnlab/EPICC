@@ -29,6 +29,7 @@ from sample_sheet import (  # noqa: E402
     check_unique_labels, get_analysis_samples, get_replicate_sample_ids,
     plot_label_parts, read_sample_sheet,
 )
+from config_validation import shortstack_settings  # noqa: E402
 
 DATA = REPO / "tests" / "integration" / "data"
 SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
@@ -198,6 +199,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH")):
         "get_peaktype_for_env": lambda name, env: "broad",
         "get_sample_info_from_name": lambda name, df, field: "PE",
         "get_methylation_contexts": lambda: list(contexts),
+        "SHORTSTACK_DICER": shortstack_settings(config)[1],
         "build_plot_labels": build_plot_labels,
         "check_unique_labels": check_unique_labels,
     }
