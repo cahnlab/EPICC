@@ -7,6 +7,7 @@ step and what follows.
 Plans the sRNA test sheet (local mock inputs) with registration off.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -61,8 +62,10 @@ def stats(tmp_path, sid=SID):
     return f"{tmp_path}/results/sRNA/reports/sizes_stats__{sid}__{G}.txt"
 
 
-# Temp outputs: absent after a real run.
-TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/deduplicated.fastq.gz", "/filtered.fastq.gz")
+# Temp outputs: absent after a real run. The srna/ copies (keep_srna_reads)
+# are kept.
+TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/nextflex/deduplicated.fastq.gz",
+        "/filtered.fastq.gz")
 
 
 def fake_cache(tmp_path, out):
@@ -142,6 +145,45 @@ def test_shortstack_setting_moves_only_its_digest(tmp_path):
     assert "--dicermin 20" in out
 
 
+def depletion_dir(tmp_path, extra, *config):
+    """The depletion's cache path, planned with an extra options file."""
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--printshellcmds",
+                    "--configfile", OPTIONS, str(extra), "--", checkpoint(tmp_path),
+                    config=config)
+    assert res.returncode == 0, res.stderr[-3000:]
+    return cached(res.stdout, "filtered.fastq.gz")
+
+
+def test_infernal_threshold_moves_the_depletion_digest(tmp_path):
+    """With Rfam-derived structural RNAs, cmscan's threshold sets which RNAs
+    the index holds, so it moves the depletion digest."""
+    extra = tmp_path / "rfam.yaml"
+    extra.write_text(f'genomes:\n  {G}:\n    structural_rna_fafile: "<auto>"\n')
+    assert (depletion_dir(tmp_path, extra)
+            != depletion_dir(tmp_path, extra, "infernal_threshold=1e-5"))
+
+
+def test_infernal_threshold_leaves_a_given_structural_rna_file_alone(tmp_path):
+    """An explicit structural_rna_fafile (the test options set one) is used
+    as given: no cmscan, so the threshold is no part of its digest."""
+    first = plan(tmp_path, SHEET, checkpoint(tmp_path))
+    out = plan(tmp_path, SHEET, checkpoint(tmp_path), config=("infernal_threshold=1e-5",))
+    assert cached(out, "filtered.fastq.gz") == cached(first, "filtered.fastq.gz")
+
+
+def test_shortstack_output_is_linked_into_results(tmp_path):
+    """MIRNAs/, Results.gff3 and the strucVis plots stay in the cache's
+    shortstack/ folder; the results tree links it next to the BAM."""
+    out = plan(tmp_path, SHEET, checkpoint(tmp_path))
+    bam = cached(out, "condensed.bam")
+    mapped = f"{tmp_path}/results/sRNA/mapped/{SID}__{G}"
+    m = re.search(rf'ln -sfn "([^"]+)" "\$\(dirname "{re.escape(mapped)}/Results\.txt"\)/shortstack"',
+                  out)
+    assert m, out
+    assert os.path.normpath(os.path.join(mapped, m.group(1))) == \
+        os.path.join(os.path.dirname(bam), "shortstack")
+
+
 def test_size_stats_read_the_cached_length_tables(tmp_path):
     out = plan(tmp_path, SHEET, stats(tmp_path))
     assert {"count_srna_trimmed_lengths", "make_srna_size_stats"} <= jobs(out)
@@ -207,6 +249,47 @@ def test_second_run_remakes_no_reads(tmp_path):
     assert not again & {"fetch_reads_se", "trim_reads_se", "deduplicate_srna", "fastqc_raw",
                         "fastqc_trimmed", "fastqc_srna_reads", "deplete_structural_rnas",
                         "map_srna"}, again
+
+
+@pytest.mark.parametrize("nextflex", [False, True])
+def test_adding_a_genome_reruns_nothing_of_the_genomes_done(tmp_path, nextflex):
+    """The reads the per-genome steps start from are kept (keep_srna_reads),
+    so a genome added in a later run reads them: nothing is fetched,
+    trimmed or deduplicated again, and the first genome's depletion and
+    ShortStack do not rerun (they did when those reads were temp)."""
+    import yaml
+    cfg = yaml.safe_load(open(OPTIONS))
+    cfg["genomes"]["genome_two"] = dict(cfg["genomes"][G])
+    opts = tmp_path / "opts.yaml"
+    opts.write_text(yaml.safe_dump(cfg))
+    two = tmp_path / "two.tsv"
+    two.write_text("".join(
+        "\t".join([f[0], f"{G},genome_two", *f[2:]]) if f[0] == "sRNA" and f[1] == G
+        else "\t".join(f)
+        for f in (line.split("\t") for line in SHEET.read_text().splitlines(keepends=True))))
+    conf = (f"nextflex_v3_deduplication={nextflex}",)
+
+    def run_plan(sheet):
+        res = snakemake(tmp_path, sheet, "--dry-run", "--printshellcmds",
+                        "--configfile", str(opts), "--", "map_only", config=conf)
+        assert res.returncode == 0, res.stderr[-3000:] + res.stdout[-3000:]
+        return res.stdout
+
+    first = run_plan(SHEET)
+    assert "keep_srna_reads" in jobs(first)
+    fake_cache(tmp_path, first)
+    for p in outputs(first):   # the results-side links, as after a real run
+        if "/results/" in p and "/sample_cache/" not in p:
+            path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+    out = run_plan(two)
+    assert not jobs(out) & {"fetch_reads_se", "trim_reads_se", "deduplicate_srna",
+                            "keep_srna_reads"}, jobs(out)
+    for block in out.split("\n\n"):
+        if re.search(r"^rule (deplete_structural_rnas|map_srna|dispatch_srna_alignment):",
+                     block, flags=re.M):
+            assert "genome_two" in block.split("output:", 1)[1].split("\n", 1)[0], block
 
 
 def test_trimmed_input_still_gets_dedup_and_depletion_fastqc(tmp_path):

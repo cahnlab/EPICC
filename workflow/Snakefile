@@ -839,9 +839,14 @@ def _srna_settings(row):
     if STRUCTURAL_RNA_DEPLETION:
         override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
         out["d"] = {"step": "deplete", "tool": "bowtie2", "options": "--very-sensitive",
-                    "genome": genome, "fasta": fasta, "reads": reads,
-                    "structural_rnas": (str(override) if override and override != "<auto>"
-                                        else f"rfam {STRUCTURAL_RNA_SELECTION}")}
+                    "genome": genome, "fasta": fasta, "reads": reads}
+        if override and override != "<auto>":
+            out["d"]["structural_rnas"] = str(override)
+        else:
+            # From Rfam: the classes picked, and cmscan's threshold
+            # (build_structural_rna_db), which also sets which RNAs are found.
+            out["d"]["structural_rnas"] = f"rfam {STRUCTURAL_RNA_SELECTION}"
+            out["d"]["infernal_threshold"] = str(config.get("infernal_threshold", "ga"))
         reads = settings_digest("d", out["d"])
     out["k"] = {"step": "map", "tool": "ShortStack", "genome": genome, "fasta": fasta,
                 "options": SHORTSTACK_PARAMS,

@@ -159,6 +159,32 @@ def test_read_length_table(tmp_path):
     assert res.stdout == "3\t1\n4\t2\n"
 
 
+def test_keep_srna_reads_outlives_the_temp_reads(tmp_path):
+    """keep_srna_reads hard-links the reads the per-genome steps start from,
+    so they survive Snakemake deleting the temp original, on disk once."""
+    src = tmp_path / "trim__R0.fastq.gz"
+    with gzip.open(src, "wt") as fh:
+        fh.write("@r\nACGTACGTACGTACGTACGT\n+\nIIIIIIIIIIIIIIIIIIII\n")
+    kept = tmp_path / "srna" / "trimmed.fastq.gz"
+    kept.parent.mkdir()
+    cmd = _shell(TREE, "keep_srna_reads").replace("{input}", str(src)).replace(
+        "{output}", str(kept))
+    res = _run(cmd, tmp_path)
+    assert res.returncode == 0, res.stderr
+    assert kept.stat().st_ino == src.stat().st_ino
+    data = kept.read_bytes()
+    src.unlink()   # temp() removal
+    assert kept.read_bytes() == data
+
+
+def test_seqkit_is_pinned_to_a_release_with_rmdup_P():
+    """deduplicate_srna runs seqkit rmdup -P, which came in seqkit 2.0.0;
+    an older build conda might resolve would fail on the flag."""
+    env = (REPO / "workflow" / "envs" / "epibutton.yaml").read_text()
+    pins = re.findall(r"^\s*-\s*seqkit\s*(\S*)", env, flags=re.M)
+    assert pins == [">=2.0.0"], pins
+
+
 SEQKIT = shutil.which("seqkit")
 
 
