@@ -8,11 +8,12 @@
 #                    [theme.json]
 #
 # columns.tsv: key, label, colour, track, series, type per matrix column, in
-# column order (matrix_sample_labels.py). params_heatmap.txt: the
-# "--zMin ... --zMax ..." computing_matrix_scales writes, one value per column
-# in column order; empty under heatmaps_scales: default and shared, when the
-# scales are worked out here (default_heatmap_zlim: one per data type, or one
-# over every column for shared). The top profiles'
+# plot order (matrix_sample_labels.py; plot_order), which the heatmaps follow.
+# params_heatmap.txt: the "--zMin ... --zMax ..." computing_matrix_scales
+# writes, one value per column in the matrix's own column order; empty under
+# heatmaps_scales: default and shared, when the scales are worked out here
+# (default_heatmap_zlim: one per data type, or one over every column for
+# shared). The top profiles'
 # y-limits come from the very curves drawn, as in Profile__.
 #
 # Rows sort within each region group (heatmaps_sort_options: mean/median =
@@ -47,8 +48,11 @@ th <- epicc_theme(if (length(args) == 11) args[11] else NULL)
 m <- read_matrix_table(args[1])
 display <- read_display_table(args[2])
 
+# params_heatmap lists one value per column in the matrix's own column
+# order: read it before the columns move to the plot order.
 keys <- m$samples$label
 zlim <- read_heatmap_zlim(args[8], keys)
+m <- order_samples(m, display$key)
 if (is.null(zlim)) zlim <- default_heatmap_zlim(m, display, shared = mode == "shared")
 
 prep <- prepare_heatmap(m, display, th, sort[1], sort[2], average, env)

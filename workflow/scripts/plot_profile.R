@@ -174,7 +174,8 @@ profile_ggplot <- function(d, th, ticks, colour, colours, linetype = NULL, linet
 }
 
 # The display table a plot rule writes through matrix_sample_labels.py: one
-# row per matrix column in column order, key, label, colour, track, series and
+# row per matrix column in plot order (plot_order; the R scripts move the
+# matrix's samples to it with order_samples), key, label, colour, track, series and
 # the data type (heatmap colours and interpolation; blank in older tables).
 read_display_table <- function(path) {
   cols <- c("key", "label", "colour", "track", "series", "type")
@@ -189,7 +190,7 @@ read_display_table <- function(path) {
 }
 
 # Join display rows (key, label, colour, track, series; one per matrix column
-# in column order, from matrix_sample_labels.py) onto profile data.
+# in plot order, from matrix_sample_labels.py) onto profile data.
 .with_display <- function(d, display) {
   i <- match(as.character(d$sample), display$key)
   if (anyNA(i)) stop("No display row for column(s) ",

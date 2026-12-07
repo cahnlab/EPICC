@@ -24,6 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 sys.path.insert(0, str(REPO / "workflow"))  # the .smk imports scripts.*
 
+from plot_order import plot_order_spec  # noqa: E402
 from sample_sheet import (  # noqa: E402
     add_compat_columns, build_analysis_name, build_plot_labels,
     check_unique_labels, get_analysis_samples, get_replicate_sample_ids,
@@ -178,11 +179,13 @@ def _sheets(sheet):
     return samples, analysis
 
 
-def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH")):
+def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
     samples, analysis = _sheets(sheet)
     config = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
     config.update(plot_allreps=allreps, upset_allreps=allreps,
                   srna_heatmap_sizes=[21, 24])
+    if plot_order is not None:
+        config["plot_order"] = plot_order
     text = SMK.read_text()
     # The plain-Python helpers ahead of the first rule.
     code = text[:text.index("def define_final_stats_output")]
@@ -202,6 +205,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH")):
         "SHORTSTACK_DICER": shortstack_settings(config)[1],
         "build_plot_labels": build_plot_labels,
         "check_unique_labels": check_unique_labels,
+        "PLOT_ORDER": plot_order_spec(config),
     }
     exec(compile(code, str(SMK), "exec"), ns)
     return ns, samples["ref_genome"].iloc[0]
@@ -288,7 +292,10 @@ def test_colour_is_keyed_on_levels_label_not_the_label():
     key = ns["define_key_for_plots"]
     wc = SimpleNamespace(ref_genome=genome, env="RNA", strand="plus")
     colors = dict(zip(key(wc, "labels"), key(wc, "colors")))
-    palette = ns["assign_colors"](["Col0_seedling", "suvh13_seedling"])
+    # Colours are handed out over every analysis sample of the genome, so a
+    # sample has one colour in every plot of the run (plot_order.colour_order).
+    analysis = ns["analysis_samples"]
+    palette = ns["assign_colors"](analysis.loc[analysis["ref_genome"] == genome, "levels_label"])
     assert colors == {"Col0": palette["Col0_seedling"], "suvh13": palette["suvh13_seedling"]}
 
 
