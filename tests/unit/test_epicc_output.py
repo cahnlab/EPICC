@@ -170,7 +170,7 @@ class TestBackgroundArg:
             "--input-file", "genes.txt",
             "--background", "bg.txt",
         ])
-        assert args.background == "bg.txt"
+        assert args.background == os.path.abspath("bg.txt")
 
     def test_background_defaults_to_none(self):
         parser = epicc.build_parser()
