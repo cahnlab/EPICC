@@ -3472,7 +3472,7 @@ var configState = {
   profiles_scale: "mean",
   browser_TE_file: true,
   browser_scales: "sample",
-  // Heatmap colour maps by data type or mark: key -> "name" or "c1:c2:..."
+  // Heatmap color maps by data type or mark: key -> "name" or "c1:c2:..."
   // (exported as plot_theme_overrides.heatmap_colors). Blank = theme default.
   heatmap_colors: {},
   // plot_theme and the other plot_theme_overrides keys of an imported YAML,
@@ -3675,14 +3675,16 @@ function buildClassChecklist(label, key) {
   return row;
 }
 
-// Marks typed into the form ("Add a mark") that have no colour yet; kept for
-// the session so their rows survive a rebuild until a colour is typed.
+// Marks typed into the form ("Add a mark") that have no color yet; kept for
+// the session so their rows survive a rebuild until a color is typed.
 var heatmapExtraMarks = [];
 
-// One row per data type, then one per mark of the sample sheet, then any
-// other mark: typed into the form, or an entry of an imported YAML. Rebuilt
-// on each Options-tab visit, after an import and when the sRNA heatmap sizes
-// change, since the marks follow the sample sheet and those sizes.
+// One row per data type (of the mC contexts, those analyzed), with one per
+// sRNA heatmap size under sRNA's (always, from the Heatmap sizes field,
+// defaults included), then one per mark of the sample sheet, then any other
+// mark: typed into the form, or an entry of an imported YAML. Rebuilt on each
+// Options-tab visit, after an import and when the sRNA sizes or their bounds
+// or the mC contexts change.
 function refreshHeatmapColorRows() {
   var host = document.getElementById("heatmap-color-rows");
   if (!host) return;
@@ -3716,20 +3718,29 @@ function refreshHeatmapColorRows() {
     addRow(m, "as " + typeLabel[heatmapMarkType(m)], m === "RAMPAGE" ? "RAMPAGE (mark)" : m);
   }
   host.appendChild(el("div", { className: "cfg-subhead", textContent: "Data types" }));
-  types.forEach(function(t) { addRow(t[0], t[1], t[2]); });
+  // The sRNA heatmap sizes go under the sRNA row and take its colors; the mC
+  // contexts are those the mC options analyze (a context's color, set before
+  // it was turned off, shows under "Other marks").
+  var sb = srnaSizeBounds(configState);
+  var sizes = heatmapSrnaSizeMarks(configState.srna_heatmap_sizes, sb.min, sb.max);
+  var shownTypes = heatmapShownTypes(types, plotOrderContexts());
+  shownTypes.forEach(function(t) {
+    addRow(t[0], t[1], t[2]);
+    if (t[0] === "sRNA") sizes.forEach(addMarkRow);
+  });
   // RAMPAGE is a type of its own, listed above; its mark would be a second row.
-  var marks = heatmapColorMarks(table.getData(), configState.srna_heatmap_sizes)
+  var marks = heatmapColorMarks(table.getData())
     .filter(function(m) { return typeKeys.indexOf(m) === -1 && m !== "RAMPAGE"; });
   host.appendChild(el("div", { className: "cfg-subhead", textContent:
     marks.length ? "Marks in the sample sheet" : "Marks in the sample sheet (none yet)" }));
   marks.forEach(addMarkRow);
-  var listed = typeKeys.concat(marks);
+  var listed = shownTypes.map(function(t) { return t[0]; }).concat(sizes, marks);
   var other = Object.keys(colors).concat(heatmapExtraMarks).filter(function(k, i, all) {
     return listed.indexOf(k) === -1 && all.indexOf(k) === i;
   });
   if (other.length) {
     host.appendChild(el("div", { className: "cfg-subhead", textContent:
-      "Other marks (not in the sample sheet; kept in the export once given a colour)" }));
+      "Other marks (not in the sample sheet; kept in the export once given a color)" }));
     other.forEach(addMarkRow);
   }
   // A mark of the user's choosing: an IP_target, or an sRNA size (sRNA_23nt).
@@ -3774,9 +3785,7 @@ function plotOrderContexts() {
 }
 
 function plotOrderSrnaSizes() {
-  return String(configState.srna_heatmap_sizes || "").split(",").map(function(x) {
-    return parseInt(x.trim(), 10);
-  }).filter(function(n) { return !isNaN(n); });
+  return srnaFormHeatmapSizes();
 }
 
 // A small example sheet for the preview while the sample sheet is empty.
@@ -4151,7 +4160,7 @@ function buildConfigForm() {
   var optSec = el("div", { className: "cfg-section" });
   optSec.appendChild(el("h2", { textContent: "Folders" }));
   optSec.appendChild(buildTextRow("Results folder:", "output_dir", "results",
-    "Where EPICC writes its results. Blank = a folder named \"results\": inside the EPICC folder "
+    "Where EPICC writes its results. Blank = a folder named \"results\" inside the EPICC folder "
     + "when epicc runs from a clone of the EPICC repository, or in the folder you start epicc "
     + "from when it is installed with conda. A relative path is read from that same folder; an "
     + "absolute path (/scratch/me/project/results) puts the results anywhere. "
@@ -4246,9 +4255,12 @@ function buildConfigForm() {
   // --- Input Options ---
   var inSec = el("div", { className: "cfg-section" });
   inSec.appendChild(el("h2", { textContent: "Input Options" }));
-  inSec.appendChild(buildToggleRow("Trimmed FASTQs already available?", "trimmed_fastqs",
+  var trimmedRow = buildToggleRow("Trimmed FASTQs already available?", "trimmed_fastqs",
     "I do my own trimming, thank you! \u2702\uFE0F",
-    "A little bit more off the top, please! \uD83D\uDC87\u200D\u2640\uFE0F\uD83D\uDC87\u200D\u2642\uFE0F"));
+    "A little bit more off the top, please! \uD83D\uDC87\u200D\u2640\uFE0F\uD83D\uDC87\u200D\u2642\uFE0F");
+  // No length filter runs on trimmed reads: the sRNA sizes' floor moves.
+  trimmedRow.querySelector("input").addEventListener("change", function() { checkSrnaSizes(); });
+  inSec.appendChild(trimmedRow);
   inSec.appendChild(buildToggleRow("Aligned BAMs already available?", "aligned_bams",
     "Been there, done that! \u2714",
     "Alignment coming right up! \uD83D\uDECE\uFE0F"));
@@ -4389,15 +4401,19 @@ function buildConfigForm() {
   mcBody.appendChild(el("div", { className: "cfg-help", textContent:
     "Library prep method (and thus bisulfite directionality) is set per sample by the Assay column in the Sample Sheet, not here: WGBS maps directionally, WGBS_nd non-directionally (--non_directional), PBAT with --pbat, and EMseq directionally. Choose the matching Assay for each mC sample." }));
   mcBody.appendChild(buildNumberRow("Max insert length (PE):", "mC_max_insert", 100, 50000));
-  mcBody.appendChild(buildToggleRow("Analyze CG context", "mc_context_CG",
-    "CG analysis enabled (bigwigs, DMRs, PCA).",
-    "CG analysis disabled — outputs skipped."));
-  mcBody.appendChild(buildToggleRow("Analyze CHG context", "mc_context_CHG",
-    "CHG analysis enabled (plants — the major asymmetric context).",
-    "CHG analysis disabled — skip for animal genomes."));
-  mcBody.appendChild(buildToggleRow("Analyze CHH context", "mc_context_CHH",
-    "CHH analysis enabled (plants — the diffuse asymmetric context).",
-    "CHH analysis disabled — skip for animal genomes."));
+  [buildToggleRow("Analyze CG context", "mc_context_CG",
+     "CG analysis enabled (bigwigs, DMRs, PCA).",
+     "CG analysis disabled — outputs skipped."),
+   buildToggleRow("Analyze CHG context", "mc_context_CHG",
+     "CHG analysis enabled (plants — the major asymmetric context).",
+     "CHG analysis disabled — skip for animal genomes."),
+   buildToggleRow("Analyze CHH context", "mc_context_CHH",
+     "CHH analysis enabled (plants — the diffuse asymmetric context).",
+     "CHH analysis disabled — skip for animal genomes.")].forEach(function(row) {
+    // The heatmap color list shows a row per analyzed context.
+    row.querySelector("input").addEventListener("change", refreshHeatmapColorRows);
+    mcBody.appendChild(row);
+  });
   mcBody.appendChild(buildToggleRow("Custom DMR calling script", "custom_script_dmrs",
     "Using custom call_DMRs_custom.R script (more thorough, slower).",
     "Standard DMR calling."));
@@ -4409,13 +4425,19 @@ function buildConfigForm() {
   srnaDet.appendChild(el("summary", { textContent: "\u2699\uFE0F sRNA Advanced Options" }));
   var srnaBody = el("div", { className: "cfg-details-body" });
   srnaBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_sRNA", 0, 40));
-  srnaBody.appendChild(buildNumberRow("Min read length:", "min_read_length_sRNA", 1, 500));
+  var srnaMinLenRow = buildNumberRow("Min read length:", "min_read_length_sRNA", 1, 500);
+  srnaBody.appendChild(srnaMinLenRow);
   srnaBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_sRNA", 0, 100));
   srnaBody.appendChild(buildTextRow("Adapter 1:", "adapter1_sRNA", "TGGAATTCTCGGGTGCCAAGG"));
   srnaBody.appendChild(buildTextRow("Adapter 2:", "adapter2_sRNA", "AGATCGGAAGAGCGTCGTGTAGGGAAAGA"));
   srnaBody.appendChild(buildToggleRow("Nextflex V3 deduplication", "nextflex_v3_deduplication",
     "Going old school, eh! \uD83D\uDC75\uD83D\uDC74",
     "Standard deduplication."));
+  // The pipeline deduplicates only reads it trims (nextflex_dedup in
+  // config_validation.py): say so here, not only in a run-time warning.
+  srnaBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "Applies only to reads EPICC trims: ignored when \"Trimmed FASTQs already available?\" "
+    + "(Input Options) is on, since trimmed reads go straight to mapping." }));
   var srToggle = buildToggleRow("Structural RNA depletion", "structural_rna_depletion",
     "Depletion of structural RNA will be performed! Good riddance! \uD83E\uDDF9",
     "No structural RNA depletion. rRNAs, here we come! \uD83E\uDEA1");
@@ -4440,13 +4462,41 @@ function buildConfigForm() {
   srnaBody.appendChild(buildToggleRow("De novo miRNA discovery", "shortstack_dn_mirna",
     "ShortStack will search for novel miRNAs \uD83D\uDD2C",
     "De novo miRNA discovery disabled"));
-  srnaBody.appendChild(buildNumberRow("Min track size:", "srna_min_size", 15, 100));
-  srnaBody.appendChild(buildNumberRow("Max track size:", "srna_max_size", 15, 100));
+  srnaBody.appendChild(el("div", { className: "cfg-help" }, [
+    "For known miRNAs as well, consider adding --known_miRNAs KNOWN_MIRNAS.fa to the ShortStack "
+    + "parameters, where KNOWN_MIRNAS.fa holds your species' miRNA sequences, fetched from ",
+    el("a", { href: "https://www.mirbase.org", target: "_blank", rel: "noopener",
+              textContent: "miRBase" }),
+    "."]));
+  var srnaMinTrackRow = buildNumberRow("Min track size:", "srna_min_size", 1, 100);
+  srnaBody.appendChild(srnaMinTrackRow);
+  var srnaMaxTrackRow = buildNumberRow("Max track size:", "srna_max_size", 1, 100);
+  var srnaTrackErr = el("div", { className: "cfg-error" });
+  srnaMaxTrackRow.appendChild(srnaTrackErr);
+  srnaBody.appendChild(srnaMaxTrackRow);
+  srnaBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "One track per read size from the min to the max track size. The min track size must be at "
+    + "least the min read length (1 when the FASTQs come trimmed), and the heatmap sizes must lie "
+    + "within the min and max track sizes. As in the pipeline, these are enforced (export refused) "
+    + "only when the sample sheet has sRNA samples." }));
   var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
-    "sRNA sizes (in nt) drawn as their own heatmap columns; each gets a colour row under "
-    + "Plotting Options > Heatmap colours.");
-  // The colour rows list one mark per size (sRNA_24nt): follow edits here.
-  srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);
+    "sRNA sizes (in nt, within the track sizes above) drawn as their own heatmap columns; each "
+    + "gets a color row under sRNA in Plotting Options > Heatmap colors.");
+  var srnaSizesErr = el("div", { className: "cfg-error" });
+  srnaSizesRow.appendChild(srnaSizesErr);
+  // Checks the track sizes against the min read length and the heatmap
+  // sizes against the track range, then rebuilds the color rows, which list
+  // one mark per valid heatmap size (sRNA_24nt).
+  function checkSrnaSizes() {
+    var b = srnaSizeBounds(configState);
+    srnaTrackErr.textContent = srnaTrackSizesError(b);
+    srnaSizesErr.textContent = srnaHeatmapSizesError(configState.srna_heatmap_sizes, b.min, b.max);
+    refreshHeatmapColorRows();
+  }
+  [srnaMinLenRow, srnaMinTrackRow, srnaMaxTrackRow, srnaSizesRow].forEach(function(row) {
+    row.querySelector("input").addEventListener("input", checkSrnaSizes);
+  });
+  checkSrnaSizes();
   srnaBody.appendChild(srnaSizesRow);
   srnaBody.appendChild(el("h3", { textContent: "Differential sRNA clusters (edgeR)" }));
   srnaBody.appendChild(el("div", { className: "cfg-help",
@@ -4503,7 +4553,7 @@ function buildConfigForm() {
     "Metaplots a full run draws, likewise."));
   plotBody.appendChild(buildSelectRow("Heatmap scales:", "heatmaps_scales",
     ["type", "sample", "default", "shared"],
-    "Which columns share a colour range in the heatmaps (and a y axis in the profiles). "
+    "Which columns share a color range in the heatmaps (and a y axis in the profiles). "
     + "\"type\" (default): each kind of signal on its own range: each ChIP mark (IP target), "
     + "ATAC, RNA-seq, RAMPAGE, each sRNA size and each mC context. \"sample\": every sample on "
     + "its own range. \"default\": one automatic range per data type, so all ChIP marks share "
@@ -4525,14 +4575,15 @@ function buildConfigForm() {
   plotBody.appendChild(buildToggleRow("Include TE track in browser", "browser_TE_file",
     "Wait, it's all repeats?! \uD83D\uDD2B",
     "No TE track in browser."));
-  plotBody.appendChild(el("h3", { textContent: "Heatmap colours" }));
+  plotBody.appendChild(el("h3", { textContent: "Heatmap colors" }));
   plotBody.appendChild(el("div", { className: "cfg-help", textContent:
-    "Each data type, or a single mark, can have its own colour map: a colour-map name "
-    + "(viridis, Reds, RdBu_r; _r reverses one) or two or more colours separated by ':' "
+    "Each data type, or a single mark, can have its own color map: a color-map name "
+    + "(viridis, Reds, RdBu_r; _r reverses one) or two or more colors separated by ':' "
     + "(white:darkgreen, #ffffff:#b2182b). Blank keeps the default shown: a mark left blank "
-    + "takes its data type's colours (\"as ChIP\"). A mark's entry wins over its data type's; "
-    + "the colour ranges are set by Heatmap scales either way. The marks listed are those of the "
-    + "sample sheet, refreshed each time you open the Options tab; use \"Add a mark\" for one "
+    + "takes its data type's colors (\"as ChIP\"). A mark's entry wins over its data type's; "
+    + "the color ranges are set by Heatmap scales either way. The sRNA sizes listed under sRNA "
+    + "are those of Heatmap sizes (sRNA Advanced Options) and follow its edits. "
+    + "The other marks listed are those of the sample sheet, refreshed each time you open the Options tab; use \"Add a mark\" for one "
     + "that isn't in it, for instance when writing an options file without its sample sheet." }));
   var hcDl = el("datalist", { id: "heatmap-colormap-names" });
   heatmapColormapNames().forEach(function(n) { hcDl.appendChild(el("option", { value: n })); });
@@ -4801,7 +4852,7 @@ function degFromConfig(cfg, state) {
   });
 }
 
-// Colour-map names the R heatmaps know (workflow/scripts/plot_colormaps.json;
+// Color-map names the R heatmaps know (workflow/scripts/plot_colormaps.json;
 // a _r suffix reverses one).
 function heatmapColormapNames() {
   return [
@@ -4819,7 +4870,7 @@ function heatmapColormapNames() {
 }
 
 // Data types of the plot theme (THEME_TYPES in config_validation.py), the
-// colour map each gets by default (plot_theme.R) and the name the form shows
+// color map each gets by default (plot_theme.R) and the name the form shows
 // (the key itself where none is given).
 function heatmapThemeTypes() {
   return [
@@ -4829,7 +4880,16 @@ function heatmapThemeTypes() {
   ];
 }
 
-// The theme type a mark's heatmap columns belong to, the one whose colours
+// The theme types the color list shows: all of them but the mC contexts
+// (mCG, mCHG, mCHH) not in contexts (["CG", "CHH"]), the ones analyzed.
+function heatmapShownTypes(types, contexts) {
+  return types.filter(function(t) {
+    var c = /^mC(G|HG|HH)$/.test(t[0]) ? t[0].slice(1) : null;
+    return c === null || (contexts || []).indexOf(c) !== -1;
+  });
+}
+
+// The theme type a mark's heatmap columns belong to, the one whose colors
 // it takes without an entry of its own: RNAseq is RNA-seq, RAMPAGE has a type
 // of its own, sRNA_<n>nt is an sRNA size, and any other mark is the
 // IP_target of a ChIP / CUT&RUN / CUT&Tag sample.
@@ -4841,7 +4901,7 @@ function heatmapMarkType(mark) {
   return "ChIP";
 }
 
-// A mark typed into the form to colour it before (or without) a sample
+// A mark typed into the form to color it before (or without) a sample
 // sheet: a non-empty name without spaces, ':', ',' or '=' (the separators
 // of epicc --heatmap-colors). Returns the trimmed name, or null.
 function heatmapMarkName(text) {
@@ -4849,7 +4909,7 @@ function heatmapMarkName(text) {
   return m !== "" && !/[\s:,=]/.test(m) ? m : null;
 }
 
-// A heatmap_colors entry as typed: a colour-map name, or two or more colours
+// A heatmap_colors entry as typed: a color-map name, or two or more colors
 // separated by ':' (the epicc --heatmap-colors syntax). Blank = no entry.
 function parseHeatmapColorSpec(spec, names) {
   var s = String(spec == null ? "" : spec).trim();
@@ -4857,13 +4917,13 @@ function parseHeatmapColorSpec(spec, names) {
   if (s.indexOf(":") !== -1) {
     var parts = s.split(":").map(function(x) { return x.trim(); });
     if (parts.length < 2 || parts.some(function(x) { return x === ""; })) {
-      return { value: null, error: "give two or more colours separated by ':' (e.g. white:darkgreen)" };
+      return { value: null, error: "give two or more colors separated by ':' (e.g. white:darkgreen)" };
     }
     return { value: parts, error: null };
   }
   if (names.indexOf(s.replace(/_r$/, "")) === -1) {
-    return { value: null, error: "'" + s + "' is not a known colour map (e.g. viridis, Reds, RdBu_r) "
-      + "nor colours separated by ':'" };
+    return { value: null, error: "'" + s + "' is not a known color map (e.g. viridis, Reds, RdBu_r) "
+      + "nor colors separated by ':'" };
   }
   return { value: s, error: null };
 }
@@ -4887,10 +4947,10 @@ function heatmapColorsFromConfig(map) {
   return out;
 }
 
-// Marks of the sample sheet a heatmap column can be coloured by, as the
-// pipeline names them: the IP_target of each peak-called pulldown row, the
-// RNA assay (RNAseq, RAMPAGE) and each sRNA heatmap size (sRNA_24nt).
-function heatmapColorMarks(rows, srnaSizes) {
+// Marks of the sample sheet a heatmap column can be colored by, as the
+// pipeline names them: the IP_target of each peak-called pulldown row and the
+// RNA assay (RNAseq, RAMPAGE). The sRNA sizes are heatmapSrnaSizeMarks'.
+function heatmapColorMarks(rows) {
   var marks = [], seen = {};
   function add(m) { if (m && !seen[m]) { seen[m] = true; marks.push(m); } }
   var active = (rows || []).filter(function(r) { return !r._commented && !r._example; });
@@ -4904,13 +4964,78 @@ function heatmapColorMarks(rows, srnaSizes) {
     var a = String(r.Assay || "").trim();
     if (a === "RNAseq" || a === "RAMPAGE") add(a);
   });
-  if (active.some(function(r) { return String(r.Assay || "").trim() === "sRNA"; })) {
-    String(srnaSizes || "").split(",").forEach(function(x) {
-      var n = parseInt(x.trim(), 10);
-      if (!isNaN(n)) add("sRNA_" + n + "nt");
-    });
-  }
   return marks;
+}
+
+// The smallest sRNA read: the sRNA min read length, which fastp and the
+// NEXTflex deduplication both apply (ShortStack sets no minimum of its own for
+// alignment; its >= 15 bounds --dicermin/--dicermax only). 1 when the field
+// is unset or the reads come trimmed (trimmed_fastqs: they go straight to
+// mapping, NEXTflex or not, so no length filter runs).
+function srnaMinSizeFrom(minReadLength, trimmed) {
+  var n = parseInt(minReadLength, 10);
+  return !trimmed && !isNaN(n) && n >= 1 ? n : 1;
+}
+
+// The sRNA size bounds of a form state: the smallest read, and the track
+// range (srna_min_size..srna_max_size), which the heatmap sizes must lie in.
+function srnaSizeBounds(state) {
+  return { read: srnaMinSizeFrom(state.min_read_length_sRNA, state.trimmed_fastqs),
+           min: parseInt(state.srna_min_size, 10), max: parseInt(state.srna_max_size, 10) };
+}
+
+// The error for the track sizes, "" when they are fine: the min track size
+// is at least the smallest read, the max at least the min.
+function srnaTrackSizesError(b) {
+  if (isNaN(b.min) || b.min < b.read) {
+    return "Min track size must be at least the min read length (" + b.read + " nt"
+      + (b.read === 1 ? ", the reads coming trimmed" : "") + ")";
+  }
+  if (isNaN(b.max) || b.max < b.min) return "Max track size must be at least the min track size";
+  return "";
+}
+
+// The sRNA heatmap sizes field ("21, 22, 24"; an imported list too), read
+// against the track range: the sizes in its order, once each, and the
+// entries that are not a whole number within min..max. Blank entries are
+// skipped.
+function srnaHeatmapSizes(text, min, max) {
+  var sizes = [], bad = [];
+  String(text == null ? "" : text).split(",").forEach(function(x) {
+    var t = x.trim();
+    if (t === "") return;
+    var n = /^\d+$/.test(t) ? parseInt(t, 10) : NaN;
+    if (isNaN(n) || !(n >= min && n <= max)) bad.push(t);
+    else if (sizes.indexOf(n) === -1) sizes.push(n);
+  });
+  return { sizes: sizes, bad: bad };
+}
+
+// The error shown for the field, "" when every entry is a valid size.
+function srnaHeatmapSizesError(text, min, max) {
+  var bad = srnaHeatmapSizes(text, min, max).bad;
+  return bad.length ? "heatmap sizes must lie within the min and max track sizes ("
+    + min + "-" + max + " nt): " + bad.join(", ") : "";
+}
+
+// The marks of the valid sRNA heatmap sizes, as the pipeline names them:
+// sRNA_21nt, ... in the field's order, once each (the sizes the export writes).
+function heatmapSrnaSizeMarks(text, min, max) {
+  return srnaHeatmapSizes(text, min, max).sizes.map(function(n) { return "sRNA_" + n + "nt"; });
+}
+
+// Whether the sheet has an active sRNA row (the pipeline checks the sRNA
+// sizes only then): commented and example rows don't count.
+function sheetHasSrnaRows(rows) {
+  return (rows || []).some(function(r) {
+    return !r._commented && !r._example && String(r.Assay || "").trim() === "sRNA";
+  });
+}
+
+// The valid heatmap sizes of the form as it stands.
+function srnaFormHeatmapSizes() {
+  var b = srnaSizeBounds(configState);
+  return srnaHeatmapSizes(configState.srna_heatmap_sizes, b.min, b.max).sizes;
 }
 
 // --- Plot order (plot_order; workflow/scripts/plot_order.py) -----------------
@@ -5338,10 +5463,8 @@ function configStateToYAML() {
   cfg.srna_min_size = configState.srna_min_size;
   cfg.srna_max_size = configState.srna_max_size;
   // Parse heatmap sizes string to array
-  var heatSizes = (configState.srna_heatmap_sizes || "").split(",").map(function(s) {
-    return parseInt(s.trim());
-  }).filter(function(n) { return !isNaN(n); });
-  cfg.srna_heatmap_sizes = heatSizes;
+  // exportYAML refuses an invalid entry or track range first.
+  cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();
 
   // Motifs
   cfg.motifs = configState.motifs;
@@ -5388,8 +5511,17 @@ function exportYAML() {
   var hcErr = heatmapColorsToConfig(configState.heatmap_colors, heatmapColormapNames()).errors;
   var bad = Object.keys(hcErr);
   if (bad.length) {
-    alert("Fix these heatmap colours (Plotting Options) before exporting:\n"
+    alert("Fix these heatmap colors (Plotting Options) before exporting:\n"
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
+    return;
+  }
+  // As the pipeline (srna_size_bounds, gated on sRNA rows in the Snakefile):
+  // the sRNA sizes only matter, and are only refused, with sRNA samples.
+  var sb = srnaSizeBounds(configState);
+  var sizeErr = !sheetHasSrnaRows(table ? table.getData() : []) ? ""
+    : srnaTrackSizesError(sb) || srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max);
+  if (sizeErr) {
+    alert("Fix the sRNA sizes (sRNA Advanced Options) before exporting: " + sizeErr);
     return;
   }
   var jasparBad = [];

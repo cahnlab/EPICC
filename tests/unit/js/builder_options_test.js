@@ -1,5 +1,5 @@
 // Behavioral tests for the builder's option helpers (issue #128): CUT&RUN /
-// CUT&Tag trimming entries, heatmap colour entries and the marks they can
+// CUT&Tag trimming entries, heatmap color entries and the marks they can
 // name. The helpers are pure, so they are extracted from the shipped HTML and
 // run without a DOM.
 //
@@ -26,7 +26,7 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
+ "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "sheetHasSrnaRows", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
@@ -91,17 +91,17 @@ test("import fills CUT&x fields, keeps other assay entries, round-trips", () => 
   assert.deepStrictEqual(out.trim_front, cfg.trim_front);
 });
 
-// --- heatmap colours ----------------------------------------------------------
+// --- heatmap colors ----------------------------------------------------------
 
 const names = H("heatmapColormapNames")();
 
-test("colour-map names match plot_colormaps.json", () => {
+test("color-map names match plot_colormaps.json", () => {
   const json = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..",
     "workflow", "scripts", "plot_colormaps.json"), "utf8"));
   assert.deepStrictEqual(Array.from(names).sort(), Object.keys(json.maps).sort());
 });
 
-test("specs: names, reversed names, colour lists, blanks", () => {
+test("specs: names, reversed names, color lists, blanks", () => {
   const p = (x) => plain(H("parseHeatmapColorSpec")(x, names));
   assert.deepStrictEqual(p("viridis"), { value: "viridis", error: null });
   assert.deepStrictEqual(p(" RdBu_r "), { value: "RdBu_r", error: null });
@@ -112,9 +112,9 @@ test("specs: names, reversed names, colour lists, blanks", () => {
 
 test("specs: bad entries say why", () => {
   const p = (x) => H("parseHeatmapColorSpec")(x, names);
-  assert.match(p("virdis").error, /not a known colour map/);
-  assert.match(p("white:").error, /two or more colours/);
-  assert.match(p("red::blue").error, /two or more colours/);
+  assert.match(p("virdis").error, /not a known color map/);
+  assert.match(p("white:").error, /two or more colors/);
+  assert.match(p("red::blue").error, /two or more colors/);
 });
 
 test("export map drops blanks and reports errors; import joins lists", () => {
@@ -134,7 +134,7 @@ test("theme types match THEME_TYPES in config_validation.py", () => {
   assert.deepStrictEqual(plain(H("heatmapThemeTypes")().map((t) => t[0])), types);
 });
 
-test("marks: peak-called pulldowns, RNA assays, sRNA sizes; not controls or commented rows", () => {
+test("marks: peak-called pulldowns, RNA assays; not controls or commented rows", () => {
   const rows = [
     { Assay: "ChIP", IP_target: "Input", Control: "" },
     { Assay: "ChIP", IP_target: "H3K9me2", Control: "WT_ChIP_Input_rep1" },
@@ -144,9 +144,73 @@ test("marks: peak-called pulldowns, RNA assays, sRNA sizes; not controls or comm
     { Assay: "ChIP", IP_target: "Example", Control: "x", _example: true },
     { Assay: "RAMPAGE" }, { Assay: "RNAseq" }, { Assay: "sRNA" }, { Assay: "WGBS" },
   ];
-  assert.deepStrictEqual(plain(H("heatmapColorMarks")(rows, "21, 22,24")),
-    ["H3K9me2", "H3K27me3", "RAMPAGE", "RNAseq", "sRNA_21nt", "sRNA_22nt", "sRNA_24nt"]);
-  assert.deepStrictEqual(plain(H("heatmapColorMarks")([{ Assay: "ATAC" }], "24")), []);
+  assert.deepStrictEqual(plain(H("heatmapColorMarks")(rows)),
+    ["H3K9me2", "H3K27me3", "RAMPAGE", "RNAseq"]);
+  assert.deepStrictEqual(plain(H("heatmapColorMarks")([{ Assay: "ATAC" }])), []);
+});
+
+test("sRNA size marks: the valid Heatmap sizes entries, as the export writes them", () => {
+  const f = (x) => plain(H("heatmapSrnaSizeMarks")(x, 15, 30));
+  assert.deepStrictEqual(f("21, 22, 24"), ["sRNA_21nt", "sRNA_22nt", "sRNA_24nt"]);
+  assert.deepStrictEqual(f("24,21, 24"), ["sRNA_24nt", "sRNA_21nt"]);
+  assert.deepStrictEqual(f("21, x, 14, 31, -22, 0,"), ["sRNA_21nt"]);
+  assert.deepStrictEqual(f("15, 30"), ["sRNA_15nt", "sRNA_30nt"]);
+  assert.deepStrictEqual(f([21, 24]), ["sRNA_21nt", "sRNA_24nt"]);
+  assert.deepStrictEqual(f(""), []);
+  assert.deepStrictEqual(f(undefined), []);
+});
+
+test("sRNA heatmap sizes: whole numbers within the track sizes, others reported", () => {
+  const p = (x, lo, hi) => plain(H("srnaHeatmapSizes")(x, lo, hi));
+  assert.deepStrictEqual(p("21, 22, 24", 21, 24), { sizes: [21, 22, 24], bad: [] });
+  assert.deepStrictEqual(p("21, 20, 25, 21nt, 22.5, -22, , 0", 21, 24),
+    { sizes: [21], bad: ["20", "25", "21nt", "22.5", "-22", "0"] });
+  assert.deepStrictEqual(p("21", NaN, 24), { sizes: [], bad: ["21"] });
+  const e = H("srnaHeatmapSizesError");
+  assert.strictEqual(e("21, 22, 24", 21, 24), "");
+  assert.strictEqual(e("", 21, 24), "");
+  assert.match(e("21, 26", 21, 24), /within the min and max track sizes \(21-24 nt\): 26$/);
+});
+
+test("sRNA smallest read: the min read length, 1 when unset or trimmed", () => {
+  const f = H("srnaMinSizeFrom");
+  assert.strictEqual(f(15), 15);
+  assert.strictEqual(f("18"), 18);
+  assert.strictEqual(f(18, true), 1);
+  for (const x of [0, "", null, undefined, "x", -3]) assert.strictEqual(f(x), 1, String(x));
+});
+
+test("sRNA track sizes: min at least the min read length, max at least min", () => {
+  const b = (st) => plain(H("srnaSizeBounds")(st));
+  const e = (st) => H("srnaTrackSizesError")(H("srnaSizeBounds")(st));
+  const st = { min_read_length_sRNA: 15, srna_min_size: 21, srna_max_size: 24, trimmed_fastqs: false };
+  assert.deepStrictEqual(b(st), { read: 15, min: 21, max: 24 });
+  assert.strictEqual(e(st), "");
+  assert.match(e({ ...st, srna_min_size: 12 }), /at least the min read length \(15 nt\)/);
+  assert.strictEqual(e({ ...st, srna_min_size: 12, trimmed_fastqs: true }), "");
+  assert.match(e({ ...st, srna_min_size: 0, trimmed_fastqs: true }), /\(1 nt, the reads coming trimmed\)/);
+  assert.match(e({ ...st, srna_max_size: 20 }), /Max track size must be at least the min/);
+  assert.strictEqual(e({ ...st, srna_min_size: 15, srna_max_size: 15 }), "");
+});
+
+test("sRNA rows: active sRNA rows only, as the pipeline gates its size check", () => {
+  const f = H("sheetHasSrnaRows");
+  assert.strictEqual(f([{ Assay: "sRNA" }]), true);
+  assert.strictEqual(f([{ Assay: " sRNA " }, { Assay: "ChIP" }]), true);
+  assert.strictEqual(f([{ Assay: "ChIP" }, { Assay: "RNAseq" }]), false);
+  assert.strictEqual(f([{ Assay: "sRNA", _commented: true }, { Assay: "sRNA", _example: true }]), false);
+  assert.strictEqual(f([]), false);
+  assert.strictEqual(f(undefined), false);
+});
+
+test("shown types: the mC contexts analyzed, every other type", () => {
+  const types = H("heatmapThemeTypes")();
+  const keys = (c) => plain(H("heatmapShownTypes")(types, c)).map((t) => t[0]);
+  const all = plain(types).map((t) => t[0]);
+  assert.deepStrictEqual(keys(["CG", "CHG", "CHH"]), all);
+  assert.deepStrictEqual(keys(["CG"]), all.filter((k) => k !== "mCHG" && k !== "mCHH"));
+  assert.deepStrictEqual(keys([]), all.filter((k) => !/^mC(G|HG|HH)$/.test(k)));
+  assert.ok(keys([]).includes("mC"));
 });
 
 test("RAMPAGE is shown as RAMPAGE, seismic by default; no TF type", () => {

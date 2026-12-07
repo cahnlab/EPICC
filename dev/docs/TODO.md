@@ -58,7 +58,7 @@
 
 ### Plotting (from the review of cahnlab/EPICC#125 and more)
 
-* [x] Heatmap colour settings in `tools/epicc-builder.html`: in the plotting options, a colour for each data type the sheet produces, including each ChIP mark, each mC context and each selected sRNA size (writes `plot_theme_overrides.heatmap_colors`). **Done** (#134): a colour row per theme type and per mark of the sheet (`heatmapColorMarks`); export refuses an unknown colour-map name. `epicc run/validate/output --heatmap-colors` sets the same keys from the command line.
+* [x] Heatmap colour settings in `tools/epicc-builder.html`: in the plotting options, a colour for each data type the sheet produces, including each ChIP mark, each mC context and each selected sRNA size (writes `plot_theme_overrides.heatmap_colors`). **Done** (#134): a colour row per theme type and per mark of the sheet (`heatmapColorMarks`); export refuses an unknown colour-map name. `epicc run/validate/output --heatmap-colors` sets the same keys from the command line. Each size of the sRNA Heatmap sizes field has its own row too, under sRNA, defaults included, sheet or not (`srnaFormHeatmapSizes`; sizes within the track sizes, the min track size at least the sRNA min read length), and the mC context rows follow the context toggles. NEXTflex deduplication keeps inserts of at least the min read length rather than a fixed 15 nt, and the builder spells "color" throughout.
 * [ ] User-set heatmap ranges per type, e.g. `epicc output --heatmap-scales ATAC=0:1,RNA=-5:50`, accepted only by `epicc output` (heatmap, profile and browser).
 * [ ] An `epicc output` flag for a heatmap without the profiles above it, as `plotHeatmap --whatToShow` allowed.
 

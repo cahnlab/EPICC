@@ -745,7 +745,8 @@ rule convert_dmc_cx:
 #
 # After the shared download and trimming: NEXTflex deduplication (when
 # nextflex_v3_deduplication) once per trimmed read set, in the trim
-# directory's nextflex/ (its seqkit options are fixed, so it has no digest),
+# directory's nextflex/ (no digest of its own: its one setting, the min
+# read length, is in the trim digest),
 # shared by every genome; then per genome structural-RNA
 # depletion (when structural_rna_classes.filter is not empty) and ShortStack,
 # each under its own digest. Each digest names the reads it takes
@@ -782,7 +783,10 @@ rule deduplicate_srna:
     # taken as PCR copies of one ligated molecule: keep the first (seqkit
     # rmdup -s, exact; -P, as by default it also takes a read's reverse
     # complement for a copy, which on stranded reads drops real molecules),
-    # then cut the random ends and keep inserts of 15 nt or more.
+    # then cut the random ends and keep inserts of at least the sRNA min read
+    # length (fastp applied it to the read with its ends; the insert is 8 nt
+    # shorter). The trim digest holds that length, so the tdig directory
+    # already changes with it.
     # Collapsing after the cut would merge distinct molecules of an sRNA,
     # and so its count.
     input:
@@ -790,6 +794,8 @@ rule deduplicate_srna:
     output:
         reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
+    params:
+        min_length = lambda wildcards: _settings(wildcards.tdig, "min_read_length")
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
     conda: CONDA_ENV
@@ -800,7 +806,7 @@ rule deduplicate_srna:
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
-        seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m 15 > "$work/deduplicated.fastq"
+        seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m {params.min_length} > "$work/deduplicated.fastq"
         cat "$work/deduplicated.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/deduplicated.fastq" > "{output.reads}"
         }} 2>&1 | tee -a "{log}"

@@ -247,7 +247,7 @@ def srna_size_stats_inputs(wildcards):
     when those steps are on."""
     d = srna_dirs(wildcards.sample_name)
     tables = {"trimmed": f"{d['tdir']}/trim_lengths.txt"}
-    if config['nextflex_v3_deduplication']:
+    if NEXTFLEX_DEDUP:
         tables["deduplicated"] = f"{d['tdir']}/nextflex/lengths.txt"
     if d["ddir"]:
         tables["filtered"] = f"{d['ddir']}/lengths.txt"
@@ -262,7 +262,9 @@ rule make_srna_size_stats:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        nextflex = "true" if config['nextflex_v3_deduplication'] else "false",
+        nextflex = "true" if NEXTFLEX_DEDUP else "false",
+        # deduplicate_srna's insert cutoff: the sRNA min read length.
+        min_length = trimming_setting(config, "min_read_length", "sRNA", "sRNA"),
         deduplicated = lambda wildcards, input: input.get("deduplicated", ""),
         filtered = lambda wildcards, input: input.get("filtered", "")
     log:
@@ -282,8 +284,9 @@ rule make_srna_size_stats:
         fi
         if [[ "{params.nextflex}" == true ]]; then
             # NEXTflex reads still carry their 4-nt random adapters on both
-            # ends: count them at their insert length, 15 nt or more.
-            awk -F"\t" -v OFS="\t" '$1 - 8 >= 15 {{print $1 - 8, $2}}' "{input.trimmed}" | label trimmed >> "{output.report}"
+            # ends: count them at their insert length, at least the min read
+            # length, as deduplicate_srna keeps them.
+            awk -F"\t" -v OFS="\t" -v m={params.min_length} '$1 - 8 >= m {{print $1 - 8, $2}}' "{input.trimmed}" | label trimmed >> "{output.report}"
         else
             label trimmed < "{input.trimmed}" >> "{output.report}"
         fi

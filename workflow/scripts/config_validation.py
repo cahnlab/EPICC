@@ -378,3 +378,63 @@ def upset_settings(config):
         "srna_require_all_reps": _flag(config, "srna_upset_require_all_reps", False),
         "n_intersections": int(n),
     }
+
+
+def nextflex_dedup(config):
+    """Whether NEXTflex deduplication runs, and a warning when it is set but
+    skipped: (on, warnings).
+
+    It runs on reads EPICC trimmed itself. With trimmed_fastqs the reads go
+    straight to structural-RNA depletion and ShortStack, as given: their
+    random ends may already be cut, and no length filter is applied to them.
+    """
+    asked = bool(config.get("nextflex_v3_deduplication"))
+    if asked and config.get("trimmed_fastqs"):
+        return False, ["nextflex_v3_deduplication is ignored with trimmed_fastqs: "
+                       "trimmed reads go straight to mapping, as given."]
+    return asked, []
+
+
+def _whole(value, name, smallest=1):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        n = None
+    if n is None or str(value).strip() != str(n) or n < smallest:
+        kind = "positive" if smallest == 1 else "non-negative"
+        raise ValueError(f"{name} must be a {kind} whole number, got {value!r}")
+    return n
+
+
+def srna_size_bounds(config, min_read_length):
+    """The sRNA track range and heatmap sizes, checked: (min, max, sizes).
+
+    One bigwig track is made per read size from srna_min_size to
+    srna_max_size, and every heatmap size needs its track, so each of
+    srna_heatmap_sizes lies within that range. No read is shorter than the
+    sRNA min_read_length (fastp, and the NEXTflex deduplication on the
+    insert), so srna_min_size is at least that; with trimmed_fastqs no
+    length filter runs and any size from 1 is allowed, as with a min read
+    length of 0 (fastp's filter off). min_read_length is the sRNA samples'
+    setting, as trimming_setting resolves it (sample_sheet.py). Raises
+    ValueError.
+    """
+    lo = _whole(config.get("srna_min_size"), "srna_min_size")
+    hi = _whole(config.get("srna_max_size"), "srna_max_size")
+    if hi < lo:
+        raise ValueError(f"srna_max_size ({hi}) is below srna_min_size ({lo})")
+    if not config.get("trimmed_fastqs"):
+        floor = max(1, _whole(min_read_length, "min_read_length.sRNA", smallest=0))
+        if lo < floor:
+            raise ValueError(
+                f"srna_min_size ({lo}) is below the sRNA min_read_length ({floor}): no "
+                f"read is shorter, so its tracks would be empty. Set srna_min_size to "
+                f"{floor} or more.")
+    sizes = [_whole(n, "srna_heatmap_sizes") for n in config.get("srna_heatmap_sizes") or []]
+    outside = [n for n in sizes if not lo <= n <= hi]
+    if outside:
+        raise ValueError(
+            f"srna_heatmap_sizes {outside} lie outside the track sizes "
+            f"srna_min_size..srna_max_size ({lo}..{hi}): a heatmap size needs its "
+            f"bigwig track. Widen the track range or drop those sizes.")
+    return lo, hi, sizes

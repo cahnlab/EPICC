@@ -18,6 +18,8 @@ from scripts.config_validation import (
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
+    nextflex_dedup,
+    srna_size_bounds,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -228,6 +230,10 @@ if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
 
+# NEXTflex deduplication runs only on reads EPICC trims (not on
+# trimmed_fastqs); its warning waits for the sample sheet (sRNA rows only)
+NEXTFLEX_DEDUP, _nextflex_warnings = nextflex_dedup(config)
+
 # ShortStack's options and the Dicer size range they set (map_srna, the
 # joint run, the cluster size classes); apart from srna_min/max_size, which
 # pick the read sizes of the tracks
@@ -413,6 +419,18 @@ analysis_to_replicates = build_analysis_to_replicates(samples)
 # Build analysis_samples: non-control samples, deduplicated by analysis key
 analysis_samples = get_analysis_samples(samples)
 analysis_samples = add_compat_columns(analysis_samples)
+
+# sRNA sizes: the track range at or above the min read length, and every
+# heatmap size within it (its bigwig track has to be built). The NEXTflex
+# warning (set with trimmed_fastqs on) concerns sRNA reads only.
+if (samples["env"] == "sRNA").any():
+    try:
+        srna_size_bounds(config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
+    except ValueError as e:
+        sys.exit(f"ERROR: {e}")
+    if workflow.is_main_process and config.get("trimmed_fastqs"):
+        for _w in _nextflex_warnings:
+            print(f"WARNING: {_w}", file=sys.stderr)
 
 # Build analysis_samples with sample_name = analysis name (for backward compat)
 if not analysis_samples.empty:
@@ -828,13 +846,14 @@ def _dmc_settings(row):
 
 def _srna_settings(row):
     """sRNA's digests after trimming: structural-RNA depletion (when on) and
-    ShortStack. NEXTflex deduplication has no settings of its own (its
-    seqkit options are fixed), so it has no digest: it sits in
-    the trim directory's nextflex/, shared by every genome. Each step names
+    ShortStack. NEXTflex deduplication (NEXTFLEX_DEDUP: never on
+    trimmed_fastqs) has no digest of its own: its one setting, the min read
+    length, is in the trim digest, so it sits in the trim directory's
+    nextflex/, shared by every genome. Each step names
     the reads it takes, so a change upstream moves it too."""
     genome = row["ref_genome"]
     fasta = str(config["genomes"][genome].get("fasta_file", ""))
-    reads = "deduplicated" if config["nextflex_v3_deduplication"] else "trimmed"
+    reads = "deduplicated" if NEXTFLEX_DEDUP else "trimmed"
     out = {}
     if STRUCTURAL_RNA_DEPLETION:
         override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
@@ -882,12 +901,9 @@ def _track_settings(row):
 
 def srna_track_sizes():
     """The read sizes a replicate's sRNA tracks are linked for: the track
-    range (srna_min_size..srna_max_size), which a full run builds, plus any
-    srna_heatmap_sizes outside it, which the plots ask for and which are
-    built on demand."""
-    sizes = set(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
-    sizes |= {int(n) for n in config.get("srna_heatmap_sizes") or []}
-    return sorted(sizes)
+    range (srna_min_size..srna_max_size). Every heatmap size lies within it
+    (srna_size_bounds, checked at startup), so the plots need no other."""
+    return list(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
 
 def _track_links(row, tdirs):
     """The results-side track paths of a replicate (relative to RESULTS_DIR,
@@ -1086,9 +1102,9 @@ def read_qc(row):
     steps = [("trim", sname, r) for r in reads]
     if not config['trimmed_fastqs']:
         steps += [("raw", sname, r) for r in reads]
-    # deduplication and depletion run on trimmed_fastqs input too
+    # depletion runs on trimmed_fastqs input too; NEXTflex deduplication not
     if env == "sRNA":
-        if config['nextflex_v3_deduplication']:
+        if NEXTFLEX_DEDUP:
             steps.append(("deduplicated", sname, "R0"))
         if STRUCTURAL_RNA_DEPLETION:
             steps.append(("filtered", mname, "R0"))

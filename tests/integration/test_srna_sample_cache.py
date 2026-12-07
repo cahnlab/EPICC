@@ -117,6 +117,34 @@ def test_nextflex_deduplicates_once_in_the_trim_directory(tmp_path):
     assert re.search(rf"/sample_cache/s{B32}/t{B32}/nextflex/deduplicated\.fastq\.gz$", dedup)
 
 
+def test_trimmed_fastqs_skip_nextflex(tmp_path):
+    """Reads that come trimmed go straight to mapping: no deduplication,
+    its FastQC or its length table, and a warning names the setting."""
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--printshellcmds", "--",
+                    checkpoint(tmp_path), stats(tmp_path),
+                    config=("nextflex_v3_deduplication=True", "trimmed_fastqs=True"))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "deduplicate_srna" not in jobs(res.stdout)
+    assert "nextflex/" not in res.stdout   # no read set, FastQC or length table
+    assert "nextflex_v3_deduplication is ignored with trimmed_fastqs" in res.stderr
+
+
+def test_nextflex_warning_needs_srna_rows(tmp_path):
+    """Both settings on, but no sRNA sample: no warning about NEXTflex."""
+    chip = REPO_ROOT / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+    res = snakemake(tmp_path, chip, "--dry-run", "--", "map_only",
+                    config=("nextflex_v3_deduplication=True", "trimmed_fastqs=True"))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "nextflex_v3_deduplication is ignored" not in res.stderr
+
+
+def test_heatmap_size_outside_the_tracks_stops_the_run(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
+                    config=("srna_heatmap_sizes=[21,26]",))
+    assert res.returncode != 0
+    assert "srna_heatmap_sizes [26] lie outside the track sizes" in res.stderr
+
+
 def test_without_depletion_shortstack_reads_the_trimmed_reads(tmp_path):
     extra = tmp_path / "nodeplete.yaml"
     extra.write_text("structural_rna_classes:\n  filter: []\n")
@@ -315,13 +343,15 @@ def test_adding_a_genome_reruns_nothing_done_with_kept_reads(tmp_path, nextflex)
     assert genomes == {"genome_two"}, genomes
 
 
-def test_trimmed_input_still_gets_dedup_and_depletion_fastqc(tmp_path):
+def test_trimmed_input_gets_depletion_fastqc_but_no_dedup(tmp_path):
+    """Trimmed reads go straight to mapping: depletion and its FastQC still
+    run, NEXTflex deduplication does not, whatever the setting."""
     out = plan(tmp_path, SHEET, "map_only",
                config=("trimmed_fastqs=True", "nextflex_v3_deduplication=True"))
     html = [p for p in outputs(out) if p.endswith("_fastqc.html")]
-    assert any(p.endswith("/nextflex/qc/deduplicated_fastqc.html") for p in html)
+    assert not any("/nextflex/" in p for p in html)
     assert any(p.endswith("/qc/filtered_fastqc.html") for p in html)
-    assert "fastqc_raw" not in jobs(out)
+    assert not {"fastqc_raw", "deduplicate_srna"} & jobs(out)
 
 def test_map_only_makes_the_cache_qc(tmp_path):
     out = plan(tmp_path, SHEET, "map_only")

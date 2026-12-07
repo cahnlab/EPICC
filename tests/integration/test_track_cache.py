@@ -275,14 +275,13 @@ def test_every_rna_replicate_gets_its_bam_link(tmp_path):
         r.split("\t")[3] == "rep2" for r in rows)
 
 
-def test_heatmap_size_outside_the_track_range_is_linked(tmp_path):
-    """A replicate's track for a heatmap size outside srna_min/max_size is
-    made in the cache on demand (the plots of a single-replicate analysis
-    ask for it), not left without a rule."""
+def test_heatmap_size_at_the_track_range_edge_is_linked(tmp_path):
+    """A heatmap size lies within srna_min/max_size (srna_size_bounds); one
+    at the edge of the range gets its replicate track in the cache."""
     tag, _, _, old, _, _, _, _ = CASES["sRNA"]
     out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",
                f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__19nt__plus.bw",
-               config=("srna_min_size=21", "srna_max_size=24", "srna_heatmap_sizes=[19,21]"))
+               config=("srna_min_size=19", "srna_max_size=24", "srna_heatmap_sizes=[19,21]"))
     assert {"track_srna", "link_track"} <= jobs(out)
     assert any(re.search(rf"/k{B32}/w{B32}/19nt__plus\.bw$", p) for p in outputs(out)), out
 
