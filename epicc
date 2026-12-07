@@ -824,6 +824,33 @@ def _abs_path(value):
     return str(Path(value).expanduser().resolve())
 
 
+def _cwd_path(value):
+    """argparse type for the CLI's path arguments (--samples, --output-dir,
+    --genome-dir, output's --input-file and --background, perf --html):
+    absolute against the directory epicc was typed in.
+
+    epicc parses its arguments before it chdirs to the repo (source-checkout
+    mode), so a relative path means the same file in a clone and in an
+    install (#157). Symlinks stay as spelled (os.path.abspath, not resolve).
+    Paths inside the options file are not touched: they stay repo-relative.
+    """
+    if is_url(value):
+        return value
+    return os.path.abspath(os.path.expanduser(value))
+
+
+class _CwdPathAction(argparse.Action):
+    """--options: made absolute as _cwd_path does, but only when given.
+
+    argparse runs a type= over a string default too, and the default
+    (config/epicc-options.yaml) is the repo's own file, so it must stay
+    repo-relative.
+    """
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        setattr(namespace, self.dest, _cwd_path(values))
+
+
 def _sheet_genomes(sample_file):
     """Reference genomes named in a sample sheet's Genome column.
 
@@ -2310,11 +2337,11 @@ def cmd_init_profile(args, extra_args):
 def add_common_options(parser):
     """Add options shared by run/validate."""
     parser.add_argument(
-        "--options", default=DEFAULT_OPTIONS, metavar="FILE",
+        "--options", default=DEFAULT_OPTIONS, action=_CwdPathAction, metavar="FILE",
         help=f"Path to options YAML file (default: {DEFAULT_OPTIONS})",
     )
     parser.add_argument(
-        "--samples", metavar="FILE",
+        "--samples", type=_cwd_path, metavar="FILE",
         help="Path to sample sheet TSV (overrides options file value)",
     )
     parser.add_argument(
@@ -2333,11 +2360,11 @@ def add_common_options(parser):
              f"(default: {DEFAULT_WORKFLOW_PROFILE})",
     )
     parser.add_argument(
-        "--output-dir", metavar="DIR",
+        "--output-dir", type=_cwd_path, metavar="DIR",
         help="Output directory prefix (default: results)",
     )
     parser.add_argument(
-        "--genome-dir", metavar="DIR",
+        "--genome-dir", type=_cwd_path, metavar="DIR",
         help="Genome directory prefix (default: genomes)",
     )
     parser.add_argument(
@@ -2881,7 +2908,7 @@ def build_parser():
         help="Output product to generate.",
     )
     p_out.add_argument(
-        "--input-file", required=True, metavar="PATH",
+        "--input-file", required=True, type=_cwd_path, metavar="PATH",
         help="Input data file for the target output (gene list, BED, "
              "GFF/loci file). Format is validated per --plot-type.",
     )
@@ -2891,7 +2918,7 @@ def build_parser():
              "file's basename without extension.",
     )
     p_out.add_argument(
-        "--background", metavar="PATH",
+        "--background", type=_cwd_path, metavar="PATH",
         help="Optional gene-ID background file for GO enrichment "
              "(--plot-type go only): tab-delimited with gene IDs in the first "
              "column. Sets rnaseq_background_file for this run. Default "
@@ -2964,7 +2991,7 @@ def build_parser():
         help="Profile only the newest single log, without aggregating",
     )
     p_perf.add_argument(
-        "--html", metavar="FILE",
+        "--html", type=_cwd_path, metavar="FILE",
         help="Write HTML report to FILE",
     )
     p_perf.add_argument(
@@ -2988,11 +3015,11 @@ def build_parser():
                     "node with network access when compute nodes have none, "
                     "then run with --registration offline.",
     )
-    p_reg.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+    p_reg.add_argument("--options", default=DEFAULT_OPTIONS, action=_CwdPathAction, metavar="FILE",
                        help=f"Options YAML (default: {DEFAULT_OPTIONS})")
-    p_reg.add_argument("--samples", metavar="FILE",
+    p_reg.add_argument("--samples", type=_cwd_path, metavar="FILE",
                        help="Sample sheet TSV (overrides the options file)")
-    p_reg.add_argument("--output-dir", metavar="DIR",
+    p_reg.add_argument("--output-dir", type=_cwd_path, metavar="DIR",
                        help="Output directory holding the manifest (default: "
                             "the options file's output_dir, else results)")
     p_reg.add_argument("--ref-genome", metavar="GENOME",
@@ -3010,9 +3037,9 @@ def build_parser():
                     "the results directory links into this tree.",
     )
     p_cache.add_argument("action", choices=["status"], help="What to do")
-    p_cache.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+    p_cache.add_argument("--options", default=DEFAULT_OPTIONS, action=_CwdPathAction, metavar="FILE",
                          help=f"Options YAML (default: {DEFAULT_OPTIONS})")
-    p_cache.add_argument("--output-dir", metavar="DIR",
+    p_cache.add_argument("--output-dir", type=_cwd_path, metavar="DIR",
                          help="Output directory (default: the options file's "
                               "output_dir, else results)")
 
@@ -3050,11 +3077,11 @@ def build_parser():
         description="Selectively remove pipeline artifacts like old logs, "
                     "unused conda environments, and checkpoint files.",
     )
-    p_clean.add_argument("--options", default=DEFAULT_OPTIONS, metavar="FILE",
+    p_clean.add_argument("--options", default=DEFAULT_OPTIONS, action=_CwdPathAction, metavar="FILE",
                          help=f"Options file whose output_dir is cleaned "
                               f"(default: {DEFAULT_OPTIONS})")
     p_clean.add_argument(
-        "--output-dir", metavar="DIR",
+        "--output-dir", type=_cwd_path, metavar="DIR",
         help="Output directory to clean (default: the options file's "
              "output_dir, else results)",
     )

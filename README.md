@@ -135,6 +135,8 @@ epicc run --samples config/my_samples.tsv --profile profiles/uge
 
 *If using a profile, review and adapt the profile config to your cluster before running.*
 
+Paths given on the command line (`--options`, `--samples`, `--output-dir`, `--genome-dir`, `--te-file`, `--extra-tracks`, and `epicc output`'s `--input-file` and `--background`) are relative to the directory you type the command in, whether `epicc` runs from a clone or an install. Paths written inside the options file (`sample_file`, `output_dir`, the genome `*_file` fields) stay relative to the repository root, as are the defaults (`config/epicc-options.yaml`, `results`, `genomes`). `--profile` is passed on as given, since it can be a profile name: in a clone a relative profile directory is read from the repository root (`profiles/slurm`).
+
 4. Additional `epicc run` flags:
    - `--options FILE` — options YAML (default: `config/epicc-options.yaml`)
    - `--output-dir DIR` — results directory prefix (default: `results`)
