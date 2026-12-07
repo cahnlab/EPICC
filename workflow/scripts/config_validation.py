@@ -54,7 +54,7 @@ HEATMAP_INTERPOLATIONS = ("bilinear", "nearest")
 # Data types the theme's per-type maps name (plot_theme.R's heatmap_colors /
 # heatmap_interpolation, kept in step by a test), plus the mC contexts the
 # display table uses as types. A map entry may also name a single mark.
-THEME_TYPES = ("default", "ChIP", "TF", "ATAC", "RNA", "RNA_RAMPAGE", "sRNA", "mC",
+THEME_TYPES = ("default", "ChIP", "ATAC", "RNA", "RNA_RAMPAGE", "sRNA", "mC",
                "mCG", "mCHG", "mCHH")
 
 # Options of the deeptools-drawn plots, removed once heatmaps and profiles

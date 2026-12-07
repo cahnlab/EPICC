@@ -5,7 +5,9 @@
   the data type's (sample_sheet.trimming_setting), and the trimming rules
   look settings up through it.
 - the builder: CUT&RUN / CUT&Tag trimming fields, heatmap colours by data
-  type and mark, structural RNA classes as checkboxes, fingerprint help.
+  type and mark, structural RNA classes as checkboxes, fingerprint help, and
+  the beginner-facing wording of the 12-01 comment (tiers, results folder,
+  JASPAR link, TMPDIR, SEACR, plot choices).
   Its helpers run in node (tests/unit/js/builder_options_test.js), skipped
   where node is absent.
 """
@@ -118,6 +120,74 @@ class TestBuilderSource:
         body = body[:body.index("\n}\n")]
         assert "heatmapColorsToConfig(configState.heatmap_colors" in body
         assert body.index("alert(") < body.index("configStateToYAML()")
+
+
+class TestBuilderWording:
+    """Beginner-facing wording of the options form (issue #128, 12-01 comment)."""
+
+    def test_required_and_optional_are_the_two_tiers(self, html):
+        form = html[html.index("function buildConfigForm() {"):]
+        req = form.index('className: "cfg-tier", textContent: "Required Parameters"')
+        opt = form.index('className: "cfg-tier", textContent: "Optional Parameters"')
+        # Every section and advanced panel comes after the Optional heading.
+        assert req < form.index('"analysis_name"') < opt
+        assert opt < form.index('textContent: "Output Options"')
+        assert opt < form.index("ChIP-seq / CUT&RUN / CUT&Tag Advanced Options")
+
+    def test_results_folder_round_trips_and_is_omitted_when_blank(self, html):
+        assert 'buildTextRow("Results folder:", "output_dir", "results"' in html
+        assert 'if (configState.output_dir && configState.output_dir.trim() !== "")' in html
+        assert "cfg.output_dir = configState.output_dir.trim();" in html
+        assert 'configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";' in html
+        assert '"repo_folder","output_dir","analysis_name"' in html
+
+    def test_jaspar_links_its_downloads(self, html):
+        assert 'href: "https://jaspar.elixir.no/downloads/"' in html
+        assert 'rel: "noopener"' in html
+
+    def test_tmpdir_says_leave_the_default(self, html):
+        assert '"use_node_tmpdir"' in html
+        # It sits in the Folders section, before Output Options.
+        form = html[html.index("function buildConfigForm() {"):]
+        assert (form.index('textContent: "Folders"') < form.index('"use_node_tmpdir"')
+                < form.index('textContent: "Output Options"'))
+        assert "If unsure, leave this off." in html
+
+    def test_seacr_non_is_explained_and_kept(self, html):
+        # "non" is SEACR's own keyword: shown with a label, exported as is.
+        assert '[["norm", "norm"], ["non", "non (no normalisation)"]]' in html
+
+    def test_seacr_default_is_norm_everywhere(self, html):
+        # Builder, shipped options file and the rule's fallback agree.
+        assert 'cut_seacr_norm: "norm"' in html
+        opts = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
+        assert opts["cut_callpeaks"]["seacr_norm"] == "norm"
+        smk = (REPO / "workflow" / "rules" / "ChIPseq.smk").read_text()
+        assert smk.count('.get("seacr_norm", "norm")') == 1   # in peak_caller_args
+        assert '.get("seacr_norm", "non")' not in smk
+
+    @pytest.mark.parametrize("key", ["heatmaps_scales", "heatmaps_sort_options",
+                                     "profiles_scale", "browser_scales"])
+    def test_plot_choices_are_explained(self, html, key):
+        m = re.search(r'buildSelectRow\("[^"]*", "' + key + r'",\s*\[[^\]]*\],\s*"', html)
+        assert m, key
+
+    def test_srna_sizes_refresh_the_colour_rows(self, html):
+        assert 'srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);' in html
+
+    def test_colour_rows_name_the_type_and_take_typed_marks(self, html):
+        body = html[html.index("function refreshHeatmapColorRows() {"):]
+        body = body[:body.index("\n}\n")]
+        assert '"as " + typeLabel[heatmapMarkType(m)]' in body
+        assert "as its data type" not in body
+        assert "heatmapMarkName(newInp.value)" in body
+        assert 'm !== "RAMPAGE"' in body
+        # The add box's id must not be a possible colour-row id (cfg-hc-<mark>).
+        assert 'id: "cfg-hcnew"' in body and '"cfg-hc-new"' not in body
+
+    def test_seacr_help_gives_seacr_recommendation(self, html):
+        row = re.search(r'buildSelectRow\("SEACR normalisation:".*?\)\);', html, re.S).group(0)
+        assert "recommends it unless" in row and "usual choice" not in row
 
 
 class TestBuilderDeg:
