@@ -186,7 +186,11 @@ rule dispatch_srna_alignment:
     # The library's ShortStack alignment and clusters (map_srna, in the
     # sample cache), linked under its mapped_name, where the size filter,
     # cluster beds, stats and the joint ShortStack run read them. The joint
-    # run names its Counts.txt columns after these links.
+    # run names its Counts.txt columns after these links. The rest of
+    # ShortStack's output (de novo miRNAs in MIRNAs/, Results.gff3, the
+    # strucVis plots; files named after the UID) is linked as shortstack/:
+    # map_srna always leaves that directory, but it is not declared, as a
+    # directory output that is a link would be rmtree'd by Snakemake.
     input:
         bam = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam",
         csi = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam.csi",
@@ -197,7 +201,10 @@ rule dispatch_srna_alignment:
         results = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/Results.txt",
         touch_file = f"{RESULTS_DIR}/sRNA/chkpts/map_sRNA__{{sample_name}}.done"
     params:
-        target = _rel_link
+        target = _rel_link,
+        shortstack = lambda wildcards, output: os.path.relpath(
+            f"{srna_dirs(wildcards.sample_name)['kdir']}/shortstack",
+            os.path.dirname(output.results))
     localrule: True
     shell:
         """
@@ -205,6 +212,7 @@ rule dispatch_srna_alignment:
         ln -sfn "${{targets[0]}}" "{output.bam}"
         ln -sfn "${{targets[1]}}" "{output.csi}"
         ln -sfn "${{targets[2]}}" "{output.results}"
+        ln -sfn "{params.shortstack}" "$(dirname "{output.results}")/shortstack"
         touch "{output.touch_file}"
         """
 

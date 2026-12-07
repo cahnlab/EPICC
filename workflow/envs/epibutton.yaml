@@ -8,7 +8,7 @@ dependencies:
   - samtools
   - fastqc
   - fastp
-  - seqkit   # NEXTflex v3 deduplication (deduplicate_srna)
+  - seqkit>=2.0.0   # NEXTflex v3 deduplication (deduplicate_srna): rmdup -P came in 2.0.0
   - sra-tools>=3
   - bedtools
   - gffread

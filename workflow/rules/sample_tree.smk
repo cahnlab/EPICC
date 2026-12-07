@@ -788,7 +788,7 @@ rule deduplicate_srna:
     input:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/trim__R0.fastq.gz"
     output:
-        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz"),
+        reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
@@ -814,7 +814,7 @@ rule deplete_structural_rnas:
         reads = lambda wildcards: _srna_reads(wildcards, _settings(wildcards.ddig, "reads")),
         index = f"{GENOMES_DIR}/structural_RNAs/{{genome}}_bt2_index"
     output:
-        reads = temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz"),
+        reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/lengths.txt"
     wildcard_constraints:
         genome = "[^/]+"
