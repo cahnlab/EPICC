@@ -1,4 +1,12 @@
 
+from scripts.config_validation import upset_settings
+
+# UpSet plot options, checked at startup.
+try:
+    UPSET = upset_settings(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
 def return_log_combined(analysis_name, genome, types):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
 
@@ -61,7 +69,7 @@ def define_samples_for_upset(wildcards, string):
     types = set()
     ref_genome = wildcards.ref_genome
     globenv = wildcards.env
-    allreps = config['upset_allreps']
+    allreps = UPSET['allreps']
     if globenv == "all_chip":
         filtered_analysis_samples = analysis_samples[ (analysis_samples['env'].isin(["ChIP","ATAC"])) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     elif globenv == "RAMPAGE":
@@ -83,12 +91,12 @@ def define_samples_for_upset(wildcards, string):
                     file = f"{RESULTS_DIR}/{row.env}/peaks/{prefix}__final__{sid}_peaks.{peaktype}Peak"
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                        sid=sid, file=file, type=row.sample_type))
+                                        sid=sid, file=file, type=row.sample_type, group=row['sample_name']))
                     types.add(row.sample_type)
             else:
                 file = f"{RESULTS_DIR}/{row.env}/peaks/selected_peaks__{row['mapped_name']}.bedPeak"
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
-                                    sid=row['sample_name'], file=file, type=row.sample_type))
+                                    sid=row['sample_name'], file=file, type=row.sample_type, group=row['sample_name']))
                 types.add(row.sample_type)
         elif globenv == "RAMPAGE":
             if allreps:
@@ -96,19 +104,19 @@ def define_samples_for_upset(wildcards, string):
                     file = f"{RESULTS_DIR}/RNA/TSS/TSS__final__{sid}_peaks.narrowPeak"
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                        sid=sid, file=file, type=row.levels_label))
+                                        sid=sid, file=file, type=row.levels_label, group=row['sample_name']))
                     types.add(f"{row.levels_label}")
             else:
                 file = f"{RESULTS_DIR}/RNA/TSS/TSS__merged__{row['sample_name']}_peaks.narrowPeak"
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
-                                    sid=row['sample_name'], file=file, type=row.levels_label))
+                                    sid=row['sample_name'], file=file, type=row.levels_label, group=row['sample_name']))
                 types.add(f"{row.levels_label}")
         elif row.env == "sRNA":
             for sid in get_replicate_sample_ids(row['sample_name'], samples):
                 file = f"{RESULTS_DIR}/sRNA/mapped/{sid}/clusters.bed"
                 rep = parse_sample_name(sid)['replicate']
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                    sid=sid, file=file, type=None))
+                                    sid=sid, file=file, type=None, group=row['sample_name']))
 
     labels = build_plot_labels(entries)
     check_unique_labels(labels, f"the {globenv} UpSet plot")
@@ -144,6 +152,18 @@ def define_samples_for_upset(wildcards, string):
         # substring of another (H3K9me / H3K9me2), so the scripts can't
         # recover it by matching on the label text.
         return ",".join(f"{label}={t}" for label, t in label_types.items())
+    elif string == "sample_groups":
+        # "set label=sample label": replicates of one sample share a band;
+        # sample labels from one entry per sample, without the replicate.
+        firsts = {}
+        for e in entries:
+            if e.get("group"):
+                firsts.setdefault(e["group"], e)
+        groups = list(firsts)
+        sample_labels = build_plot_labels([dict(firsts[g], replicate="", sid=g) for g in groups])
+        by_group = dict(zip(groups, sample_labels))
+        return ",".join(f"{label}={by_group[e['group']]}"
+                        for label, e in zip(labels, entries) if e.get("group"))
     elif string == "relabel":
         # "id=label,id=label" for the Samples column of the merged file
         # (recode_sample_ids in upset_common.R; sRNA's '{id}_{class}' columns
@@ -152,12 +172,10 @@ def define_samples_for_upset(wildcards, string):
 
 def define_upset_script(wildcards):
     globenv = wildcards.env
-    if globenv in ["all_chip", "ChIP", "ATAC"]:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_peaks.R")
+    if globenv in ["all_chip", "ChIP", "ATAC", "RAMPAGE"]:
+        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_regions.R")
     elif globenv == "sRNA":
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_clusters.R")
-    elif globenv == "RAMPAGE":
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_TSS.R")
 
     return script
 
@@ -973,6 +991,11 @@ rule plotting_upset_regions:
         types = lambda wildcards: define_samples_for_upset(wildcards, "types"),
         label_types = lambda wildcards: define_samples_for_upset(wildcards, "label_types"),
         relabel = lambda wildcards: define_samples_for_upset(wildcards, "relabel"),
+        n_intersections = UPSET['n_intersections'],
+        # sRNA only
+        allreps = UPSET['srna_allreps'],
+        require_all_reps = UPSET['srna_require_all_reps'],
+        sample_groups = lambda wildcards: define_samples_for_upset(wildcards, "sample_groups"),
         script = lambda wildcards: define_upset_script(wildcards)
     log:
         temp(return_log_combined("{analysis_name}", "{ref_genome}", "plot_upset_{target_name}_{env}"))
@@ -982,7 +1005,9 @@ rule plotting_upset_regions:
         # The merged file names samples by id (see define_samples_for_upset);
         # the script swaps in the plot labels, so a label change reruns only
         # this plot.
-        Rscript "{params.script}" "{input.mergedfile}" "{input.annotatedfile}" "{params.env}" "{params.types}" "{params.label_types}" "{params.relabel}" "{output.plot}"
+        {{
+        Rscript "{params.script}" "{input.mergedfile}" "{input.annotatedfile}" "{params.env}" "{params.types}" "{params.label_types}" "{params.relabel}" "{output.plot}" "{params.n_intersections}" "{params.allreps}" "{params.require_all_reps}" "{params.sample_groups}"
+        }} 2>&1 | tee -a "{log}"
         """
 
 ###

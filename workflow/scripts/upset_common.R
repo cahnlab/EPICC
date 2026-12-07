@@ -1,4 +1,4 @@
-# Shared by R_Upset_plot_{peaks,TSS,clusters}.R.
+# Shared by R_Upset_plot_regions.R (peaks, TSS) and R_Upset_plot_clusters.R (sRNA).
 
 # Parse a "name=value,name=value" map from define_samples_for_upset into a
 # named vector (names = the left side): label=type, and sample id=label. Split
@@ -101,4 +101,130 @@ upset_set_sizes <- function(mat_shown, sampleslist, totals, n_intersections, yla
 		ggplot2::geom_col(data = bars, ggplot2::aes(x = group, y = size), width = 0.6,
 		                  inherit.aes = FALSE) +
 		ggplot2::ylab(ylabel)
+}
+
+# Intersections per page: argument 8 (upset_n_intersections), default 30.
+upset_n_intersections <- function(args) {
+	if (length(args) < 8 || !nzchar(args[8])) return(30L)
+	n <- suppressWarnings(as.integer(args[8]))
+	if (!grepl("^[0-9]+$", args[8]) || n < 1 || n > 500)
+		stop("upset_n_intersections must be an integer from 1 to 500, got '", args[8], "'")
+	n
+}
+
+# ---- page style, shared by the UpSet scripts ---------------------------------
+
+# label=sample map (argument 11): which sets are replicates of one sample.
+# Without it every set is its own sample.
+upset_sample_map <- function(args, labels) {
+	if (length(args) < 11 || !nzchar(args[11])) return(setNames(labels, labels))
+	m <- parse_label_types(args[11])
+	missing <- setdiff(labels, names(m))
+	if (length(missing) > 0) stop("No sample for: ", paste(missing, collapse = ", "))
+	m
+}
+
+# Layout (inches): upset_row_in per matrix row, upset_upper_in for the panels above.
+upset_row_in <- 0.16
+upset_upper_in <- 7
+upset_page_height <- function(n_rows) min(max(upset_upper_in + 1.5 + n_rows * upset_row_in, 10), 150)
+upset_page_width <- function(n_intersections) max(12, 4.5 + 0.25 * n_intersections)
+upset_matrix_ratio <- function(n_rows) max(0.3, n_rows * upset_row_in / (upset_upper_in / 2))
+# Every page is as tall as the tallest: draw at its own height, blank below.
+upset_fit_page <- function(p, n_rows, page_h) {
+	h <- min(upset_upper_in + 1.5 + n_rows * upset_row_in, page_h)
+	if (page_h - h < 0.5) return(p)
+	patchwork::wrap_elements(full = p) / patchwork::plot_spacer() +
+		patchwork::plot_layout(heights = c(h, page_h - h))
+}
+
+upset_placeholder <- function(title, msg) {
+	plot.new()
+	title(main = title)
+	text(0.5, 0.5, msg, cex = 1.3, col = "grey40")
+}
+
+# sets in one of the shown intersections (upset_shown()$shown)
+upset_used_sets <- function(sets, shown) {
+	sets[sort(unique(as.integer(unlist(strsplit(shown, ",", fixed = TRUE)))))]
+}
+# number of matrix rows a page will draw
+upset_n_rows <- function(m, sets, n_intersections) {
+	sets <- sets[colSums(m[, sets, drop = FALSE]) > 0]
+	if (length(sets) < 2) return(0)
+	length(upset_used_sets(sets, upset_shown(m, sets, n_intersections)$shown))
+}
+# number of non-empty exclusive intersections
+upset_count_intersections <- function(m, sets) {
+	keys <- do.call(paste0, lapply(m[, sets, drop = FALSE], function(x) as.integer(x > 0)))
+	length(unique(keys[grepl("1", keys, fixed = TRUE)]))
+}
+upset_subtitle <- function(n_rows, n_total, n_intersections, unit, extra = "") {
+	paste0(format(n_rows, big.mark = ","), " ", unit, "; ",
+	       format(min(n_intersections, n_total), big.mark = ","), " / ",
+	       format(n_total, big.mark = ","), " intersections shown", extra)
+}
+
+# Matrix rows: by class (in class_order), then natural label order
+# (C283 < C3042, replicates together), first on top.
+upset_nat_key <- function(x) vapply(x, function(s) {
+	m <- gregexpr("[0-9]+", s)
+	regmatches(s, m) <- list(formatC(as.numeric(regmatches(s, m)[[1]]), width = 12, flag = "0", format = "d"))
+	s
+}, "", USE.NAMES = FALSE)
+upset_order_sets <- function(sets, set_class = NULL, class_order = NULL) {
+	cls <- if (is.null(set_class)) rep(0L, length(sets)) else match(set_class[sets], class_order)
+	rev(sets[order(cls, upset_nat_key(sets))])
+}
+
+# sets upset() draws, bottom to top
+upset_drawn_sets <- function(ms, sets, n_intersections) {
+	ud <- ComplexUpset::upset_data(ms, sets, mode = "exclusive_intersection",
+	                               n_intersections = n_intersections, sort_sets = FALSE,
+	                               encode_sets = TRUE)
+	g <- ud$sorted$groups[ud$sorted$groups %in% ud$plot_sets_subset]
+	unname(ud$non_sanitized_labels[g])
+}
+# Matrix bands: 90% of a row high (ComplexUpset's default overlaps rows), one
+# band per sample within a class (set_sample, set_class: named by set),
+# alternating grey and white from the top.
+upset_sample_bands <- function(drawn, set_sample, set_class = NULL) {
+	cls <- if (is.null(set_class)) rep("", length(drawn)) else unname(set_class[drawn])
+	key <- paste(cls, unname(set_sample[drawn]))
+	band <- cumsum(c(TRUE, key[-1] != key[-length(key)]))
+	band <- band - band[length(band)]
+	ComplexUpset::upset_stripes(
+		geom = ggplot2::geom_segment(linewidth = 0.9 * upset_row_in * 72.27 / ggplot2::.pt),
+		colors = ifelse(band %% 2 == 0, grDevices::adjustcolor("#9E9A9E", alpha.f = 0.4), "#FFFFFF00"))
+}
+
+upset_category_colors <- c("Distal_downstream" = "#B8B5B3", "Terminator" = "#B233FF",
+                           "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e")
+upset_shared_bars <- function(label) {
+	setNames(list(ComplexUpset::intersection_size(counts = FALSE, mapping = ggplot2::aes(fill = Category)) +
+	              ggplot2::scale_fill_manual(values = upset_category_colors, name = "Distance category")),
+	         label)
+}
+upset_matrix <- function() {
+	ComplexUpset::intersection_matrix(geom = ggplot2::geom_point(shape = "circle", size = 3),
+	    segment = ggplot2::geom_segment(linewidth = 1.5),
+	    outline_color = list(active = ggplot2::alpha("white", 0), inactive = ggplot2::alpha("white", 0))) +
+	    ggplot2::scale_color_manual(values = c("TRUE" = "black", "FALSE" = ggplot2::alpha("white", 0)),
+	      labels = c("TRUE" = "yes", "FALSE" = "no"), breaks = c("TRUE", "FALSE"), guide = "none") +
+	    ggplot2::theme(axis.ticks = ggplot2::element_blank(), panel.grid = ggplot2::element_blank())
+}
+# dotted guide on every other intersection column
+upset_themes <- function() {
+	guide <- ggplot2::element_line(color = c("grey45", "#FFFFFF00"), linewidth = 0.45, linetype = "dotted")
+	ComplexUpset::upset_modify_themes(list(
+		"default" = ggplot2::theme(panel.grid.major.x = guide,
+		    axis.ticks.y = ggplot2::element_line(linewidth = grid::unit(0.25, "pt"), color = "#2e2e2e")),
+		"intersections_matrix" = ggplot2::theme(panel.grid = ggplot2::element_blank(),
+		    panel.grid.major.x = guide, axis.text.y = ggplot2::element_text(size = 8)),
+		"overall_sizes" = ggplot2::theme(panel.grid = ggplot2::element_blank(),
+		    axis.ticks.x = ggplot2::element_line(linewidth = 0.25, color = "#2e2e2e"))))
+}
+upset_set_size_panel <- function(ms, sets, totals, n_intersections, ylabel) {
+	upset_set_sizes(ms, sets, totals, n_intersections, ylabel) +
+		ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45))
 }

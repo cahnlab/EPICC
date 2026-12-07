@@ -26,8 +26,7 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 from sample_sheet import build_plot_labels, check_unique_labels  # noqa: E402
 SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
 SCRIPTS = REPO / "workflow" / "scripts"
-UPSET_SCRIPTS = ["R_Upset_plot_peaks.R", "R_Upset_plot_TSS.R",
-                 "R_Upset_plot_clusters.R"]
+UPSET_SCRIPTS = ["R_Upset_plot_regions.R", "R_Upset_plot_clusters.R"]
 
 # (sample_name, env, sample_type, levels_label, replicates)
 ROWS = [
@@ -59,6 +58,8 @@ def _load_define_samples_for_upset(allreps):
                    "srna_min_size": 18, "srna_max_size": 30},
         # the Dicer range of shortstack_params sets the size classes
         "SHORTSTACK_DICER": (20, 24),
+        "UPSET": {"allreps": allreps, "srna_allreps": True, "srna_require_all_reps": False,
+                  "n_intersections": 30},
         "analysis_samples": analysis_samples,
         "samples": None,
         "RESULTS_DIR": "results",
@@ -161,7 +162,30 @@ class TestLabelTypeMap:
         assert 'define_samples_for_upset(wildcards, "label_types")' in block
         assert 'define_samples_for_upset(wildcards, "relabel")' in block
         assert ('"{params.types}" "{params.label_types}" "{params.relabel}" "{output.plot}"'
-                in block)
+                ' "{params.n_intersections}" "{params.allreps}" "{params.require_all_reps}"'
+                ' "{params.sample_groups}"' in block)
+        # the sRNA script takes the sRNA switches, not upset_allreps
+        assert "allreps = UPSET['srna_allreps']," in block
+        assert "require_all_reps = UPSET['srna_require_all_reps']," in block
+
+    def test_srna_sample_groups_pool_replicates(self):
+        # library label -> sample label: replicates of one sample share it,
+        # and the sample label leaves the replicate out.
+        groups = dict(p.rsplit("=", 1) for p in _call("sRNA", "sample_groups").split(","))
+        assert groups == {"WT_rep1": "WT", "WT_rep2": "WT", "dcr1_rep1": "dcr1"}
+        assert set(groups) == set(_labels("sRNA"))
+
+    @pytest.mark.parametrize("env", ["ChIP", "RAMPAGE"])
+    def test_sample_groups_pool_replicates_of_every_env(self, env):
+        groups = dict(p.rsplit("=", 1) for p in _call(env, "sample_groups", True).split(","))
+        assert set(groups) == set(_labels(env, True))
+        # two replicates of one sample share its group, other samples don't
+        assert len(set(groups.values())) < len(groups)
+
+    def test_srna_merge_inputs_ignore_upset_allreps(self):
+        # The pairs (the merged file's inputs) are every replicate either way:
+        # the script pools them, so upset_allreps doesn't rerun the merge.
+        assert _call("sRNA", "pairs", False) == _call("sRNA", "pairs", True)
 
 
 COMMON_R = SCRIPTS / "upset_common.R"
@@ -209,10 +233,13 @@ def test_scripts_use_the_shared_helpers(script):
     src = (SCRIPTS / script).read_text()
     assert 'source(file.path(script_dir, "upset_common.R"))' in src
     assert "parse_label_types(args[5])" in src
-    assert "recode_sample_ids(merged$Samples, parse_label_types(args[6])" in src
+    assert ("recode_sample_ids(merged$Samples, parse_label_types(args[6])" in src
+            or ("id_labels<-parse_label_types(args[6])" in src
+                and "recode_sample_ids(merged$Samples, id_labels," in src))
     assert "output<-args[7]" in src
     assert "upset_type_cols(types, label_types, sampleslist)" in src
-    assert "colnames(mat))" not in src  # no pattern match over mat's columns
+    # no pattern match over mat's columns (looking a column up by name is fine)
+    assert not re.search(r"(grepl?|str_detect|startsWith|endsWith)\([^)]*colnames\(mat\)", src)
 
 
 @pytest.mark.skipif(shutil.which("Rscript") is None, reason="Rscript not on PATH")
@@ -260,7 +287,7 @@ class TestRLookup:
 
     def test_script_dir_resolution(self, tmp_path):
         """The scripts find upset_common.R next to themselves, whatever the cwd."""
-        lines = (SCRIPTS / "R_Upset_plot_peaks.R").read_text().splitlines()
+        lines = (SCRIPTS / "R_Upset_plot_regions.R").read_text().splitlines()
         loader = [l for l in lines if l.startswith("script_dir<-") or
                   l.startswith("source(file.path(script_dir")]
         assert len(loader) == 2

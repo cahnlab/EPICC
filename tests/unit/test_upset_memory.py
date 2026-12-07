@@ -21,20 +21,43 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
-UPSET_SCRIPTS = ("R_Upset_plot_clusters.R", "R_Upset_plot_peaks.R", "R_Upset_plot_TSS.R")
+UPSET_SCRIPTS = ("R_Upset_plot_clusters.R", "R_Upset_plot_regions.R")
 
 
-@pytest.mark.parametrize("script", UPSET_SCRIPTS)
-def test_scripts_query_and_plot_only_shown_intersections(script):
-    text = (SCRIPTS / script).read_text()
+def test_region_plot_queries_and_plots_only_shown_intersections():
+    text = (SCRIPTS / "R_Upset_plot_regions.R").read_text()
     assert "combn(" not in text
-    assert "shown<-upset_shown(mat, sampleslist, n_intersections)" in text
-    assert "upset_type_queries(shown$shown," in text
+    assert "shown<-upset_shown(mat, sets, n_intersections)" in text
+    assert "upset_type_queries(shown$shown, sets," in text
     assert "mat<-mat[shown$keep, , drop=FALSE]" in text
     assert "n_intersections=n_intersections," in text
-    assert "set_sizes = (upset_set_sizes(mat, sampleslist, shown$totals, n_intersections," in text
+    assert "set_sizes = upset_set_size_panel(mat, sets, shown$totals, n_intersections," in text
     # the exclusive-mark colours are worked out before the rows are cut
     assert text.index("mat$exclusive_mark<-") < text.index("mat<-mat[shown$keep")
+    assert "width = upset_page_width(n_intersections)" in text
+
+
+def test_cluster_pages_query_and_plot_only_shown_intersections():
+    # The sRNA script draws several pages (all size classes, one per class,
+    # mixed sizes); each limits queries and rows to its shown intersections.
+    text = (SCRIPTS / "R_Upset_plot_clusters.R").read_text()
+    assert "combn(" not in text
+    assert "n_intersections<-upset_n_intersections(args)" in text
+    # page 1
+    assert "shown<-upset_shown(mat, all_sets, n_intersections)" in text
+    assert "upset_type_queries(shown$shown, all_sets," in text
+    assert "mat_all<-mat_all[shown$keep, , drop=FALSE]" in text
+    assert "set_sizes = upset_set_size_panel(mat_all, all_sets, shown$totals, n_intersections," in text
+    assert text.index("mat_all$exclusive_mark<-") < text.index("mat_all<-mat_all[shown$keep")
+    # every other page goes through draw_upset_page
+    page = text[text.index("draw_upset_page <- function"):]
+    assert "shown <- upset_shown(m, sets, n_intersections)" in page
+    assert "ms <- m[shown$keep, , drop = FALSE]" in page
+    assert "p <- upset(ms, sets," in page
+    assert "set_sizes = upset_set_size_panel(ms, sets, shown$totals, n_intersections," in page
+    assert text.count("n_intersections=n_intersections,") == 2
+    # every page keeps its size-class legend
+    assert "legend = FALSE" not in text
 
 
 def test_profile_tier_covers_measured_peak():
@@ -128,6 +151,41 @@ def test_twenty_four_samples_plot_quickly(tmp_path):
     proc = subprocess.run(
         [RSCRIPT, str(SCRIPTS / "R_Upset_plot_clusters.R"), str(tmp_path / "merged.txt"),
          str(tmp_path / "annotated.txt"), "sRNA", *args, str(out)],
+        capture_output=True, text=True, timeout=300)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert out.stat().st_size > 0
+
+
+def _write_region_inputs(d, id_col, n_samples=6, n_regions=1500, seed=2):
+    """ChIP-like regions: two marks, replicates rep1/rep2 per sample."""
+    rnd = random.Random(seed)
+    libs = [(f"S{i // 2}", f"rep{i % 2 + 1}", "H3K9me2" if i < n_samples // 2 else "H3K27me3")
+            for i in range(n_samples)]
+    ids = [f"{s}_ChIP_{m}_{r}__G" for s, r, m in libs]
+    labels = [f"{s}_{m}_{r}" for s, r, m in libs]
+    with open(d / "merged.txt", "w") as m, open(d / "annotated.txt", "w") as a:
+        m.write(f"Chr\tStart\tStop\t{id_col}\tSamples\n")
+        a.write("Chr\tStart\tStop\tRegionID\tDistance\tGene_strand\tGID\tCategory\n")
+        for c in range(n_regions):
+            members = [i for i in ids if rnd.random() < 0.4] or [ids[0]]
+            m.write(f"chr1\t{c * 1000}\t{c * 1000 + 300}\tR{c}\t{','.join(members)}\n")
+            a.write(f"chr1\t{c * 1000}\t{c * 1000 + 300}\tR{c}\t{rnd.randint(-9000, 9000)}\t+\tg{c}\t"
+                    f"{rnd.choice(['Promoter', 'Gene_body', 'Terminator'])}\n")
+    types = sorted({m for _, _, m in libs})
+    return [":".join(types),
+            ",".join(f"{l}={m}" for l, (_, _, m) in zip(labels, libs)),
+            ",".join(f"{i}={l}" for i, l in zip(ids, labels)),
+            ],  ",".join(f"{l}={s}_{m}" for l, (s, _, m) in zip(labels, libs))
+
+
+@needs_r
+@pytest.mark.parametrize("env,id_col", [("ChIP", "PeakID"), ("RAMPAGE", "TSSID")])
+def test_region_plot_draws(tmp_path, env, id_col):
+    args, groups = _write_region_inputs(tmp_path, id_col)
+    out = tmp_path / "upset.pdf"
+    proc = subprocess.run(
+        [RSCRIPT, str(SCRIPTS / "R_Upset_plot_regions.R"), str(tmp_path / "merged.txt"),
+         str(tmp_path / "annotated.txt"), env, *args, str(out), "30", "", "", groups],
         capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert out.stat().st_size > 0

@@ -3457,6 +3457,9 @@ var configState = {
   plot_heatmaps: ["regions", "tss", "tes"],
   plot_profiles: ["regions", "tss", "tes"],
   upset_allreps: false,
+  srna_upset_allreps: true,
+  srna_upset_require_all_reps: false,
+  upset_n_intersections: 30,
   heatmaps_scales: "type",
   // Plot order (plot_order): plotOrderToConfig / plotOrderFromConfig
   plot_order_group_by: "mark",
@@ -4466,9 +4469,24 @@ function buildConfigForm() {
   plotBody.appendChild(buildToggleRow("Use all replicates in plots", "plot_allreps",
     "I want EVERYTHING! \uD83E\uDD24",
     "Using merged replicates for plots."));
-  plotBody.appendChild(buildToggleRow("Use all replicates for Upset plots", "upset_allreps",
-    "All individual replicates for Upset plots!",
-    "Merged replicates for Upset plots."));
+  plotBody.appendChild(buildToggleRow("Use all replicates for peak and TSS Upset plots", "upset_allreps",
+    "All individual replicates for peak and TSS Upset plots!",
+    "Merged replicates for peak and TSS Upset plots."));
+  var srnaUpsetRow = buildToggleRow("Use all replicates for the sRNA cluster Upset plot", "srna_upset_allreps",
+    "One set per sRNA library.",
+    "One set per sRNA sample, its replicates pooled.");
+  // only acts on pooled replicates
+  var srnaRequireRow = buildToggleRow("sRNA Upset: require every replicate", "srna_upset_require_all_reps",
+    "A sample has an sRNA cluster as a size class only if every replicate has it.",
+    "One replicate is enough for a sample to have an sRNA cluster.");
+  function syncSrnaRequireRow() {
+    srnaRequireRow.style.display = configState.srna_upset_allreps ? "none" : "";
+  }
+  srnaUpsetRow.querySelector("input").addEventListener("change", syncSrnaRequireRow);
+  syncSrnaRequireRow();
+  plotBody.appendChild(srnaUpsetRow);
+  plotBody.appendChild(srnaRequireRow);
+  plotBody.appendChild(buildNumberRow("Intersections per Upset page:", "upset_n_intersections", 1, 500));
   plotBody.appendChild(buildChoiceChecklist("Heatmaps drawn:", "plot_heatmaps",
     [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
     "Heatmaps a full run draws on all genes (and TEs with TE analysis). Untick all for none. "
@@ -5271,6 +5289,9 @@ function configStateToYAML() {
     macs2_params_se: configState.cut_macs2_params_se
   };
   cfg.upset_allreps = configState.upset_allreps;
+  cfg.srna_upset_allreps = configState.srna_upset_allreps;
+  if (!configState.srna_upset_allreps) cfg.srna_upset_require_all_reps = configState.srna_upset_require_all_reps;
+  cfg.upset_n_intersections = Math.min(500, Math.max(1, Math.round(configState.upset_n_intersections) || 30));
 
   // RNA
   cfg.rna_tracks = {
@@ -5458,6 +5479,9 @@ function handleYAMLImport(text) {
   if ("plot_heatmaps" in cfg) configState.plot_heatmaps = matrixKindsFromConfig(cfg.plot_heatmaps);
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
   if (cfg.upset_allreps != null) configState.upset_allreps = !!cfg.upset_allreps;
+  if (cfg.srna_upset_allreps != null) configState.srna_upset_allreps = !!cfg.srna_upset_allreps;
+  if (cfg.srna_upset_require_all_reps != null) configState.srna_upset_require_all_reps = !!cfg.srna_upset_require_all_reps;
+  if (cfg.upset_n_intersections != null) configState.upset_n_intersections = parseInt(cfg.upset_n_intersections, 10) || 30;
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
   if (cfg.plot_order != null) Object.assign(configState, plotOrderFromConfig(cfg.plot_order));
   if (cfg.stranded_heatmaps != null) configState.stranded_heatmaps = !!cfg.stranded_heatmaps;
@@ -5565,7 +5589,7 @@ function handleYAMLImport(text) {
       "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
       "chip_mapping_option","atac_mapping_option",
       "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
-      "rampage_calltss","diffpeaks_params","upset_allreps","rna_tracks","methylation_contexts","pca_bs",
+      "rampage_calltss","diffpeaks_params","upset_allreps","srna_upset_allreps","srna_upset_require_all_reps","upset_n_intersections","rna_tracks","methylation_contexts","pca_bs",
       "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
       "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
       "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
