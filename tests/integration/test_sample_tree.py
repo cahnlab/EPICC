@@ -30,8 +30,8 @@ def snakemake(tmp_path, sheet, *args, config=()):
     return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
 
 
-def plan(tmp_path, sheet, target):
-    res = snakemake(tmp_path, sheet, "--dry-run", "--", target)
+def plan(tmp_path, sheet, *targets):
+    res = snakemake(tmp_path, sheet, "--dry-run", "--", *targets)
     assert res.returncode == 0, res.stderr[-3000:] + res.stdout[-3000:]
     return res.stdout
 
@@ -221,11 +221,17 @@ def rna_checkpoint(tmp_path, sid):
     return f"{tmp_path}/results/RNA/chkpts/map_RNA__{sid}__Spombe.done"
 
 
+def rna_counts(tmp_path, sid):
+    """The gene-count link: its own job (link_rna_counts), apart from the BAM."""
+    return f"{tmp_path}/results/RNA/DEG/counts__{sid}__Spombe.tab"
+
+
 def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
-    out = plan(tmp_path, rna_sheets[0], rna_checkpoint(tmp_path, RNA_OLD))
+    out = plan(tmp_path, rna_sheets[0], rna_checkpoint(tmp_path, RNA_OLD),
+               rna_counts(tmp_path, RNA_OLD))
     assert {"fetch_reads_se", "trim_reads_se", "align_rna", "count_rna",
-            "dispatch_rna_alignment"} <= jobs(out)
-    assert not jobs(out) & {"get_fastq_se", "process_fastq_se"}
+            "dispatch_rna_alignment", "link_rna_counts"} <= jobs(out)
+    assert not jobs(out) & {"get_available_bam"}
     bam = [p for p in outputs(out) if p.endswith("/final.bam")]
     assert len(bam) == 1
     # STAR's digest letter is r, so align_chip never claims this directory
@@ -237,12 +243,13 @@ def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
 
 def test_renamed_rna_sample_reuses_its_alignment(tmp_path, rna_sheets):
     a, b = rna_sheets
-    fake_tree(tmp_path, plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD)))
+    fake_tree(tmp_path, plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD),
+                             rna_counts(tmp_path, RNA_OLD)))
 
-    renamed = plan(tmp_path, b, rna_checkpoint(tmp_path, RNA_NEW))
-    assert jobs(renamed) == {"dispatch_rna_alignment"}, renamed
+    renamed = plan(tmp_path, b, rna_checkpoint(tmp_path, RNA_NEW), rna_counts(tmp_path, RNA_NEW))
+    assert jobs(renamed) == {"dispatch_rna_alignment", "link_rna_counts"}, renamed
 
-    res = snakemake(tmp_path, b, "--", rna_checkpoint(tmp_path, RNA_NEW))
+    res = snakemake(tmp_path, b, "--", rna_checkpoint(tmp_path, RNA_NEW), rna_counts(tmp_path, RNA_NEW))
     assert res.returncode == 0, res.stderr[-3000:]
     for name in (f"mapped/final__{RNA_NEW}__Spombe.bam", f"DEG/counts__{RNA_NEW}__Spombe.tab"):
         link = tmp_path / "results" / "RNA" / name
@@ -305,12 +312,13 @@ def test_rna_bam_is_released_with_aligned_bams_on(tmp_path, rna_sheets):
     leave no LINKED marker); RNA always aligns in the cache, so under
     keep_final_bams: false its cache BAM is released all the same."""
     a, _ = rna_sheets
-    out = plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD))
+    out = plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD))
     fake_tree(tmp_path, out)
     bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
     tree_bam = tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
     config = (*NOKEEP, "aligned_bams=True")
-    res = snakemake(tmp_path, a, "--", rna_checkpoint(tmp_path, RNA_OLD), config=config)
+    res = snakemake(tmp_path, a, "--", rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD),
+                    config=config)
     assert res.returncode == 0, res.stderr[-3000:]
     link = tmp_path / "results" / "RNA" / "mapped" / f"final__{RNA_OLD}__Spombe.bam"
     assert link.is_symlink() and (tree_bam.parent / "linked").exists()
@@ -369,7 +377,7 @@ def test_counts_come_from_featurecounts(tmp_path, rna_sheets):
     """Gene counts are featureCounts' on the final BAM (count_rna), with
     duplicates left out; STAR no longer counts. SE counts reads, so no -p."""
     res = snakemake(tmp_path, rna_sheets[0], "--dry-run", "--printshellcmds", "--",
-                    rna_checkpoint(tmp_path, RNA_OLD))
+                    rna_counts(tmp_path, RNA_OLD))
     assert res.returncode == 0, res.stderr[-3000:]
     star, count = _rule_block(res.stdout, "align_rna"), _rule_block(res.stdout, "count_rna")
     assert "--quantMode" not in star
@@ -380,7 +388,7 @@ def test_counts_come_from_featurecounts(tmp_path, rna_sheets):
 
 def test_paired_end_counts_fragments(tmp_path):
     options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
-    target = f"{tmp_path}/results/RNA/chkpts/map_RNA__WT_RNA_rep1__test_genome.done"
+    target = f"{tmp_path}/results/RNA/DEG/counts__WT_RNA_rep1__test_genome.tab"
     res = subprocess.run(
         ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"), "--nolock",
          "--cores", "1", "--configfile", options,

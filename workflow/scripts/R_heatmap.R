@@ -8,11 +8,12 @@
 #                    [theme.json]
 #
 # columns.tsv: key, label, colour, track, series, type per matrix column, in
-# plot order (matrix_sample_labels.py; plot_order), which the heatmaps follow. params_heatmap.txt: the
-# "--zMin ... --zMax ..." computing_matrix_scales writes, one value per column
-# in column order; empty under heatmaps_scales: default and shared, when the
-# scales are worked out here (default_heatmap_zlim: one per data type, or one
-# over every column for shared). The top profiles'
+# plot order (matrix_sample_labels.py; plot_order), which the heatmaps follow.
+# params_heatmap.txt: the "--zMin ... --zMax ..." computing_matrix_scales
+# writes, one value per column in the matrix's own column order; empty under
+# heatmaps_scales: default and shared, when the scales are worked out here
+# (default_heatmap_zlim: one per data type, or one over every column for
+# shared). The top profiles'
 # y-limits come from the very curves drawn, as in Profile__.
 #
 # Rows sort within each region group (heatmaps_sort_options: mean/median =

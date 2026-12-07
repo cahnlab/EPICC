@@ -2,8 +2,9 @@
 
 **Status:** step 2 of §10 (registration, manifest, UIDs) implemented in
 `workflow/scripts/sample_registry.py`. Step 3 is implemented for ChIP, CUT&RUN,
-CUT&Tag and ATAC (`workflow/rules/sample_tree.smk`, `workflow/scripts/sample_cache.py`);
-RNA, sRNA, mC and dmC follow one at a time. Tier-2 content hashing is not
+CUT&Tag and ATAC (`workflow/rules/sample_tree.smk`, `workflow/scripts/sample_cache.py`),
+then RNA, bisulfite mC, dmC and sRNA, one at a time, and then every
+replicate's bigwig tracks (`workflow/rules/sample_tracks.smk`). Tier-2 content hashing is not
 implemented. All design choices are settled (reviewed in #69); §11 records the three
 that were open and how they were decided. §13 and §14 list where the implementation
 departs from or adds to this text.
@@ -527,9 +528,10 @@ nothing to ship.
   and `star_index` strings (the index is built with the annotation, which also
   sets the counts), RAMPAGE's mate swap and the deduplication choice. RAMPAGE SE
   and RNA-seq SE of the same reads therefore share an alignment. The results
-  side links `final__…bam(.bai)` and `DEG/counts__….tab` (`dispatch_rna_alignment`),
-  and the STAR and flagstat reports. Bigwigs stay in `results/`: they depend on
-  `rna_tracks`, are also made from merged replicates, and come from the BAM.
+  side links `final__…bam(.bai)` (`dispatch_rna_alignment`), `DEG/counts__….tab`
+  (`link_rna_counts`, apart from the BAM, so the DEG steps of a renamed sample
+  need no BAM), and the STAR and flagstat reports. A replicate's bigwigs moved
+  into the cache later (below); merged-replicate tracks stay in `results/`.
   STAR's scratch, unsorted BAM and sort spills go in a `work.*` directory in the
   alignment directory, not `$TMPDIR`, as the old STAR rules kept theirs off a
   node tmpfs; an `EXIT` trap removes it however the job ends. Duplicates are
@@ -575,6 +577,40 @@ nothing to ship.
   `keep_dmc_intermediates: false` releases the aligned modBAM after a
   successful run; the pileup stays cached, so changing the contexts reruns
   only the conversion.
+- **sRNA** (fifth stage) downloads and trims like the others. NEXTflex
+  deduplication has fixed options, so it has no digest: it writes
+  `<tdig>/nextflex/` once per trimmed read set, shared by every genome. Per
+  genome, structural-RNA depletion (`<tdig>/<genome>/<d…>/`) and ShortStack
+  (`<tdig>/<genome>/<k…>/`) each have a digest that names the reads it takes,
+  so the directories stay flat while a change upstream still moves them.
+  ShortStack names its files and condensed reads after the read file, which is
+  linked under the UID; the results side links
+  `sRNA/mapped/<mapped_name>/clean__<mapped_name>_condensed.bam`, and the
+  joint ShortStack run takes its `Counts.txt` columns from those link names.
+  The size stats read length tables written beside each read set.
+- **Per-replicate tracks** (sixth stage, every env) are made under the
+  directory they read, in a `w` digest of the track settings and the genome
+  (`_track_settings`): ChIP's `coverage.bw` (bamCoverage, `chip_tracks.binsize`)
+  and ATAC's (Tn5 shift, then bamCoverage with `atac_tracks`) under the
+  alignment; RNA's `plus.bw`, `minus.bw`, `unstranded.bw` (STAR's signal, with
+  the assay's `rna_tracks`) under the STAR alignment; sRNA's
+  `<size>nt__plus.bw` / `__minus.bw` (ShortTracks on the size-filtered condensed
+  BAM) under ShortStack; mC's nine context tracks (combined and per strand)
+  under the CX report, bisulfite or dmC, the digest holding
+  `methylation_contexts`. `link_track` and `link_mc_tracks` link them into
+  `results/<env>/tracks/` under the old names. So a renamed sample, or one
+  reused in another analysis, needs only links, even after `keep_final_bams:
+  false` released its BAM or `keep_cx_reports: false` its CX report: Snakemake
+  checks the inputs of a job only when the job has to run, and the track job's
+  outputs exist. The env rules still make merged-replicate and fold-change
+  tracks (they depend on an analysis or a control), and ChIP and ATAC replicate
+  tracks under `aligned_bams` (whose BAM is copied, not cached), renamed for
+  that (`track_merged_*`, `track_copied_chip`; a profile entry for an old
+  name stops the run); they are constrained to those names (`MERGED_TRACK_NAME`, `REPLICATE_TRACKS_IN_RESULTS`),
+  since with two rules able to make one file Snakemake keeps the losing
+  candidate job in the DAG and calls the pair ambiguous, whatever `ruleorder`
+  says. Tracks are small and always kept. ATAC's shifted BAM is scratch in the
+  track job; per-replicate peak calling still shifts its own in `results/`.
 - **Digest contents (§5.2), as built.** Trim: layout, `trimmed_fastqs`, and the
   fastp settings the sample's assay or env resolves to (`adapter1`, `adapter2`
   for PE, `quality_threshold`, `min_read_length`, `trim_front`). Align: the

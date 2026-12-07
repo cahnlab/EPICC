@@ -74,7 +74,7 @@ def test_alignment_and_extraction_are_in_the_cache(tmp_path, sheets):
     out = plan(tmp_path, sheets[0], checkpoint(tmp_path, OLD))
     assert {"fetch_reads_pe", "trim_reads_pe", "align_bismark", "extract_bismark",
             "dispatch_mc_alignment"} <= jobs(out)
-    assert not jobs(out) & {"get_fastq_pe", "process_fastq_pe"}
+    assert not jobs(out) & {"get_available_bam"}
     paths = outputs(out)
     bam = [p for p in paths if p.endswith("/final.bam")]
     cx = [p for p in paths if p.endswith("/CX_report.txt.gz")]

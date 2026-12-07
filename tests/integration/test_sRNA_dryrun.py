@@ -101,14 +101,14 @@ class TestSRNAWorkflow:
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_21NT_PLUS)
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
-    def test_srna_includes_shortstack_map(self, snakemake_available, repo_root, test_options):
-        """Test that sRNA workflow includes shortstack_map rule."""
+    def test_srna_includes_map_srna(self, snakemake_available, repo_root, test_options):
+        """Test that sRNA workflow includes map_srna rule."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_21NT_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "shortstack_map" in output, "sRNA workflow should use shortstack_map rule"
+        assert "map_srna" in output, "sRNA workflow should use map_srna rule"
 
     def test_srna_includes_expected_rules(self, snakemake_available, repo_root, test_options):
         """Test that sRNA workflow includes key expected rules."""
@@ -118,9 +118,9 @@ class TestSRNAWorkflow:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         expected_rules = [
-            "shortstack_map",
-            "filter_size_srna_sample",
-            "make_srna_stranded_bigwigs",
+            "map_srna",
+            "track_srna",
+            "link_track",
         ]
         for rule in expected_rules:
             assert rule in output, f"Expected sRNA rule '{rule}' not found in dry-run output"
@@ -133,14 +133,14 @@ class TestSRNAWorkflow:
 class TestStructuralRNADepletion:
     """Test structural RNA depletion is in the DAG when enabled."""
 
-    def test_filter_structural_rna_in_dag(self, snakemake_available, repo_root, test_options):
-        """Test that filter_structural_rna rule is in the DAG."""
+    def test_deplete_structural_rnas_in_dag(self, snakemake_available, repo_root, test_options):
+        """Test that deplete_structural_rnas rule is in the DAG."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_21NT_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_structural_rna" in output, \
+        assert "deplete_structural_rnas" in output, \
             "Structural RNA depletion should be in the DAG by default"
 
     def test_bt2_structural_index_in_dag(self, snakemake_available, repo_root, test_options):
@@ -219,7 +219,7 @@ class TestAutoStructuralRNAClasses:
         assert "microRNA" in result.stdout + result.stderr
 
 
-_DEPLETION_RULES = ("filter_structural_rna", "make_bt2_indices_for_structural_RNAs",
+_DEPLETION_RULES = ("deplete_structural_rnas", "make_bt2_indices_for_structural_RNAs",
                     "build_structural_rna_db", "select_structural_rna_classes",
                     "download_rfam")
 
@@ -233,7 +233,7 @@ class TestNoDepletion:
         output = result.stdout + result.stderr
         for rule in _DEPLETION_RULES:
             assert rule not in output, f"{rule} should not run"
-        assert "shortstack_map" in output
+        assert "map_srna" in output
         return output
 
     @pytest.mark.parametrize("explicit_fasta", [False, True])
@@ -272,7 +272,7 @@ class TestNoDepletion:
                                       ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_structural_rna" in output
+        assert "deplete_structural_rnas" in output
         assert "structural_rna_depletion: true is deprecated" in output
 
 
@@ -305,14 +305,15 @@ class TestSizeFiltering:
         assert result.returncode == 0, f"Dry-run failed for 21nt minus: {result.stderr}"
 
     def test_filter_size_rule_in_dag(self, snakemake_available, repo_root, test_options):
-        """Test that filter_size_srna_sample is in the DAG for sized bigwigs."""
+        """A replicate's sized tracks filter the condensed BAM by size in the
+        cache job (track_srna); filter_size_srna_sample serves merging only."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_REP1_21NT_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "filter_size_srna_sample" in output, \
-            "filter_size_srna_sample should be in the DAG for sized bigwigs"
+        assert "track_srna" in output and "awk -v n=21 '(length($10) == n)" in output
+        assert "filter_size_srna_sample" not in output
 
 
 # ===========================================================================
@@ -355,9 +356,9 @@ class TestWildcardResolution:
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         targets = [
-            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__21nt__plus.bw",
-            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__22nt__minus.bw",
-            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__24nt__plus.bw",
+            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__{_G}__21nt__plus.bw",
+            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__{_G}__22nt__minus.bw",
+            f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__{_G}__24nt__plus.bw",
         ]
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
@@ -367,7 +368,7 @@ class TestWildcardResolution:
         """Test that wildcards resolve for mutant rep1."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        target = f"{_OUTPUT_DIR}/sRNA/tracks/mutant_sRNA_rep1__21nt__plus.bw"
+        target = f"{_OUTPUT_DIR}/sRNA/tracks/mutant_sRNA_rep1__{_G}__21nt__plus.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode == 0, f"Wildcard resolution failed for mutant: {result.stderr}"
 
@@ -375,7 +376,7 @@ class TestWildcardResolution:
         """Test that wildcards resolve for mutant2 rep1."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        target = f"{_OUTPUT_DIR}/sRNA/tracks/mutant2_sRNA_rep1__21nt__plus.bw"
+        target = f"{_OUTPUT_DIR}/sRNA/tracks/mutant2_sRNA_rep1__{_G}__21nt__plus.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode == 0, f"Wildcard resolution failed for mutant2: {result.stderr}"
 
@@ -416,7 +417,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, WT_REP1_21NT_PLUS)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("shortstack_map", "filter_size_srna_sample", "make_srna_stranded_bigwigs"):
+        for rule in ("map_srna", "track_srna", "link_track"):
             assert rule in dag_output, f"Rule '{rule}' not found in sRNA DAG"
 
     def test_dag_rule_dependencies(self, snakemake_available, repo_root, test_options):
@@ -447,18 +448,19 @@ class TestErrorHandling:
         """Test that an invalid strand label fails."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        target = f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__21nt__invalid_strand.bw"
+        target = f"{_OUTPUT_DIR}/sRNA/tracks/WT_sRNA_rep1__{_G}__21nt__invalid_strand.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode != 0, "Should fail for invalid strand"
 
 
 class TestShortStackOutputNamesMatchAligner:
-    """ShortStack names its outputs from the input FASTQ.
+    """ShortStack names its files and condensed reads after the read file.
 
-    That FASTQ, clean__{mapped_name}, already carries the genome (structural
-    RNA depletion is per genome), so the condensed BAM ShortStack writes is
-    the one the rule declares and needs no rename. A dry-run cannot run
-    ShortStack, so check the commands (#71).
+    In the sample cache that file is linked under the UID, so nothing there
+    carries a sample name; the results-side link of the condensed BAM is
+    named clean__{mapped_name}_condensed.bam, which the joint ShortStack run
+    turns into its Counts.txt column names (#71). A dry-run cannot run
+    ShortStack, so check the commands.
     """
 
     @pytest.fixture(scope="class")
@@ -471,12 +473,11 @@ class TestShortStackOutputNamesMatchAligner:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         return result.stdout + result.stderr
 
-    def test_input_fastq_is_genome_qualified(self, shell_text):
+    def test_read_file_is_named_by_uid(self, shell_text):
         fastqs = re.findall(r"--readfile (\S+)", shell_text)
         assert fastqs, "no ShortStack call found"
         for f in fastqs:
-            assert os.path.basename(f) == f"clean__WT_sRNA_rep1__{_G}.fastq.gz", f
+            assert re.fullmatch(r'"\$work/s[0-9a-z]{8}\.fastq\.gz"', f), f
 
-    def test_condensed_bam_is_not_renamed(self, shell_text):
-        assert not re.search(r"mv \S*_condensed\.bam", shell_text), (
-            "ShortStack already writes clean__{mapped_name}_condensed.bam")
+    def test_condensed_bam_link_is_genome_qualified(self, shell_text):
+        assert f"mapped/WT_sRNA_rep1__{_G}/clean__WT_sRNA_rep1__{_G}_condensed.bam" in shell_text

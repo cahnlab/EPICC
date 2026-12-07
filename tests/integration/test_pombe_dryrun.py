@@ -40,7 +40,7 @@ CHIP_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep1__
 CHIP_BROAD_TARGET_REP2 = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K9me2_rep2__Spombe.bw"
 CHIP_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_H3K4me3_rep1__Spombe.bw"
 RNA_TARGET = f"{_OUTPUT_DIR}/RNA/mapped/final__WT_RNA_rep1__Spombe.bam"
-SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1/Results.txt"
+SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1__Spombe/Results.txt"
 
 # Control sample targets
 INPUT_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_WCE_rep1__Spombe.bw"
@@ -114,7 +114,7 @@ class TestChIPBroadWorkflow:
         expected_rules = [
             "trim_reads_pe",
             "align_chip",
-            "make_coverage_chip",
+            "track_coverage",
         ]
 
         for rule in expected_rules:
@@ -177,7 +177,7 @@ class TestChIPNarrowWorkflow:
         expected_rules = [
             "trim_reads_se",
             "align_chip",
-            "make_coverage_chip",
+            "track_coverage",
         ]
 
         for rule in expected_rules:
@@ -270,7 +270,7 @@ class TestSmallRNAWorkflow:
         output = result.stdout + result.stderr
 
         expected_rules = [
-            "shortstack_map",
+            "map_srna",
             "merging_srna_replicates",
         ]
 
@@ -288,7 +288,7 @@ class TestSmallRNAWorkflow:
 
         output = result.stdout + result.stderr
 
-        assert "filter_structural_rna" in output, \
+        assert "deplete_structural_rnas" in output, \
             "Structural RNA depletion should be present (on by default)"
 
 
@@ -361,7 +361,7 @@ class TestDAGStructure:
         assay_rules = {
             "ChIP": "align_chip",
             "RNA": "align_rna",
-            "sRNA": "shortstack_map",
+            "sRNA": "map_srna",
         }
 
         for assay, rule in assay_rules.items():

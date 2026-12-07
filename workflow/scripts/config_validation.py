@@ -264,3 +264,80 @@ def rna_dedup_mode(config):
         return text, []
     raise ValueError(f"rna_deduplicate must be one of {', '.join(RNA_DEDUP_MODES)}; "
                      f"got {value!r}")
+
+
+# ShortStack's own defaults for the Dicer size range (ShortStack 4).
+SHORTSTACK_DICER_DEFAULTS = (21, 24)
+
+
+# The shortest prefix argparse (allow_abbrev, ShortStack's default) takes for
+# --dicermin or --dicermax: anything shorter matches both.
+_DICER_STEM = "--dicerm"
+
+
+def _names_flag(name, flag):
+    """Whether an option name (before any `=`) is `flag` as argparse reads
+    it: in full, or an unambiguous prefix (`--dicermi` for --dicermin)."""
+    return name == flag or (len(name) > len(_DICER_STEM) and flag.startswith(name))
+
+
+def _flag_value(tokens, flag):
+    """The value of `flag` in a ShortStack argument list, as `--flag V` or
+    `--flag=V`, the name in full or abbreviated as argparse allows; the last
+    occurrence wins, as with argparse. None if absent."""
+    value = None
+    for i, tok in enumerate(tokens):
+        name, eq, rest = tok.partition("=")
+        if not name.startswith(_DICER_STEM) or not _names_flag(name, flag):
+            continue
+        if eq:
+            value = rest
+        else:
+            if i + 1 >= len(tokens):
+                raise ValueError(f"shortstack_params: {flag} has no value")
+            value = tokens[i + 1]
+    return value
+
+
+def shortstack_settings(config):
+    """shortstack_params and the Dicer size range it sets, (params, (min, max)).
+
+    shortstack_params is passed whole to the per-sample ShortStack run
+    (map_srna). Its --dicermin/--dicermax, or ShortStack's 21/24 when it
+    names neither, are also the joint ShortStack run's and the size classes
+    of the sRNA clusters (clusters.bed, the UpSet plots), so the two runs
+    always share one Dicer range. srna_min_size/srna_max_size are separate:
+    they pick the read sizes of the tracks and the size-stats zoom.
+
+    Raises ValueError on the removed srna_mapping_params, or on a Dicer
+    bound that is not a positive integer or a min above the max.
+    """
+    if "srna_mapping_params" in config:
+        raise ValueError(
+            "srna_mapping_params was renamed shortstack_params (its value is passed "
+            "to ShortStack as before). Rename the key in the options file; to keep "
+            "your settings, set shortstack_params: "
+            f"\"{config['srna_mapping_params'] or ''}\". Its --dicermin/--dicermax "
+            "now also set the joint ShortStack run and the cluster size classes; "
+            "srna_min_size/srna_max_size set only the read sizes of the tracks.")
+    params = config.get("shortstack_params")
+    params = "" if params is None else str(params)
+    tokens = params.split()
+    bounds = []
+    for flag, default in zip(("--dicermin", "--dicermax"), SHORTSTACK_DICER_DEFAULTS):
+        value = _flag_value(tokens, flag)
+        if value is None:
+            bounds.append(default)
+            continue
+        try:
+            n = int(value)
+        except ValueError:
+            n = 0
+        if n < 1:
+            raise ValueError(f"shortstack_params: {flag} must be a positive integer, "
+                             f"got {value!r}")
+        bounds.append(n)
+    if bounds[0] > bounds[1]:
+        raise ValueError(f"shortstack_params: --dicermin ({bounds[0]}) is above "
+                         f"--dicermax ({bounds[1]})")
+    return params, tuple(bounds)

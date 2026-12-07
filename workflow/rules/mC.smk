@@ -157,9 +157,7 @@ def get_methylation_contexts():
     return [c for c in valid if c in contexts]
 
 def define_final_mC_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
-    trimmed_fastqs = config['trimmed_fastqs']
     map_files = []
     dmr_files = []
     bigwig_files = []
@@ -170,6 +168,7 @@ def define_final_mC_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
+        qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         assay = row['Assay']
 
@@ -188,16 +187,8 @@ def define_final_mC_output(ref_genome):
                 map_files.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
             if paired == "PE":
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_pe__{mname}.html")
-                qc_files.append(f"{RESULTS_DIR}/mC/reports/trim__{sname}__R1_fastqc.html") # fastqc of trimmed Read1 fastq files
-                qc_files.append(f"{RESULTS_DIR}/mC/reports/trim__{sname}__R2_fastqc.html") # fastqc of trimmed Read2 fastq files
-                if not trimmed_fastqs:
-                    qc_files.append(f"{RESULTS_DIR}/mC/reports/raw__{sname}__R1_fastqc.html") # fastqc of raw Read1 fastq file
-                    qc_files.append(f"{RESULTS_DIR}/mC/reports/raw__{sname}__R2_fastqc.html") # fastqc of raw Read2 fastq file
             else:
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_se__{mname}.html")
-                qc_files.append(f"{RESULTS_DIR}/mC/reports/trim__{sname}__R0_fastqc.html") # fastqc of trimmed (Read0) fastq files
-                if not trimmed_fastqs:
-                    qc_files.append(f"{RESULTS_DIR}/mC/reports/raw__{sname}__R0_fastqc.html") # fastqc of raw (Read0) fastq file
 
     filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
@@ -216,8 +207,7 @@ def define_final_mC_output(ref_genome):
 
     results = map_files + bigwig_files + ont_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
 
     if analysis:
         results += dmr_files
@@ -429,7 +419,7 @@ rule merging_mc_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_mc_bigwig_files:
+rule track_merged_mc:
     """Generate bigwig files from CX_report data.
 
     Handles all sample types (Bismark and dmC) via unified CX_report format.
@@ -442,6 +432,10 @@ rule make_mc_bigwig_files:
         bigwigchg = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CHG.bw",
         bigwigchh = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CHH.bw",
         touch = f"{RESULTS_DIR}/mC/chkpts/bigwig__{{sample_name}}.done"
+    wildcard_constraints:
+        # merged replicates: a replicate's tracks are made in the sample
+        # cache (sample_tracks.smk) and linked
+        sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],

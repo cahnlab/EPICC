@@ -902,6 +902,30 @@ RENAMED_RULES = {
     "modkit_summary_dmc": "summarize_modbam",
     "convert_bedmethyl_to_cx_report": "convert_dmc_cx",
     "merge_pileup_sources": "dispatch_dmc",
+    "get_fastq_pe": "fetch_reads_pe", "get_fastq_se": "fetch_reads_se",
+    "process_fastq_pe": "trim_reads_pe", "process_fastq_se": "trim_reads_se",
+    "run_fastqc": ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads"),
+    "deduplicate_srna_nextflexv3": "deduplicate_srna",
+    "filter_structural_rna": "deplete_structural_rnas",
+    "shortstack_map": "map_srna",
+    "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
+}
+# Track rules split by the per-replicate track cache: replicate tracks are
+# made in the sample cache, and the results-side rule was renamed for what it
+# still makes. A profile entry for an old name would tune neither, so it stops
+# the run, naming both.
+REMOVED_TRACK_RULES = {
+    "make_coverage_chip": (("track_coverage", "replicate coverage"),
+                           ("track_copied_chip", "replicate coverage under aligned_bams")),
+    "make_coverage_atac": (("track_coverage", "replicate coverage"),
+                           ("track_merged_atac", "merged coverage, and replicates under aligned_bams")),
+    "make_rna_stranded_bigwigs": (("track_rna_stranded", "replicate tracks"),
+                                  ("track_merged_rna_stranded", "merged tracks")),
+    "make_rna_unstranded_bigwigs": (("track_rna_unstranded", "replicate tracks"),
+                                    ("track_merged_rna_unstranded", "merged tracks")),
+    "make_srna_stranded_bigwigs": (("track_srna", "replicate tracks"),
+                                   ("track_merged_srna", "merged tracks")),
+    "make_mc_bigwig_files": (("track_mc", "replicate tracks"), ("track_merged_mc", "merged tracks")),
 }
 
 
@@ -959,6 +983,21 @@ def _merge_per_rule(base, user):
     return merged
 
 
+def _refuse_removed_track_rules(user, user_cfg):
+    """Stop on a per-rule entry for a track rule the track cache split."""
+    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
+                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
+    gone = [r for r in rules if r in REMOVED_TRACK_RULES]
+    if not gone:
+        return
+    lines = [f"Error: {user_cfg} sets resources/threads for track rules that no longer exist:"]
+    for r in gone:
+        parts = "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
+        lines.append(f"  {r}: now {parts}")
+    lines.append("Rename each entry to the rule(s) whose jobs you mean to tune.")
+    sys.exit("\n".join(lines))
+
+
 def _workflow_profile_with_user_rules(workflow_profile, profile):
     """The --workflow-profile to pass: ``workflow_profile`` itself, or, when
     the --profile in use sets per-rule resources or threads, a copy with them
@@ -978,6 +1017,7 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     user = yaml.safe_load(user_cfg.read_text()) or {}
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
+    _refuse_removed_track_rules(user, user_cfg)
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
     base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
     merged = dict(base)
@@ -996,9 +1036,16 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
         print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
               f"profile for: {', '.join(applied)}", file=sys.stderr)
     for r in stale:
-        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer exists; "
-              f"its work is done by {RENAMED_RULES[r]} now. Rename the entry, or the "
-              f"workflow profile's defaults apply.", file=sys.stderr)
+        new = RENAMED_RULES[r]
+        new = (new,) if isinstance(new, str) else new
+        if new:
+            names = new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1]
+            what = (f"its work is done by {names} now. Rename the entry, or the "
+                    f"workflow profile's defaults apply.")
+        else:
+            what = "nothing replaces it, so the entry can go."
+        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer "
+              f"exists; {what}", file=sys.stderr)
     return str(out_dir)
 
 

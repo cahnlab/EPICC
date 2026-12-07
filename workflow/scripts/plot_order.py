@@ -75,11 +75,17 @@ def plot_order_spec(config):
             for factor, levels in samples.items():
                 if not _is_name(factor):
                     raise ValueError(f"plot_order.samples: factor names must be text; got {factor!r}")
-                if isinstance(levels, str) or not isinstance(levels, (list, tuple)) \
-                        or not all(_is_name(level) or isinstance(level, (int, float)) for level in levels):
+                if isinstance(levels, str) or not isinstance(levels, (list, tuple)):
                     raise ValueError(
                         f"plot_order.samples.{factor} must be a list of its levels in order; got {levels!r}")
-                levels = [str(level).strip() for level in levels]
+                # YAML reads 01 as 1, 1.10 as 1.1 and yes as True: such a
+                # level would never match the Levels text, so ask for quotes.
+                bad = [level for level in levels if not _is_name(level)]
+                if bad:
+                    raise ValueError(
+                        f"plot_order.samples.{factor}: {', '.join(map(repr, bad))} is not text; quote "
+                        f"each level as it is written in the sample sheet (e.g. \"01\", \"yes\")")
+                levels = [level.strip() for level in levels]
                 dup = sorted({lv for lv in levels if levels.count(lv) > 1})
                 if dup:
                     raise ValueError(f"plot_order.samples.{factor} lists {', '.join(dup)} more than once")

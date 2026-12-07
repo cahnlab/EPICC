@@ -1,0 +1,258 @@
+"""sRNA in the sample cache: the shared download and trimming, then NEXTflex
+deduplication once per trimmed read set (nextflex/, no digest), then per
+genome structural-RNA depletion and ShortStack, each under its own digest.
+A renamed sample reruns only its links, and a setting moves only its own
+step and what follows.
+
+Plans the sRNA test sheet (local mock inputs) with registration off.
+"""
+
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from tests.integration.conftest import REPO_ROOT
+
+OPTIONS = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_sRNA.yaml")
+SHEET = REPO_ROOT / "tests" / "integration" / "data" / "test_samples_sRNA.tsv"
+G = "test_genome"
+SID = "WT_sRNA_rep1"
+B32 = "[0-9a-z]{8}"
+
+pytestmark = pytest.mark.skipif(shutil.which("snakemake") is None,
+                                reason="snakemake not on PATH")
+
+
+def snakemake(tmp_path, sheet, *args, config=()):
+    cmd = ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+           "--nolock", "--cores", "1", "--configfile", OPTIONS,
+           "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+           "sample_registration=off", f"sample_file={sheet}", *config, *args]
+    return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+
+
+def plan(tmp_path, sheet, *targets, config=()):
+    res = snakemake(tmp_path, sheet, "--dry-run", "--printshellcmds", "--", *targets,
+                    config=config)
+    assert res.returncode == 0, res.stderr[-3000:] + res.stdout[-3000:]
+    return res.stdout
+
+
+def jobs(out):
+    return set(re.findall(r"^rule (\w+):", out, flags=re.M))
+
+
+def outputs(out):
+    return [p.strip() for line in re.findall(r"^\s+output: (.*)$", out, flags=re.M)
+            for p in line.split(",")]
+
+
+def cached(out, name):
+    return next(p for p in outputs(out) if p.endswith("/" + name))
+
+
+def checkpoint(tmp_path, sid=SID):
+    return f"{tmp_path}/results/sRNA/chkpts/map_sRNA__{sid}__{G}.done"
+
+
+def stats(tmp_path, sid=SID):
+    return f"{tmp_path}/results/sRNA/reports/sizes_stats__{sid}__{G}.txt"
+
+
+# Temp outputs: absent after a real run.
+TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/deduplicated.fastq.gz", "/filtered.fastq.gz")
+
+
+def fake_cache(tmp_path, out):
+    """Fake every kept cache output and genome file of a plan; temp reads
+    and the results side stay absent, as after a real run."""
+    for p in outputs(out):
+        if any(t in p for t in TEMP) or (
+                "/results/" in p and "/results/sample_cache/" not in p):
+            continue
+        path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.name.endswith("_bt2_index"):
+            path.mkdir(exist_ok=True)
+        else:
+            path.write_text("x")
+
+
+@pytest.fixture
+def renamed(tmp_path):
+    """The sRNA sheet with WT rep1 renamed to rep9."""
+    rows = []
+    for line in SHEET.read_text().splitlines(keepends=True):
+        f = line.split("\t")
+        if f[0] == "sRNA" and f[2] == "genotype:WT" and f[3] == "rep1":
+            f[3] = "rep9"
+        rows.append("\t".join(f))
+    b = tmp_path / "b.tsv"
+    b.write_text("".join(rows))
+    return b
+
+
+def test_depletion_and_shortstack_run_in_the_cache(tmp_path):
+    out = plan(tmp_path, SHEET, checkpoint(tmp_path))
+    assert {"fetch_reads_se", "trim_reads_se", "deplete_structural_rnas", "map_srna",
+            "dispatch_srna_alignment"} <= jobs(out)
+    assert "deduplicate_srna" not in jobs(out)   # nextflex off in the test options
+    assert re.search(rf"/sample_cache/s{B32}/t{B32}/{G}/d{B32}/filtered\.fastq\.gz$",
+                     cached(out, "filtered.fastq.gz"))
+    bam = cached(out, "condensed.bam")
+    assert re.search(rf"/sample_cache/s{B32}/t{B32}/{G}/k{B32}/condensed\.bam$", bam)
+    # ShortStack reads the depletion of the same trim directory
+    assert cached(out, "filtered.fastq.gz").rsplit("/", 3)[0] == bam.rsplit("/", 3)[0]
+
+
+def test_nextflex_deduplicates_once_in_the_trim_directory(tmp_path):
+    out = plan(tmp_path, SHEET, stats(tmp_path), config=("nextflex_v3_deduplication=True",))
+    assert "deduplicate_srna" in jobs(out)
+    dedup = cached(out, "deduplicated.fastq.gz")
+    assert re.search(rf"/sample_cache/s{B32}/t{B32}/nextflex/deduplicated\.fastq\.gz$", dedup)
+
+
+def test_without_depletion_shortstack_reads_the_trimmed_reads(tmp_path):
+    extra = tmp_path / "nodeplete.yaml"
+    extra.write_text("structural_rna_classes:\n  filter: []\n")
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--printshellcmds",
+                    "--configfile", OPTIONS, str(extra), "--", checkpoint(tmp_path))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "deplete_structural_rnas" not in jobs(res.stdout)
+    assert "map_srna" in jobs(res.stdout)
+
+
+def test_renamed_sample_reruns_only_its_links(tmp_path, renamed):
+    fake_cache(tmp_path, plan(tmp_path, SHEET, checkpoint(tmp_path), stats(tmp_path)))
+    out = plan(tmp_path, renamed, checkpoint(tmp_path, "WT_sRNA_rep9"))
+    assert jobs(out) == {"dispatch_srna_alignment"}, out
+
+
+def test_shortstack_setting_moves_only_its_digest(tmp_path):
+    first = plan(tmp_path, SHEET, checkpoint(tmp_path))
+    fake_cache(tmp_path, first)
+    out = plan(tmp_path, SHEET, checkpoint(tmp_path),
+               config=('shortstack_params=--mmap u --dicermin 20 --dicermax 24',))
+    assert "map_srna" in jobs(out)
+    assert cached(out, "condensed.bam") != cached(first, "condensed.bam")
+    # the depletion digest is unchanged (its temp reads are made again)
+    assert cached(out, "filtered.fastq.gz") == cached(first, "filtered.fastq.gz")
+    assert "--dicermin 20" in out
+
+
+def test_size_stats_read_the_cached_length_tables(tmp_path):
+    out = plan(tmp_path, SHEET, stats(tmp_path))
+    assert {"count_srna_trimmed_lengths", "make_srna_size_stats"} <= jobs(out)
+    assert cached(out, "trim_lengths.txt").endswith("/trim_lengths.txt")
+    assert re.search(rf"/{G}/d{B32}/lengths\.txt$", cached(out, "lengths.txt"))
+
+
+def test_dedup_and_depletion_fastqc_are_linked(tmp_path):
+    reports = f"{tmp_path}/results/sRNA/reports"
+    out = plan(tmp_path, SHEET, f"{reports}/deduplicated__{SID}__R0_fastqc.html",
+               f"{reports}/filtered__{SID}__{G}__R0_fastqc.html",
+               config=("nextflex_v3_deduplication=True",))
+    assert "fastqc_srna_reads" in jobs(out) and "link_read_qc" in jobs(out)
+    html = [p for p in outputs(out) if p.endswith("_fastqc.html") and "/sample_cache/" in p]
+    assert any(p.endswith("/nextflex/qc/deduplicated_fastqc.html") for p in html)
+    assert any(re.search(rf"/{G}/d{B32}/qc/filtered_fastqc\.html$", p) for p in html)
+
+
+def test_fastp_reports_are_linked_into_results(tmp_path):
+    """The by-name trim rule wrote trim_se__<Sample_ID>.json/.html into
+    results/sRNA/reports; the cache keeps them and links them there."""
+    out = plan(tmp_path, SHEET, f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done")
+    reports = [p for p in outputs(out) if "/results/sRNA/reports/trim_se__" in p]
+    assert {p.rsplit("/", 1)[1] for p in reports} >= {f"trim_se__{SID}.json", f"trim_se__{SID}.html"}
+    assert "link_trim_report" in jobs(out)
+
+
+def test_paired_end_srna_is_refused(tmp_path):
+    """The sRNA steps take one read file: a pair would be downloaded and
+    trimmed as single-end, keeping R1 alone, so the sheet is refused."""
+    pair = [tmp_path / "r1.fq.gz", tmp_path / "r2.fq.gz"]
+    src = REPO_ROOT / "tests" / "integration" / "data" / "mock_inputs" / "srna_wt_rep1_R0.fq.gz"
+    for p in pair:
+        shutil.copy(src, p)
+    lines = SHEET.read_text().splitlines(keepends=True)
+    f = lines[1].split("\t")
+    f[4], f[5] = f"{pair[0]},{pair[1]}", "PE"
+    sheet = tmp_path / "pe.tsv"
+    sheet.write_text(lines[0] + "\t".join(f) + "".join(lines[2:]))
+    res = snakemake(tmp_path, sheet, "--dry-run", "--", checkpoint(tmp_path))
+    assert res.returncode != 0
+    assert "Small RNA libraries are single-end" in res.stdout + res.stderr
+
+
+def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
+    """FastQC always runs (QC_option is gone): a full run makes every read
+    set's report in the cache and links it into results/sRNA/reports."""
+    done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
+    out = plan(tmp_path, SHEET, done)
+    assert {"fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "link_read_qc"} <= jobs(out)
+    links = {p.rsplit("/", 1)[1] for p in outputs(out) if "/results/sRNA/reports/" in p}
+    assert {f"raw__{SID}__R0_fastqc.html", f"trim__{SID}__R0_fastqc.html",
+            f"filtered__{SID}__{G}__R0_fastqc.html"} <= links
+
+
+
+def test_second_run_remakes_no_reads(tmp_path):
+    """After a finished run the FastQC reports exist, so a second run asks
+    for no temp reads: nothing is fetched, trimmed, depleted or mapped again."""
+    done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
+    fake_cache(tmp_path, plan(tmp_path, SHEET, done, config=("nextflex_v3_deduplication=True",)))
+    again = jobs(plan(tmp_path, SHEET, done, config=("nextflex_v3_deduplication=True",)))
+    assert not again & {"fetch_reads_se", "trim_reads_se", "deduplicate_srna", "fastqc_raw",
+                        "fastqc_trimmed", "fastqc_srna_reads", "deplete_structural_rnas",
+                        "map_srna"}, again
+
+
+def test_trimmed_input_still_gets_dedup_and_depletion_fastqc(tmp_path):
+    out = plan(tmp_path, SHEET, "map_only",
+               config=("trimmed_fastqs=True", "nextflex_v3_deduplication=True"))
+    html = [p for p in outputs(out) if p.endswith("_fastqc.html")]
+    assert any(p.endswith("/nextflex/qc/deduplicated_fastqc.html") for p in html)
+    assert any(p.endswith("/qc/filtered_fastqc.html") for p in html)
+    assert "fastqc_raw" not in jobs(out)
+
+def test_map_only_makes_the_cache_qc(tmp_path):
+    out = plan(tmp_path, SHEET, "map_only")
+    assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)
+
+
+def test_leftover_qc_option_warns(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
+                    config=("QC_option=none",))
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "QC_option is no longer read" in res.stderr
+
+
+def joint_counts(tmp_path):
+    return f"{tmp_path}/results/sRNA/clusters/test_sRNA__{G}__on_new_clusters/Counts.txt"
+
+
+def clusters_bed(tmp_path, sid=SID):
+    return f"{tmp_path}/results/sRNA/mapped/{sid}__{G}/clusters.bed"
+
+
+def test_track_sizes_leave_the_dicer_range_alone(tmp_path):
+    out = plan(tmp_path, SHEET, joint_counts(tmp_path), clusters_bed(tmp_path),
+               config=("srna_min_size=18", "srna_max_size=30"))
+    assert "--dicermin 21 --dicermax 24" in out
+    assert "-v m=21 -v n=24" in out
+
+
+def test_dicer_range_of_shortstack_params_reaches_the_joint_run(tmp_path):
+    out = plan(tmp_path, SHEET, joint_counts(tmp_path), clusters_bed(tmp_path),
+               config=("shortstack_params=--mmap u --dicermin 20 --dicermax 25",))
+    assert out.count("--dicermin 20 --dicermax 25") >= 2  # per-sample and joint
+    assert "-v m=20 -v n=25" in out
+
+
+def test_old_mapping_params_key_stops_the_run(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run",
+                    config=("srna_mapping_params=--mmap u",))
+    assert res.returncode != 0
+    assert "renamed shortstack_params" in res.stderr + res.stdout

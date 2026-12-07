@@ -21,7 +21,6 @@ genomes:
 # Analysis options
 full_analysis: true
 te_analysis: false
-QC_option: "none"
 GO: false
 trimmed_fastqs: false
 aligned_bams: false
@@ -164,7 +163,7 @@ resources:
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard
-  make_coverage_chip: *heavy
+  track_copied_chip: *heavy
   make_bigwig_chip: *heavy
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy

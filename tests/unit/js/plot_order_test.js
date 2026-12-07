@@ -30,13 +30,14 @@ vm.createContext(ctx);
  "plotOrderMarkKey", "plotOrderCompare", "plotOrderColumns", "plotOrderSheetFactors",
  "plotOrderSheetMarks", "plotOrderMergeList", "plotOrderMergeFactors", "plotOrderMarkFamily",
  "plotOrderMergeMarks", "plotOrderToConfig",
- "plotOrderFromConfig", "plotOrderSpec"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "plotOrderFromConfig", "plotOrderSpec", "plotOrderGenomes", "plotOrderGenomeRows"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 if (process.argv[2] === "--columns") {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
-  const cols = H("plotOrderColumns")(input.rows, input.spec, input.sizes, input.contexts);
+  const rows = input.genome ? H("plotOrderGenomeRows")(input.rows, input.genome) : input.rows;
+  const cols = H("plotOrderColumns")(rows, input.spec, input.sizes, input.contexts);
   process.stdout.write(JSON.stringify(plain(cols)));
   process.exit(0);
 }
@@ -118,6 +119,17 @@ test("empty custom lists export the defaults", () => {
   const cfg = plain(H("plotOrderToConfig")({ plot_order_samples: "custom", plot_order_factor_levels: [],
     plot_order_marks: "custom", plot_order_mark_list: [] }));
   assert.deepStrictEqual(cfg, DEFAULT);
+});
+
+test("preview genomes: sheet order, a multi-genome row in each, a blank Genome in all", () => {
+  const rows = [{ Assay: "ATAC", Genome: "W22", Sample_ID: "a" },
+                { Assay: "RNAseq", Genome: "B73, W22", Sample_ID: "b" },
+                { Assay: "RNAseq", Genome: "", Sample_ID: "c" },
+                { Assay: "ATAC", Genome: "B73", Sample_ID: "d" }];
+  assert.deepStrictEqual(plain(H("plotOrderGenomes")(rows)), ["W22", "B73"]);
+  const ids = (g) => plain(H("plotOrderGenomeRows")(rows, g)).map((r) => r.Sample_ID);
+  assert.deepStrictEqual(ids("B73"), ["b", "c", "d"]);
+  assert.deepStrictEqual(ids("W22"), ["a", "b", "c"]);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

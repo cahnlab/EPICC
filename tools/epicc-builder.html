@@ -3346,7 +3346,6 @@ var configState = {
   // Output options
   full_analysis: true,
   te_analysis: false,
-  QC_option: "none",
   GO: false,
   rna_deduplicate: "none",
   // Input options
@@ -3447,7 +3446,7 @@ var configState = {
   structural_rna_filter: ["rRNA", "tRNA", "snRNA"],
   structural_rna_keep: [],
   infernal_threshold: "ga",
-  srna_mapping_params: "--mmap u --dicermin 21 --dicermax 24",
+  shortstack_params: "--mmap u --dicermin 21 --dicermax 24",
   shortstack_dn_mirna: true,
   srna_min_size: 21,
   srna_max_size: 24,
@@ -3762,8 +3761,8 @@ function plotOrderSheetRows() {
   if (!table) return [];
   return table.getData().filter(function(r) { return !r._commented && !r._example; }).map(function(r) {
     var levels = factors.length > 0 ? buildLevelsFromFactors(r) : String(r.Levels || "").trim();
-    return { Assay: r.Assay, Levels: levels, IP_target: r.IP_target, Control: r.Control,
-             Sample_ID: deriveSampleId(r) };
+    return { Assay: r.Assay, Genome: String(r.Genome || ""), Levels: levels, IP_target: r.IP_target,
+             Control: r.Control, Sample_ID: deriveSampleId(r) };
   });
 }
 
@@ -3791,8 +3790,11 @@ function plotOrderExampleRows() {
 
 // Chips for an ordered list, reordered by dragging or with the arrows;
 // `removable(item)` says which get a remove button. `list` is changed in
-// place, then onChange() runs.
-function buildOrderChips(list, removable, onChange, note) {
+// place, then onChange() runs. `what` names the list in the buttons' labels
+// ("genotype level", "mark"), which refreshPlotOrderRows uses to give focus
+// back to the same button after a rebuild.
+function buildOrderChips(list, removable, onChange, note, what) {
+  var name = function(item) { return (what ? what + " " : "") + item; };
   var box = el("div", { className: "order-chips" });
   var dragFrom = null;
   list.forEach(function(item, i) {
@@ -3804,13 +3806,13 @@ function buildOrderChips(list, removable, onChange, note) {
       onChange();
     }
     chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "‹",
-      "aria-label": "Move " + item + " earlier", onclick: function() { move(i - 1); } }));
+      "aria-label": "Move " + name(item) + " earlier", onclick: function() { move(i - 1); } }));
     chip.appendChild(el("span", { className: "order-chip-text", textContent: item }));
     chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "›",
-      "aria-label": "Move " + item + " later", onclick: function() { move(i + 1); } }));
+      "aria-label": "Move " + name(item) + " later", onclick: function() { move(i + 1); } }));
     if (removable(item)) {
       chip.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "×",
-        "aria-label": "Remove " + item, onclick: function() { list.splice(i, 1); onChange(); } }));
+        "aria-label": "Remove " + name(item), onclick: function() { list.splice(i, 1); onChange(); } }));
     }
     chip.addEventListener("dragstart", function(e) {
       dragFrom = i;
@@ -3819,12 +3821,23 @@ function buildOrderChips(list, removable, onChange, note) {
     });
     chip.addEventListener("dragover", function(e) { e.preventDefault(); chip.classList.add("order-chip-over"); });
     chip.addEventListener("dragleave", function() { chip.classList.remove("order-chip-over"); });
+    // Dropped on the left half of a chip, the dragged one goes before it;
+    // on the right half, after it, whichever way it was dragged.
     chip.addEventListener("drop", function(e) {
       e.preventDefault();
-      if (dragFrom === null || dragFrom === i) return;
-      list.splice(i, 0, list.splice(dragFrom, 1)[0]);
+      chip.classList.remove("order-chip-over");
+      var from = dragFrom;
       dragFrom = null;
+      if (from === null || from === i) return;
+      var r = chip.getBoundingClientRect ? chip.getBoundingClientRect() : null;
+      var to = i + (r && e.clientX > r.left + r.width / 2 ? 1 : 0);
+      if (from < to) to -= 1;   // removing the dragged chip shifts the later ones
+      list.splice(to, 0, list.splice(from, 1)[0]);
       onChange();
+    });
+    chip.addEventListener("dragend", function() {
+      dragFrom = null;
+      chip.classList.remove("order-chip-over");
     });
     box.appendChild(chip);
   });
@@ -3834,10 +3847,27 @@ function buildOrderChips(list, removable, onChange, note) {
 // The Plot order block: settings, the custom lists, and a preview table of
 // the columns in the order a heatmap or browser would draw them. Rebuilt on
 // each Options-tab visit, after an import and on every change.
+// Genome the preview shows (multi-genome sheets); never exported.
+var plotOrderPreviewGenome = "";
+
 function refreshPlotOrderRows() {
   var host = document.getElementById("plot-order-rows");
   if (!host) return;
+  // The block is rebuilt on every change: note the focused control (by id,
+  // else by its label) to give focus back to it afterwards.
+  var active = document.activeElement, focusId = null, focusLabel = null;
+  if (active && active !== host && host.contains && host.contains(active)) {
+    focusId = active.id || null;
+    focusLabel = active.getAttribute ? active.getAttribute("aria-label") : null;
+  }
   while (host.firstChild) host.removeChild(host.firstChild);
+  buildPlotOrderRows(host);
+  var back = focusId ? document.getElementById(focusId)
+    : focusLabel ? host.querySelector('[aria-label="' + focusLabel.replace(/["\\]/g, "\\$&") + '"]') : null;
+  if (back && back.focus) back.focus();
+}
+
+function buildPlotOrderRows(host) {
   var rows = plotOrderSheetRows();
   var sizes = plotOrderSrnaSizes(), contexts = plotOrderContexts();
   var sheetFactors = plotOrderSheetFactors(rows);
@@ -3884,11 +3914,20 @@ function refreshPlotOrderRows() {
           if (i < fl.length - 1) { fl.splice(i + 1, 0, fl.splice(i, 1)[0]); refreshPlotOrderRows(); }
         } }));
       head.appendChild(el("span", { textContent: (i + 1) + ". " + f[0] + ":" }));
+      var factorInSheet = sheetFactors.some(function(s) { return s[0] === f[0]; });
+      if (!factorInSheet) {
+        // A renamed factor, or one from an imported options file.
+        head.appendChild(el("button", { type: "button", className: "order-chip-btn", textContent: "\u00D7",
+          title: "not in the sample sheet", "aria-label": "Remove factor " + f[0], onclick: function() {
+            fl.splice(i, 1); refreshPlotOrderRows();
+          } }));
+      }
       row.appendChild(head);
       var inSheet = (sheetFactors.filter(function(s) { return s[0] === f[0]; })[0] || [f[0], []])[1];
       row.appendChild(buildOrderChips(f[1],
         function(level) { return inSheet.indexOf(level) === -1; }, refreshPlotOrderRows,
-        function(level) { return inSheet.indexOf(level) === -1 ? "not in the sample sheet" : ""; }));
+        function(level) { return inSheet.indexOf(level) === -1 ? "not in the sample sheet" : ""; },
+        f[0] + " level"));
       host.appendChild(row);
     });
     if (fl.length) {
@@ -3906,7 +3945,7 @@ function refreshPlotOrderRows() {
     row.appendChild(el("label", { textContent: "Marks:" }));
     row.appendChild(buildOrderChips(ml,
       function(m) { return sheetMarks.indexOf(m) === -1; }, refreshPlotOrderRows,
-      function(m) { return sheetMarks.indexOf(m) === -1 ? "not in the sample sheet" : ""; }));
+      function(m) { return sheetMarks.indexOf(m) === -1 ? "not in the sample sheet" : ""; }, "mark"));
     host.appendChild(row);
     var addRow = el("div", { className: "cfg-row" });
     addRow.appendChild(el("label", { htmlFor: "plot-order-add-mark", textContent: "Add a mark:" }));
@@ -3940,13 +3979,35 @@ function refreshPlotOrderRows() {
       + "ignored where no sample has them. Marks left out follow in the default order." }));
   }
 
-  // Preview
-  var example = !rows.length || !plotOrderSamples(rows, sizes, contexts).length;
-  var cols = plotOrderColumns(example ? plotOrderExampleRows() : rows, plotOrderSpec(configState),
+  // Preview, one genome at a time: each genome's plots are drawn apart.
+  var genomes = plotOrderGenomes(rows);
+  if (genomes.indexOf(plotOrderPreviewGenome) < 0) plotOrderPreviewGenome = genomes[0] || "";
+  var shown = genomes.length > 1 ? plotOrderGenomeRows(rows, plotOrderPreviewGenome) : rows;
+  var example = !shown.length || !plotOrderSamples(shown, sizes, contexts).length;
+  var cols = plotOrderColumns(example ? plotOrderExampleRows() : shown, plotOrderSpec(configState),
                               sizes, contexts);
   host.appendChild(el("div", { className: "cfg-subhead", textContent: example
     ? "Preview, on an example sheet (add samples to see your own)"
-    : "Preview: heatmap columns and browser tracks, first to last" }));
+    : genomes.length > 1
+      ? "Preview for " + plotOrderPreviewGenome + ": heatmap columns and browser tracks, first to last"
+      : "Preview: heatmap columns and browser tracks, first to last" }));
+  if (genomes.length > 1) {
+    var grow = el("div", { className: "cfg-row" });
+    grow.appendChild(el("label", { htmlFor: "plot-order-preview-genome", textContent: "Preview genome:" }));
+    var gsel = el("select", { id: "plot-order-preview-genome", onchange: function() {
+      plotOrderPreviewGenome = this.value; refreshPlotOrderRows();
+    } });
+    genomes.forEach(function(g) {
+      var opt = el("option", { value: g, textContent: g });
+      if (g === plotOrderPreviewGenome) opt.selected = true;
+      gsel.appendChild(opt);
+    });
+    grow.appendChild(gsel);
+    grow.appendChild(el("div", { className: "cfg-help", textContent:
+      "Each genome's plots are drawn apart; the order settings apply to every genome. "
+      + "Preview only, not exported." }));
+    host.appendChild(grow);
+  }
   var max = 12;
   var tbl = el("table", { className: "order-preview" });
   tbl.appendChild(el("thead", null, el("tr", null, [
@@ -4082,13 +4143,6 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Analysis on transposable elements", "te_analysis",
     "TE analysis is ON! You know where it's at! \uD83D\uDC4F",
     "TE analysis is deactivated. It's only junk DNA afterall... \uD83D\uDC40"));
-  var qcRow = buildSelectRow("FastQC option:", "QC_option", ["none", "all"]);
-  var qcMsg = el("div", { className: "cfg-msg" });
-  qcMsg.textContent = configState.QC_option === "all" ? "How good is that raw data, hum? \uD83E\uDDD0" : "";
-  qcRow.appendChild(qcMsg);
-  var qcSel = qcRow.querySelector("select");
-  qcSel.addEventListener("change", function() { qcMsg.textContent = this.value === "all" ? "How good is that raw data, hum? \uD83E\uDDD0" : ""; });
-  outSec.appendChild(qcRow);
   outSec.appendChild(buildToggleRow("Gene Ontology analysis", "GO",
     "Gene Ontology will be performed! Good luck! \uD83E\uDD1E",
     "Gene ontology deactivated. Probably safer! \uD83D\uDE25"));
@@ -4336,13 +4390,14 @@ function buildConfigForm() {
   syncSrPanel();
   srnaBody.appendChild(buildTextRow("Infernal threshold:", "infernal_threshold",
     "ga", 'Rfam gathering threshold ("ga", recommended) or numeric E-value (e.g. 1e-5)'));
-  srnaBody.appendChild(buildTextRow("Mapping parameters:", "srna_mapping_params",
-    "--mmap u --dicermin 21 --dicermax 24"));
+  srnaBody.appendChild(buildTextRow("ShortStack parameters:", "shortstack_params",
+    "--mmap u --dicermin 21 --dicermax 24",
+    "Passed to ShortStack; its --dicermin/--dicermax also set the cluster size classes"));
   srnaBody.appendChild(buildToggleRow("De novo miRNA discovery", "shortstack_dn_mirna",
     "ShortStack will search for novel miRNAs \uD83D\uDD2C",
     "De novo miRNA discovery disabled"));
-  srnaBody.appendChild(buildNumberRow("Min sRNA size:", "srna_min_size", 15, 100));
-  srnaBody.appendChild(buildNumberRow("Max sRNA size:", "srna_max_size", 15, 100));
+  srnaBody.appendChild(buildNumberRow("Min track size:", "srna_min_size", 15, 100));
+  srnaBody.appendChild(buildNumberRow("Max track size:", "srna_max_size", 15, 100));
   var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
     "sRNA sizes (in nt) drawn as their own heatmap columns; each gets a colour row under "
     + "Plotting Options > Heatmap colours.");
@@ -4491,6 +4546,16 @@ function buildConfigForm() {
   _configFormBuilt = true;
   refreshHeatmapColorRows();
   refreshPlotOrderRows();
+  // The plot-order preview depends on the sRNA heatmap sizes and the mC
+  // contexts, set in other sections: redraw it when a setting outside the
+  // block changes. The container outlives rebuilds, so add this once.
+  if (!container._plotOrderRefresh) {
+    container._plotOrderRefresh = true;
+    container.addEventListener("change", function(e) {
+      var host = document.getElementById("plot-order-rows");
+      if (host && !host.contains(e.target)) refreshPlotOrderRows();
+    });
+  }
 }
 
 // Get unique genome names from sample sheet data
@@ -4781,6 +4846,30 @@ function plotOrderRowMarks(row, srnaSizes, contexts) {
   return [];
 }
 
+// Genomes of the sheet in order of first appearance; a row's Genome may list
+// several (B73,W22).
+function plotOrderGenomes(rows) {
+  var out = [];
+  (rows || []).forEach(function(r) {
+    String(r.Genome || "").split(",").forEach(function(g) {
+      g = g.trim();
+      if (g && out.indexOf(g) < 0) out.push(g);
+    });
+  });
+  return out;
+}
+
+// The rows mapped to one genome, in sheet order: the pipeline draws each
+// genome's plots apart, so the preview shows one genome at a time. A row
+// with no Genome yet stays in every genome's preview.
+function plotOrderGenomeRows(rows, genome) {
+  return (rows || []).filter(function(r) {
+    var gs = String(r.Genome || "").split(",").map(function(g) { return g.trim(); })
+      .filter(function(g) { return g; });
+    return !gs.length || gs.indexOf(genome) >= 0;
+  });
+}
+
 // Analysis samples of the sheet, in the pipeline's own (alphabetical) order:
 // rows sorted by Assay, Levels and Sample_ID, one per Assay + Levels +
 // IP_target, pulldown rows without a Control left out (they draw nothing).
@@ -4979,7 +5068,8 @@ function plotOrderFromConfig(po) {
   else if (po.samples && typeof po.samples === "object" && !Array.isArray(po.samples)) {
     out.plot_order_samples = "custom";
     out.plot_order_factor_levels = Object.keys(po.samples).map(function(f) {
-      return [f, (po.samples[f] || []).map(String)];
+      var levels = po.samples[f];
+      return [f, Array.isArray(levels) ? levels.map(String) : []];
     });
   }
   if (po.marks === "sheet") out.plot_order_marks = "sheet";
@@ -5056,7 +5146,6 @@ function configStateToYAML() {
   // Output options
   cfg.full_analysis = configState.full_analysis;
   cfg.te_analysis = configState.te_analysis;
-  cfg.QC_option = configState.QC_option;
   cfg.GO = configState.GO;
   cfg.rna_deduplicate = configState.rna_deduplicate;
 
@@ -5145,7 +5234,7 @@ function configStateToYAML() {
     keep: configState.structural_rna_keep.slice()
   };
   cfg.infernal_threshold = configState.infernal_threshold;
-  cfg.srna_mapping_params = configState.srna_mapping_params;
+  cfg.shortstack_params = configState.shortstack_params;
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
   cfg.srna_min_size = configState.srna_min_size;
   cfg.srna_max_size = configState.srna_max_size;
@@ -5229,7 +5318,6 @@ function handleYAMLImport(text) {
   if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
   if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
   if (cfg.te_analysis != null) configState.te_analysis = !!cfg.te_analysis;
-  if (cfg.QC_option != null) configState.QC_option = String(cfg.QC_option);
   if (cfg.GO != null) configState.GO = !!cfg.GO;
   if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
@@ -5272,7 +5360,10 @@ function handleYAMLImport(text) {
   // Deprecated toggle: false still means no depletion.
   if (cfg.structural_rna_depletion === false) configState.structural_rna_depletion = false;
   if (cfg.infernal_threshold != null) configState.infernal_threshold = String(cfg.infernal_threshold);
-  if (cfg.srna_mapping_params != null) configState.srna_mapping_params = cfg.srna_mapping_params;
+  if (cfg.shortstack_params != null) configState.shortstack_params = cfg.shortstack_params;
+  // Renamed key (the pipeline refuses it): an older options file imports
+  // under the new name.
+  else if (cfg.srna_mapping_params != null) configState.shortstack_params = cfg.srna_mapping_params;
   if (cfg.shortstack_dn_mirna != null) configState.shortstack_dn_mirna = !!cfg.shortstack_dn_mirna;
   if (cfg.srna_min_size != null) configState.srna_min_size = cfg.srna_min_size;
   if (cfg.srna_max_size != null) configState.srna_max_size = cfg.srna_max_size;
@@ -5388,7 +5479,7 @@ function handleYAMLImport(text) {
       "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
       "rampage_calltss","diffpeaks_params","upset_allreps","rna_tracks","methylation_contexts","pca_bs",
       "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
-      "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_dn_mirna",
+      "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
       "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
       "stranded_heatmaps","heatmaps_sort_options","heatmap_sort_mc_after_others",
       "profiles_scale","profiles_plot_params","heatmaps_plot_params","heatmaps",

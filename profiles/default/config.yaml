@@ -73,17 +73,12 @@ set-resources:
   build_structural_rna_db: *max
   check_te_file: *standard
   # sample_download
-  get_fastq_pe: *download
-  get_fastq_se: *download
-  run_fastqc: *single
   fetch_reads_pe: *download
   fetch_reads_se: *download
   fastqc_raw: *single
   fastqc_trimmed: *single
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  process_fastq_pe: *heavy
-  process_fastq_se: *heavy
   get_available_bam: *standard
   # ChIPseq
   make_bt2_indices: *heavy
@@ -92,7 +87,7 @@ set-resources:
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard
-  make_coverage_chip: *heavy
+  track_copied_chip: *heavy
   make_bigwig_chip: *heavy
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy
@@ -108,7 +103,9 @@ set-resources:
   atac_shift_bam: *standard
   atac_bam_to_bed: *low
   calling_peaks_atac: *heavy
-  make_coverage_atac: *heavier
+  track_merged_atac: *heavier
+  # per-replicate tracks in the sample cache (sample_tracks.smk)
+  track_coverage: *heavier   # ChIP; ATAC shifts first
   # mC
   make_bismark_indices: *heavy
   align_bismark: *max
@@ -118,7 +115,8 @@ set-resources:
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
-  make_mc_bigwig_files: *single
+  track_merged_mc: *single
+  track_mc: *single
   cache_mc_replicate_for_context: *heavy
   calibrate_dmr_min_diff: *heavy
   call_DMRs_for_pair_context: *dmr
@@ -143,8 +141,10 @@ set-resources:
   make_rna_stats_pe: *low
   make_rna_stats_se: *low
   merging_rna_replicates: *heavy
-  make_rna_stranded_bigwigs: *heavy
-  make_rna_unstranded_bigwigs: *heavy
+  track_merged_rna_stranded: *heavy
+  track_merged_rna_unstranded: *heavy
+  track_rna_stranded: *heavy
+  track_rna_unstranded: *heavy
   prep_files_for_DEGs: *single
   call_all_DEGs: *single
   call_all_differential_srna_clusters: *single
@@ -154,17 +154,21 @@ set-resources:
   perform_GO_on_target_file: *single
   call_rampage_TSS: *heavy
   # smallRNA
-  deduplicate_srna_nextflexv3: *standard
+  count_srna_trimmed_lengths: *low
+  deduplicate_srna: *standard
   make_bt2_indices_for_structural_RNAs: *heavy
-  filter_structural_rna: *heavy
+  deplete_structural_rnas: *heavy
   make_bowtie1_indices: *single
   make_bowtie1_indices_large: *single
-  shortstack_map: *heavier
+  map_srna: *heavier
+  dispatch_srna_alignment: *standard
+  fastqc_srna_reads: *single
   make_cluster_bedfiles: *low
   make_srna_size_stats: *standard
   filter_size_srna_sample: *standard
   merging_srna_replicates: *standard
-  make_srna_stranded_bigwigs: *intermediate
+  track_merged_srna: *intermediate
+  track_srna: *intermediate
   analyze_all_srna_samples_on_target_file:
     <<: *heavy
     runtime: "24h"
@@ -207,17 +211,12 @@ set-threads:
   build_structural_rna_db: 16
   check_te_file: 4
   # sample_download
-  get_fastq_pe: 8
-  get_fastq_se: 8
-  run_fastqc: 1
   fetch_reads_pe: 8
   fetch_reads_se: 8
   fastqc_raw: 1
   fastqc_trimmed: 1
   trim_reads_pe: 4
   trim_reads_se: 4
-  process_fastq_pe: 4
-  process_fastq_se: 4
   get_available_bam: 4
   # ChIPseq
   make_bt2_indices: 4
@@ -226,7 +225,7 @@ set-threads:
   make_mapping_stats_pe: 1
   make_mapping_stats_se: 1
   dispatch_final_bam: 1   # links (a local job); with aligned_bams, a copy and index
-  make_coverage_chip: 4
+  track_copied_chip: 4
   make_bigwig_chip: 4
   make_fingerprint_plot: 4
   calling_peaks_pe: 4
@@ -242,7 +241,8 @@ set-threads:
   atac_shift_bam: 4
   atac_bam_to_bed: 1
   calling_peaks_atac: 4
-  make_coverage_atac: 8
+  track_merged_atac: 8
+  track_coverage: 8
   # mC
   make_bismark_indices: 4
   align_bismark: 16
@@ -252,7 +252,8 @@ set-threads:
   make_mc_stats_pe: 1
   make_mc_stats_se: 1
   merging_mc_replicates: 4
-  make_mc_bigwig_files: 1
+  track_merged_mc: 1
+  track_mc: 1
   cache_mc_replicate_for_context: 2
   calibrate_dmr_min_diff: 2
   call_DMRs_for_pair_context: 16
@@ -277,8 +278,10 @@ set-threads:
   make_rna_stats_pe: 1
   make_rna_stats_se: 1
   merging_rna_replicates: 4
-  make_rna_stranded_bigwigs: 4
-  make_rna_unstranded_bigwigs: 4
+  track_merged_rna_stranded: 4
+  track_merged_rna_unstranded: 4
+  track_rna_stranded: 4
+  track_rna_unstranded: 4
   prep_files_for_DEGs: 1
   call_all_DEGs: 1
   call_all_differential_srna_clusters: 1
@@ -288,17 +291,21 @@ set-threads:
   perform_GO_on_target_file: 1
   call_rampage_TSS: 4
   # smallRNA
-  deduplicate_srna_nextflexv3: 4
+  count_srna_trimmed_lengths: 1
+  deduplicate_srna: 4
   make_bt2_indices_for_structural_RNAs: 4
-  filter_structural_rna: 4
+  deplete_structural_rnas: 4
   make_bowtie1_indices: 1
   make_bowtie1_indices_large: 1
-  shortstack_map: 8
+  map_srna: 8
+  dispatch_srna_alignment: 1   # links (local job)
+  fastqc_srna_reads: 1
   make_cluster_bedfiles: 1
   make_srna_size_stats: 4
   filter_size_srna_sample: 4
   merging_srna_replicates: 4
-  make_srna_stranded_bigwigs: 4
+  track_merged_srna: 4
+  track_srna: 4
   analyze_all_srna_samples_on_target_file: 4
   prep_files_for_differential_srna_clusters: 1
   # combined_analysis

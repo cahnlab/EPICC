@@ -119,9 +119,9 @@ def define_samples_for_upset(wildcards, string):
     keys = [e["sid"] for e in entries]
     names = [f"{key}:{file}" for key, file in zip(keys, files)]
     if globenv == "sRNA":
-        srna_min = config['srna_min_size']
-        srna_max = config['srna_max_size']
-        types = [f"{s}nt" for s in range(srna_min, srna_max + 1)]
+        # clusters.bed classes clusters by ShortStack's DicerCall
+        dicer_min, dicer_max = SHORTSTACK_DICER
+        types = [f"{s}nt" for s in range(dicer_min, dicer_max + 1)]
         types += ["MIRNA", "Others"]
         ordered = ":".join(types)
         # combine_clusterfiles suffixes each label with the cluster's size class
@@ -453,6 +453,12 @@ def _plot_columns(wildcards):
     sortkeys = [plot_column_key(e, PLOT_ORDER, s_keys, first_row) for e in entries]
     plot_index = sorted(range(len(entries)), key=lambda i: sortkeys[i])
     types = plot_colour_order(genome_names, genome_samples["levels_label"].tolist(), PLOT_ORDER, s_keys)
+    # tab20 repeats past 20 colours: when the genome has more levels than
+    # that, colour each plot over its own samples (in the same order) so no
+    # two of them share one, at the cost of a sample's colour across plots.
+    if len(types) > len(_PALETTES["tab20"]):
+        shown = {e["type"] for e in entries}
+        types = [t for t in types if t in shown]
 
     back_palette = assign_colors(types, "tab20", ordered=True)
     track_palette = assign_colors(marksforbrowser, "Set2")
@@ -584,7 +590,6 @@ def define_final_stats_output():
     return stat_files
 
 def define_final_combined_output(ref_genome):
-    qc_option = config["QC_option"]
     full_analysis = config['full_analysis']
     te_analysis = config['te_analysis']
     analysis_name = config['analysis_name']
@@ -1226,8 +1231,8 @@ rule plotting_heatmap_on_targetfile:
         """
         {{
         printf "Plotting heatmap {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
-        # Labels, colours and data types, one row per matrix column in column
-        # order, looked up by the column keys.
+        # Labels, colours and data types, one row per matrix column in plot
+        # order (plot_order), looked up by the column keys.
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
@@ -1268,8 +1273,9 @@ rule plotting_profile_on_targetfile:
         """
         {{
         printf "Plotting profiles {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
-        # Labels and colours, one row per matrix column in column order, looked
-        # up by the column keys (key, label, colour, track, series).
+        # Labels and colours, one row per matrix column in plot order
+        # (plot_order), looked up by the column keys (key, label, colour,
+        # track, series, type).
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"

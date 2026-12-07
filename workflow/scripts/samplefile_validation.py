@@ -266,6 +266,14 @@ def check_table(tab, check_paths=True):
                 f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
                 f"Read_layout must be 'SE' or 'PE', got '{layout}'"
             )
+        elif layout == "PE" and str(row.get("Assay", "")).strip() == "sRNA":
+            # The sRNA steps take one read file (trim__R0): a pair would be
+            # downloaded and trimmed as single-end, keeping R1 alone.
+            errors.append(
+                f"[X] Row #{i} '{row.get('Sample_ID', '')}': Small RNA libraries "
+                "are single-end by nature (inserts are shorter than a single read), "
+                "so paired-end is not supported; set Read_layout to SE"
+            )
 
     # --- Read_files: required, SRA or paths ---
     for i, (_, row) in enumerate(tab.iterrows(), start=1):

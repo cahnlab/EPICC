@@ -68,11 +68,9 @@ def assign_rna_input(wildcards):
     raise ValueError(f"\nSample '{sname}' does not have corresponding RNA control for calling TSS")
 
 def define_final_rna_output(ref_genome):
-    qc_option = config["QC_option"]
     analysis = config['full_analysis']
     analysis_name = config['analysis_name']
     go_analysis = config['GO']
-    trimmed_fastqs = config['trimmed_fastqs']
     map_files = []
     bigwig_files = []
     qc_files = []
@@ -83,19 +81,16 @@ def define_final_rna_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         sname = row['sample_name']
         mname = row['mapped_name']
+        qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         if paired == "PE":
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R1_fastqc.html") # fastqc of trimmed Read1 fastq files
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R2_fastqc.html") # fastqc of trimmed Read2 fastq files
             map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R1_fastqc.html") # fastqc of raw Read1 fastq file
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R2_fastqc.html") # fastqc of raw Read2 fastq file
         elif paired == "SE":
-            qc_files.append(f"{RESULTS_DIR}/RNA/reports/trim__{sname}__R0_fastqc.html") # fastqc of trimmed (Read0) fastq files
             map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{mname}.log")
-            if not trimmed_fastqs:
-                qc_files.append(f"{RESULTS_DIR}/RNA/reports/raw__{sname}__R0_fastqc.html") # fastqc of raw (Read0) fastq file
+        # the BAM link (and its LINKED marker, which keep_final_bams: false
+        # needs to release the cached BAM): tracks and counts read the cache,
+        # so nothing else asks for it unless the replicate is merged
+        map_files.append(f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{mname}.done")
 
         strand = config['rna_tracks'][row['Assay']]['strandedness']
         if strand == "unstranded":
@@ -146,8 +141,7 @@ def define_final_rna_output(ref_genome):
 
     results = map_files + bigwig_files
 
-    if qc_option == "all":
-        results += qc_files
+    results += qc_files
 
     if analysis:
         results += deg_files + tss_files
@@ -262,18 +256,16 @@ rule make_rna_stats_se:
         RNA_STATS_SHELL
 
 rule dispatch_rna_alignment:
-    # Relative links into the sample cache: the BAM and its index, and the
-    # gene counts. Under keep_final_bams: false the BAM links are temp files,
-    # and the Snakefile's onsuccess deletes the cache BAM behind them
-    # (release_cached, which needs the LINKED marker); the counts stay.
+    # Relative links into the sample cache: the BAM and its index. Under
+    # keep_final_bams: false they are temp files, and the Snakefile's
+    # onsuccess deletes the cache BAM behind them (release_cached, which
+    # needs the LINKED marker).
     input:
         bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
-        bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai",
-        counts = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/counts.tab"
+        bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai"
     output:
         bam_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
         bai_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
-        count_file = f"{RESULTS_DIR}/RNA/DEG/counts__{{sample_name}}.tab",
         touch = f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{{sample_name}}.done"
     params:
         target = _rel_link,
@@ -284,9 +276,24 @@ rule dispatch_rna_alignment:
         targets=({params.target})
         ln -sfn "${{targets[0]}}" "{output.bam_file}"
         ln -sfn "${{targets[1]}}" "{output.bai_file}"
-        ln -sfn "${{targets[2]}}" "{output.count_file}"
         touch "{params.marker}"
         touch {output.touch}
+        """
+
+rule link_rna_counts:
+    # The gene counts, linked on their own: the DEG steps need no BAM, so a
+    # renamed sample whose BAM keep_final_bams: false released realigns
+    # nothing for its counts.
+    input:
+        lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/counts.tab"
+    output:
+        f"{RESULTS_DIR}/RNA/DEG/counts__{{sample_name}}.tab"
+    params:
+        target = _rel_link
+    localrule: True
+    shell:
+        """
+        ln -sfn "{params.target}" "{output}"
         """
 
 rule merging_rna_replicates:
@@ -311,13 +318,17 @@ rule merging_rna_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_rna_stranded_bigwigs:
+rule track_merged_rna_stranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
         bw_plus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__plus.bw",
         bw_minus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__minus.bw"
+    wildcard_constraints:
+        # merged replicates: a replicate's tracks are made in the sample
+        # cache (sample_tracks.smk) and linked
+        sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
@@ -358,12 +369,16 @@ rule make_rna_stranded_bigwigs:
         }} 2>&1 | tee -a "{log}"
         """
 
-rule make_rna_unstranded_bigwigs:
+rule track_merged_rna_unstranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
         bw_unstranded = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__unstranded.bw"
+    wildcard_constraints:
+        # merged replicates: a replicate's tracks are made in the sample
+        # cache (sample_tracks.smk) and linked
+        sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],

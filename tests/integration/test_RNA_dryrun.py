@@ -111,27 +111,25 @@ class TestRNAseqWorkflow:
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
 
     def test_rnaseq_pe_includes_star_rules(self, snakemake_available, repo_root, test_options):
-        """RNA-seq aligns in the sample cache (align_rna) and links the BAM
-        into results (dispatch_rna_alignment); reads come from the cache too."""
+        """RNA-seq aligns in the sample cache (align_rna), and a replicate's
+        tracks are made there too and linked (link_track)."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, RNASEQ_WT_REP1_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        for rule in ("fetch_reads_pe", "trim_reads_pe", "align_rna", "dispatch_rna_alignment"):
+        for rule in ("fetch_reads_pe", "trim_reads_pe", "align_rna", "link_track"):
             assert rule in output, f"RNAseq PE should use {rule}"
         assert "/sample_cache/" in output
-        for rule in ("get_fastq_pe", "process_fastq_pe"):
-            assert f"rule {rule}:" not in output, f"{rule} is for envs outside the cache"
 
     def test_rnaseq_pe_includes_stranded_bigwig_rule(self, snakemake_available, repo_root, test_options):
-        """Test that RNAseq PE workflow includes make_rna_stranded_bigwigs."""
+        """A replicate's stranded tracks are made in the cache (track_rna_stranded)."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, RNASEQ_WT_REP1_PLUS, ["--printshellcmds"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
-        assert "make_rna_stranded_bigwigs" in output, "RNAseq should use make_rna_stranded_bigwigs rule"
+        assert "track_rna_stranded" in output, "RNAseq should use the track_rna_stranded rule"
 
 
 # ===========================================================================
@@ -331,7 +329,7 @@ class TestDAGStructure:
         result = run_snakemake_dag(repo_root, test_options, RNASEQ_WT_REP1_PLUS)
         assert result.returncode == 0, f"DAG generation failed: {result.stderr}"
         dag_output = result.stdout
-        for rule in ("make_STAR_indices", "align_rna", "make_rna_stranded_bigwigs"):
+        for rule in ("make_STAR_indices", "align_rna", "track_rna_stranded"):
             assert rule in dag_output, f"Rule '{rule}' not found in RNA DAG"
 
     def test_dag_contains_tss_rules(self, snakemake_available, repo_root, test_options):

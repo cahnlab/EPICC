@@ -13,7 +13,6 @@ atac_aligner: "bowtie2"
 # Analysis options (same as baseline)
 full_analysis: true
 te_analysis: false
-QC_option: "none"
 GO: false
 trimmed_fastqs: false
 aligned_bams: false

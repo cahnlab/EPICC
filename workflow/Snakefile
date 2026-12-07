@@ -17,6 +17,7 @@ from scripts.config_validation import (
     unmatched_theme_entries,
     plot_matrix_kinds,
     rna_dedup_mode,
+    shortstack_settings,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -227,6 +228,20 @@ if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
 
+# ShortStack's options and the Dicer size range they set (map_srna, the
+# joint run, the cluster size classes); apart from srna_min/max_size, which
+# pick the read sizes of the tracks
+try:
+    SHORTSTACK_PARAMS, SHORTSTACK_DICER = shortstack_settings(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
+# FastQC runs on every read set (read_qc): QC_option no longer decides it
+if workflow.is_main_process and "QC_option" in config:
+    print("WARNING: QC_option is no longer read: FastQC reports are made for every "
+          "sample, since a report made after the run remade its temporary reads and "
+          "reran the alignment. Remove it from the options file.", file=sys.stderr)
+
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in
 # ---------------------------------------------------------------------------
@@ -314,6 +329,9 @@ MODKIT_VERSION = "0.6.1"   # downloaded by download_modkit (mC.smk)
 # moves or epicc is reinstalled (and an installed epicc may be read-only).
 MODKIT_BIN = f"{RESULTS_DIR}/.epicc/bin/modkit-{MODKIT_VERSION}/modkit"
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
+# sRNA's tools (ShortStack) share the RNA env; here for the
+# sRNA cache rules in sample_tree.smk, which is included before smallRNA.smk.
+CONDA_ENV_SRNA = CONDA_ENV_RNA
 # R plotting and plot-scale rules: an env of their own, so adding a plotting
 # package never changes the env genome prep, downloads and trimming share.
 CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.yaml")
@@ -525,13 +543,6 @@ def get_sample_info_from_name(sname, df, field):
         return None
     return match[field].iloc[0]
 
-def trimming_param(sname, key):
-    """fastp setting `key` for a (bare) sample: its assay's entry in the
-    options block, else its data type's (sample_sheet.trimming_setting)."""
-    return trimming_setting(config, key,
-                            get_sample_info_from_name(sname, samples, "Assay"),
-                            get_sample_info_from_name(sname, samples, "env"))
-
 def get_sample_names_by_env(env, df):
     """Get all bare sample_names for a given env (pre-alignment paths)."""
     return df.loc[df['env'] == env, "sample_name"].tolist()
@@ -581,17 +592,23 @@ def map_only_sample_targets(df):
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
+            # RNA's gene counts come from the alignment job, linked apart
+            # from the BAM (link_rna_counts)
+            if env == "RNA":
+                targets.append(f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab")
+        # FastQC in the cache, made while the temp reads exist (read_qc), so
+        # a later full run does not remake them
+        targets += [c for c, _ in read_qc(row)]
     return targets
         
-# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). The
-# envs in TREE_ENVS download, trim and align there; dmC (DIRECT_ASSAYS) has
-# no reads to trim, and fetches, aligns or imports, piles up and converts
-# its modBAM or bedMethyl there instead. sRNA still downloads and trims by
-# Sample_ID (sample_download.smk, LEGACY_READ_ENVS).
+# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). Every
+# env downloads, trims and aligns there; sRNA deduplicates (NEXTflex),
+# depletes structural RNAs and maps with ShortStack there; dmC
+# (DIRECT_ASSAYS) has no reads to trim, and fetches, aligns or imports,
+# piles up and converts its modBAM or bedMethyl there instead.
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
-TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC")
+TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC", "sRNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-LEGACY_READ_ENVS = "sRNA"
 DIRECT_ASSAYS = ("dmC",)
 
 def in_sample_cache(df):
@@ -615,6 +632,17 @@ MODBAM_DIGEST_PATTERN = f"m{_B32}+"     # dmC modBAM alignment (prepare_modbam)
 PILEUP_DIGEST_PATTERN = f"p{_B32}+"     # dmC modkit pileup (pileup_modbam)
 IMPORT_DIGEST_PATTERN = f"i{_B32}+"     # dmC bedMethyl import (import_bedmethyl)
 CX_DIGEST_PATTERN = f"c{_B32}+"         # dmC bedMethyl -> CX report (convert_dmc_cx)
+DEPLETE_DIGEST_PATTERN = f"d{_B32}+"    # sRNA structural-RNA depletion (deplete_structural_rnas)
+SHORTSTACK_DIGEST_PATTERN = f"k{_B32}+" # sRNA ShortStack mapping (map_srna)
+TRACK_DIGEST_PATTERN = f"w{_B32}+"      # a replicate's bigwig tracks (track_* rules)
+# The track names the env rules still make; a replicate's other tracks are
+# links into the cache (sample_tracks.smk), and the two never match one name.
+# A merged track's name is an analysis name, with at least two __ fields
+# (Assay__levels__...__Genome); a replicate's is Sample_ID__Genome, and a
+# Sample_ID has no __. ChIP and ATAC replicates under aligned_bams read the
+# copied BAM, so their tracks stay in results/.
+MERGED_TRACK_NAME = r"[^/]+__[^/]+__[^/]+"
+REPLICATE_TRACKS_IN_RESULTS = bool(config["aligned_bams"])   # ChIP and ATAC
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -642,9 +670,15 @@ rule map_only:
 
 # Rule to specify final target if only chip coverage is wanted
 rule coverage_chip:
-    input: 
+    # The map checkpoint too: replicate coverage reads the sample cache, so
+    # without it nothing makes the BAM link, whose LINKED marker
+    # keep_final_bams: false needs to release the cached BAM afterwards.
+    input:
         [
             f"{RESULTS_DIR}/ChIP/tracks/coverage__{sample_name}.bw"
+            for sample_name in get_mapped_names_by_env("ChIP", samples)
+        ] + [
+            f"{RESULTS_DIR}/ChIP/chkpts/map_ChIP__{sample_name}.done"
             for sample_name in get_mapped_names_by_env("ChIP", samples)
         ]
     localrule: True
@@ -792,6 +826,83 @@ def _dmc_settings(row):
                 "fasta": fasta, "contexts": get_methylation_contexts()}
     return out
 
+def _srna_settings(row):
+    """sRNA's digests after trimming: structural-RNA depletion (when on) and
+    ShortStack. NEXTflex deduplication has no settings of its own (its
+    seqkit options are fixed), so it has no digest: it sits in
+    the trim directory's nextflex/, shared by every genome. Each step names
+    the reads it takes, so a change upstream moves it too."""
+    genome = row["ref_genome"]
+    fasta = str(config["genomes"][genome].get("fasta_file", ""))
+    reads = "deduplicated" if config["nextflex_v3_deduplication"] else "trimmed"
+    out = {}
+    if STRUCTURAL_RNA_DEPLETION:
+        override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
+        out["d"] = {"step": "deplete", "tool": "bowtie2", "options": "--very-sensitive",
+                    "genome": genome, "fasta": fasta, "reads": reads,
+                    "structural_rnas": (str(override) if override and override != "<auto>"
+                                        else f"rfam {STRUCTURAL_RNA_SELECTION}")}
+        reads = settings_digest("d", out["d"])
+    out["k"] = {"step": "map", "tool": "ShortStack", "genome": genome, "fasta": fasta,
+                "options": SHORTSTACK_PARAMS,
+                "dn_mirna": bool(config.get("shortstack_dn_mirna", True)),
+                "reads": reads}
+    return out
+
+def _track_settings(row):
+    """A replicate's bigwig tracks, built in the cache under the directory
+    they read (alignment, ShortStack, or CX report), as {kind: settings}:
+    each kind is one track job and gets a digest of everything that changes
+    its bytes, so RNA's unstranded track, which strandedness does not touch,
+    has a digest apart from the stranded pair. Merged-replicate and
+    fold-change tracks stay in results/ (they depend on an analysis or a
+    control)."""
+    env, genome = row["env"], row["ref_genome"]
+    st = {"step": "tracks", "genome": genome}
+    if env == "ChIP":
+        return {"coverage": dict(st, tool="bamCoverage", binsize=config["chip_tracks"]["binsize"])}
+    if env == "ATAC":
+        return {"coverage": dict(st, tool="bamCoverage", shift="alignmentSieve --ATACshift",
+                                 binsize=config["atac_tracks"]["binsize"],
+                                 params=config["atac_tracks"]["params"] or "")}
+    if env == "RNA":
+        rt = config["rna_tracks"][row["Assay"]]
+        star = dict(st, tool="STAR inputAlignmentsFromBAM", param_bg=rt["param_bg"],
+                    multimap=rt["multimap"])
+        return {"stranded": dict(star, track="stranded", strandedness=rt["strandedness"]),
+                "unstranded": dict(star, track="unstranded")}
+    if env == "sRNA":
+        return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded")}
+    return {"mc": dict(st, tool="bedGraphToBigWig", contexts=get_methylation_contexts())}
+
+def srna_track_sizes():
+    """The read sizes a replicate's sRNA tracks are linked for: the track
+    range (srna_min_size..srna_max_size), which a full run builds, plus any
+    srna_heatmap_sizes outside it, which the plots ask for and which are
+    built on demand."""
+    sizes = set(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
+    sizes |= {int(n) for n in config.get("srna_heatmap_sizes") or []}
+    return sorted(sizes)
+
+def _track_links(row, tdirs):
+    """The results-side track paths of a replicate (relative to RESULTS_DIR,
+    without .bw) and the cached file behind each; `tdirs` maps each kind of
+    _track_settings to its track directory. mC is linked by link_mc_tracks
+    (TREE_MC_TRACKS), not here."""
+    env, m = row["env"], row["mapped_name"]
+    if env == "ChIP":
+        return {f"ChIP/tracks/coverage__{m}": f"{tdirs['coverage']}/coverage.bw"}
+    if env == "ATAC":
+        return {f"ATAC/tracks/coverage__final__{m}": f"{tdirs['coverage']}/coverage.bw"}
+    if env == "RNA":
+        return {f"RNA/tracks/{m}__plus": f"{tdirs['stranded']}/plus.bw",
+                f"RNA/tracks/{m}__minus": f"{tdirs['stranded']}/minus.bw",
+                f"RNA/tracks/{m}__unstranded": f"{tdirs['unstranded']}/unstranded.bw"}
+    if env == "sRNA":
+        return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdirs['srna']}/{n}nt__{s}.bw"
+                for n in srna_track_sizes() for s in ("plus", "minus")}
+    raise ValueError(f"no linked replicate tracks for env {env}")
+
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
@@ -807,6 +918,9 @@ TREE_CX_LINKS = {}  # cached CX report -> the results-side links to it
 TREE_DMC = {}       # mapped_name -> its dmC cache directories (dmc_dirs)
 TREE_DMC_KEPT = {}  # cached dmC aligned modBAM -> its results-side links (released)
 DMC_KIND = {}       # uid -> modBAM or bedMethyl
+TREE_SRNA = {}      # mapped_name -> its sRNA cache directories (srna_dirs)
+TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
+TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
     UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
@@ -835,10 +949,21 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         continue
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
+    TREE_DIGESTS[_tdig] = _ts
+    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    if _row["env"] == "sRNA":
+        _ss = _srna_settings(_row)
+        _dig = {k: settings_digest(k, v) for k, v in _ss.items()}
+        TREE_DIGESTS.update({_dig[k]: _ss[k] for k in _ss})
+        _gdir = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}"
+        TREE_SRNA[_row["mapped_name"]] = {
+            "tdir": TREE_TRIM[_row["sample_name"]],
+            "ddir": f"{_gdir}/{_dig['d']}" if "d" in _dig else None,
+            "kdir": f"{_gdir}/{_dig['k']}"}
+        continue
     _as = _align_settings(_row)
     _adig = settings_digest(_align_letter(_row), _as)
-    TREE_DIGESTS[_tdig], TREE_DIGESTS[_adig] = _ts, _as
-    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    TREE_DIGESTS[_adig] = _as
     TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
     TREE_LINKS.setdefault(TREE_ALIGN[_row["mapped_name"]], []).append(
         f"{RESULTS_DIR}/{_row['env']}/mapped/final__{_row['mapped_name']}.bam")
@@ -852,6 +977,39 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         EXTRACT_BUFFER.setdefault(TREE_EXTRACT[_row["mapped_name"]], _extract_options(_row)[1])
         TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
             f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
+# Per-replicate tracks, under the directory each reads. ChIP and ATAC under
+# aligned_bams read the copied BAM, not the cache, so they stay in results/.
+for _, _row in samples[in_sample_cache(samples)].iterrows():
+    _m = _row["mapped_name"]
+    if _row["env"] in ("ChIP", "ATAC"):
+        if config["aligned_bams"]:
+            continue
+        _src = TREE_ALIGN[_m]
+    elif _row["env"] == "RNA":
+        _src = TREE_ALIGN[_m]
+    elif _row["env"] == "sRNA":
+        _src = TREE_SRNA[_m]["kdir"]
+    elif _row["Assay"] in DIRECT_ASSAYS:
+        _src = TREE_DMC[_m]["cdir"]
+    else:
+        _src = TREE_EXTRACT[_m]
+    _tdirs = {}
+    for _kind, _ws in _track_settings(_row).items():
+        _wdig = settings_digest("w", _ws)
+        TREE_DIGESTS[_wdig] = _ws
+        _tdirs[_kind] = f"{_src}/{_wdig}"
+    if _row["env"] == "mC":
+        TREE_MC_TRACKS[_m] = _tdirs["mc"]
+    else:
+        TREE_TRACKS.update(_track_links(_row, _tdirs))
+
+def _alternation(names):
+    """A regex matching exactly these strings (none: matches nothing)."""
+    return "(?:" + "|".join(re.escape(n) for n in sorted(names)) + ")" if names else "(?!)"
+
+TRACK_LINK_PATTERN = _alternation(TREE_TRACKS)
+MC_TRACK_NAME_PATTERN = _alternation(TREE_MC_TRACKS)
+
 if workflow.is_main_process and TREE_DIGESTS and not UNLOCKING:
     try:
         record_digests(RESULTS_DIR, TREE_DIGESTS, _UID_USERS)
@@ -886,12 +1044,56 @@ def dmc_dirs(mapped_name):
                          "of a dmC replicate")
     return TREE_DMC[mapped_name]
 
+def srna_dirs(mapped_name):
+    """An sRNA replicate's cache directories: tdir (trimming; nextflex/ in it
+    holds the deduplicated reads), ddir (structural-RNA depletion, None when
+    off) and kdir (ShortStack)."""
+    if mapped_name not in TREE_SRNA:
+        raise ValueError(f"{mapped_name!r} is not the mapped name (Sample_ID__Genome) "
+                         "of an sRNA replicate")
+    return TREE_SRNA[mapped_name]
+
 def tree_read_qc(sample_name, step, read):
-    """The FastQC report of a sample's raw or trimmed reads in the UID tree."""
+    """The FastQC report of a sample's raw, trimmed, deduplicated (NEXTflex)
+    or structural-RNA-depleted reads in the UID tree. Depletion is per
+    genome, so its sample_name is a mapped_name."""
+    if step == "filtered":
+        return f"{srna_dirs(sample_name)['ddir']}/qc/filtered_fastqc.html"
     tdir = tree_trim_dir(sample_name)
     if step == "raw":
         return f"{os.path.dirname(tdir)}/qc/raw__{read}_fastqc.html"
+    if step == "deduplicated":
+        return f"{tdir}/nextflex/qc/deduplicated_fastqc.html"
     return f"{tdir}/qc/trim__{read}_fastqc.html"
+
+def read_qc(row):
+    """FastQC of a replicate's read sets, as (report in the sample cache,
+    its link in results/<env>/reports/): trimmed reads, raw reads unless
+    trimmed_fastqs, and for sRNA the NEXTflex-deduplicated and depleted reads
+    (the depleted ones per genome). None for dmC or aligned_bams, which
+    have no reads. Always asked for, map_only included: the reads are temp,
+    so a report asked for after they were gone remade them, and the remade
+    reads, newer than the alignment, reran it."""
+    env, sname, mname = row['env'], row['sample_name'], row['mapped_name']
+    if row['Assay'] in DIRECT_ASSAYS or (config['aligned_bams'] and env in ("ChIP", "ATAC")):
+        return []
+    reads = ["R1", "R2"] if row['paired'] == "PE" else ["R0"]
+    steps = [("trim", sname, r) for r in reads]
+    if not config['trimmed_fastqs']:
+        steps += [("raw", sname, r) for r in reads]
+    # deduplication and depletion run on trimmed_fastqs input too
+    if env == "sRNA":
+        if config['nextflex_v3_deduplication']:
+            steps.append(("deduplicated", sname, "R0"))
+        if STRUCTURAL_RNA_DEPLETION:
+            steps.append(("filtered", mname, "R0"))
+    return [(tree_read_qc(name, step, read),
+             f"{RESULTS_DIR}/{env}/reports/{step}__{name}__{read}_fastqc.html")
+            for step, name, read in steps]
+
+# Per-replicate bigwigs in the cache: its link rules match only the names in
+# TREE_TRACKS / TREE_MC_TRACKS, so it comes after them.
+include: "rules/sample_tracks.smk"
 
 # Exit message
 onsuccess:

@@ -9,6 +9,7 @@ was reinstalled, and the input's path as the sheet spells it reran the
 conversion when the same file was written another way.
 """
 
+import ast
 import re
 import shutil
 import subprocess
@@ -19,7 +20,9 @@ from types import SimpleNamespace
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
+# the cache rules: sample_tree.smk, and the per-replicate tracks
+TREE = "".join((REPO / "workflow" / "rules" / f).read_text()
+               for f in ("sample_tree.smk", "sample_tracks.smk"))
 SNAKEFILE = (REPO / "workflow" / "Snakefile").read_text()
 
 DMC_RULES = ["fetch_dmc_input", "prepare_modbam", "summarize_modbam",
@@ -44,7 +47,7 @@ def _block(rule, key):
 def test_no_checkout_path_in_params_or_inputs(rule):
     for key in ("params", "input"):
         text = _block(rule, key)
-        for name in ("REPO_FOLDER", "DMC_VALIDATE", "BEDMETHYL_TO_CX", "scripts", "workflow"):
+        for name in ("REPO_FOLDER", "DMC_VALIDATE", "BEDMETHYL_TO_CX", "BG2BW", "scripts", "workflow"):
             assert name not in text, f"{rule} {key} names {name}:\n{text}"
 
 
@@ -67,8 +70,11 @@ SAMTOOLS = shutil.which("samtools")
 
 
 def _shell(rule):
+    """The shell text as Snakemake sees it: the Python string literal,
+    decoded (\\ line continuations, \\n)."""
     body = _rule(rule)
-    return body[body.index('shell:\n        """') + len('shell:\n        """'):body.rindex('"""')]
+    start = body.index('shell:\n        """') + len('shell:\n        ')
+    return ast.literal_eval(body[start:body.rindex('"""') + 3])
 
 
 def _dmc_place():
