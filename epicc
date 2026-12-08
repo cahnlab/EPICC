@@ -1963,18 +1963,7 @@ def cmd_output(args, extra_args):
         sys.exit("Error: --region-labels applies to --plot-type heatmap and metaplot.")
     target_regions = None
     if args.plot_type in ("heatmap", "metaplot"):
-        # The region groups' names, as the pipeline gives them
-        # (target_regions.group_labels): checked here, before snakemake.
         target_regions = _load_workflow_module("target_regions")
-        try:
-            target_regions.group_labels(input_files, "target", region_labels)
-        except ValueError as e:
-            sys.exit(f"Error: {e}".replace("heatmap_target_labels (epicc output --region-labels)",
-                                           "--region-labels"))
-        args.heatmap_target_labels = region_labels or []
-    if len(input_files) > 1:
-        args.heatmap_target_files = input_files
-    args.input_file = input_files[0]
 
     # --- Resolve label
     if len(input_files) > 1:
@@ -1988,6 +1977,22 @@ def cmd_output(args, extra_args):
             f"Error: --plot-label must be a plain identifier (no path "
             f"separators, no leading dash): got '{label}'"
         )
+
+    if target_regions is not None:
+        # The region groups' names, as the pipeline gives them
+        # (target_regions.group_labels; for one file without --region-labels,
+        # the plot label): checked here, before snakemake.
+        try:
+            target_regions.group_labels(input_files, label, region_labels)
+        except ValueError as e:
+            where = ("--plot-label names the region group of a single file: "
+                     if len(input_files) == 1 and not region_labels else "")
+            sys.exit(f"Error: {where}{e}".replace(
+                "heatmap_target_labels (epicc output --region-labels)", "--region-labels"))
+        args.heatmap_target_labels = region_labels or []
+    if len(input_files) > 1:
+        args.heatmap_target_files = input_files
+    args.input_file = input_files[0]
 
     # --- Browser-only options
     browser_opts = [
@@ -2610,10 +2615,26 @@ def _parse_plot_ranges(s):
             raise argparse.ArgumentTypeError(f"'{item}': MIN and MAX must be finite numbers")
         if not lo < hi:
             raise argparse.ArgumentTypeError(f"'{item}': MIN must be below MAX")
+        if key in out:
+            raise argparse.ArgumentTypeError(f"'{key}' is given twice")
         out[key] = [lo, hi]
     if not out:
         raise argparse.ArgumentTypeError("expected at least one KEY=MIN:MAX")
     return out
+
+
+class _PlotRangeAction(argparse.Action):
+    """A range flag given several times adds up: --profile-plot-range
+    ATAC=0:1 --profile-plot-range RNA=0:5 sets both (argparse's default
+    store kept only the last). A key given twice is refused."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        current = dict(getattr(namespace, self.dest, None) or {})
+        twice = sorted(set(current) & set(values))
+        if twice:
+            parser.error(f"{option_string}: {', '.join(twice)} given twice")
+        current.update(values)
+        setattr(namespace, self.dest, current)
 
 
 def _refuse_plot_ranges(args):
@@ -3071,16 +3092,19 @@ def build_parser():
         "plot_ranges.")
     ranges.add_argument(
         "--heatmap-plot-range", dest="heatmap_plot_range", type=_parse_plot_ranges,
+        action=_PlotRangeAction,
         metavar="KEY=MIN:MAX[,...]",
         help="Colour scale of the heatmap columns of a type or mark (--plot-type heatmap).")
     ranges.add_argument(
         "--profile-plot-range", dest="profile_plot_range", type=_parse_plot_ranges,
+        action=_PlotRangeAction,
         metavar="KEY=MIN:MAX[,...]",
         help="y axis of the profiles of a type or mark: the metaplot panels "
              "(--plot-type metaplot) and the profiles above the heatmap columns "
              "(--plot-type heatmap).")
     ranges.add_argument(
         "--browser-plot-range", dest="browser_plot_range", type=_parse_plot_ranges,
+        action=_PlotRangeAction,
         metavar="KEY=MIN:MAX[,...]",
         help="y axis of the browser tracks of a type or mark (--plot-type browser), "
              "in place of the range browser_scales works out.")

@@ -465,3 +465,13 @@ def test_too_many_samples_keep_replicates_alike():
     for r in rows:
         by_sample.setdefault(r["colour_label"], set()).add(r["colour"])
     assert all(len(v) == 1 for v in by_sample.values())
+    # ... and the replicate joins the dash, so no two lines of a panel share
+    # both colour and dash (Evan's review of #167)
+    assert any("rep" in r["dash_label"] for r in rows)
+    pairs = [(r["colour_label"], r["dash_label"]) for r in rows]
+    assert len(set(pairs)) == len(pairs)
+
+
+def test_shaded_replicates_keep_the_dash_for_the_mark():
+    rows = _display("test_samples_mC.tsv", True, "mC")
+    assert not any("rep" in r["dash_label"] for r in rows)

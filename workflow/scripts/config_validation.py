@@ -206,6 +206,18 @@ def plot_ranges_spec(config):
     return out
 
 
+def unmatched_plot_ranges(ranges, marks):
+    """plot_ranges entries (`ranges` from plot_ranges_spec) whose key names
+    neither a data type or family range_for looks up nor one of `marks`, the
+    marks this run plots: never looked up -- a typo, most likely (keys are
+    case-sensitive: atac is not ATAC)."""
+    known = (set(THEME_TYPES) - {"default"}) | set(marks)
+    return [f"plot_ranges.{kind}.{key}"
+            for kind in PLOT_RANGE_KINDS
+            for key in (ranges.get(kind) or {})
+            if key not in known]
+
+
 def range_for(ranges, dtype, mark):
     """The range of a plotted column: its mark's entry (an IP_target, ATAC,
     RAMPAGE, sRNA_24nt, mCG), else its data type's (ChIP, RNA, RNA_RAMPAGE,

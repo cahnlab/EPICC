@@ -249,13 +249,37 @@ apply_ranges <- function(limits, display) {
   limits
 }
 
-# The range of a panel drawing the columns `keys`: the span of their
-# --profile-plot-range values when any has one (the others then follow it),
-# else NULL.
-panel_range <- function(display, keys) {
+# The range of a panel drawing the columns `keys`: NULL when none has a
+# --profile-plot-range; else the span of the ranges given, widened to the
+# range the panel's other columns take (`own`, a function of their keys), so
+# a range set for one mark doesn't flatten the others against an edge.
+panel_range <- function(display, keys, own = NULL) {
   r <- display[display$key %in% keys & !is.na(display$profile_min), , drop = FALSE]
   if (nrow(r) == 0) return(NULL)
-  c(min(r$profile_min), max(r$profile_max))
+  y <- c(min(r$profile_min), max(r$profile_max))
+  rest <- setdiff(keys, r$key)
+  if (length(rest) > 0 && !is.null(own)) {
+    o <- own(rest)
+    if (length(o) == 2 && all(is.finite(o))) y <- c(min(y[1], o[1]), max(y[2], o[2]))
+  }
+  y
+}
+
+# `own` for panel_range: the shared limits of some columns, or the range of
+# their curves (heatmaps_scales: default); NA when those curves hold no value
+# (default_ylim would give 0-1), so empty columns don't widen a panel.
+.limits_of <- function(limits) function(keys) shared_ylim(limits[limits$key %in% keys, , drop = FALSE])
+.curves_of <- function(d) function(keys) {
+  p <- d[d$sample %in% keys, , drop = FALSE]
+  if (!any(is.finite(p$value))) return(c(NA_real_, NA_real_))
+  default_ylim(p)
+}
+
+# Whether lines of one mark share their sample's colour: replicates under
+# plot_allreps without shades (plot_colours.py), whose dash_label then names
+# the replicate too (legend_labels).
+.replicates_share_colour <- function(display) {
+  any(duplicated(paste(column_marks(as.character(display$key)), display$colour_label)))
 }
 
 # Colours of the colour legend: one per colour_label, the colour of its first
@@ -335,8 +359,8 @@ plot_profile_per_column <- function(m, display, th, limits, average = "mean", ki
 # per replicate under plot_allreps), dash the mark (dash_label: the same
 # pattern for a mark in every sample, so a sample without one mark doesn't
 # shift the others). Every panel on one y range: the lowest ymin and highest
-# ymax over the columns (shared_ylim()), or the span of the --profile-plot-range
-# values when a column has one.
+# ymax over the columns (shared_ylim()); with a --profile-plot-range, the
+# ranges given joined with the other columns' limits (panel_range).
 plot_profile_per_group <- function(m, display, th, limits, average = "mean", kind = "regions",
                                    ylab = NULL, data = NULL) {
   .check_display(m, display)
@@ -348,14 +372,15 @@ plot_profile_per_group <- function(m, display, th, limits, average = "mean", kin
   use_dash <- length(dash_values) > 1
   dashes <- if (use_dash) epicc_dash_map(th, dash_values) else NULL
   ncol_leg <- epicc_legend_ncol(th, max(length(cols), length(dash_values)))
-  y <- panel_range(display, display$key) %||% shared_ylim(limits)
+  y <- panel_range(display, display$key, .limits_of(limits)) %||% shared_ylim(limits)
   lim <- data.frame(region = factor(strips, levels = strips), ymin = y[1], ymax = y[2])
   p <- profile_ggplot(
     d, th, profile_ticks(m, kind), colour = "colour_label", colours = cols,
     linetype = if (use_dash) "dash_label" else NULL, linetypes = dashes,
     facet = facet_wrap(vars(.data$region), nrow = 1),
     limits = if (anyNA(y)) NULL else lim, ylab = ylab, legend_ncol = ncol_leg,
-    colour_title = if (use_dash) "sample" else NULL, linetype_title = "mark")
+    colour_title = if (use_dash) "sample" else NULL,
+    linetype_title = if (.replicates_share_colour(display)) "mark, replicate" else "mark")
   legend_labels <- c(names(cols), if (use_dash) dash_values)
   n_legend <- length(cols) + if (use_dash) length(dash_values) + 1 else 0
   list(plot = p,
@@ -369,7 +394,7 @@ plot_profile_per_group <- function(m, display, th, limits, average = "mean", kin
 # replicate under plot_allreps), region groups told apart by dash. Each panel
 # spans its mark's columns: their shared limits (heatmaps_scales type or
 # sample), their curves' own range (default; ggplot's 5% margins), or the
-# span of their --profile-plot-range values.
+# span of their --profile-plot-range values joined with the others' range.
 plot_profile_per_mark <- function(m, display, th, limits, average = "mean", kind = "regions",
                                   ylab = NULL, use_limits = TRUE, data = NULL) {
   .check_display(m, display)
@@ -380,31 +405,49 @@ plot_profile_per_mark <- function(m, display, th, limits, average = "mean", kind
   strips <- group_strip_labels(m)
   d$region <- factor(strips[as.character(d$group)], levels = strips)
   nreg <- length(strips)
-  dashes <- epicc_dash_map(th, strips, "region groups")
   cols <- .legend_colours(display)
+  # Dash: the region group; with replicates that share their sample's colour
+  # (no shades), the replicate too -- dash_label without its mark -- so no
+  # two lines of a panel look alike.
+  reps <- .replicates_share_colour(display)
+  if (reps) {
+    rep_of <- as.character(d$dash_label)
+    pre <- paste0(as.character(d$mark), "_")
+    rep_of <- ifelse(startsWith(rep_of, pre), substring(rep_of, nchar(pre) + 1), rep_of)
+    line <- if (nreg > 1) paste(d$region, rep_of, sep = ", ") else rep_of
+    d$line <- factor(line, levels = unique(line))
+    line_values <- levels(d$line)
+    linetype <- "line"
+    line_title <- if (nreg > 1) "regions, replicate" else "replicate"
+  } else {
+    line_values <- if (nreg > 1) strips else character(0)
+    linetype <- if (nreg > 1) "region" else NULL
+    line_title <- "regions"
+  }
+  nline <- length(line_values)
+  dashes <- if (nline > 0) epicc_dash_map(th, line_values, "region groups and replicates") else NULL
   lim <- do.call(rbind, lapply(panels, function(mk) {
     keys <- display$key[marks == mk]
-    y <- panel_range(display, keys) %||%
-      if (use_limits) shared_ylim(limits[limits$key %in% keys, , drop = FALSE])
-      else default_ylim(d[d$mark == mk, , drop = FALSE])
+    own <- if (use_limits) .limits_of(limits) else .curves_of(d)
+    y <- panel_range(display, keys, own) %||% own(keys)
     data.frame(mark = factor(mk, levels = panels), ymin = y[1], ymax = y[2])
   }))
   if (anyNA(lim$ymin)) lim <- NULL
   per_row <- max(1L, as.integer(th$profile_panels_per_row))
   ncol <- min(length(panels), per_row)
   nrow <- ceiling(length(panels) / ncol)
-  legend_labels <- c(names(cols), if (nreg > 1) strips)
-  ncol_leg <- epicc_legend_ncol(th, max(length(cols), nreg))
+  legend_labels <- c(names(cols), line_values)
+  ncol_leg <- epicc_legend_ncol(th, max(length(cols), nline))
   p <- profile_ggplot(
     d, th, profile_ticks(m, kind), colour = "colour_label", colours = cols,
-    linetype = if (nreg > 1) "region" else NULL, linetypes = dashes,
+    linetype = linetype, linetypes = dashes,
     facet = facet_wrap(vars(.data$mark), ncol = ncol, scales = "free_y"),
     limits = lim, ylab = ylab, legend_ncol = ncol_leg,
-    colour_title = if (nreg > 1) "sample" else NULL, linetype_title = "regions")
+    colour_title = if (nline > 0) "sample" else NULL, linetype_title = line_title)
   list(plot = p,
        width = th$panel_width * ncol + epicc_legend_width(th, legend_labels, ncol_leg),
        height = max(th$panel_height * nrow + 0.6,
-                    epicc_legend_height(th, length(cols) + if (nreg > 1) nreg + 1 else 0)))
+                    epicc_legend_height(th, length(cols) + if (nline > 0) nline + 1 else 0)))
 }
 
 # Profile_pergroup__ for mC and all: matrix columns are sample x mark (the
@@ -430,8 +473,8 @@ plot_profile_by_context <- function(m, display, th, limits, average = "mean", ki
   ncol_leg <- epicc_legend_ncol(th, length(series))
   if (use_limits) {
     lim <- do.call(rbind, lapply(contexts, function(ctx) {
-      y <- panel_range(display, display$key[marks == ctx]) %||%
-        shared_ylim(limits[marks == ctx, , drop = FALSE])
+      keys <- display$key[marks == ctx]
+      y <- panel_range(display, keys, .limits_of(limits)) %||% .limits_of(limits)(keys)
       data.frame(context = factor(ctx, levels = contexts), ymin = y[1], ymax = y[2])
     }))
     lim <- merge(lim, data.frame(region = factor(strips, levels = strips)))
@@ -442,7 +485,7 @@ plot_profile_by_context <- function(m, display, th, limits, average = "mean", ki
     # still wins.
     lim <- do.call(rbind, lapply(split(d, list(d$region, d$context), drop = TRUE), function(p) {
       ctx <- as.character(p$context[1])
-      y <- panel_range(display, display$key[marks == ctx]) %||% default_ylim(p)
+      y <- panel_range(display, display$key[marks == ctx], .curves_of(p)) %||% default_ylim(p)
       data.frame(region = p$region[1], context = p$context[1], ymin = y[1], ymax = y[2])
     }))
   }

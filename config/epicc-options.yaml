@@ -431,10 +431,11 @@ dmr_thresholds:
 # where every key left out follows deg_options.
 deg_options:
   # qlf:   quasi-likelihood F-test (glmQLFit + glmQLFTest), then the
-  #        |log2FC| cutoff below. Recommended; needs replicates.
+  #        |log2FC| cutoff below. Recommended.
   # treat: glmTreat, which tests against min_log2fc itself, so the FDR
   #        already accounts for the fold-change cutoff (fewer, firmer DEGs).
   # exact: exactTest with classic dispersions (the method EPICC used before).
+  # Every test needs replicates: at least one sample with two libraries.
   test: "qlf"
   fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
   min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)

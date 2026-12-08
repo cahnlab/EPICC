@@ -26,7 +26,7 @@ class TestParsePlotRanges:
 
     @pytest.mark.parametrize("bad", ["ATAC", "ATAC=1", "ATAC=a:b", "=0:1", "ATAC=2:1",
                                      "ATAC=1:1", ",", "ATAC=0:inf", "ATAC=-inf:1",
-                                     "ATAC=nan:1"])
+                                     "ATAC=nan:1", "ATAC=0:1,ATAC=0:2"])
     def test_bad(self, bad):
         with pytest.raises(argparse.ArgumentTypeError):
             epicc._parse_plot_ranges(bad)
@@ -40,6 +40,16 @@ class TestParsePlotRanges:
         args = p.parse_args(["output", "--plot-type", "heatmap", "--input-file", "/a.bed",
                              flag, "ATAC=0:1"])
         assert getattr(args, flag.lstrip("-").replace("-", "_")) == {"ATAC": [0.0, 1.0]}
+
+    def test_repeated_flags_add_up(self):
+        args = epicc.build_parser().parse_args(
+            ["output", "--plot-type", "metaplot", "--input-file", "/a.bed",
+             "--profile-plot-range", "ATAC=0:1", "--profile-plot-range", "RNA=0:5"])
+        assert args.profile_plot_range == {"ATAC": [0.0, 1.0], "RNA": [0.0, 5.0]}
+        with pytest.raises(SystemExit):
+            epicc.build_parser().parse_args(
+                ["output", "--plot-type", "metaplot", "--input-file", "/a.bed",
+                 "--profile-plot-range", "ATAC=0:1", "--profile-plot-range", "ATAC=0:2"])
 
     def test_generic_flag_is_gone(self):
         with pytest.raises(SystemExit):
@@ -139,6 +149,21 @@ class TestOutput:
             self._run(tmp_path, monkeypatch, "heatmap", [a], "--region-labels", "A,B")
         with pytest.raises(SystemExit, match="--region-labels applies to"):
             self._run(tmp_path, monkeypatch, "browser", [a], "--region-labels", "A")
+
+    def test_plot_label_of_one_file_is_its_region_label(self, tmp_path, monkeypatch):
+        # it passed epicc and failed in snakemake's input function (Evan, #167)
+        (a,) = self._beds(tmp_path, "up.bed")
+        with pytest.raises(SystemExit, match="--plot-label names the region group.*comma"):
+            self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up,down")
+        # with --region-labels the plot label only names the file
+        seen = self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up_x",
+                         "--region-labels", "Up genes")
+        assert seen["config"]["heatmap_target_labels"] == ["Up genes"]
+
+    def test_repeated_region_labels_ask_for_other_labels(self, tmp_path, monkeypatch):
+        a, b = self._beds(tmp_path, "a.bed", "b.bed")
+        with pytest.raises(SystemExit, match="Give each group its own label"):
+            self._run(tmp_path, monkeypatch, "heatmap", [a, b], "--region-labels", "X,X")
 
     def test_nostrand_clash_refused(self, tmp_path, monkeypatch):
         a, b = self._beds(tmp_path, "genes.bed", "genes_nostrand.bed")

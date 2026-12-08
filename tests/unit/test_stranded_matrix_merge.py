@@ -92,7 +92,8 @@ def bigwig(tmp_path):
     return bw
 
 
-def _matrices(tmp_path, bigwig, files, target_name="target", region_labels=None):
+def _matrices(tmp_path, bigwig, files, target_name="target", region_labels=None,
+              base="scale-regions -m 500"):
     """Run the matrix rule for every pass of `files` (paths), then merging_matrix,
     as Snakemake would. Returns the final matrix."""
     headers = []
@@ -114,7 +115,7 @@ def _matrices(tmp_path, bigwig, files, target_name="target", region_labels=None)
             "TARGET_REGIONS_SCRIPT": str(SCRIPTS / "target_regions.py"),
             "params.strand": p, "params.groups": groups, "params.matrix": "regions",
             "params.env": "ChIP", "params.target_name": target_name,
-            "params.ref_genome": "G", "params.base": "scale-regions -m 500",
+            "params.ref_genome": "G", "params.base": base,
             "params.bs": "100", "params.before": "100", "params.after": "100",
             "params.middle": "", "input.bigwigs": str(bigwig), "params.sample_keys": "s__X",
             "threads": "1", "output.matrix": str(out), "log": str(tmp_path / "m.log"),
@@ -186,6 +187,29 @@ class TestOneFile:
                                       "chr1\t1000\t2000", "chr1\t3000\t4000"])
         final, _ = _matrices(tmp_path, bigwig, [f])
         assert _read_header(final)["group_boundaries"] == [0, 2]
+
+
+def _values(path):
+    with gzip.open(path, "rt") as fh:
+        fh.readline()
+        return [line.rstrip("\n").split("\t")[6:] for line in fh]
+
+
+class TestBed12:
+    def test_metagene_reads_the_blocks(self, tmp_path, bigwig):
+        """BED12 rows keep their blocks, so --metagene scales over the exons
+        (Evan's review of #167: _bed6 cut them to whole transcripts)."""
+        # one transcript over the 1 -> 3 step of the bigwig at 50,000; its two
+        # exons both lie in the 3 part, so the metagene profile is flat at 3
+        f = _bed(tmp_path / "tx.bed", [
+            "chr1\t40000\t60000\ttx1\t0\t+\t40000\t60000\t0\t2\t1000,1000,\t10000,19000,"])
+        (tmp_path / "whole").mkdir()
+        (tmp_path / "meta").mkdir()
+        whole, _ = _matrices(tmp_path / "whole", bigwig, [f])
+        meta, _ = _matrices(tmp_path / "meta", bigwig, [f], base="scale-regions -m 500 --metagene")
+        body = lambda path: [float(v) for v in _values(path)[0][1:-1] if v != "nan"]
+        assert min(body(meta)) == pytest.approx(3) and max(body(meta)) == pytest.approx(3)
+        assert min(body(whole)) == pytest.approx(1)
 
 
 class TestSeveralFiles:

@@ -28,7 +28,7 @@ vm.createContext(ctx);
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError", "targetFilesFromConfig",
- "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError", "targetLabelsWithCommas"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError", "targetLabelsWithCommas", "targetGroupLabel"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -364,6 +364,14 @@ test("heatmap_target_labels: one per file, checked as the pipeline does", () => 
   assert.match(err("a.bed, b.bed", "A"), /1 region label\(s\) for 2/);
   assert.match(err("a.bed, b.bed", "A, A"), /repeated: A/);
   assert.match(err("a.bed, b.bed", "g, g_nostrand"), /g_nostrand/);
+  // no labels: two files of one name are refused, as the pipeline does
+  assert.match(err("up/genes.bed, down/genes.bed.gz", ""), /share a name \(genes\)/);
+  assert.strictEqual(err("up/genes.bed, down/loci.bed", ""), "");
+  assert.strictEqual(err("rep.1.bed, rep.2.bed", ""), "");
+  assert.strictEqual(err("x.bed", ""), "");
+  const gl = H("targetGroupLabel");
+  assert.strictEqual(gl("/a/b/Genes.BED.gz"), "Genes");
+  assert.strictEqual(gl("C:\\d\\rep.1.bed"), "rep.1");
   const commas = H("targetLabelsWithCommas");
   assert.deepStrictEqual(plain(commas(["Genes, up", "Down"])), ["Genes, up"]);
   assert.deepStrictEqual(plain(commas("A, B")), []);

@@ -1,4 +1,5 @@
 
+import re
 from scripts.config_validation import upset_settings
 from scripts.target_regions import (
     group_labels as target_group_labels,
@@ -39,18 +40,11 @@ def heatmap_target_labels():
     if value in (None, "", []):
         return None
     if isinstance(value, str):
-        value = [v.strip() for v in value.split(",")]
+        # blank entries dropped, as --region-labels and the builder do
+        value = [v.strip() for v in value.split(",") if v.strip()]
     if not isinstance(value, (list, tuple)):
         sys.exit(f"ERROR: heatmap_target_labels must be a list of labels, got {value!r}")
     return [str(v) for v in value]
-
-# Region labels are checked at startup, against the files they name.
-if config.get('heatmap_target_file') and heatmap_target_labels():
-    try:
-        target_group_labels(heatmap_target_files(), config['heatmap_target_file_label'],
-                            heatmap_target_labels())
-    except ValueError as e:
-        sys.exit(f"ERROR: heatmap_target_labels: {e}")
 
 def define_combined_target_files(wildcards):
     """The BED file(s) of a matrix target, one per region group, in order."""
@@ -62,7 +56,14 @@ def target_region_groups(wildcards):
     """[(path, group label)] of a matrix target (target_regions.group_labels)."""
     paths = define_combined_target_files(wildcards)
     given = heatmap_target_labels() if wildcards.target_name == config['heatmap_target_file_label'] else None
-    labels = target_group_labels(paths, wildcards.target_name, given)
+    # Checked here, when a target needs the groups, not at startup: a run
+    # that never draws the heatmap target isn't stopped by its files or
+    # labels. An exit, not a ValueError, so the message comes without a
+    # Snakemake traceback.
+    try:
+        labels = target_group_labels(paths, wildcards.target_name, given)
+    except ValueError as e:
+        sys.exit(f"ERROR: heatmap_target_file / heatmap_target_labels: {e}")
     return list(zip(paths, labels))
 
 def define_combined_target_file(wildcards):
@@ -256,7 +257,6 @@ def define_upset_script(wildcards):
     return script
 
 import colorsys
-import re
 import shlex
 from scripts.config_validation import range_for
 from scripts.plot_colours import replicate_shades
@@ -588,8 +588,11 @@ def _plot_columns(wildcards):
         backcolors = [shades.get((e["type"], e["replicate"]), back_palette[e["type"]])
                       for e in entries]
     # The legends of the line-per-column profiles: colour = sample (with the
-    # replicate when shaded), dash = mark (legend_labels).
-    colour_labels, dash_labels = legend_labels(entries, by_replicate=bool(shades))
+    # replicate when shaded), dash = mark (legend_labels); with replicates but
+    # no shades (past 10 samples, or shades too close to another sample), the
+    # replicate joins the dash, so a sample's replicates stay apart.
+    colour_labels, dash_labels = legend_labels(
+        entries, by_replicate=bool(shades), replicate_dash=bool(plot_allreps and not shades))
     # Profile__ draws a row of panels per mark (plot_order.group_by: mark) or
     # per sample (group_by: sample).
     panel_rows = [e["mark"] if PLOT_ORDER["group_by"] == "mark" else e["type"] for e in entries]

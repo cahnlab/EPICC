@@ -17,14 +17,25 @@ suppressPackageStartupMessages({
 
 # MDS plot of a normalised DGEList, as pages of one PDF: dimensions 1 and 2
 # with points, then with replicate labels, then dimensions 2 and 3 the same
-# two ways. Dimension 3 needs at least four samples; with fewer, only the
-# first two pages are drawn.
+# two ways. Dimension 3 needs at least four libraries; with three, only the
+# first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
+# columns of data"), so two libraries get one page saying so (deg_prepare
+# then stops: no test can run without a replicate). Returns the number of
+# pages.
 deg_mds_pages <- function(y, file, col, labels) {
   pdf(file, 10, 8)
   on.exit(dev.off())
+  if (ncol(y) < 3) {
+    msg <- paste0("No MDS plot: ", ncol(y), " librar", if (ncol(y) == 1) "y" else "ies",
+                  " (an MDS plot needs at least 3)")
+    cat(msg, "\n")
+    plot.new()
+    text(0.5, 0.5, msg)
+    return(invisible(1))
+  }
   dims <- list(c(1, 2))
   if (ncol(y) >= 4) dims <- c(dims, list(c(2, 3)))
-  else cat("MDS: fewer than four samples, no page for dimensions 2 and 3\n")
+  else cat("MDS: fewer than four libraries, no page for dimensions 2 and 3\n")
   for (d in dims) {
     title <- paste0("MDS, dimensions ", d[1], " and ", d[2])
     plotMDS(y, col = col, pch = 16, dim.plot = d, main = title)
@@ -58,15 +69,19 @@ deg_describe <- function(s) {
 deg_prepare <- function(y, samples, s) {
   design <- model.matrix(~ 0 + samples)
   colnames(design) <- levels(samples)
+  # Every test estimates its dispersions from replicates: with one library
+  # per group, estimateDisp and estimateCommonDisp give none (exactTest then
+  # stops on "NA dispersions not allowed").
+  if (ncol(y) <= ncol(design)) {
+    stop("edgeR needs replicates to call differential features (", ncol(y),
+         " libraries in ", ncol(design), " groups, so none has a replicate); ",
+         "add a replicate to at least one sample")
+  }
   if (s$test == "exact") {
     y <- estimateCommonDisp(y, verbose = TRUE)
     y <- estimateTagwiseDisp(y)
     fit <- NULL
   } else {
-    if (ncol(y) <= ncol(design)) {
-      stop("the ", s$test, " test needs replicates (", ncol(y), " libraries in ",
-           ncol(design), " groups); add replicates or set test: exact")
-    }
     y <- estimateDisp(y, design, robust = TRUE)
     fit <- glmQLFit(y, design, robust = TRUE)
   }

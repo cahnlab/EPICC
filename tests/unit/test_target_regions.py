@@ -150,6 +150,19 @@ class TestSplit:
         assert rows == ["chr1\t1\t2\tn\t0\t.", "chr1\t3\t4\tm\t7\t."]
         assert "WARNING" not in capsys.readouterr().err
 
+    def test_bed12_keeps_its_blocks(self, tmp_path):
+        """A --metagene matrix reads the exon blocks (Evan's review of #167)."""
+        row = "chr1\t100\t900\ttx1\t0\t+\t100\t900\t0\t2\t100,200,\t0,600,"
+        f = _bed(tmp_path / "tx.bed", [row, row.replace("tx1", "tx2").replace("\t+\t", "\t?\t")])
+        out = tr.split("unstranded", tmp_path / "o", [(f, "no", "A")])
+        rows = Path(out[0][0]).read_text().splitlines()
+        assert [len(r.split("\t")) for r in rows] == [12, 12]
+        assert rows[1].split("\t")[5] == "."
+        # one row short of 12 columns: the whole file is written as BED6
+        g = _bed(tmp_path / "mixed.bed", [row, "chr1\t5\t6\tx\t0\t+"])
+        out = tr.split("plus", tmp_path / "p", [(g, "no", "B")])
+        assert {len(r.split("\t")) for r in Path(out[0][0]).read_text().splitlines()} == {6}
+
     def test_skips_groups_empty_in_the_pass(self, tmp_path):
         a = _bed(tmp_path / "a.bed", ["chr1\t1\t2\tx\t0\t-"])
         b = _bed(tmp_path / "b.bed", ["chr1\t1\t2\ty\t0\t+"])

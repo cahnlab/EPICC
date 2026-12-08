@@ -273,25 +273,30 @@ def test_edger_helpers(tmp_path):
 
 
 @needs_edger
-def test_qlf_without_replicates_names_the_fix(tmp_path):
+@pytest.mark.parametrize("test", ["qlf", "treat", "exact"])
+def test_no_replicates_stops_with_the_reason(tmp_path, test):
+    """With one library per group no test can estimate a dispersion: exact
+    stopped in exactTest ("NA dispersions not allowed"), and the qlf/treat
+    message pointed to test: exact (Evan's review of #167)."""
     script = tmp_path / "norep.R"
     script.write_text(r"""
 args <- commandArgs(trailingOnly = TRUE)
 source(file.path(args[1], "deg_common.R"))
 grp <- factor(c("WT", "mut"))
 y <- calcNormFactors(DGEList(matrix(rpois(200, 50), ncol = 2), group = grp))
-deg_prepare(y, grp, deg_settings_from_args(c("qlf", "0.05", "1", "2"), 1))
+deg_prepare(y, grp, deg_settings_from_args(c(args[2], "0.05", "1", "2"), 1))
 """)
-    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS)], capture_output=True, text=True)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), test], capture_output=True, text=True)
     assert proc.returncode != 0
-    assert "needs replicates" in proc.stderr and "test: exact" in proc.stderr
+    assert "needs replicates" in proc.stderr and "add a replicate" in proc.stderr
+    assert "test: exact" not in proc.stderr
 
 
 R_MDS = r"""
 args <- commandArgs(trailingOnly = TRUE)
 source(file.path(args[1], "deg_common.R"))
 set.seed(2)
-for (n in c(6, 3)) {
+for (n in c(6, 3, 2)) {
   grp <- factor(rep(c("WT", "mut"), length.out = n))
   counts <- matrix(rnbinom(500 * n, mu = 50, size = 5), ncol = n)
   y <- calcNormFactors(DGEList(counts, group = grp))
@@ -309,17 +314,20 @@ def _pdf_pages(path):
 @needs_edger
 def test_mds_plots_are_pages_of_one_pdf(tmp_path):
     """Dimensions 1-2 and 2-3, each with points and with replicate labels:
-    four pages; with fewer than four samples, no dimension 3."""
+    four pages; with three libraries, no dimension 3; with two, plotMDS can't
+    run, so one page saying so (Evan's review of #167)."""
     script = tmp_path / "mds.R"
     script.write_text(R_MDS)
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path)],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
     counts = [ln.split() for ln in proc.stdout.splitlines() if ln[:1].isdigit()]
-    assert counts == [["6", "4"], ["3", "2"]]
-    assert "fewer than four samples" in proc.stdout
+    assert counts == [["6", "4"], ["3", "2"], ["2", "1"]]
+    assert "fewer than four libraries" in proc.stdout
+    assert "No MDS plot: 2 libraries" in proc.stdout
     assert _pdf_pages(tmp_path / "mds_6.pdf") == 4
     assert _pdf_pages(tmp_path / "mds_3.pdf") == 2
+    assert _pdf_pages(tmp_path / "mds_2.pdf") == 1
 
 
 def test_rules_declare_one_mds_pdf():

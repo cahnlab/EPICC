@@ -16,6 +16,7 @@ from scripts.config_validation import (
     plot_theme_spec,
     plot_ranges_spec,
     unmatched_theme_entries,
+    unmatched_plot_ranges,
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
@@ -468,6 +469,10 @@ if workflow.is_main_process and not analysis_samples.empty:
     for _entry in unmatched_theme_entries(config, _theme_marks):
         print(f"WARNING: {_entry} names no data type or mark of this run; "
               "its columns keep their data type's entry.", file=sys.stderr)
+    # epicc output --heatmap/--profile/--browser-plot-range keys, the same way.
+    for _entry in unmatched_plot_ranges(PLOT_RANGES, _theme_marks | {"ATAC", "sRNA"}):
+        print(f"WARNING: {_entry} names no data type or mark of this run, so "
+              "it sets no range (keys are case-sensitive).", file=sys.stderr)
     _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
     for _warning in plot_order_warnings(PLOT_ORDER, _factors):
         print(f"WARNING: {_warning}.", file=sys.stderr)

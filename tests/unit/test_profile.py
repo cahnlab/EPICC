@@ -519,6 +519,40 @@ class TestLegends:
                          (COLOURS["ddm1"], "dashed")}
         assert lines[-1].split()[1:] == ["sample", "mark"]
 
+    def test_unshaded_replicates_stay_apart(self, tmp_path):
+        """plot_allreps without shades: a sample's replicates share its colour,
+        so the replicate joins the dash, in Profile_permark__ as in
+        Profile_pergroup__ (review of #167)."""
+        keys = ["WT_rep1__H3K9me2", "WT_rep2__H3K9me2", "ddm1_rep1__H3K9me2"]
+        path, cols = tmp_path / "rep.gz", tmp_path / "rep.tsv"
+        build(path, keys, MOST_GROUPS)
+        rows = []
+        for k in keys:
+            s, t = k.split("__")
+            sample, rep = s.split("_")
+            rows.append((k, f"{s}_{t}", COLOURS[sample], t, s, "ChIP", t, sample,
+                         f"{t}_{rep}", "", "", "", ""))
+        full_columns_tsv(cols, rows)
+        out = run_r_ok(f'''
+            m <- read_matrix("{path}")
+            d <- profile_data(m, "mean")
+            dsp <- read_display_table("{cols}")
+            lim <- profile_limits(m, d, "type")
+            for (p in list(plot_profile_per_mark(m, dsp, epicc_theme(), lim, data = d)$plot,
+                           plot_profile_per_group(m, dsp, epicc_theme(), lim, data = d)$plot)) {{
+              b <- layer_data(p, 1)
+              g <- unique(data.frame(panel = b$PANEL, colour = b$colour, linetype = b$linetype,
+                                     group = b$group))
+              cat("lines", nrow(g), nrow(unique(g[, c("panel", "colour", "linetype")])), "\\n")
+              cat("title", p$scales$get_scales("linetype")$name, "\\n")
+            }}''')
+        lines = [ln.split(None, 1) for ln in out.strip().splitlines()]
+        counts = [v.split() for k, v in lines if k == "lines"]
+        titles = [v.strip() for k, v in lines if k == "title"]
+        # every line of a panel has its own colour and dash pair
+        assert all(a == b for a, b in counts)
+        assert titles == ["regions, replicate", "mark, replicate"]
+
     def test_dash_map_repeats_past_the_cycle_with_a_message(self):
         proc = run_r('''
             th <- epicc_theme()
@@ -624,5 +658,30 @@ class TestRanges:
         assert r["WT__H3K4me3"] == [(-1, 9)] and r["ddm1__H3K4me3"] == [(-1, 9)]
         assert r["WT__H3K9me2"][0] != (-1, 9)
         assert r["H3K4me3"] == [(-1, 9)] and r["H3K9me2"][0] != (-1, 9)
-        # one shared axis: the span of the ranges given
-        assert all(v == (-1, 9) for v in r["genes(5)"] + r["genes_nostrand(3)"])
+        # one shared axis: the ranges given joined with the other columns'
+        # limits, so H3K9me2 isn't clamped to the edge of H3K4me3's range
+        h3k9 = r["WT__H3K9me2"][0]
+        want = (min(-1, h3k9[0]), max(9, h3k9[1]))
+        assert all(v == pytest.approx(want) for v in r["genes(5)"] + r["genes_nostrand(3)"])
+
+    def test_empty_columns_do_not_widen_a_ranged_panel(self):
+        out = run_r_ok('''
+            d <- data.frame(sample = c("a", "a", "b", "b"), value = c(40, 50, NaN, NaN))
+            cat(.curves_of(d)("b"), "|", panel_range(
+              data.frame(key = c("a", "b"), profile_min = c(40, NA), profile_max = c(60, NA)),
+              c("a", "b"), .curves_of(d)), "\\n")''')
+        assert out.split() == ["NA", "NA", "|", "40", "60"]
+
+    def test_a_range_for_one_mark_does_not_flatten_another(self, tmp_path):
+        """Evan's case: a narrow range for H3K4me3 and H3K9me2 far above it."""
+        path, cols = _incomplete(tmp_path, ranges={"H3K4me3": (0, 0.001)})
+        out = run_r_ok(PANEL_RANGES + f'''
+            m <- read_matrix("{path}")
+            dsp <- display("{cols}")
+            d <- profile_data(m)
+            lim <- profile_limits(m, d, "type")
+            panel_ranges(plot_profile_per_group(m, dsp, epicc_theme(), lim, data = d)$plot, "region")
+            panel_ranges(plot_profile_per_column(m, dsp, epicc_theme(), lim, data = d)$rows, "panel")''')
+        r = parse_ranges(out)
+        lo, hi = r["genes(5)"][0]
+        assert lo <= 0 and hi >= r["WT__H3K9me2"][0][1] > 0.001

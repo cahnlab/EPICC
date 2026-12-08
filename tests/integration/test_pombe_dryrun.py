@@ -661,7 +661,7 @@ class TestRegionGroupTargets:
         passes = set(re.findall(r"matrix_regions__ChIP__test_pombe__Spombe__groups__(\w+)\.gz", out))
         assert passes == {"plus", "minus", "nostrand"}
 
-    def test_region_labels_checked_at_startup(self, snakemake_available, repo_root,
+    def test_region_labels_checked_when_drawn(self, snakemake_available, repo_root,
                                               test_options, tmp_path):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
@@ -674,4 +674,30 @@ class TestRegionGroupTargets:
         assert "1 region label(s) for 2 target file(s)" in result.stdout + result.stderr
         good = self._options(tmp_path, test_options, [a, b], ["Up genes", "Loci"])
         result = run_snakemake_dryrun(repo_root, good, target)
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        # the string form drops a blank entry, as --region-labels does
+        blank = self._options(tmp_path, test_options, [a, b], "Up genes,,Loci")
+        result = run_snakemake_dryrun(repo_root, blank, target)
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+
+    def test_region_groups_checked_only_when_drawn(self, snakemake_available, repo_root,
+                                                   test_options, tmp_path):
+        """Clashing default names stop a run that draws the target with a
+        message, not a traceback; a run that doesn't draw it isn't stopped
+        (Evan's review of #167)."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        (tmp_path / "up").mkdir()
+        (tmp_path / "down").mkdir()
+        a = self._bed(tmp_path / "up" / "genes.bed", ["I\t1000\t2000\tg1\t0\t+"], "no", "plus")
+        b = self._bed(tmp_path / "down" / "genes.bed", ["I\t5000\t6000\tg2\t0\t-"], "no", "minus")
+        opts = self._options(tmp_path, test_options, [a, b])
+        target = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__ChIP__test_pombe__Spombe__groups.pdf"
+        result = run_snakemake_dryrun(repo_root, opts, target)
+        assert result.returncode != 0
+        out = result.stdout + result.stderr
+        assert "Region groups would share a name: genes" in out and "Traceback" not in out
+        # the whole run (default targets) never reads heatmap_target_file
+        bad = self._options(tmp_path, test_options, [a, b], ["only one"])
+        result = run_snakemake_dryrun(repo_root, bad, None)
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"

@@ -26,9 +26,11 @@ computeMatrix's -R list and the relabel that follows; the nostrand group of a
 file that also has stranded regions is labelled `<label>_nostrand`, so it
 stays a group of its own when merging_matrix rbinds the passes (plus and minus
 share the label and fold into one group); a file with no stranded region at
-all keeps its own label. Every written row has exactly six columns (computeMatrix takes 3, 6
-or 12, one count per file), and a strand other than '+', '-' or '.' becomes
-'.', which computeMatrix accepts (GFF3's '?' panicked it).
+all keeps its own label. Every row of a written file has six columns, or
+twelve when every region of its target file has twelve (BED12: the exon
+blocks a --metagene matrix reads); computeMatrix takes 3, 6 or 12, one count
+per file. A strand other than '+', '-' or '.' becomes '.', which
+computeMatrix accepts (GFF3's '?' panicked it).
 
 Usage:
   target_regions.py header FILE                 -> yes | no
@@ -133,10 +135,14 @@ def group_label(path):
 LABEL_OPTION = "heatmap_target_labels (epicc output --region-labels)"
 
 
-def check_labels(labels):
+def check_labels(labels, given=False):
     """Region labels must be non-empty, one line, without a comma (the
     separator of --region-labels and of the builder's field), unique, and none
-    may be another's `<label>_nostrand` group (rbind would fold the two)."""
+    may be another's `<label>_nostrand` group (rbind would fold the two).
+    `given`: the labels were set (heatmap_target_labels), so the fix is to
+    change them; else they are the files' names."""
+    fix = ("Give each group its own label." if given
+           else f"Rename a file or set {LABEL_OPTION}.")
     for lab in labels:
         if not isinstance(lab, str) or not lab.strip() or any(c in lab for c in "\t\n\r"):
             raise ValueError(f"Region labels must be non-empty text on one line, got {lab!r}.")
@@ -144,13 +150,12 @@ def check_labels(labels):
             raise ValueError(f"Region labels can't contain a comma, got {lab!r}.")
     dup = sorted({lab for lab in labels if labels.count(lab) > 1})
     if dup:
-        raise ValueError("Region groups would share a name: " + ", ".join(dup)
-                         + f". Rename a file or set {LABEL_OPTION}.")
+        raise ValueError("Region groups would share a name: " + ", ".join(dup) + ". " + fix)
     clash = sorted(lab for lab in labels if any(lab == f"{o}_nostrand" for o in labels))
     if clash:
         raise ValueError("Region labels would share a name with another group's "
                          "strandless regions ('<label>_nostrand'): " + ", ".join(clash)
-                         + f". Rename a file or set {LABEL_OPTION}.")
+                         + ". " + fix)
 
 
 def group_labels(paths, target_name, labels=None):
@@ -158,6 +163,7 @@ def group_labels(paths, target_name, labels=None):
     else the target's name for a single file (the group label every matrix had
     before) and each file's name for several. Checked by check_labels."""
     paths = list(paths)
+    given = bool(labels)
     if labels:
         labels = [str(x) for x in labels]
         if len(labels) != len(paths):
@@ -167,7 +173,7 @@ def group_labels(paths, target_name, labels=None):
         labels = [target_name]
     else:
         labels = [group_label(p) for p in paths]
-    check_labels(labels)
+    check_labels(labels, given=given)
     return labels
 
 
@@ -198,9 +204,13 @@ def group_renames(labels, stranded_passes, class_lists=None):
     return list(zip(internal, group_order(labels, stranded_passes, class_lists)))
 
 
-def _bed6(cols):
-    """Six columns: name '.', score '0' and strand '.' where missing."""
-    cols = cols[:6] + [".", "0", "."][max(len(cols), 3) - 3:]
+def _bed6(cols, width=6):
+    """Six columns: name '.', score '0' and strand '.' where missing; or the
+    first twelve (width 12, a BED12 row)."""
+    if width == 12:
+        cols = cols[:12]
+    else:
+        cols = cols[:6] + [".", "0", "."][max(len(cols), 3) - 3:]
     if cols[3] == "":
         cols[3] = "."
     return cols
@@ -217,18 +227,21 @@ def split(pass_name, outdir, groups, err=sys.stderr):
     for i, (path, header, label) in enumerate(groups, start=1):
         rows = []
         oriented = False
+        bed12 = True     # every region of the file has 12 columns
         for cols in data_rows(path, header):
+            bed12 = bed12 and len(cols) >= 12
             cls = strand_class(cols)
             oriented = oriented or cls != "nostrand"
             if pass_name != "unstranded" and cls != pass_name:
                 continue
-            cols = _bed6(cols)
-            if cols[5] not in ("+", "-", "."):
-                cols[5] = "."
-                fixed += 1
             rows.append(cols)
         if not rows:
             continue
+        rows = [_bed6(cols, 12 if bed12 else 6) for cols in rows]
+        for cols in rows:
+            if cols[5] not in ("+", "-", "."):
+                cols[5] = "."
+                fixed += 1
         bed = os.path.join(outdir, f"group{i}.bed")
         with open(bed, "w") as fh:
             for cols in rows:

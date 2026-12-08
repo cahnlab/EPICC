@@ -1027,7 +1027,7 @@ def build_plot_labels(entries, omit=()):
     return _join_parts(entries, plot_label_parts(entries), omit)
 
 
-def legend_labels(entries, by_replicate=False):
+def legend_labels(entries, by_replicate=False, replicate_dash=False):
     """The two legends of a profile with a line per plotted column
     (Profile_pergroup__, Profile_permark__): colour names the sample, dash the
     mark. Built from the same parts as ``build_plot_labels``:
@@ -1038,16 +1038,20 @@ def legend_labels(entries, by_replicate=False):
     - dash: the mark and the assay where they vary, with the strand suffix of a
       stranded track's half ('plus'/'minus' alone when nothing else varies);
       '' when every line is of one mark (all lines solid, no dash legend).
+      With ``replicate_dash`` (all-replicates plots whose replicates share
+      their sample's colour, no shades), the replicate too, so the lines of
+      one sample and mark still differ.
 
     Returns (colour_labels, dash_labels), one per entry.
     """
     parts = plot_label_parts(entries)
     colour_kinds = ("level", "replicate") if by_replicate else ("level",)
+    dash_kinds = ("mark", "assay", "replicate") if replicate_dash else ("mark", "assay")
     colours, dashes = [], []
     for e, row in zip(entries, parts):
         text = "_".join(t for k, t in row if k in colour_kinds)
         colours.append(text or levels_to_label(e["levels"]))
-        dash = "_".join(t for k, t in row if k in ("mark", "assay"))
+        dash = "_".join(t for k, t in row if k in dash_kinds)
         suffix = e.get("suffix", "")
         dashes.append(dash + suffix if dash else suffix.lstrip("_"))
     return colours, dashes

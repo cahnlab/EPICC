@@ -47,3 +47,13 @@ def test_bad_shape(bad):
 def test_range_for(dtype, mark, want):
     ranges = {"H3K9me2": (0, 3), "ChIP": (0, 1), "mC": (0, 50), "RNA": (0, 9)}
     assert range_for(ranges, dtype, mark) == want
+
+
+def test_unmatched_keys_are_reported():
+    from config_validation import unmatched_plot_ranges
+    ranges = plot_ranges_spec({"plot_ranges": {
+        "heatmap": {"atac": [0, 1], "ChIP": [0, 2], "H3K9me2": [0, 3]},
+        "profile": {"mC": [0, 100], "sRNA_24nt": [0, 5], "default": [0, 1]}}})
+    assert unmatched_plot_ranges(ranges, {"H3K9me2", "sRNA_24nt"}) == [
+        "plot_ranges.heatmap.atac", "plot_ranges.profile.default"]
+    assert unmatched_plot_ranges(plot_ranges_spec({}), set()) == []
