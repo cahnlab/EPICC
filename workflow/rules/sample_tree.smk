@@ -795,7 +795,9 @@ rule deduplicate_srna:
         reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
     params:
-        min_length = lambda wildcards: _settings(wildcards.tdig, "min_read_length")
+        # At least 1: with fastp's filter off (0), a read of 8 nt or fewer
+        # would leave an empty record after the cut.
+        min_length = lambda wildcards: max(1, int(_settings(wildcards.tdig, "min_read_length")))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
     conda: CONDA_ENV

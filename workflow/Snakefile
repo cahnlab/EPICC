@@ -421,20 +421,20 @@ analysis_samples = get_analysis_samples(samples)
 analysis_samples = add_compat_columns(analysis_samples)
 
 # sRNA sizes: the track range at or above the min read length, and every
-# heatmap size within it, once (its bigwig track has to be built). Checked,
-# and turned into ints, only with sRNA samples, which alone read them; the
-# ints go back into the config for the rules that read it (a quoted "21" or
-# a single size would otherwise reach range() or a loop as given). The
-# NEXTflex warning (set with trimmed_fastqs on) concerns sRNA reads only.
-SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = [], []
+# heatmap size within it, once (its bigwig track has to be built). Checked
+# on every run, with or without sRNA samples, so an options file is refused
+# the same way whatever sheet it runs with; the sizes, as ints, go back into
+# the config for the rules that read it (a quoted "21" or a single size
+# would otherwise reach range() or a loop as given). The NEXTflex warning
+# (set with trimmed_fastqs on) concerns sRNA reads only.
+try:
+    SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = srna_size_settings(
+        config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+config["srna_min_size"], config["srna_max_size"] = SRNA_TRACK_SIZES[0], SRNA_TRACK_SIZES[-1]
+config["srna_heatmap_sizes"] = SRNA_HEATMAP_SIZES
 if (samples["env"] == "sRNA").any():
-    try:
-        SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = srna_size_settings(
-            config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
-    except ValueError as e:
-        sys.exit(f"ERROR: {e}")
-    config["srna_min_size"], config["srna_max_size"] = SRNA_TRACK_SIZES[0], SRNA_TRACK_SIZES[-1]
-    config["srna_heatmap_sizes"] = SRNA_HEATMAP_SIZES
     if workflow.is_main_process and config.get("trimmed_fastqs"):
         for _w in _nextflex_warnings:
             print(f"WARNING: {_w}", file=sys.stderr)

@@ -138,6 +138,28 @@ def test_nextflex_warning_needs_srna_rows(tmp_path):
     assert "nextflex_v3_deduplication is ignored" not in res.stderr
 
 
+@pytest.mark.parametrize("sizes, message", [
+    ("srna_heatmap_sizes=[21,26]", "srna_heatmap_sizes: 26 nt is outside the track sizes"),
+    ("srna_heatmap_sizes=[21,22,21]", "srna_heatmap_sizes: 21 nt is listed twice"),
+    ("srna_max_size=20", "srna_max_size (20) is below srna_min_size (21)"),
+    ("srna_min_size=14", "srna_min_size (14) is below the sRNA min_read_length (15)"),
+])
+def test_sizes_are_checked_without_srna_samples(tmp_path, sizes, message):
+    """The sRNA sizes are checked on every run: an options file is refused
+    the same way whatever sheet it runs with."""
+    chip = REPO_ROOT / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+    res = snakemake(tmp_path, chip, "--dry-run", "--", "map_only", config=(sizes,))
+    assert res.returncode != 0
+    assert message in res.stderr
+
+
+def test_valid_sizes_plan_a_run_without_srna_samples(tmp_path):
+    chip = REPO_ROOT / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+    res = snakemake(tmp_path, chip, "--dry-run", "--", "map_only",
+                    config=("srna_heatmap_sizes=22",))
+    assert res.returncode == 0, res.stderr[-3000:]
+
+
 def test_heatmap_size_outside_the_tracks_stops_the_run(tmp_path):
     res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
                     config=("srna_heatmap_sizes=[21,26]",))

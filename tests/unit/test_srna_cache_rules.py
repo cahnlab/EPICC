@@ -217,3 +217,33 @@ def test_deduplicate_srna_with_seqkit(tmp_path, min_length):
     assert sorted(seqs) == kept
     assert (nf / "lengths.txt").read_text() == ("20\t4\n" if kept else "")
     assert not list(nf.glob("work.*"))
+
+
+def test_nextflex_cutoff_is_at_least_one():
+    """With min_read_length 0 (fastp's filter off) the cutoff stays 1:
+    seqkit seq -m 0 keeps the empty record a read of 8 nt or fewer leaves
+    after the cut, and the size stats would count 0-nt inserts."""
+    assert ('min_length = lambda wildcards: max(1, int(_settings(wildcards.tdig, "min_read_length")))'
+            in _rule(TREE, "deduplicate_srna"))
+    assert ('min_length = lambda wildcards: max(1, int(trimming_setting(config, "min_read_length", '
+            '"sRNA", "sRNA"))) if NEXTFLEX_DEDUP else 1' in _rule(SRNA, "make_srna_size_stats"))
+
+
+@pytest.mark.skipif(SEQKIT is None, reason="seqkit not on PATH (workflow/envs/epibutton.yaml)")
+def test_deduplicate_srna_drops_empty_inserts(tmp_path):
+    trim = tmp_path / "trim__R0.fastq.gz"
+    with gzip.open(trim, "wt") as fh:
+        for i, r in enumerate(["AAAATTTT", "AAAACGGTTT", "GGGGACGTACGTCCCC"]):
+            fh.write(f"@r{i}\n{r}\n+\n{'I' * len(r)}\n")
+    nf = tmp_path / "nextflex"
+    nf.mkdir()
+    ns = dict(SRNA_LENGTHS=_srna_lengths(), input=trim, threads=1, log=tmp_path / "d.log",
+              params=SimpleNamespace(min_length=1),
+              output=SimpleNamespace(reads=nf / "deduplicated.fastq.gz",
+                                     lengths=nf / "lengths.txt"))
+    res = _run(_shell(TREE, "deduplicate_srna").format(**ns), tmp_path,
+               [Path(SEQKIT).resolve().parent])
+    assert res.returncode == 0, res.stdout + res.stderr
+    with gzip.open(nf / "deduplicated.fastq.gz", "rt") as fh:
+        seqs = fh.read().splitlines()[1::4]
+    assert sorted(seqs) == ["ACGTACGT", "CG"]
