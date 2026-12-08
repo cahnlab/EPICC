@@ -1,6 +1,20 @@
 def return_log_env(ref_genome, step):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"logs",f"tmp_{step}_{ref_genome}.log")
 
+# Retry flags for curl downloads into a file: Rfam, genome FASTA/GFF, dmC
+# inputs (sample_tree.smk) and, written out the same, fetch_reads.sh's URL
+# inputs. Servers refuse connections in bursts (EBI's HTTPS server for one:
+# seconds to a minute, seen 2026-12-08) and cut long transfers; plain --retry
+# covers neither, hence --retry-connrefused and --retry-all-errors. Retries
+# stop two minutes after the first attempt, so a dead route or a wrong URL
+# fails in minutes, and a transfer that slows below 1 kB/s for two minutes is
+# dropped and retried. --retry-all-errors restarts a download and truncates the
+# file, so it must write with -o, never into a pipe, which would get the first
+# bytes twice. Needs curl >= 7.71 (every rule env carries one; see CLAUDE.md).
+# ena_download.sh has its own flags: a 404 there must fail at once.
+CURL_RETRY = ("--retry 10 --retry-delay 10 --retry-max-time 120 --retry-connrefused "
+              "--retry-all-errors --speed-limit 1000 --speed-time 120")
+
 rule prepare_reference:
     input:
         fasta = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa",
@@ -40,7 +54,7 @@ rule check_fasta:
             tmpfile=$(mktemp --suffix=.fasta.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
-                 --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
+                 {CURL_RETRY} --connect-timeout 30 --max-time 1800 \
                  --proto '=https,http' -o "$tmpfile" "$fasta_src"
             url_path="${{fasta_src%%\\?*}}"
             if [[ "$url_path" == *.fa.gz || "$url_path" == *.fna.gz || "$url_path" == *.fasta.gz ]]; then
@@ -86,7 +100,7 @@ rule check_gff:
             tmpfile=$(mktemp --suffix=.gff.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
-                 --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
+                 {CURL_RETRY} --connect-timeout 30 --max-time 1800 \
                  --proto '=https,http' -o "$tmpfile" "$gff_src"
             url_path="${{gff_src%%\\?*}}"
             if [[ "$url_path" == *.gff*.gz ]]; then
@@ -252,6 +266,10 @@ rule prep_region_file:
         }} 2>&1 | tee -a "{log}"
         """
         
+# curl for the Rfam files on EBI's HTTPS server (CURL_RETRY, above). Every
+# Rfam rule writes to a file (-o).
+RFAM_CURL = f"curl -fsSL --connect-timeout 30 {CURL_RETRY}"
+
 rule download_rfam:
     output:
         cm = f"{GENOMES_DIR}/rfam/Rfam.cm",
@@ -265,10 +283,14 @@ rule download_rfam:
         {{
         printf "Downloading Rfam covariance models and clan file\\n"
         mkdir -p {config[genome_dir]}/rfam
-        curl -fSL https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.cm.gz \
-            | pigz -dc > {output.cm}
-        curl -fSL https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.clanin \
-            > {output.clanin}
+        # Downloaded to a file and then decompressed, not piped, so a retried
+        # transfer starts the file again; the trap removes it however the job
+        # ends (this block is a subshell, so the shell prefix's trap stays).
+        cm_gz=$(mktemp {output.cm}.XXXXXX.gz)
+        trap 'rm -f "$cm_gz"' EXIT
+        {RFAM_CURL} -o "$cm_gz" https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.cm.gz
+        pigz -dc "$cm_gz" > {output.cm}
+        {RFAM_CURL} -o {output.clanin} https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.clanin
 
         printf "Pressing covariance model database\\n"
         cmpress -F {output.cm}
@@ -414,8 +436,7 @@ rule download_rfam_family_table:
         {{
         printf "Downloading Rfam family table (family class annotations)\\n"
         mkdir -p {config[genome_dir]}/rfam
-        curl -fSL https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/database_files/family.txt.gz \
-            > {output.family}
+        {RFAM_CURL} -o {output.family} https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/database_files/family.txt.gz
         }} 2>&1 | tee -a "{log}"
         """
 

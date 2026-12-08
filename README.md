@@ -54,9 +54,9 @@ git clone git@github.com:cahnlab/EPICC.git
 cd EPICC
 ```
 
-2. Install snakemake and other required packages from the depency file:
+2. Install snakemake and other required packages from the dependency file. Snakemake and its executor plugins come from the bioconda channel, so name it along with conda-forge: a Miniforge install searches only conda-forge, and the command fails without it:
 ```bash
-conda create -n epicc -y --file config/epicc-env.txt
+conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt
 conda activate epicc
 ```
 If you want to run the pipeline on a different platform than locally or slurm, you will need to also install the corresponding snakemake-executor-plugin
