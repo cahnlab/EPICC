@@ -344,8 +344,8 @@ def shortstack_settings(config):
 
 
 def _size(value, key):
-    """A read size in nt from the options file: a positive integer (an int,
-    or its digits as a string from --config), never a boolean."""
+    """A read size in nt from the options file: a positive integer, or its
+    digits as a string (quoted in the YAML); never a boolean or a float."""
     if isinstance(value, bool) or not str(value).strip().isdigit() or int(value) < 1:
         raise ValueError(f"{key}: a read size must be a positive integer, got {value!r}")
     return int(value)
@@ -360,8 +360,12 @@ def srna_size_settings(config):
     is an error rather than a track built for the plot alone, so one setting
     says which tracks exist.
 
+    The check runs for every run, with or without sRNA samples, as
+    shortstack_settings does: the options file is checked whole. The Snakefile
+    writes the returned ints back into the config, so every rule reads them.
+
     Raises ValueError on a size that is not a positive integer, a min above
-    the max, or a heatmap size outside the range.
+    the max, a heatmap size listed twice, or one outside the range.
     """
     lo = _size(config.get("srna_min_size", 21), "srna_min_size")
     hi = _size(config.get("srna_max_size", 24), "srna_max_size")
@@ -371,6 +375,12 @@ def srna_size_settings(config):
     if not isinstance(heatmaps, (list, tuple)):
         heatmaps = [heatmaps]
     heatmaps = [_size(n, "srna_heatmap_sizes") for n in heatmaps]
+    twice = sorted({n for n in heatmaps if heatmaps.count(n) > 1})
+    if twice:
+        raise ValueError(
+            f"srna_heatmap_sizes: {', '.join(map(str, twice))} nt "
+            f"{'is' if len(twice) == 1 else 'are'} listed twice; each size is one "
+            "heatmap column, so list it once.")
     outside = sorted({n for n in heatmaps if not lo <= n <= hi})
     if outside:
         raise ValueError(

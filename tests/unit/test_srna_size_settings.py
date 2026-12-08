@@ -19,9 +19,14 @@ def test_shipped_options():
     assert srna_size_settings(cfg) == ([21, 22, 23, 24], [21, 22, 24])
 
 
-def test_sizes_from_the_command_line_are_strings():
+def test_quoted_sizes_become_ints():
     cfg = {"srna_min_size": "20", "srna_max_size": "22", "srna_heatmap_sizes": ["21"]}
     assert srna_size_settings(cfg) == ([20, 21, 22], [21])
+    assert srna_size_settings({**cfg, "srna_heatmap_sizes": ["021"]})[1] == [21]
+
+
+def test_a_lone_heatmap_size_is_a_list():
+    assert srna_size_settings({"srna_heatmap_sizes": 22}) == ([21, 22, 23, 24], [22])
 
 
 def test_no_heatmap_sizes():
@@ -38,6 +43,8 @@ def test_no_heatmap_sizes():
     ({"srna_max_size": "x"}, "positive integer"),
     ({"srna_heatmap_sizes": [True]}, "positive integer"),
     ({"srna_heatmap_sizes": [21.5]}, "positive integer"),
+    ({"srna_heatmap_sizes": [21, 22, 21]}, "21 nt is listed twice"),
+    ({"srna_heatmap_sizes": [21, "21"]}, "21 nt is listed twice"),
 ])
 def test_refused(cfg, msg):
     base = {"srna_min_size": 21, "srna_max_size": 24, "srna_heatmap_sizes": [21]}

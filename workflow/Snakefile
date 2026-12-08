@@ -238,11 +238,15 @@ except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
 # The read sizes of the sRNA tracks, and the ones heatmaps and browsers draw,
-# which must be among them
+# which must be among them. The checked ints go back into the config, which
+# the rules read: a quoted "21" or a lone size would otherwise reach range()
+# or a track path as given.
 try:
     SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = srna_size_settings(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
+config["srna_min_size"], config["srna_max_size"] = SRNA_TRACK_SIZES[0], SRNA_TRACK_SIZES[-1]
+config["srna_heatmap_sizes"] = SRNA_HEATMAP_SIZES
 
 # FastQC runs on every read set (read_qc): QC_option no longer decides it
 if workflow.is_main_process and "QC_option" in config:

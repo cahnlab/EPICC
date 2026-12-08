@@ -4737,23 +4737,34 @@ function jasparChoice(value) {
 // srna_size_settings: tracks are built for min..max only, so every heatmap
 // size must be in it), or "" when they are fine. `sizes` is the field's text.
 function srnaSizesError(min, max, sizes) {
-  var lo = Number(min), hi = Number(max);
+  // A YAML yes/true would read as 1; the pipeline refuses booleans.
+  var lo = typeof min === "boolean" ? NaN : Number(min);
+  var hi = typeof max === "boolean" ? NaN : Number(max);
   if (!(Number.isInteger(lo) && lo >= 1 && Number.isInteger(hi) && hi >= 1)) {
     return "min and max track sizes must be positive integers";
   }
   if (lo > hi) return "min track size (" + lo + ") is above max track size (" + hi + ")";
-  var bad = [], outside = [];
+  var bad = [], seen = [], twice = [], outside = [];
   String(sizes == null ? "" : sizes).split(",").forEach(function(t) {
     t = t.trim();
     if (t === "") return;
     if (!/^\d+$/.test(t) || Number(t) < 1) { bad.push(t); return; }
     var n = Number(t);
-    if ((n < lo || n > hi) && outside.indexOf(n) < 0) outside.push(n);
+    if (seen.indexOf(n) >= 0) { if (twice.indexOf(n) < 0) twice.push(n); return; }
+    seen.push(n);
+    if (n < lo || n > hi) outside.push(n);
   });
+  var byNumber = function(a, b) { return a - b; };
+  var verb = function(list) { return list.length === 1 ? " nt is " : " nt are "; };
   if (bad.length) return "heatmap sizes must be positive integers: " + bad.join(", ");
+  if (twice.length) {
+    twice.sort(byNumber);
+    return "heatmap sizes " + twice.join(", ") + verb(twice)
+      + "listed twice; each size is one heatmap column, so list it once";
+  }
   if (outside.length) {
-    outside.sort(function(a, b) { return a - b; });
-    return "heatmap sizes " + outside.join(", ") + " nt are outside the track sizes ("
+    outside.sort(byNumber);
+    return "heatmap sizes " + outside.join(", ") + verb(outside) + "outside the track sizes ("
       + lo + ".." + hi + "): tracks are built for that range only, so widen it or drop the size";
   }
   return "";

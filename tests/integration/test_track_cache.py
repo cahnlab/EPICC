@@ -299,6 +299,21 @@ def test_only_the_track_range_is_linked(tmp_path):
                     f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__25nt__plus.bw",
                     config=("srna_min_size=21", "srna_max_size=24"))
     assert res.returncode != 0
+    assert "MissingRuleException" in res.stderr + res.stdout, (res.stderr + res.stdout)[-2000:]
+
+
+def test_quoted_and_lone_sizes_reach_the_rules_as_ints(tmp_path):
+    """The checked sizes go back into the config: a quoted min/max and a
+    lone heatmap size plan the whole sRNA analysis, not a TypeError in
+    range() or a loop over an int."""
+    tag = CASES["sRNA"][0]
+    extra = tmp_path / "sizes.yaml"
+    extra.write_text('srna_min_size: "21"\nsrna_max_size: "24"\nsrna_heatmap_sizes: 22\n')
+    out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv", "all",
+               configfiles=(str(extra),))
+    tracks = {re.search(r"__(\d+)nt__plus\.bw$", p).group(1) for p in outputs(out)
+              if re.search(r"/results/sRNA/tracks/.*__\d+nt__plus\.bw$", p)}
+    assert tracks == {"21", "22", "23", "24"}, tracks
 
 
 def test_rna_strandedness_moves_only_the_stranded_tracks(tmp_path):

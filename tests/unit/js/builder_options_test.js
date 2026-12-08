@@ -281,6 +281,9 @@ test("sRNA heatmap sizes must lie in the track range, as the pipeline says", () 
   assert.ok(err(25, 24, "").includes("is above"));
   assert.ok(err(0, 24, "").includes("positive integers"));
   assert.ok(err(21, 24, "21, x").includes("positive integers: x"));
+  assert.ok(err(21, 24, "19, 21").includes("19 nt is outside"));
+  assert.ok(err(true, 24, "").includes("positive integers"));
+  assert.ok(err(21, 24, "21, 22, 21").includes("21 nt is listed twice"));
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }
