@@ -526,13 +526,16 @@ plot_theme: "default" # look of the plots drawn in R (workflow/scripts/plot_them
 #   heatmap_interpolation: # per data type: bilinear (smooth) | nearest (blocks); default bilinear, mC nearest
 #     ChIP: "nearest"
 #   heatmap_missing_color: "grey90" # heatmap cells with no data (uncovered cytosines)
+#   heatmap_profile: false # leave out the average profile above each heatmap column (default true). Also: epicc run/validate/output --no-heatmap-profile
+#   profile_panels_per_row: 6 # Profile__ draws a row of panels per mark (plot_order.group_by: mark) or per sample (group_by: sample), wrapped at this many; also the panels per row of Profile_permark__
+#   dash_cycle: ["solid", "dashed", "dotted"] # line patterns handed out per mark (Profile_pergroup__) or per region group (Profile__, Profile_permark__), in order; R names or hex dash strings ("1343")
 # Column order of heatmaps, profiles and browsers. A change reruns plots only.
 # Also: epicc run/validate/output --plot-group-by, --sample-order, --mark-order
 plot_order:
   group_by: "mark" # [ 'mark' = every sample of one mark side by side | 'sample' = every mark of one sample side by side ]
   samples: "alphabetical" # [ 'alphabetical' = sheet sorted by Assay, then Levels | 'sheet' = the sample sheet's row order | a level order per factor, first factor first, unlisted levels last: {genotype: [WT, met1, ddm1], tissue: [leaf, root]} ]
   marks: "default" # [ 'default' = ChIP marks, ATAC, RNA, sRNA, mC | 'sheet' = the sample sheet's order | a list of marks or families, unlisted marks after in the default order: [H3K9me2, ATAC, RNAseq, sRNA_24nt, mC] ]
-plot_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates).
+plot_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates). With replicates, a genome of up to 10 samples (Levels) gives each sample its own hue and each replicate a shade of it; otherwise replicates share their sample's colour.
 # For heatmaps and profiles (metaplots)
 heatmaps_scales: "type" # options, for heatmap colours and profile y axes: [ 'default' = automatic limits (heatmaps: 1st-98th percentile per data type -- ChIP, ATAC, RNA, RAMPAGE, sRNA, each mC context -- or the full range where values are missing; profiles: each autoscaled) | 'shared' = one automatic range for every column (as deeptools drew it) | 'sample' = each sample on its own scale | 'type' = each type of data on a different scale (each ChIP mark, histone or TF + ATAC + RNA + RAMPAGE + each sRNA size + each mC context) ]. Also: epicc run/output --heatmaps-scales
 stranded_heatmaps: true # chose whether the heatmap should be done with stranded information or not. If true, stranded data types (RNAseq, sRNA) contribute their sense-strand track for each region. Regions whose 6th column is neither "+" nor "-" have no sense strand, so they are plotted as a separate region group rather than dropped.
@@ -609,7 +612,8 @@ srna_target_file: "config/ath.gff3" # file of target regions for sRNA analysis. 
 
 # heatmaps and profiles
 heatmap_target_file_label: "target_genes" # This name will be used for the name of the results files and should used in the rule target.
-heatmap_target_file: "data/target_genes.bed" # bed file containing the regions to use for heatmaps. Can have a header.
+heatmap_target_file: "data/target_genes.bed" # bed file containing the regions to use for heatmaps. Can have a header; comment lines ('#', 'track', 'browser') are skipped. A list of files makes each one a region group of the same heatmap/profile, in that order (epicc output --input-file a.bed,b.bed).
+# heatmap_target_labels: ["Up genes", "Down genes"] # names of the region groups, one per heatmap_target_file in the same order (epicc output --region-labels). Default: each file's name, or heatmap_target_file_label for a single file.
 
 # browsers
 browser_target_file_label: "target_loci" # This name will be used for the name of the results files and should used in the rule target.

@@ -91,11 +91,22 @@ class TestRelativeFlagsAreMadeAbsolute:
         args = _parse(monkeypatch, tmp_path, ["run", "--samples", url])
         assert args.samples == url
 
-    @pytest.mark.parametrize("flag", ["--input-file", "--background"])
-    def test_output_input_files(self, monkeypatch, tmp_path, flag):
+    def test_output_background(self, monkeypatch, tmp_path):
         argv = ["output", "--plot-type", "go", "--input-file", "/genes.txt"]
-        args = _parse(monkeypatch, tmp_path, argv + [flag, "lists/genes.txt"])
-        assert getattr(args, _dest(flag)) == str(tmp_path / "lists" / "genes.txt")
+        args = _parse(monkeypatch, tmp_path, argv + ["--background", "lists/genes.txt"])
+        assert args.background == str(tmp_path / "lists" / "genes.txt")
+
+    def test_output_input_file(self, monkeypatch, tmp_path):
+        # A list: heatmap and metaplot take several files, one region group each.
+        argv = ["output", "--plot-type", "go", "--input-file", "lists/genes.txt"]
+        args = _parse(monkeypatch, tmp_path, argv)
+        assert args.input_file == [str(tmp_path / "lists" / "genes.txt")]
+
+    def test_output_several_input_files(self, monkeypatch, tmp_path):
+        argv = ["output", "--plot-type", "heatmap", "--input-file", "a.bed, sub/b.bed,/abs/c.bed"]
+        args = _parse(monkeypatch, tmp_path, argv)
+        assert args.input_file == [str(tmp_path / "a.bed"), str(tmp_path / "sub" / "b.bed"),
+                                   "/abs/c.bed"]
 
     def test_perf_html(self, monkeypatch, tmp_path):
         args = _parse(monkeypatch, tmp_path, ["perf", "--html", "r.html"])

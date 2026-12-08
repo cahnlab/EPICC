@@ -15,6 +15,25 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 
+# MDS plot of a normalised DGEList, as pages of one PDF: dimensions 1 and 2
+# with points, then with replicate labels, then dimensions 2 and 3 the same
+# two ways. Dimension 3 needs at least four samples; with fewer, only the
+# first two pages are drawn.
+deg_mds_pages <- function(y, file, col, labels) {
+  pdf(file, 10, 8)
+  on.exit(dev.off())
+  dims <- list(c(1, 2))
+  if (ncol(y) >= 4) dims <- c(dims, list(c(2, 3)))
+  else cat("MDS: fewer than four samples, no page for dimensions 2 and 3\n")
+  for (d in dims) {
+    title <- paste0("MDS, dimensions ", d[1], " and ", d[2])
+    plotMDS(y, col = col, pch = 16, dim.plot = d, main = title)
+    plotMDS(y, col = col, labels = labels, dim.plot = d,
+            main = paste0(title, ", replicates labelled"))
+  }
+  invisible(length(dims) * 2)
+}
+
 deg_settings_from_args <- function(args, first) {
   if (length(args) < first + 3) {
     stop("expected the DEG settings (test fdr min_log2fc prior_count) from argument ", first)

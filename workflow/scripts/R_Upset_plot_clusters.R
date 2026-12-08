@@ -158,8 +158,7 @@ page_subtitle <- function(m, sets) {
 violin <- function(fill, values, keys, legend = NA) {
 	ggplot(mapping = aes(x=intersection, y=Distance, fill=.data[[fill]])) +
 		geom_violin(scale="width", na.rm=TRUE, color = "black", show.legend = legend) +
-		scale_y_continuous(trans = "log10",
-		                   labels=scales::label_number(accuracy = 1, scale_cut = scales::cut_si("bp"))) +
+		upset_distance_scale() +
 		scale_fill_manual(values=values[keys], limits=keys, name="Size class")
 }
 

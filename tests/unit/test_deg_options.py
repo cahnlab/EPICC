@@ -285,3 +285,46 @@ deg_prepare(y, grp, deg_settings_from_args(c("qlf", "0.05", "1", "2"), 1))
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS)], capture_output=True, text=True)
     assert proc.returncode != 0
     assert "needs replicates" in proc.stderr and "test: exact" in proc.stderr
+
+
+R_MDS = r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(args[1], "deg_common.R"))
+set.seed(2)
+for (n in c(6, 3)) {
+  grp <- factor(rep(c("WT", "mut"), length.out = n))
+  counts <- matrix(rnbinom(500 * n, mu = 50, size = 5), ncol = n)
+  y <- calcNormFactors(DGEList(counts, group = grp))
+  cat(n, deg_mds_pages(y, file.path(args[2], paste0("mds_", n, ".pdf")),
+                       c("red", "blue")[as.integer(grp)], paste0("rep", seq_len(n))), "\n")
+}
+"""
+
+
+def _pdf_pages(path):
+    import re
+    return len(re.findall(rb"/Type\s*/Page[^s]", path.read_bytes()))
+
+
+@needs_edger
+def test_mds_plots_are_pages_of_one_pdf(tmp_path):
+    """Dimensions 1-2 and 2-3, each with points and with replicate labels:
+    four pages; with fewer than four samples, no dimension 3."""
+    script = tmp_path / "mds.R"
+    script.write_text(R_MDS)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path)],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    counts = [ln.split() for ln in proc.stdout.splitlines() if ln[:1].isdigit()]
+    assert counts == [["6", "4"], ["3", "2"]]
+    assert "fewer than four samples" in proc.stdout
+    assert _pdf_pages(tmp_path / "mds_6.pdf") == 4
+    assert _pdf_pages(tmp_path / "mds_3.pdf") == 2
+
+
+def test_rules_declare_one_mds_pdf():
+    for rules, name in (("RNAseq.smk", "MDS_RNAseq_{{analysis_name}}_{{ref_genome}}.pdf"),
+                        ("smallRNA.smk",
+                         "MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf")):
+        text = (SCRIPTS.parent / "rules" / rules).read_text()
+        assert name in text and "_d12" not in text

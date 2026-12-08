@@ -17,6 +17,7 @@ via ``epicc run -- --dry-run`` for the raw output.
 """
 
 import argparse
+import math
 import os
 import shutil
 import subprocess
@@ -760,6 +761,24 @@ def _collect_nested_overrides(args):
         if getattr(args, dest, None) is not None:
             nested.append((("plot_order", key), getattr(args, dest)))
 
+    # Heatmap top profiles on or off (a theme key).
+    if getattr(args, "heatmap_profile", None) is not None:
+        nested.append((("plot_theme_overrides", "heatmap_profile"), args.heatmap_profile))
+
+    # epicc output: axis ranges per kind of plot and type or mark
+    # (--heatmap-plot-range, --profile-plot-range, --browser-plot-range), and several
+    # target files as region groups of one heatmap/metaplot (a list, which
+    # --config can't carry).
+    for dest, kind, _ in PLOT_RANGE_FLAGS:
+        if getattr(args, dest, None):
+            nested.append((("plot_ranges", kind), getattr(args, dest)))
+    if getattr(args, "heatmap_target_files", None):
+        nested.append((("heatmap_target_file",), args.heatmap_target_files))
+    # --region-labels; [] clears a heatmap_target_labels of the options file,
+    # which names the files of another target.
+    if getattr(args, "heatmap_target_labels", None) is not None:
+        nested.append((("heatmap_target_labels",), args.heatmap_target_labels))
+
     # Heatmaps / profiles of a full run: lists, which --config can't carry.
     for key in ("plot_heatmaps", "plot_profiles"):
         if getattr(args, key, None) is not None:
@@ -837,6 +856,24 @@ def _cwd_path(value):
     if is_url(value):
         return value
     return os.path.abspath(os.path.expanduser(value))
+
+
+def _cwd_paths(value):
+    """argparse type for output's --input-file: one path, or several joined by
+    commas (heatmap and metaplot: one region group each), each made absolute
+    as _cwd_path does."""
+    paths = [_cwd_path(p.strip()) for p in value.split(",") if p.strip()]
+    if not paths:
+        raise argparse.ArgumentTypeError("expected a path")
+    return paths
+
+
+def _comma_list(value):
+    """argparse type: 'a,b,c' -> ['a', 'b', 'c'] (blank entries dropped)."""
+    items = [p.strip() for p in value.split(",") if p.strip()]
+    if not items:
+        raise argparse.ArgumentTypeError("expected at least one value")
+    return items
 
 
 class _CwdPathAction(argparse.Action):
@@ -1434,6 +1471,7 @@ def cmd_run(args, extra_args):
     if not _is_installed_mode():
         os.chdir(repo)
 
+    _refuse_plot_ranges(args)
     maybe_clear_stale_lock(args, extra_args, repo)
 
     profile, cores = detect_execution_mode(args)
@@ -1516,6 +1554,7 @@ def cmd_validate(args, extra_args):
     options_file = Path(args.options)
     if not options_file.exists():
         sys.exit(f"Error: Options file not found: {options_file}")
+    _refuse_plot_ranges(args)
 
     # Catch unedited placeholder values in the cluster profile (e.g.
     # slurm_account=<your-slurm-account>) before snakemake even starts.
@@ -1829,13 +1868,17 @@ def derive_label_from_filename(path):
     return name or "target"
 
 
-def validate_output_input(input_path, fmt):
+def validate_output_input(input_path, fmt, track_lines=False):
     """Lightweight format check on the user-provided input file.
 
     "tsv_geneids" : at least one non-comment line, first column non-empty.
     "bed"         : at least one non-comment line with ≥3 cols where
                     col2/col3 are non-negative integers.
     "loci"        : just verify the file is non-empty and readable.
+
+    track_lines: UCSC `track` / `browser` lines are comments too, as they are
+    to the heatmap and metaplot targets (target_regions.py); the browser and
+    motif rules read the file as it is, so for them such a line is a row.
 
     Raises SystemExit with a clear message on validation failure.
     """
@@ -1853,7 +1896,10 @@ def validate_output_input(input_path, fmt):
             first = None
             for line in fh:
                 line = line.rstrip("\n")
-                if not line or line.startswith("#"):
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                # UCSC track/browser lines: comments to the heatmap targets.
+                if track_lines and line.split(None, 1)[0] in ("track", "browser"):
                     continue
                 first = line
                 break
@@ -1901,9 +1947,41 @@ def cmd_output(args, extra_args):
         os.chdir(repo)
 
     spec = OUTPUT_TYPES[args.plot_type]
+    _refuse_plot_ranges(args)
+    for dest, _, types_ in PLOT_RANGE_FLAGS:
+        if getattr(args, dest, None) and args.plot_type not in types_:
+            sys.exit(f"Error: --{dest.replace('_', '-')} applies to --plot-type "
+                     + " and ".join(types_) + ".")
+
+    # --- Input file(s): several only for heatmap/metaplot, one region group each
+    input_files = args.input_file
+    if len(input_files) > 1 and args.plot_type not in ("heatmap", "metaplot"):
+        sys.exit(f"Error: --plot-type {args.plot_type} takes one --input-file; "
+                 "several (joined by commas) are region groups of a heatmap or metaplot.")
+    region_labels = getattr(args, "region_labels", None)
+    if region_labels and args.plot_type not in ("heatmap", "metaplot"):
+        sys.exit("Error: --region-labels applies to --plot-type heatmap and metaplot.")
+    target_regions = None
+    if args.plot_type in ("heatmap", "metaplot"):
+        # The region groups' names, as the pipeline gives them
+        # (target_regions.group_labels): checked here, before snakemake.
+        target_regions = _load_workflow_module("target_regions")
+        try:
+            target_regions.group_labels(input_files, "target", region_labels)
+        except ValueError as e:
+            sys.exit(f"Error: {e}".replace("heatmap_target_labels (epicc output --region-labels)",
+                                           "--region-labels"))
+        args.heatmap_target_labels = region_labels or []
+    if len(input_files) > 1:
+        args.heatmap_target_files = input_files
+    args.input_file = input_files[0]
 
     # --- Resolve label
-    label = args.plot_label or derive_label_from_filename(args.input_file)
+    if len(input_files) > 1:
+        default_label = "_".join(target_regions.group_label(p) for p in input_files)
+    else:
+        default_label = derive_label_from_filename(input_files[0])
+    label = args.plot_label or default_label
     # Strip any path components and disallow path separators
     if "/" in label or "\\" in label or label.startswith("-"):
         sys.exit(
@@ -1923,7 +2001,9 @@ def cmd_output(args, extra_args):
         sys.exit(f"Error: {', '.join(browser_opts)} need --extra-tracks.")
 
     # --- Validate input file format
-    validate_output_input(args.input_file, spec["format"])
+    for path in input_files:
+        validate_output_input(path, spec["format"],
+                              track_lines=args.plot_type in ("heatmap", "metaplot"))
 
     # --- Optional GO background file (--plot-type go only)
     if getattr(args, "background", None):
@@ -1983,6 +2063,9 @@ def cmd_output(args, extra_args):
     }
     config_overrides = []
     for cfg_key, source in spec["inputs"]:
+        # Several target files go through the merged options file as a list.
+        if source == "input_file" and len(input_files) > 1:
+            continue
         config_overrides.append(f"{cfg_key}={sources[source]}")
     if args.analysis_name:
         config_overrides.append(f"analysis_name={analysis_name}")
@@ -2495,6 +2578,64 @@ def _parse_heatmap_colors(s):
     return out
 
 
+# epicc output's range flags: (dest, plot_ranges kind, plot types it applies to).
+PLOT_RANGE_FLAGS = (
+    ("heatmap_plot_range", "heatmap", ("heatmap",)),
+    ("profile_plot_range", "profile", ("heatmap", "metaplot")),
+    ("browser_plot_range", "browser", ("browser",)),
+)
+
+
+def _parse_plot_ranges(s):
+    """--heatmap-plot-range / --profile-plot-range / --browser-plot-range
+    'ATAC=0:1,RNA=-5:50' -> {key: [min, max]}.
+
+    A key is a data type (ChIP, ATAC, RNA, RNA_RAMPAGE, sRNA, mCG, ...) or one
+    mark (an IP_target, RAMPAGE, sRNA_24nt), looked up as heatmap_colors is
+    (config_validation.range_for)."""
+    out = {}
+    for item in (p.strip() for p in s.split(",")):
+        if not item:
+            continue
+        key, eq, value = item.partition("=")
+        key = key.strip()
+        lo, colon, hi = value.strip().partition(":")
+        try:
+            if not eq or not key or not colon:
+                raise ValueError
+            lo, hi = float(lo), float(hi)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"'{item}': expected KEY=MIN:MAX, e.g. ATAC=0:1")
+        if not (math.isfinite(lo) and math.isfinite(hi)):
+            raise argparse.ArgumentTypeError(f"'{item}': MIN and MAX must be finite numbers")
+        if not lo < hi:
+            raise argparse.ArgumentTypeError(f"'{item}': MIN must be below MAX")
+        out[key] = [lo, hi]
+    if not out:
+        raise argparse.ArgumentTypeError("expected at least one KEY=MIN:MAX")
+    return out
+
+
+def _refuse_plot_ranges(args):
+    """plot_ranges is set only by epicc output's --heatmap-plot-range,
+    --profile-plot-range and --browser-plot-range: one range per data type
+    rarely fits every target of a run (genes, TEs, peaks)."""
+    path = getattr(args, "options", None)
+    if not path or not Path(path).exists():
+        return
+    try:
+        import yaml
+        with open(path) as f:
+            cfg = yaml.safe_load(f) or {}
+    except Exception:
+        return
+    if isinstance(cfg, dict) and "plot_ranges" in cfg:
+        sys.exit(f"Error: {path} sets plot_ranges. Axis ranges are set for one plot "
+                 "at a time with `epicc output --heatmap-plot-range`, "
+                 "`--profile-plot-range` or `--browser-plot-range KEY=MIN:MAX`; "
+                 "remove the key from the options file.")
+
+
 def _parse_sample_order(s):
     """--sample-order: 'alphabetical', 'sheet', or level orders per factor,
     'genotype=WT:met1:ddm1,tissue=leaf:root' -> plot_order.samples. Levels
@@ -2611,6 +2752,13 @@ def add_plot_options(parser):
         help="Heatmap colour ranges and profile y axes: type (one per mark), "
              "sample (one per column), default (one per data type, automatic), "
              "shared (one range for every column). Sets heatmaps_scales.",
+    )
+    group.add_argument(
+        "--heatmap-profile", dest="heatmap_profile", action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Draw the average profile above each heatmap column (the default), "
+             "or leave it out with --no-heatmap-profile. Sets "
+             "plot_theme_overrides.heatmap_profile.",
     )
     group.add_argument(
         "--plot-group-by", dest="plot_group_by", choices=("mark", "sample"),
@@ -2908,10 +3056,40 @@ def build_parser():
         help="Output product to generate.",
     )
     p_out.add_argument(
-        "--input-file", required=True, type=_cwd_path, metavar="PATH",
+        "--input-file", required=True, type=_cwd_paths, metavar="PATH[,PATH...]",
         help="Input data file for the target output (gene list, BED, "
-             "GFF/loci file). Format is validated per --plot-type.",
+             "GFF/loci file). Format is validated per --plot-type. For heatmap "
+             "and metaplot, several BED files joined by commas are region groups "
+             "of one plot, drawn in that order (the first on top); comment "
+             "lines ('#', 'track', 'browser') are skipped.",
     )
+    ranges = p_out.add_argument_group(
+        "fixed axis ranges",
+        "KEY=MIN:MAX[,...]: KEY is a data type (ChIP, ATAC, RNA, RNA_RAMPAGE, "
+        "sRNA, mCG, ...) or a mark (an IP_target, RAMPAGE, sRNA_24nt), which "
+        "wins over its type. Only for epicc output: the options file can't set "
+        "plot_ranges.")
+    ranges.add_argument(
+        "--heatmap-plot-range", dest="heatmap_plot_range", type=_parse_plot_ranges,
+        metavar="KEY=MIN:MAX[,...]",
+        help="Colour scale of the heatmap columns of a type or mark (--plot-type heatmap).")
+    ranges.add_argument(
+        "--profile-plot-range", dest="profile_plot_range", type=_parse_plot_ranges,
+        metavar="KEY=MIN:MAX[,...]",
+        help="y axis of the profiles of a type or mark: the metaplot panels "
+             "(--plot-type metaplot) and the profiles above the heatmap columns "
+             "(--plot-type heatmap).")
+    ranges.add_argument(
+        "--browser-plot-range", dest="browser_plot_range", type=_parse_plot_ranges,
+        metavar="KEY=MIN:MAX[,...]",
+        help="y axis of the browser tracks of a type or mark (--plot-type browser), "
+             "in place of the range browser_scales works out.")
+    p_out.add_argument(
+        "--region-labels", dest="region_labels", type=_comma_list, metavar="LABEL[,LABEL...]",
+        help="Names of the region groups of a heatmap or metaplot, one per "
+             "--input-file and in the same order (heatmap_target_labels). "
+             "Default: each file's name without its extensions, or the plot "
+             "label for a single file.")
     p_out.add_argument(
         "--plot-label", metavar="LABEL",
         help="Label embedded in output filenames. Defaults to the input "

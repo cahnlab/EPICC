@@ -1,5 +1,19 @@
 
 from scripts.config_validation import upset_settings
+from scripts.target_regions import (
+    group_labels as target_group_labels,
+    group_renames as target_group_renames,
+    header_flag as target_header_flag,
+    internal_labels as target_internal_labels,
+    passes as target_passes,
+    strand_classes as target_strand_classes_of,
+)
+
+# Scripts the matrix rules run, named in their shell text rather than as
+# params: a moved checkout or a reinstalled epicc changes the path, and a
+# param would rerun every computeMatrix (as JASPAR_SCRIPT does for tomtom).
+TARGET_REGIONS_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "target_regions.py")
+MATRIX_GROUP_ORDER_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "matrix_group_order.py")
 
 # UpSet plot options, checked at startup.
 try:
@@ -10,6 +24,47 @@ except ValueError as e:
 def return_log_combined(analysis_name, genome, types):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
 
+def heatmap_target_files():
+    """heatmap_target_file as a list: one path, or several (`epicc output
+    --input-file a.bed,b.bed`), each a region group of the heatmap/profile."""
+    value = config['heatmap_target_file']
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value]
+    return [str(value)]
+
+def heatmap_target_labels():
+    """heatmap_target_labels (`epicc output --region-labels`): one region
+    label per heatmap target file, or None for the default names."""
+    value = config.get('heatmap_target_labels')
+    if value in (None, "", []):
+        return None
+    if isinstance(value, str):
+        value = [v.strip() for v in value.split(",")]
+    if not isinstance(value, (list, tuple)):
+        sys.exit(f"ERROR: heatmap_target_labels must be a list of labels, got {value!r}")
+    return [str(v) for v in value]
+
+# Region labels are checked at startup, against the files they name.
+if config.get('heatmap_target_file') and heatmap_target_labels():
+    try:
+        target_group_labels(heatmap_target_files(), config['heatmap_target_file_label'],
+                            heatmap_target_labels())
+    except ValueError as e:
+        sys.exit(f"ERROR: heatmap_target_labels: {e}")
+
+def define_combined_target_files(wildcards):
+    """The BED file(s) of a matrix target, one per region group, in order."""
+    if wildcards.target_name == config['heatmap_target_file_label']:
+        return heatmap_target_files()
+    return [define_combined_target_file(wildcards)]
+
+def target_region_groups(wildcards):
+    """[(path, group label)] of a matrix target (target_regions.group_labels)."""
+    paths = define_combined_target_files(wildcards)
+    given = heatmap_target_labels() if wildcards.target_name == config['heatmap_target_file_label'] else None
+    labels = target_group_labels(paths, wildcards.target_name, given)
+    return list(zip(paths, labels))
+
 def define_combined_target_file(wildcards):
     heatname = config['heatmap_target_file_label']
     browsername = config['browser_target_file_label']
@@ -17,7 +72,12 @@ def define_combined_target_file(wildcards):
     ref_genome = wildcards.ref_genome
     
     if target_name == heatname:
-        return config['heatmap_target_file']
+        files = heatmap_target_files()
+        if len(files) > 1:
+            raise ValueError(
+                f"{target_name}: several heatmap target files make region groups of a "
+                "heatmap or profile only; give one file for other plots.")
+        return files[0]
     elif target_name == browsername:
         return config['browser_target_file']
     elif target_name == "full_chromosomes":
@@ -48,18 +108,34 @@ def get_heatmap_param(matrix, key):
 
     return config['heatmaps'][matrix][key]
 
+def target_strand_classes(wildcards):
+    """The strand classes is_stranded found in each file of a matrix target.
+
+    A strand check is reused when it is newer than its file and holds
+    classes; otherwise (a file edited since, or a check left by an older
+    is_stranded, which wrote a verdict such as 'stranded') the classes are
+    worked out again from the file, as is_stranded does."""
+    classes = []
+    for path in define_combined_target_files(wildcards):
+        check = checkpoints.is_stranded.get(bedfile=path).output[0]
+        with open(check) as f:
+            found = f.read().split()
+        if (set(found) - {"plus", "minus", "nostrand"}
+                or os.path.getmtime(check) < os.path.getmtime(path)):
+            found = target_strand_classes_of(path, target_header_flag(path))
+        classes.append(found)
+    return classes
+
+def target_matrix_passes(wildcards):
+    """The computeMatrix strand passes of a matrix target (target_regions.passes)."""
+    return target_passes(target_strand_classes(wildcards), stranded=config['stranded_heatmaps'])
+
 def get_matrix_inputs(wildcards):
-    stranded_heatmaps = config['stranded_heatmaps']
-    bedfile = define_combined_target_file(wildcards)
+    # One matrix per strand pass: plus and minus fold into one group per
+    # target file, regions with no strand ('.', '?') make a group of their own
+    # -- see target_regions.py.
     prefix = f"{RESULTS_DIR}/combined/matrix/matrix_{wildcards.matrix_param}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}__{wildcards.target_name}"
-    with checkpoints.is_stranded.get(bedfile=bedfile).output[0].open() as f:
-        verdict = f.read().strip()
-    if not stranded_heatmaps or verdict == "unstranded":
-        return [ f"{prefix}__unstranded.gz" ]
-    if verdict == "stranded_mixed":
-        # The '.'/'?' rows become their own region group -- see is_stranded.
-        return [ f"{prefix}__plus.gz", f"{prefix}__minus.gz", f"{prefix}__nostrand.gz" ]
-    return [ f"{prefix}__plus.gz", f"{prefix}__minus.gz" ]
+    return [f"{prefix}__{p}.gz" for p in target_matrix_passes(wildcards)]
 
 def define_samples_for_upset(wildcards, string):
     # One entry per UpSet sample: its label components (build_plot_labels),
@@ -180,6 +256,10 @@ def define_upset_script(wildcards):
     return script
 
 import colorsys
+import re
+import shlex
+from scripts.config_validation import range_for
+from scripts.plot_colours import replicate_shades
 from types import SimpleNamespace
 from scripts.plot_order import (
     sample_keys as plot_sample_keys,
@@ -223,9 +303,14 @@ def make_it_lighter(palette, factor):
 def define_key_for_plots(wildcards, string):
     if string == "display":
         # Display rows for the heatmap and profile plots, "key<TAB>label<TAB>
-        # colour<TAB>track<TAB>series<TAB>type" per matrix column (type: the
+        # colour<TAB>track<TAB>series<TAB>type<TAB>row<TAB>colour_label<TAB>
+        # dash_label<TAB>heatmap_min<TAB>heatmap_max<TAB>profile_min<TAB>
+        # profile_max" per matrix column (type: the
         # data type that picks a heatmap column's colours and interpolation --
-        # ChIP, ATAC, RNA, sRNA, or the mC context), looked up by key at plot time
+        # ChIP, ATAC, RNA, sRNA, or the mC context; row: Profile__'s row of
+        # panels; colour_label / dash_label: the profile legends; heatmap_* /
+        # profile_*: the epicc output --heatmap-plot-range / --profile-plot-range
+        # of the column, blank for none), looked up by key at plot time
         # (matrix_sample_labels.py). The plot rules don't know whether the
         # matrix came from the unstranded pass or the plus/minus/nostrand
         # passes, which carry different columns, so both are listed; keys they
@@ -241,7 +326,10 @@ def define_key_for_plots(wildcards, string):
         for s in ("unstranded", "plus"):
             c = _plot_columns(SimpleNamespace(ref_genome=wildcards.ref_genome, env=wildcards.env, strand=s))
             for sortkey, key, *rest in zip(c["sortkeys"], c["keys"], c["labels"], c["colors"],
-                                           c["tracks"], c["series"], c["dtypes"]):
+                                           c["tracks"], c["series"], c["dtypes"],
+                                           c["panel_rows"], c["colour_labels"], c["dash_labels"],
+                                           c["heatmap_min"], c["heatmap_max"],
+                                           c["profile_min"], c["profile_max"]):
                 rows.setdefault(key, (sortkey, rest))
         ordered = sorted(rows.items(), key=lambda kv: kv[1][0])
         return "\n".join("\t".join([key] + rest) for key, (_, rest) in ordered)
@@ -259,11 +347,13 @@ def define_key_for_plots(wildcards, string):
         tab.to_csv(table_name, sep="\t", index=False, header=False)
         return table_name
     if string == "browser_display":
-        # "key<TAB>label<TAB>back<TAB>track<TAB>fill+<TAB>fill-" per browser
-        # track, in plot order (plot_order), joined onto the extracted tracks
-        # by make_single_loci_browser_plot, which draws them in this order.
+        # "key<TAB>label<TAB>back<TAB>track<TAB>fill+<TAB>fill-<TAB>ymin<TAB>ymax"
+        # per browser track, in plot order (plot_order), joined onto the
+        # extracted tracks by make_single_loci_browser_plot, which draws them in
+        # this order; ymin/ymax are the epicc output --browser-plot-range of the track
+        # (blank: the range prep_browser_on_region worked out).
         rows = list(zip(c["keys"], c["labels"], c["colors"], c["trackcolors"],
-                        c["fillcolorsplus"], c["fillcolorsminus"]))
+                        c["fillcolorsplus"], c["fillcolorsminus"], c["browser_min"], c["browser_max"]))
         return "\n".join("\t".join(rows[i]) for i in c["plot_index"])
     return c[string]
 
@@ -471,6 +561,7 @@ def _plot_columns(wildcards):
     sortkeys = [plot_column_key(e, PLOT_ORDER, s_keys, first_row) for e in entries]
     plot_index = sorted(range(len(entries)), key=lambda i: sortkeys[i])
     types = plot_colour_order(genome_names, genome_samples["levels_label"].tolist(), PLOT_ORDER, s_keys)
+    genome_types = types
     # tab20 repeats past 20 colours: when the genome has more levels than
     # that, colour each plot over its own samples (in the same order) so no
     # two of them share one, at the cost of a sample's colour across plots.
@@ -486,6 +577,30 @@ def _plot_columns(wildcards):
         minus_palette[m] = plus_palette[m]
 
     backcolors = [back_palette[e["type"]] for e in entries]
+    # All-replicates plots: one tab10 hue per sample and a shade per replicate
+    # (plot_colours.py), worked out over every replicate of the genome so a
+    # replicate keeps its shade in every plot; identical colours when the
+    # shades can't stay nearer their own sample than any other.
+    # Over the genome's samples, not only the plot's: past 10 of them (so past
+    # tab20's 20 too) every replicate keeps its sample's colour.
+    shades = replicate_colours(ref_genome, genome_types) if plot_allreps else None
+    if shades:
+        backcolors = [shades.get((e["type"], e["replicate"]), back_palette[e["type"]])
+                      for e in entries]
+    # The legends of the line-per-column profiles: colour = sample (with the
+    # replicate when shaded), dash = mark (legend_labels).
+    colour_labels, dash_labels = legend_labels(entries, by_replicate=bool(shades))
+    # Profile__ draws a row of panels per mark (plot_order.group_by: mark) or
+    # per sample (group_by: sample).
+    panel_rows = [e["mark"] if PLOT_ORDER["group_by"] == "mark" else e["type"] for e in entries]
+    # epicc output --heatmap-plot-range / --profile-plot-range /
+    # --browser-plot-range: the axis range of a column's mark or type, per
+    # kind of plot ("" = none).
+    plot_ranges = {}
+    for kind in ("heatmap", "profile", "browser"):
+        rs = [range_for(PLOT_RANGES[kind], e["dtype"], e["mark"]) for e in entries]
+        plot_ranges[f"{kind}_min"] = ["" if r is None else repr(r[0]) for r in rs]
+        plot_ranges[f"{kind}_max"] = ["" if r is None else repr(r[1]) for r in rs]
     trackcolors = [track_palette[e["mark"]] for e in entries]
     fillcolorsplus = [plus_palette[e["mark"]] for e in entries]
     fillcolorsminus = [minus_palette[e["mark"]] for e in entries]
@@ -497,7 +612,27 @@ def _plot_columns(wildcards):
         "tracks": alignedmarks, "dtypes": dtypes, "colors": backcolors, "trackcolors": trackcolors,
         "fillcolorsplus": fillcolorsplus, "fillcolorsminus": fillcolorsminus,
         "sortkeys": sortkeys, "plot_index": plot_index,
+        "colour_labels": colour_labels, "dash_labels": dash_labels, "panel_rows": panel_rows,
+        **plot_ranges,
     }
+
+def replicate_colours(ref_genome, types):
+    """{(levels_label, replicate): colour} for all-replicates plots of a
+    genome, over the samples in colour order `types`, or None
+    (plot_colours.replicate_shades)."""
+    genome_samples = analysis_samples[analysis_samples['ref_genome'] == ref_genome]
+    reps = {t: [] for t in types}
+    for name, label in zip(genome_samples["sample_name"], genome_samples["levels_label"]):
+        if label not in reps:
+            continue
+        for sid in get_replicate_sample_ids(name, samples):
+            rep = parse_sample_name(sid)['replicate']
+            if rep not in reps[label]:
+                reps[label].append(rep)
+    return replicate_shades([(t, sorted(r, key=natural_key)) for t, r in reps.items()])
+
+def natural_key(text):
+    return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(text))]
 
 def define_individual_browser_plots(wildcards):
     ref_genome = wildcards.ref_genome
@@ -538,15 +673,13 @@ def get_TE_file(wildcards):
     return []
 
 def define_input_for_pca(wildcards, string):
-    # `indexes` returns the .bam.bai companions of `tracks` for the BAM-based
-    # envs (empty for the mC contexts, which summarize bigwigs and need no
-    # index). summarize_tracks_pca declares them as inputs so the index is a
-    # tracked dependency: multiBamSummary requires it, but without the edge
-    # Snakemake neither rebuilds a missing index nor counts the PCA job as a
-    # consumer — so a temp() index can be reclaimed while the BAM it belongs to
-    # is still alive. See the note on that rule.
+    # One bigwig per replicate, controls included: for ChIP and ATAC the
+    # replicate coverage track (CPM by default, chip_tracks / atac_tracks), so
+    # libraries of different depths are comparable -- raw multiBamSummary
+    # counts put the deepest library (a WCE) alone on PC1 -- and the BAMs,
+    # which keep_final_bams: false releases, are not needed; for mC the
+    # context track.
     tracks = []
-    indexes = []
     # keys name the samples in the summary matrix; labels are applied only by
     # plotPCA, so a label change reruns the plot, not the summary.
     keys = []
@@ -568,9 +701,9 @@ def define_input_for_pca(wildcards, string):
         envs = ["ChIP", "ATAC"] if globenv == "all_chip" else [globenv]
         filtered_samples = samples[ (samples['env'].isin(envs)) & (samples['ref_genome'] == ref_genome) ]
         for _, row in filtered_samples.iterrows():
-            bam = f"{RESULTS_DIR}/{row.env}/mapped/final__{row['mapped_name']}.bam"
-            tracks.append(bam)
-            indexes.append(bam + ".bai")
+            name = row['mapped_name']
+            tracks.append(f"{RESULTS_DIR}/ChIP/tracks/coverage__{name}.bw" if row.env == "ChIP"
+                          else f"{RESULTS_DIR}/ATAC/tracks/coverage__final__{name}.bw")
             keys.append(row['mapped_name'])
             entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
                                 replicate=row.replicate, sid=row.Sample_ID))
@@ -586,8 +719,6 @@ def define_input_for_pca(wildcards, string):
 
     if string == "tracks":
         return tracks
-    elif string == "indexes":
-        return indexes
     elif string == "keys":
         return keys
     elif string == "labels":
@@ -667,8 +798,10 @@ def define_final_combined_output(ref_genome):
         for ctxt in mc_contexts:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/PCA__m{ctxt}__{analysis_name}__{ref_genome}.pdf")
     
+    # ChIP and ATAC together only when there are both: otherwise it is the
+    # PCA of the one env.
     all_chip_samples = samples[ (samples['env'].isin(["ChIP","ATAC"])) & (samples['ref_genome'] == ref_genome) ].copy()
-    if len(all_chip_samples) >=3:
+    if len(all_chip_samples) >=3 and set(all_chip_samples['env']) == {"ChIP", "ATAC"}:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/PCA__all_chip__{analysis_name}__{ref_genome}.pdf")
 
     for env in [e for e in UNIQUE_ENVS if e in ["ChIP", "ATAC"]]:
@@ -689,23 +822,24 @@ def define_final_combined_output(ref_genome):
 ###
 # rules to look for header or strandedness of bedfile
 rule has_header:
+    # "yes" when the first line that is not a comment ('#', 'track',
+    # 'browser') is not a BED row, i.e. a column header.
     input:
         bedfile = "{bedfile}"
     output:
         file = temp("{bedfile}.header")
     localrule: True
     run:
-        with open(input.bedfile) as f:
-            first_line = f.readline().strip().split('\t')
-            try:
-                res = "no" if (int(first_line[1]) >=0 and int(first_line[2]) >=0) else "yes"
-            except (ValueError, IndexError):
-                res = "yes"
-        
         with open(output.file, "w") as out:
-            out.write(res + "\n")
-              
+            out.write(target_header_flag(input.bedfile) + "\n")
+
 checkpoint is_stranded:
+    # The strand classes of the file's regions, space-separated: plus ('+'),
+    # minus ('-'), nostrand (anything else, or no strand column). Comment lines
+    # and a header are skipped. target_matrix_passes turns them into the
+    # computeMatrix passes: a file with any '+'/'-' is stranded even with a few
+    # '.' or '?' rows (631 of ColCEN's 42,927 TEs), which run as their own
+    # 'nostrand' pass and region group, since sense is undefined for them.
     input:
         bedfile = "{bedfile}",
         header = "{bedfile}.header"
@@ -715,32 +849,8 @@ checkpoint is_stranded:
     run:
         with open(input.header) as h:
             header = h.read().strip()
-        
-        has_strand = False
-        strand_values = set()
-        with open(input.bedfile) as f:
-            if header == "yes":
-                next(f)
-            for line in f:
-                cols = line.strip().split('\t')
-                if len(cols) >= 6:
-                    has_strand = True
-                    strand_values.add(cols[5])
-
-        # A file with any '+'/'-' at all is stranded: annotations routinely carry
-        # a few '.' or '?' rows (GFF3 uses '?' for "stranded but unknown"), and
-        # demoting the whole file on account of them costs every stranded track
-        # its sense-strand orientation. 631 of ColCEN's 42,927 TEs were enough to
-        # do that. Those rows go to their own 'nostrand' pass and stay a separate
-        # region group downstream, since sense is undefined for them.
-        oriented = strand_values & {"+", "-"}
         with open(output.file, "w") as out:
-            if not has_strand or not oriented:
-                out.write("unstranded\n")
-            elif strand_values - {"+", "-"}:
-                out.write("stranded_mixed\n")
-            else:
-                out.write("stranded\n")
+            out.write(" ".join(target_strand_classes_of(input.bedfile, header)) + "\n")
 
 ###
 # Rules to prep and then plot the mapping stats:
@@ -970,11 +1080,12 @@ rule get_annotations_for_bedfile:
         {{
         printf "Annotating {params.target_name} to the closest genes\n"
         header=$(cat {input.header})
-        if [[ "${{header}}" == "no" ]]; then
-            awk -v OFS="\t" -v n={params.target_name} '{{if ($4=="") $4=n"_"NR; print $1,$2,$3,$4}}' {input.bedfile} > {output.temp_bedfile}
-        else
-            awk -v OFS="\t" -v n={params.target_name} 'NR>1 {{if ($4=="") $4=n"_"NR; print $1,$2,$3,$4}}' {input.bedfile} > {output.temp_bedfile}
-        fi
+        # Comment lines ('#', 'track', 'browser') are dropped, then the header
+        # (the first line left) when has_header found one.
+        awk -v OFS="\t" -v n={params.target_name} -v h="${{header}}" '
+            /^[ \t]*(#|$)/ || $1=="track" || $1=="browser" {{next}}
+            h=="yes" && !seen {{seen=1; next}}
+            {{if ($4=="") $4=n"_"NR; print $1,$2,$3,$4}}' {input.bedfile} > {output.temp_bedfile}
         printf "Chr\tStart\tStop\tRegionID\tDistance\tGene_strand\tGID\tCategory\n" > {output.annotated_file}
         bedtools closest -a {output.temp_bedfile} -b {input.region_file} -g {input.chrom_sizes} -D ref | awk -v OFS="\t" '{{if ($10=="+") print $1,$2,$3,$4,$11,$10,$8; else print $1,$2,$3,$4,-$11,$10,$8}}' | awk -F"[=;]" -v OFS="\t" '{{print $1,$2}}' | sed 's/gene://' | awk -v OFS="\t" '{{if ($5<-2000) {{d="Distal_downstream"}} else if ($5<0) {{d="Terminator"}} else if ($5==0) {{d="Gene_body"}} else if ($5>2000) {{d="Distal_upstream"}} else {{d="Promoter"}}; print $1,$2,$3,$4,$5,$6,$8,d}}' >> {output.annotated_file}
         }} 2>&1 | tee -a "{log}"
@@ -1012,13 +1123,27 @@ rule plotting_upset_regions:
 
 ###
 # rule to plot heatmaps
+def target_split_args(wildcards, input):
+    """target_regions.py split's FILE HEADER NAME triples for a matrix target,
+    shell-quoted. NAME is the group's internal name (g1, g2, ...), never its
+    region label, which merging_matrix applies: a label change must not rerun
+    computeMatrix."""
+    paths = define_combined_target_files(wildcards)
+    return " ".join(shlex.quote(x) for path, header, name in zip(
+        paths, input.header, target_internal_labels(len(paths))) for x in (path, header, name))
+
+def target_group_rename_args(wildcards):
+    """matrix_group_order.py's NAME=LABEL list of a matrix target, in order."""
+    labels = [lab for _, lab in target_region_groups(wildcards)]
+    return " ".join(shlex.quote(f"{name}={label}") for name, label in target_group_renames(
+        labels, target_matrix_passes(wildcards), target_strand_classes(wildcards)))
+
 rule making_stranded_matrix_on_targetfile:
     input:
         bigwigs = lambda wildcards: define_key_for_plots(wildcards, "bigwigs"),
-        target_file = lambda wildcards: define_combined_target_file(wildcards),
-        header = lambda wildcards: f"{define_combined_target_file(wildcards)}.header"
+        target_file = lambda wildcards: define_combined_target_files(wildcards),
+        header = lambda wildcards: [f"{p}.header" for p in define_combined_target_files(wildcards)]
     output:
-        temp = temp(f"{RESULTS_DIR}/combined/matrix/temp_file_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}_{{strand}}.bed"),
         matrix = temp(f"{RESULTS_DIR}/combined/matrix/matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}__{{strand}}.gz")
     wildcard_constraints:
         strand = "plus|minus|nostrand|unstranded"
@@ -1030,6 +1155,8 @@ rule making_stranded_matrix_on_targetfile:
         # Columns are named by stable keys, not labels: labels and colours are
         # applied by the plot rules, so changing them never rebuilds a matrix.
         sample_keys = lambda wildcards: define_key_for_plots(wildcards, "keys"),
+        # FILE HEADER NAME per target file: each file is a region group.
+        groups = target_split_args,
         matrix = lambda wildcards: wildcards.matrix_param,
         strand = lambda wildcards: wildcards.strand,
         base = lambda wildcards: get_heatmap_param(wildcards.matrix_param, 'base'),
@@ -1045,41 +1172,29 @@ rule making_stranded_matrix_on_targetfile:
     shell:
         """
         {{
-        header="$(cat {input.header})"
-        if [[ "{params.strand}" == "unstranded" ]]; then
-            if [[ "${{header}}" == "no" ]]; then
-                cat {input.target_file} > {output.temp}
-            else
-                awk 'NR>1' {input.target_file} > {output.temp}
-            fi
-        else
-            case "{params.strand}" in
-                plus)     awk '$6=="+"' {input.target_file} > {output.temp};;
-                minus)    awk '$6=="-"' {input.target_file} > {output.temp};;
-                # Unlike the two above, this predicate matches a header line
-                # (its column 6 is neither '+' nor '-'), so drop it explicitly.
-                nostrand) awk -v h="${{header}}" 'h=="yes" && NR==1 {{next}} $6!="+" && $6!="-"' {input.target_file} > {output.temp};;
-            esac
-        fi
-        # computeMatrix accepts only '+', '-' and '.' in the strand column and
-        # panics on anything else ("Strand should either be + or - or . \"?\" is
-        # not supported"). GFF3-derived annotations legitimately carry '?' for
-        # unknown strand, which is what '.' means here, so normalise rather
-        # than drop the regions.
-        awk -v OFS="\t" '
-            {{ if (NF >= 6 && $6 != "+" && $6 != "-" && $6 != ".") {{ n++; $6 = "." }} print }}
-            END {{ if (n > 0) print "WARNING: " n " region(s) had an unaccepted strand character in column 6; replaced with a dot" > "/dev/stderr" }}
-        ' {output.temp} > "$TMPDIR/target_strand_fixed.bed"
-        mv "$TMPDIR/target_strand_fixed.bed" {output.temp}
-        printf "Making {params.strand} strand {params.matrix} matrix for {params.env} {params.target_name} on {params.ref_genome}\n"
+        # One BED per region group (target file) with regions in this pass:
+        # comment lines ('#', 'track', 'browser', which deeptools 4 refuses)
+        # and a header dropped, six columns, a strand other than '+', '-' or
+        # '.' made '.' (computeMatrix panics on GFF3's '?'). Each file is
+        # a -R of computeMatrix, so a group of the matrix, named g1, g2, ...
+        # in file order; the strandless regions of a file that also has
+        # stranded ones are 'gN_nostrand', those of a file with none keep
+        # 'gN'. merging_matrix gives the groups their region labels.
+        python3 "{TARGET_REGIONS_SCRIPT}" split "{params.strand}" "$TMPDIR/regions" {params.groups} > "$TMPDIR/groups.tsv"
+        mapfile -t regions < <(cut -f1 "$TMPDIR/groups.tsv")
+        mapfile -t labels < <(cut -f2 "$TMPDIR/groups.tsv")
+        printf "Making {params.strand} strand {params.matrix} matrix for {params.env} {params.target_name} on {params.ref_genome} (${{#regions[@]}} region group(s))\n"
         if [[ "{params.env}" == "mC" ]]; then
-            computeMatrix {params.base_mc} -R {output.temp} -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs_mc} -b {params.before} -a {params.after} {params.middle} -p {threads} -o {output.matrix}
+            computeMatrix {params.base_mc} -R "${{regions[@]}}" -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs_mc} -b {params.before} -a {params.after} {params.middle} -p {threads} -o "$TMPDIR/matrix.gz"
         else
-            computeMatrix {params.base} -R {output.temp} -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs} -b {params.before} -a {params.after} {params.middle} -p {threads} -o {output.matrix}
+            computeMatrix {params.base} -R "${{regions[@]}}" -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs} -b {params.before} -a {params.after} {params.middle} -p {threads} -o "$TMPDIR/matrix.gz"
         fi
+        # computeMatrix names each group after its BED file, here a scratch
+        # file: give it its group name.
+        computeMatrixOperations relabel -m "$TMPDIR/matrix.gz" --groupLabels "${{labels[@]}}" -o {output.matrix}
         }} 2>&1 | tee -a "{log}"
         """
-                
+
 rule merging_matrix:
     input:
         get_matrix_inputs
@@ -1090,7 +1205,10 @@ rule merging_matrix:
         ref_genome = lambda wildcards: wildcards.ref_genome,
         env = lambda wildcards: wildcards.env,
         target_name = lambda wildcards: wildcards.target_name,
-        matrix = lambda wildcards: wildcards.matrix_param
+        matrix = lambda wildcards: wildcards.matrix_param,
+        # NAME=LABEL per group, in target-file order, each group followed by
+        # its nostrand group.
+        renames = target_group_rename_args
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "merging_{matrix_param}_{target_name}"))
     conda: CONDA_ENV
@@ -1099,41 +1217,21 @@ rule merging_matrix:
         {{
         nfile=$(echo {input} | wc -w)
         if [[ ${{nfile}} -eq 1 ]]; then
-            # Relabel rather than copy: computeMatrix names the group after its
-            # input BED, which here is an internal temp file, and that name is
-            # what ends up printed on the plot as the region label.
-            computeMatrixOperations relabel -m {input} \
-                --groupLabels "{params.target_name}" -o {output}
+            merged={input}
         else
             printf "\nMerging stranded matrices aligned by {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
-            # rbind merges region groups that share a label and keeps apart any
-            # that differ. computeMatrix names each group after its input BED, so
-            # the plus and minus halves arrive labelled '..._plus' and '..._minus'
-            # and survive the merge as two groups -- while every rule downstream
-            # (plotHeatmap, plotProfile, sort_heatmap's relabel) passes one
-            # --regionsLabel per group and dies on a count mismatch. Relabelling
-            # decides the grouping outright: plus and minus take the target name
-            # and fold into one group, and the 'nostrand' pass -- regions whose
-            # strand is '.' or '?', for which sense is undefined -- takes its own
-            # label and stays a group of its own.
-            #
-            # deeptools 3 labelled every single-BED group 'genes' regardless of
-            # filename, so plus and minus merged by accident there. Don't rely on
-            # that default again.
-            relabelled=()
-            i=0
-            for matrix in {input}; do
-                i=$((i+1))
-                case "${{matrix}}" in
-                    *__nostrand.gz) label="{params.target_name}_nostrand";;
-                    *)              label="{params.target_name}";;
-                esac
-                computeMatrixOperations relabel -m "${{matrix}}" \
-                    --groupLabels "${{label}}" -o "$TMPDIR/relabelled_${{i}}.gz"
-                relabelled+=("$TMPDIR/relabelled_${{i}}.gz")
-            done
-            computeMatrixOperations rbind -m "${{relabelled[@]}}" -o {output}
+            # The passes arrive with their groups named g1, g2, ... after the
+            # target files (making_stranded_matrix_on_targetfile): rbind folds
+            # the plus and minus halves of a group, which share its name, into
+            # one, and keeps each 'gN_nostrand' group apart -- regions whose
+            # strand is '.' or '?', for which sense is undefined.
+            computeMatrixOperations rbind -m {input} -o "$TMPDIR/merged.gz"
+            merged="$TMPDIR/merged.gz"
         fi
+        # rbind lists groups in order of first appearance, so a group with no
+        # plus-strand region would come last: put them back in target-file
+        # order, and name each after its region label.
+        python3 "{MATRIX_GROUP_ORDER_SCRIPT}" "$merged" {output} {params.renames}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1278,7 +1376,8 @@ rule plotting_profile_on_targetfile:
         matrix = f"{RESULTS_DIR}/combined/matrix/final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.gz"
     output:
         plot1 = f"{RESULTS_DIR}/combined/plots/Profile__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf",
-        plot2 = f"{RESULTS_DIR}/combined/plots/Profile_pergroup__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf"
+        plot2 = f"{RESULTS_DIR}/combined/plots/Profile_pergroup__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf",
+        plot3 = f"{RESULTS_DIR}/combined/plots/Profile_permark__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf"
     params:
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
@@ -1304,13 +1403,15 @@ rule plotting_profile_on_targetfile:
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
-        # Profile__ (a panel per column) and Profile_pergroup__ (a panel per
-        # region group; for mC a panel per group x context), drawn from the
-        # matrix. The y-limits are computed from the curves drawn (plot_scales.R,
+        # Profile__ (a panel per column, a row per mark or sample),
+        # Profile_pergroup__ (a panel per region group, colour = sample and
+        # dash = mark; for mC and all a panel per group x mark) and
+        # Profile_permark__ (a panel per mark, dash = region group), drawn
+        # from the matrix. The y-limits are computed from the curves drawn (plot_scales.R,
         # the y half of what computing_matrix_scales does). heat_mcg & co. only
         # set heatmap colour ranges, so this rule doesn't take them: changing
         # one reruns no profile.
-        Rscript "{params.profile_script}" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" "{params.scales}" "{params.average}" {output.plot1} {output.plot2} "$TMPDIR/plot_theme.json"
+        Rscript "{params.profile_script}" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" "{params.scales}" "{params.average}" {output.plot1} {output.plot2} {output.plot3} "$TMPDIR/plot_theme.json"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1549,13 +1650,14 @@ rule make_single_loci_browser_plot:
         printf "\nPlotting browser on {params.regionID}\n\n"
         # The extracted tracks are named by key; join on each track's label and
         # colours, in the display table's order (plot_order), which the
-        # browser draws the tracks in.
+        # browser draws the tracks in. A track with an epicc output
+        # --browser-plot-range takes it in place of the range worked out for it.
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
         awk -F"\t" -v OFS="\t" 'NR==FNR {{if (FNR > 1) t[$1]=$2 OFS $3 OFS $4; next}}
             FNR==1 {{print "Name", "Path", "Backcolor", "Trackcolor", "Fillcolorplus", "Fillcolorminus", "Ymin", "Ymax"}}
             !NF {{next}}
             !($1 in t) {{print "No extracted browser track " $1 > "/dev/stderr"; exit 1}}
-            {{split(t[$1], f, OFS); print $2, f[1], $3, $4, $5, $6, f[2], f[3]; done[$1] = 1}}
+            {{split(t[$1], f, OFS); print $2, f[1], $3, $4, $5, $6, ($7 != "" ? $7 : f[2]), ($8 != "" ? $8 : f[3]); done[$1] = 1}}
             END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
@@ -1581,14 +1683,7 @@ rule merge_region_browser_plots:
 
 rule summarize_tracks_pca:
     input:
-        tracks = lambda wildcards: define_input_for_pca(wildcards, "tracks"),
-        # multiBamSummary reads the .bai alongside each BAM, so the indexes must
-        # be declared even though the shell command never names them. Declaring
-        # them makes the dependency real in two ways Snakemake cannot infer:
-        # a missing index gets rebuilt (dispatch_final_bam produces both), and
-        # a temp() index is not reclaimed while this job still needs it. Empty
-        # for the mC contexts, which summarize bigwigs instead.
-        indexes = lambda wildcards: define_input_for_pca(wildcards, "indexes")
+        tracks = lambda wildcards: define_input_for_pca(wildcards, "tracks")
     output:
         array = f"{RESULTS_DIR}/combined/matrix/pca_matrix__{{env}}__{{analysis_name}}__{{ref_genome}}.npz"
     params:
@@ -1603,13 +1698,8 @@ rule summarize_tracks_pca:
     shell:
         """
         {{
-        if [[ {wildcards.env} == "mCG" || {wildcards.env} == "mCHG" || {wildcards.env} == "mCHH" ]]; then
-            printf "Summarizing bigwigs for {wildcards.analysis_name} {wildcards.ref_genome} for mC samples in {wildcards.env} sequence context\n"
-            multiBigwigSummary bins -b {input.tracks} -o {output.array} -l {params.sample_keys} -bs {params.bs} -n {params.step} -p {threads}
-        else
-            printf "Summarizing bams for {wildcards.analysis_name} {wildcards.ref_genome} for {wildcards.env} samples\n"
-            multiBamSummary bins -b {input.tracks} -o {output.array} -l {params.sample_keys} -bs {params.bs} -n {params.step} -p {threads}
-        fi
+        printf "Summarizing bigwigs for {wildcards.analysis_name} {wildcards.ref_genome} for {wildcards.env} samples\n"
+        multiBigwigSummary bins -b {input.tracks} -o {output.array} -l {params.sample_keys} -bs {params.bs} -n {params.step} -p {threads}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1621,7 +1711,10 @@ rule plot_PCA_correlation:
     params:
         labels = lambda wildcards: define_input_for_pca(wildcards, "labels"),
         colors = lambda wildcards: define_input_for_pca(wildcards, "colors"),
-        bs = config['pca_bs']
+        bs = config['pca_bs'],
+        # Coverage spans orders of magnitude: log2 it, so a few strong peaks
+        # don't make the components. mC levels (0-100 %) are used as they are.
+        log2 = lambda wildcards: "" if wildcards.env in ("mCG", "mCHG", "mCHH") else "--log2"
     log:
         temp(return_log_combined("{analysis_name}", "{ref_genome}", "plot_PCA_correlation_{env}"))
     conda: CONDA_ENV
@@ -1629,10 +1722,10 @@ rule plot_PCA_correlation:
         """
         {{
         printf "Plotting PCA for {wildcards.analysis_name} {wildcards.ref_genome} for {wildcards.env} samples\n"
-        if ! plotPCA -in {input.array} -T "PCA for {wildcards.env} in {params.bs}bp bins" -o {output.plot} --labels {params.labels:q} --colors {params.colors:q} --transpose; then
-            printf "WARNING: plotPCA failed (insufficient data for PCA) — creating placeholder\n"
-            touch {output.plot}
-        fi
+        # deeptools 4 plots the samples by default (the old --transpose).
+        # A failure fails the job: the targets ask for a PCA only with 3
+        # samples or more.
+        plotPCA -in {input.array} -T "PCA for {wildcards.env} in {params.bs}bp bins" -o {output.plot} --labels {params.labels:q} --colors {params.colors:q} {params.log2}
         }} 2>&1 | tee -a "{log}"
         """
 

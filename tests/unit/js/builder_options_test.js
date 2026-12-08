@@ -27,7 +27,8 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "sheetHasSrnaRows", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "srnaHeatmapSizesAsWritten", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError", "targetFilesFromConfig",
+ "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError", "targetLabelsWithCommas"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -344,6 +345,36 @@ test("custom jaspar_db: a bare word must be a group, as the pipeline says", () =
   for (const ok of ["", "plants", "/d/m.meme", "m.txt", "https://x.org/m", "./plant"]) {
     assert.strictEqual(err(ok), "", ok);
   }
+});
+
+// --- heatmap target files ------------------------------------------------------
+
+test("heatmap_target_file: one path, or several as region groups", () => {
+  const to = H("targetFilesToConfig"), from = H("targetFilesFromConfig");
+  assert.strictEqual(to("data/genes.bed"), "data/genes.bed");
+  assert.strictEqual(to(" data/genes.bed , "), "data/genes.bed");
+  assert.deepStrictEqual(plain(to("a.bed, b.bed,c.bed")), ["a.bed", "b.bed", "c.bed"]);
+  assert.strictEqual(to(""), "");
+  assert.strictEqual(from(["a.bed", "b.bed"]), "a.bed, b.bed");
+  assert.strictEqual(from("x.bed"), "x.bed");
+  assert.strictEqual(from(null), "");
+  assert.deepStrictEqual(plain(to(from(["a.bed", "b.bed"]))), ["a.bed", "b.bed"]);
+});
+
+test("heatmap_target_labels: one per file, checked as the pipeline does", () => {
+  const to = H("targetLabelsToConfig"), err = H("targetLabelsError");
+  assert.strictEqual(to(""), null);
+  assert.deepStrictEqual(plain(to("Up genes, Down")), ["Up genes", "Down"]);
+  assert.deepStrictEqual(plain(to("Only")), ["Only"]);
+  assert.strictEqual(err("a.bed, b.bed", ""), "");
+  assert.strictEqual(err("a.bed, b.bed", "A, B"), "");
+  assert.strictEqual(err("a.bed", "A"), "");
+  assert.match(err("a.bed, b.bed", "A"), /1 region label\(s\) for 2/);
+  assert.match(err("a.bed, b.bed", "A, A"), /repeated: A/);
+  assert.match(err("a.bed, b.bed", "g, g_nostrand"), /g_nostrand/);
+  const commas = H("targetLabelsWithCommas");
+  assert.deepStrictEqual(plain(commas(["Genes, up", "Down"])), ["Genes, up"]);
+  assert.deepStrictEqual(plain(commas("A, B")), []);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

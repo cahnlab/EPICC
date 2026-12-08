@@ -78,9 +78,9 @@ def run_r_ok(code):
 
 
 def run_script(tmp, matrix, cols, env="most", mode="type", average="mean", theme=None):
-    out1, out2 = tmp / "p1.pdf", tmp / "p2.pdf"
+    out1, out2, out3 = tmp / "p1.pdf", tmp / "p2.pdf", tmp / "p3.pdf"
     args = ["Rscript", str(SCRIPT), str(matrix), str(cols), "regions", env, mode, average,
-            str(out1), str(out2)]
+            str(out1), str(out2), str(out3)]
     if theme is not None:
         args.append(str(theme))
     return subprocess.run(args, capture_output=True, text=True), out1, out2
@@ -105,6 +105,8 @@ def mc(tmp_path):
 # Every panel's y range and its facet value, from ggplot_build.
 PANEL_RANGES = '''
 panel_ranges <- function(p, var) {
+  # Profile__ is a column of row plots (plot_profile_per_column()$rows).
+  if (!inherits(p, "ggplot")) { for (q in p) panel_ranges(q, var); return(invisible()) }
   b <- ggplot_build(p)
   lay <- b$layout$layout
   for (k in seq_len(nrow(lay))) {
@@ -112,8 +114,7 @@ panel_ranges <- function(p, var) {
     cat(as.character(lay[[var]][k]), sprintf("%.10g", r), "\\n", sep = "\\t")
   }
 }
-display <- function(path) read.delim(path, header = FALSE, sep = "\\t", quote = "",
-  col.names = c("key", "label", "colour", "track", "series"), colClasses = "character")
+display <- function(path) read_display_table(path)
 '''
 
 
@@ -197,7 +198,7 @@ class TestLimits:
             m <- read_matrix("{path}")
             lim <- profile_limits(m, profile_data(m, "mean"), "{mode}")
             s <- matrix_scales(m, "{mode}", "mean")
-            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$plot
+            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$rows
             panel_ranges(p, "panel")
             for (k in m$samples$label) {{
               r <- scale_for_column(s, k)
@@ -239,7 +240,7 @@ class TestLimits:
             m <- read_matrix("{path}")
             lim <- profile_limits(m, profile_data(m, "mean"), "default")
             d <- default_scales(m, "mean")
-            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$plot
+            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$rows
             panel_ranges(p, "panel")
             cat("want", sprintf("%.10g", c(d$ymin, d$ymax)), "\\n", sep = "\\t")''')
         r = parse_ranges(out)
@@ -279,7 +280,7 @@ class TestLimits:
             m <- read_matrix("{path}")
             d <- profile_data(m, "mean")
             lim <- profile_limits(m, d, "default", per_column = TRUE)
-            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim, data = d)$plot
+            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim, data = d)$rows
             panel_ranges(p, "panel")
             for (k in m$samples$label)
               cat("want", k, sprintf("%.10g", default_ylim(d[d$sample == k, ])), "\\n", sep = "\\t")''')
@@ -366,7 +367,7 @@ class TestClipping:
             d <- profile_data(m, "mean", .spread(th))
             lim <- profile_limits(m, d, "type")
             s <- matrix_scales(m, "type", "mean")
-            p <- plot_profile_per_column(m, display("{cols}"), th, lim, data = d)$plot
+            p <- plot_profile_per_column(m, display("{cols}"), th, lim, data = d)$rows
             panel_ranges(p, "panel")
             for (k in m$samples$label) {{
               r <- scale_for_column(s, k)
@@ -390,14 +391,15 @@ class TestClipping:
             m <- read_matrix("{path}")
             d <- profile_data(m, "mean", "std")
             lim <- profile_limits(m, d, "type")
-            p <- plot_profile_per_column(m, read.delim("{cols}", header = FALSE,
-                   col.names = c("key", "label", "colour", "track", "series")), th, lim, data = d)$plot
-            r <- layer_data(p, 1)
-            b <- ggplot_build(p)$layout$layout
-            k <- as.character(b$panel[match(r$PANEL, b$PANEL)])
-            l <- lim[match(k, lim$key), ]
-            cat(all(r$ymin >= l$ymin - 1e-12 & r$ymax <= l$ymax + 1e-12),
-                any(d$lo < lim$ymin[match(d$sample, lim$key)]))''')
+            ok <- TRUE
+            for (p in plot_profile_per_column(m, read_display_table("{cols}"), th, lim, data = d)$rows) {{
+              r <- layer_data(p, 1)
+              b <- ggplot_build(p)$layout$layout
+              k <- as.character(b$panel[match(r$PANEL, b$PANEL)])
+              l <- lim[match(k, lim$key), ]
+              ok <- ok && all(r$ymin >= l$ymin - 1e-12 & r$ymax <= l$ymax + 1e-12)
+            }}
+            cat(ok, any(d$lo < lim$ymin[match(d$sample, lim$key)]))''')
         # the unclipped std band does reach below the limits; drawn, it doesn't
         assert out.split() == ["TRUE", "TRUE"]
 
@@ -427,7 +429,8 @@ class TestCurves:
         out = run_r_ok(PANEL_RANGES + f'''
             m <- read_matrix("{path}")
             lim <- profile_limits(m, profile_data(m, "{average}"), "type")
-            p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim, "{average}")$plot
+            rows <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim, "{average}")$rows
+            p <- Filter(function(q) "ddm1__RNA_minus" %in% q$data$panel, rows)[[1]]
             d <- layer_data(p, 1)
             b <- ggplot_build(p)$layout$layout
             k <- b$panel[match(d$PANEL, b$PANEL)]
@@ -469,3 +472,157 @@ def test_rule_draws_in_r_in_the_plots_env():
     # Labels and colours stay out of every data rule; the plot rule takes them.
     assert re.search(r"display = lambda wildcards: define_key_for_plots\(wildcards, \"display\"\)",
                      block)
+
+
+# --- colour = sample, dash = mark; rows; Profile_permark__; ranges --------------
+
+def full_columns_tsv(path, rows):
+    """rows: (key, label, colour, track, series, type, row, colour_label,
+    dash_label, heatmap_min, heatmap_max, profile_min, profile_max)."""
+    path.write_text("\n".join("\t".join(map(str, r)) for r in rows) + "\n")
+
+
+INCOMPLETE = ["WT__H3K9me2", "WT__H3K4me3", "ddm1__H3K4me3"]
+
+
+def _incomplete(tmp_path, ranges=None):
+    path, cols = tmp_path / "inc.gz", tmp_path / "inc.tsv"
+    build(path, INCOMPLETE, MOST_GROUPS)
+    rows = []
+    for k in INCOMPLETE:
+        s, t = k.split("__")
+        lo, hi = (ranges or {}).get(t, ("", ""))
+        rows.append((k, f"{s}_{t}", COLOURS[s], t, s, "ChIP", t, s, t, "", "", lo, hi))
+    full_columns_tsv(cols, rows)
+    return path, cols
+
+
+@needs_r
+class TestLegends:
+    def test_dash_follows_the_mark_in_an_incomplete_design(self, tmp_path):
+        """ddm1 lacks H3K9me2: its H3K4me3 must still be dashed like WT's."""
+        path, cols = _incomplete(tmp_path)
+        out = run_r_ok(f'''
+            m <- read_matrix("{path}")
+            d <- profile_data(m, "mean")
+            p <- plot_profile_per_group(m, read_display_table("{cols}"), epicc_theme(),
+                                        profile_limits(m, d, "type"), data = d)$plot
+            b <- layer_data(p, 1)
+            lab <- ggplot_build(p)$plot$data
+            g <- unique(data.frame(colour = b$colour, linetype = b$linetype, group = b$group))
+            cat(paste(g$colour, g$linetype), sep = "\\n")
+            cat("titles", p$scales$get_scales("colour")$name, p$scales$get_scales("linetype")$name, "\\n")''')
+        lines = out.strip().splitlines()
+        pairs = {tuple(x.split()) for x in lines[:-1]}
+        # WT H3K9me2 solid, WT and ddm1 H3K4me3 the same second pattern
+        assert pairs == {(COLOURS["WT"], "solid"), (COLOURS["WT"], "dashed"),
+                         (COLOURS["ddm1"], "dashed")}
+        assert lines[-1].split()[1:] == ["sample", "mark"]
+
+    def test_dash_map_repeats_past_the_cycle_with_a_message(self):
+        proc = run_r('''
+            th <- epicc_theme()
+            d <- epicc_dash_map(th, paste0("m", 1:12))
+            cat(length(th$dash_cycle), d[["m11"]] == d[["m1"]], d[["m10"]] != d[["m1"]])''')
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.split() == ["10", "TRUE", "TRUE"]
+        assert "share one: m1 / m11; m2 / m12" in proc.stderr
+
+
+@needs_r
+class TestRows:
+    def test_a_row_per_mark_wrapped(self, tmp_path, monkeypatch):
+        keys = [f"s{i}__A" for i in range(8)] + ["s0__B", "s1__B"]
+        path, cols = tmp_path / "r.gz", tmp_path / "r.tsv"
+        monkeypatch.setitem(globals(), "COLOURS",
+                            dict(COLOURS, **{f"s{i}": "#123456" for i in range(8)}))
+        _levels = {"A": 5, "B": 2}
+        build_rows = []
+        for k in keys:
+            s, t = k.split("__")
+            build_rows.append((k, k, "#123456", t, s, "ChIP", t, s, t, "", "", "", ""))
+        full_columns_tsv(cols, build_rows)
+        # reuse build() with a level per mark
+        monkeypatch.setitem(globals(), "_level", lambda key: _levels[key.split("__")[-1]])
+        build(path, keys, MOST_GROUPS)
+        out = run_r_ok(f'''
+            m <- read_matrix("{path}")
+            dsp <- read_display_table("{cols}")
+            cat(sapply(profile_rows(dsp, 6), paste, collapse = ","), sep = "\\n")
+            th <- epicc_theme()
+            r <- plot_profile_per_column(m, dsp, th, profile_limits(m, profile_data(m), "type"))
+            legend_w <- epicc_legend_width(th, group_strip_labels(m))
+            cat("size", (r$width - legend_w) / th$panel_width, (r$height - 0.6) / th$panel_height,
+                length(r$rows), "\\n")''')
+        lines = out.strip().splitlines()
+        assert lines[:3] == [",".join(keys[:6]), ",".join(keys[6:8]), ",".join(keys[8:])]
+        size = lines[3].split()
+        assert size[1:] == ["6", "3", "3"]
+
+    def test_script_draws_three_pdfs(self, most, tmp_path):
+        path, cols, _ = most
+        proc, p1, p2 = run_script(tmp_path, path, cols)
+        assert proc.returncode == 0, proc.stderr
+        assert (tmp_path / "p3.pdf").read_bytes().startswith(b"%PDF")
+
+
+@needs_r
+class TestPerMark:
+    def test_a_panel_per_mark_dash_per_region_group(self, most):
+        path, cols, _ = most
+        out = run_r_ok(PANEL_RANGES + f'''
+            m <- read_matrix("{path}")
+            d <- profile_data(m, "mean")
+            lim <- profile_limits(m, d, "type")
+            p <- plot_profile_per_mark(m, display("{cols}"), epicc_theme(), lim, data = d)$plot
+            panel_ranges(p, "mark")
+            b <- layer_data(p, 1)
+            cat("dashes", sort(unique(b$linetype)), "\\n")
+            for (mk in c("H3K9me2", "RNA_plus"))
+              cat("want", mk, sprintf("%.10g", shared_ylim(lim[grepl(paste0("__", mk, "$"), lim$key), ])), "\\n", sep = "\\t")''')
+        got, want, dashes = {}, {}, None
+        for line in out.strip().splitlines():
+            f = [x for x in line.replace("\t", " ").split(" ") if x.strip()]
+            if f[0] == "want":
+                want[f[1]] = (float(f[2]), float(f[3]))
+            elif f[0] == "dashes":
+                dashes = f[1:]
+            else:
+                got[f[0]] = (float(f[1]), float(f[2]))
+        assert list(got) == ["H3K9me2", "RNA_plus", "RNA_minus", "H3K4me3"]
+        for mk in want:
+            assert got[mk] == pytest.approx(want[mk], rel=1e-9)
+        assert sorted(dashes) == ["dashed", "solid"]
+
+    def test_all_env_has_every_mark_on_its_own(self, tmp_path):
+        keys = ["WT__H3K9me2"] + MC_KEYS
+        path, cols = tmp_path / "a.gz", tmp_path / "a.tsv"
+        build(path, keys, MOST_GROUPS)
+        columns_tsv(cols, keys)
+        out = run_r_ok(PANEL_RANGES + f'''
+            m <- read_matrix("{path}")
+            p <- plot_profile_per_mark(m, display("{cols}"), epicc_theme(),
+                                       profile_limits(m, profile_data(m), "default"),
+                                       use_limits = FALSE)$plot
+            panel_ranges(p, "mark")''')
+        assert list(parse_ranges(out)) == ["H3K9me2", "mCG", "mCHG"]
+
+
+@needs_r
+class TestRanges:
+    def test_profile_panels_take_the_range(self, tmp_path):
+        path, cols = _incomplete(tmp_path, ranges={"H3K4me3": (-1, 9)})
+        out = run_r_ok(PANEL_RANGES + f'''
+            m <- read_matrix("{path}")
+            dsp <- display("{cols}")
+            d <- profile_data(m)
+            lim <- profile_limits(m, d, "type")
+            panel_ranges(plot_profile_per_column(m, dsp, epicc_theme(), lim, data = d)$rows, "panel")
+            panel_ranges(plot_profile_per_mark(m, dsp, epicc_theme(), lim, data = d)$plot, "mark")
+            panel_ranges(plot_profile_per_group(m, dsp, epicc_theme(), lim, data = d)$plot, "region")''')
+        r = parse_ranges(out)
+        assert r["WT__H3K4me3"] == [(-1, 9)] and r["ddm1__H3K4me3"] == [(-1, 9)]
+        assert r["WT__H3K9me2"][0] != (-1, 9)
+        assert r["H3K4me3"] == [(-1, 9)] and r["H3K9me2"][0] != (-1, 9)
+        # one shared axis: the span of the ranges given
+        assert all(v == (-1, 9) for v in r["genes(5)"] + r["genes_nostrand(3)"])

@@ -3490,6 +3490,7 @@ var configState = {
   srna_target_file: "config/ath.gff3",
   heatmap_target_file_label: "target_genes",
   heatmap_target_file: "data/target_genes.bed",
+  heatmap_target_labels: "",
   browser_target_file_label: "target_loci",
   browser_target_file: "data/target_loci.bed",
   // Dynamic — keyed by genome name
@@ -3522,6 +3523,51 @@ function el(tag, props, children) {
     }
   }
   return e;
+}
+
+// heatmap_target_file: one BED path, or several, each a region group of the
+// same heatmap / metaplot (a YAML list). The form shows them joined by commas.
+function targetFilesFromConfig(v) {
+  if (Array.isArray(v)) return v.map(String).join(", ");
+  return v == null ? "" : String(v);
+}
+function targetFilesToConfig(text) {
+  var parts = String(text || "").split(",").map(function(x) { return x.trim(); })
+    .filter(function(x) { return x; });
+  if (parts.length > 1) return parts;
+  return parts.length ? parts[0] : "";
+}
+
+// heatmap_target_labels: the region groups' names, one per heatmap target
+// file in the same order (blank: each file's name, not exported). Checked as
+// the pipeline does (target_regions.check_labels) before export.
+function targetLabelsToConfig(text) {
+  var parts = String(text || "").split(",").map(function(x) { return x.trim(); })
+    .filter(function(x) { return x; });
+  return parts.length ? parts : null;
+}
+// Imported labels with a comma, which the field would split into two.
+function targetLabelsWithCommas(v) {
+  return (Array.isArray(v) ? v : []).map(String).filter(function(x) { return x.indexOf(",") >= 0; });
+}
+function targetLabelsError(filesText, labelsText) {
+  var labels = targetLabelsToConfig(labelsText);
+  if (!labels) return "";
+  var files = targetFilesToConfig(filesText);
+  var n = Array.isArray(files) ? files.length : (files ? 1 : 0);
+  if (labels.length !== n) {
+    return labels.length + " region label(s) for " + n + " heatmap regions file(s): give one per file.";
+  }
+  var dup = labels.filter(function(x, i) { return labels.indexOf(x) !== i; });
+  if (dup.length) return "region labels repeated: " + dup.join(", ") + ".";
+  var clash = labels.filter(function(x) {
+    return labels.some(function(o) { return x === o + "_nostrand"; });
+  });
+  if (clash.length) {
+    return "a label may not be another's '<label>_nostrand' group (its strandless regions): "
+      + clash.join(", ") + ".";
+  }
+  return "";
 }
 
 function buildTextRow(label, key, placeholder, help) {
@@ -4635,7 +4681,12 @@ function buildConfigForm() {
   tgtBody.appendChild(buildTextRow("Heatmap regions label:", "heatmap_target_file_label", "target_genes",
     "Embedded in heatmap / metaplot output filenames."));
   tgtBody.appendChild(buildTextRow("Heatmap regions file:", "heatmap_target_file", "data/target_genes.bed",
-    "BED file of regions for heatmaps/metaplots (may include a header)."));
+    "BED file of regions for heatmaps/metaplots (may include a header; '#', 'track' and " +
+    "'browser' lines are skipped). Several files joined by commas are region groups of " +
+    "one plot, in that order."));
+  tgtBody.appendChild(buildTextRow("Heatmap region labels:", "heatmap_target_labels", "Up genes, Down genes",
+    "Names of the region groups on the plots, one per regions file and in the same " +
+    "order, joined by commas. Blank: each file's name (the regions label for one file)."));
 
   tgtBody.appendChild(el("h3", { textContent: "Browser" }));
   tgtBody.appendChild(buildTextRow("Browser regions label:", "browser_target_file_label", "target_loci",
@@ -5525,7 +5576,9 @@ function configStateToYAML() {
   cfg.srna_target_file_label = configState.srna_target_file_label;
   cfg.srna_target_file = configState.srna_target_file;
   cfg.heatmap_target_file_label = configState.heatmap_target_file_label;
-  cfg.heatmap_target_file = configState.heatmap_target_file;
+  cfg.heatmap_target_file = targetFilesToConfig(configState.heatmap_target_file);
+  var regionLabels = targetLabelsToConfig(configState.heatmap_target_labels);
+  if (regionLabels) cfg.heatmap_target_labels = regionLabels;
   cfg.browser_target_file_label = configState.browser_target_file_label;
   cfg.browser_target_file = configState.browser_target_file;
 
@@ -5558,6 +5611,11 @@ function exportYAML() {
   if (jasparBad.length) {
     alert("Fix these JASPAR motif databases (Reference Genome entries) before exporting:\n"
       + jasparBad.join("\n"));
+    return;
+  }
+  var labelErr = targetLabelsError(configState.heatmap_target_file, configState.heatmap_target_labels);
+  if (labelErr) {
+    alert("Fix the heatmap region labels (Target Files for Outputs & Plots) before exporting: " + labelErr);
     return;
   }
   var cfg = configStateToYAML();
@@ -5672,7 +5730,15 @@ function handleYAMLImport(text) {
   if (cfg.srna_target_file_label != null) configState.srna_target_file_label = cfg.srna_target_file_label;
   if (cfg.srna_target_file != null) configState.srna_target_file = cfg.srna_target_file;
   if (cfg.heatmap_target_file_label != null) configState.heatmap_target_file_label = cfg.heatmap_target_file_label;
-  if (cfg.heatmap_target_file != null) configState.heatmap_target_file = cfg.heatmap_target_file;
+  if (cfg.heatmap_target_file != null) configState.heatmap_target_file = targetFilesFromConfig(cfg.heatmap_target_file);
+  if (cfg.heatmap_target_labels != null) {
+    var commaLabels = targetLabelsWithCommas(cfg.heatmap_target_labels);
+    if (commaLabels.length) {
+      alert("heatmap_target_labels: region labels can't contain a comma (the pipeline refuses them); "
+        + "rename " + commaLabels.join(" / ") + " in the Target Files section before exporting.");
+    }
+    configState.heatmap_target_labels = targetFilesFromConfig(cfg.heatmap_target_labels);
+  }
   if (cfg.browser_target_file_label != null) configState.browser_target_file_label = cfg.browser_target_file_label;
   if (cfg.browser_target_file != null) configState.browser_target_file = cfg.browser_target_file;
 
@@ -5763,7 +5829,7 @@ function handleYAMLImport(text) {
       "motif_target_file_label","motif_target_file","motif_ref_genome",
       "rnaseq_target_file_label","rnaseq_target_file","rnaseq_background_file",
       "srna_target_file_label","srna_target_file","heatmap_target_file_label",
-      "heatmap_target_file","browser_target_file_label","browser_target_file",
+      "heatmap_target_file","heatmap_target_labels","browser_target_file_label","browser_target_file",
       "low_resources","standard_resources","heavy_resources","heavier_resources",
       "max_resources","single_thread","resources","plot_theme","plot_theme_overrides",
       "deg_options","srna_deg_options","dmr_thresholds","dmr_caller","plot_heatmaps","plot_profiles",
