@@ -26,7 +26,7 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "sheetHasSrnaRows", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "srnaHeatmapSizesAsWritten", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
+ "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError", "targetFilesFromConfig",
  "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError", "targetLabelsWithCommas"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
@@ -178,9 +178,6 @@ test("sRNA heatmap sizes: whole numbers within the track sizes, once each", () =
   assert.match(e("21, 22, 21", 21, 24), /21 nt is listed twice; each size is one heatmap column/);
   assert.match(e("26, 21, 19", 21, 24), /19, 26 nt are outside the track sizes \(21\.\.24\)/);
   assert.match(e("26", 21, 24), /26 nt is outside/);
-  const w = H("srnaHeatmapSizesAsWritten");
-  assert.deepStrictEqual(plain(w("21, 26, 21, x, ")), [21, 26, 21, "x"]);
-  assert.deepStrictEqual(plain(w("")), []);
 });
 
 test("sRNA smallest read: the min read length, 1 when unset or trimmed", () => {
@@ -202,16 +199,11 @@ test("sRNA track sizes: min at least the min read length, max at least min", () 
   assert.match(e({ ...st, srna_min_size: 0, trimmed_fastqs: true }), /\(1 nt, the reads coming trimmed\)/);
   assert.match(e({ ...st, srna_max_size: 20 }), /Max track size must be at least the min/);
   assert.strictEqual(e({ ...st, srna_min_size: 15, srna_max_size: 15 }), "");
-});
-
-test("sRNA rows: active sRNA rows only, as the pipeline gates its size check", () => {
-  const f = H("sheetHasSrnaRows");
-  assert.strictEqual(f([{ Assay: "sRNA" }]), true);
-  assert.strictEqual(f([{ Assay: " sRNA " }, { Assay: "ChIP" }]), true);
-  assert.strictEqual(f([{ Assay: "ChIP" }, { Assay: "RNAseq" }]), false);
-  assert.strictEqual(f([{ Assay: "sRNA", _commented: true }, { Assay: "sRNA", _example: true }]), false);
-  assert.strictEqual(f([]), false);
-  assert.strictEqual(f(undefined), false);
+  // Not whole numbers: refused, as the pipeline refuses them (_whole).
+  assert.match(e({ ...st, srna_min_size: 21.5 }), /Min track size must be a whole number/);
+  assert.match(e({ ...st, srna_max_size: 24.5 }), /Max track size must be a whole number/);
+  assert.match(e({ ...st, srna_max_size: "" }), /Max track size must be a whole number/);
+  assert.deepStrictEqual(b({ ...st, srna_min_size: "21" }), { read: 15, min: 21, max: 24 });
 });
 
 test("shown types: the mC contexts analyzed, every other type", () => {

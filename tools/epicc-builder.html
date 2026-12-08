@@ -4524,7 +4524,7 @@ function buildConfigForm() {
     "One track per read size from the min to the max track size. The min track size must be at "
     + "least the min read length (1 when the FASTQs come trimmed), and the heatmap sizes must lie "
     + "within the min and max track sizes. As in the pipeline, these are enforced (export refused) "
-    + "only when the sample sheet has sRNA samples." }));
+    + "with or without sRNA samples in the sheet." }));
   var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
     "sRNA sizes (in nt, within the track sizes above) drawn as their own heatmap columns; each "
     + "gets a color row under sRNA in Plotting Options > Heatmap colors.");
@@ -5031,18 +5031,23 @@ function srnaMinSizeFrom(minReadLength, trimmed) {
 // The sRNA size bounds of a form state: the smallest read, and the track
 // range (srna_min_size..srna_max_size), which the heatmap sizes must lie in.
 function srnaSizeBounds(state) {
+  // A track size that is not a whole number (21.5) is NaN, as the pipeline
+  // refuses it (_whole in srna_size_settings).
+  function whole(v) { var t = String(v == null ? "" : v).trim(); return /^\d+$/.test(t) ? parseInt(t, 10) : NaN; }
   return { read: srnaMinSizeFrom(state.min_read_length_sRNA, state.trimmed_fastqs),
-           min: parseInt(state.srna_min_size, 10), max: parseInt(state.srna_max_size, 10) };
+           min: whole(state.srna_min_size), max: whole(state.srna_max_size) };
 }
 
 // The error for the track sizes, "" when they are fine: the min track size
 // is at least the smallest read, the max at least the min.
 function srnaTrackSizesError(b) {
-  if (isNaN(b.min) || b.min < b.read) {
+  if (isNaN(b.min)) return "Min track size must be a whole number";
+  if (isNaN(b.max)) return "Max track size must be a whole number";
+  if (b.min < b.read) {
     return "Min track size must be at least the min read length (" + b.read + " nt"
       + (b.read === 1 ? ", the reads coming trimmed" : "") + ")";
   }
-  if (isNaN(b.max) || b.max < b.min) return "Max track size must be at least the min track size";
+  if (b.max < b.min) return "Max track size must be at least the min track size";
   return "";
 }
 
@@ -5090,22 +5095,6 @@ function heatmapSrnaSizeMarks(text, min, max) {
   return srnaHeatmapSizes(text, min, max).sizes.map(function(n) { return "sRNA_" + n + "nt"; });
 }
 
-// Whether the sheet has an active sRNA row (the pipeline checks the sRNA
-// sizes only then): commented and example rows don't count.
-function sheetHasSrnaRows(rows) {
-  return (rows || []).some(function(r) {
-    return !r._commented && !r._example && String(r.Assay || "").trim() === "sRNA";
-  });
-}
-
-// The heatmap-size entries as written, whole numbers as numbers and the rest
-// as text: what the export writes when the sheet has no sRNA row, since the
-// pipeline then neither checks nor reads them, so nothing is lost on export.
-function srnaHeatmapSizesAsWritten(text) {
-  return String(text == null ? "" : text).split(",").map(function(x) { return x.trim(); })
-    .filter(function(t) { return t !== ""; })
-    .map(function(t) { return /^\d+$/.test(t) ? parseInt(t, 10) : t; });
-}
 
 // The valid heatmap sizes of the form as it stands.
 function srnaFormHeatmapSizes() {
@@ -5537,10 +5526,8 @@ function configStateToYAML() {
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
   cfg.srna_min_size = configState.srna_min_size;
   cfg.srna_max_size = configState.srna_max_size;
-  // With sRNA rows, exportYAML has refused an invalid entry or track range
-  // first; without, the entries go out as written (the pipeline ignores them).
-  cfg.srna_heatmap_sizes = sheetHasSrnaRows(table ? table.getData() : [])
-    ? srnaFormHeatmapSizes() : srnaHeatmapSizesAsWritten(configState.srna_heatmap_sizes);
+  // exportYAML has refused an invalid entry or track range first.
+  cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();
 
   // Motifs
   cfg.motifs = configState.motifs;
@@ -5593,11 +5580,10 @@ function exportYAML() {
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
     return;
   }
-  // As the pipeline (srna_size_settings, gated on sRNA rows in the Snakefile):
-  // the sRNA sizes only matter, and are only refused, with sRNA samples.
+  // As the pipeline (srna_size_settings, on every run): refused with or
+  // without sRNA samples in the sheet.
   var sb = srnaSizeBounds(configState);
-  var sizeErr = !sheetHasSrnaRows(table ? table.getData() : []) ? ""
-    : srnaTrackSizesError(sb) || srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max);
+  var sizeErr = srnaTrackSizesError(sb) || srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max);
   if (sizeErr) {
     alert("Fix the sRNA sizes (sRNA Advanced Options) before exporting: " + sizeErr);
     return;

@@ -229,14 +229,12 @@ class TestBuilderWording:
         # color rows, the plot-order preview and the export, which refuses a
         # bad track range or heatmap size first.
         assert "return srnaFormHeatmapSizes();" in html  # plot order
-        # Without sRNA rows the entries go out as written, nothing dropped.
-        assert ("cfg.srna_heatmap_sizes = sheetHasSrnaRows(table ? table.getData() : [])\n"
-                "    ? srnaFormHeatmapSizes() : srnaHeatmapSizesAsWritten(configState.srna_heatmap_sizes);") in html
+        assert "cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();" in html
         export = html[html.index("function exportYAML() {"):]
         export = export[:export.index("\n}\n")]
         assert "srnaTrackSizesError(sb)" in export
-        # Refused only with sRNA samples in the sheet, as the pipeline checks.
-        assert "!sheetHasSrnaRows(table ? table.getData() : []) ?" in export
+        # Refused with or without sRNA samples, as the pipeline checks.
+        assert "sheetHasSrnaRows" not in html
         assert "srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max)" in export
         assert export.index("srnaTrackSizesError") < export.index("configStateToYAML()")
         # The track sizes' own floor moves with the min read length.
