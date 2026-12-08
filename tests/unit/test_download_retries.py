@@ -35,9 +35,10 @@ FILE_PATH = f"/vol1/fastq/SRR123/005/{ACC}/{ACC}.fastq.gz"
 
 class _Server:
     """Serves one gzip file with byte ranges. The first full transfer can be
-    cut halfway (``first="cut"``), stall after half its body (``"stall"``) or
-    stall before any body (``"stall_empty"``); the server can also start late,
-    so the first connections are refused."""
+    cut halfway (``first="cut"``), cut halfway after 3 s (``"late_cut"``),
+    stall after half its body (``"stall"``) or stall before any body
+    (``"stall_empty"``); the server can also start late, so the first
+    connections are refused."""
 
     def __init__(self, data, first=None):
         self.data = data
@@ -79,7 +80,9 @@ class _Server:
                         if mode != "stall_empty":
                             self.wfile.write(body[: len(body) // 2])
                             self.wfile.flush()
-                        if mode != "cut":
+                        if mode == "late_cut":
+                            time.sleep(3)          # past a scaled 2 s --retry-max-time window
+                        elif mode != "cut":
                             time.sleep(20)         # well past the test's 2 s stall time and curl's speed window
                         self.connection.close()
                         return
@@ -197,9 +200,43 @@ CURL_RETRY = "".join(re.findall(r'"([^"]*)"', CURL_RETRY)).split()
 
 
 def test_curl_retry_flags():
-    for flag in ("--retry-connrefused", "--retry-all-errors", "--retry-max-time",
-                 "--speed-limit", "--speed-time"):
+    for flag in ("--retry-connrefused", "--retry-all-errors", "--speed-limit", "--speed-time"):
         assert flag in CURL_RETRY, flag
+    # curl makes no retry once --retry-max-time has passed since the first
+    # attempt began, so it would leave a late cut or a stall unretried
+    assert "--retry-max-time" not in CURL_RETRY
+
+
+def _scaled_curl_retry():
+    """CURL_RETRY with its times divided by 60 (10 s delay -> 1 s, 120 s ->
+    2 s), so a test server can act past them in seconds. A --retry-max-time,
+    if one came back, is scaled the same way."""
+    out, flags = [], list(CURL_RETRY)
+    for i, f in enumerate(flags):
+        if i and flags[i - 1] in ("--retry-delay", "--speed-time", "--retry-max-time"):
+            f = str(max(1, int(f) // 60))
+        out.append(f)
+    return out
+
+
+@pytest.mark.parametrize("mode", ["late_cut", "stall"])
+def test_curl_retry_retries_a_late_cut_or_stall(tmp_path, payload, mode):
+    """A transfer cut, or stalled, after the first scaled two minutes is
+    retried and completes (curl restarts it and truncates the file)."""
+    srv = _Server(payload, first=mode)
+    srv.start()
+    time.sleep(0.3)
+    dest = tmp_path / "download.gz"
+    try:
+        res = subprocess.run(
+            ["curl", "-fsSL", "--connect-timeout", "30", *_scaled_curl_retry(),
+             "-o", str(dest), f"http://127.0.0.1:{srv.port}{FILE_PATH}"],
+            capture_output=True, text=True, timeout=120)
+    finally:
+        srv.stop()
+    assert res.returncode == 0, res.stderr
+    assert dest.read_bytes() == payload
+    assert len(srv.requests) == 2
 
 
 @pytest.mark.parametrize("rule", ["download_rfam", "download_rfam_family_table"])
@@ -219,6 +256,8 @@ def test_url_downloads_use_curl_retry(text, rule):
     m = re.search(rf"^rule {rule}:\n(.*?)(?=^rule |\Z)", text, re.S | re.M)
     body = m.group(1)
     assert "{CURL_RETRY}" in body and "--retry 3" not in body, rule
+    # curl retries a --max-time expiry, restarting a long download ten times
+    assert "--max-time" not in body, rule
     assert re.search(r'-o "[^"]+"', body), rule
 
 
@@ -227,6 +266,7 @@ def test_fetch_reads_url_flags_match_curl_retry():
     flags = re.sub(r"\\\n", " ", body).split()
     i = flags.index("--retry")
     assert flags[i:i + len(CURL_RETRY)] == CURL_RETRY
+    assert "--max-time" not in flags
 
 
 def test_ena_download_does_not_retry_all_errors():

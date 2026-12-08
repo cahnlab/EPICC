@@ -5,14 +5,21 @@ def return_log_env(ref_genome, step):
 # inputs (sample_tree.smk) and, written out the same, fetch_reads.sh's URL
 # inputs. Servers refuse connections in bursts (EBI's HTTPS server for one:
 # seconds to a minute, seen 2026-12-08) and cut long transfers; plain --retry
-# covers neither, hence --retry-connrefused and --retry-all-errors. Retries
-# stop two minutes after the first attempt, so a dead route or a wrong URL
-# fails in minutes, and a transfer that slows below 1 kB/s for two minutes is
-# dropped and retried. --retry-all-errors restarts a download and truncates the
-# file, so it must write with -o, never into a pipe, which would get the first
-# bytes twice. Needs curl >= 7.71 (every rule env carries one; see CLAUDE.md).
-# ena_download.sh has its own flags: a 404 there must fail at once.
-CURL_RETRY = ("--retry 10 --retry-delay 10 --retry-max-time 120 --retry-connrefused "
+# covers neither, hence --retry-connrefused and --retry-all-errors. Ten tries
+# 10 s apart: a wrong URL fails after about two minutes of waits, a route that
+# drops packets after about seven (each try first waits the 30 s connect
+# timeout), and a transfer that is cut, or slows below 1 kB/s for two minutes,
+# is retried however long it had been running. No --max-time on these calls:
+# the stall limit catches a hung transfer, and curl retries a --max-time expiry
+# as a timeout, restarting a long download from zero. No --retry-max-time:
+# curl makes no retry at all once that time has passed since the first attempt
+# began, so it would leave every cut or stall past the window unretried, and a
+# stall (detected only after --speed-time) never retried. --retry-all-errors restarts
+# a download and truncates the file, so it must write with -o, never into a
+# pipe, which would get the first bytes twice. Needs curl >= 7.71 (every rule
+# env carries one; see CLAUDE.md). ena_download.sh has its own flags: a 404
+# there must fail at once, and its loop resumes a cut with -C -.
+CURL_RETRY = ("--retry 10 --retry-delay 10 --retry-connrefused "
               "--retry-all-errors --speed-limit 1000 --speed-time 120")
 
 rule prepare_reference:
@@ -54,7 +61,7 @@ rule check_fasta:
             tmpfile=$(mktemp --suffix=.fasta.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
-                 {CURL_RETRY} --connect-timeout 30 --max-time 1800 \
+                 {CURL_RETRY} --connect-timeout 30 \
                  --proto '=https,http' -o "$tmpfile" "$fasta_src"
             url_path="${{fasta_src%%\\?*}}"
             if [[ "$url_path" == *.fa.gz || "$url_path" == *.fna.gz || "$url_path" == *.fasta.gz ]]; then
@@ -100,7 +107,7 @@ rule check_gff:
             tmpfile=$(mktemp --suffix=.gff.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
-                 {CURL_RETRY} --connect-timeout 30 --max-time 1800 \
+                 {CURL_RETRY} --connect-timeout 30 \
                  --proto '=https,http' -o "$tmpfile" "$gff_src"
             url_path="${{gff_src%%\\?*}}"
             if [[ "$url_path" == *.gff*.gz ]]; then

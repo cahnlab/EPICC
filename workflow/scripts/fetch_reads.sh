@@ -19,11 +19,12 @@ mkdir -p "$scratch"
 fetch_url() {  # fetch_url URL DEST
     # The retry flags are CURL_RETRY of environment_setup.smk (kept equal by
     # tests/unit/test_download_retries.py): refused connections, cut and
-    # stalled transfers are retried, for two minutes at most.
+    # stalled transfers are retried, ten times 10 s apart, however long the
+    # transfer had been running.
     curl --fail --show-error --location --max-redirs 5 \
-         --retry 10 --retry-delay 10 --retry-max-time 120 --retry-connrefused \
+         --retry 10 --retry-delay 10 --retry-connrefused \
          --retry-all-errors --speed-limit 1000 --speed-time 120 \
-         --connect-timeout 30 --max-time 7200 \
+         --connect-timeout 30 \
          --proto '=https,http' -o "$2" "$1"
 }
 

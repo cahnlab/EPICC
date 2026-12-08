@@ -549,9 +549,9 @@ rule fetch_dmc_input:
         if [[ "$src" == http://* || "$src" == https://* ]]; then
             printf 'Downloading the dmC input from %s\n' "$src"
             # CURL_RETRY (environment_setup.smk): refused connections, cut
-            # and stalled transfers are retried, for two minutes at most.
+            # and stalled transfers are retried, ten times 10 s apart.
             curl --fail --show-error --location --max-redirs 5 {CURL_RETRY} \
-                 --connect-timeout 30 --max-time 7200 --proto '=https,http' \
+                 --connect-timeout 30 --proto '=https,http' \
                  -o "{output}" "$src"
         elif [[ -f "$src" ]]; then
             ln -sfn "$(realpath "$src")" "{output}"
