@@ -59,8 +59,6 @@ def define_final_srna_output(ref_genome):
     analysis = config['full_analysis']
     te_analysis = config['te_analysis']
     analysis_name = config['analysis_name']
-    srna_min = config['srna_min_size']
-    srna_max = config['srna_max_size']
     map_files = []
     bigwig_files = []
     qc_files = []
@@ -80,7 +78,7 @@ def define_final_srna_output(ref_genome):
         map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
         
-        for size in range(srna_min, srna_max + 1):
+        for size in SRNA_TRACK_SIZES:
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__minus.bw")
         
@@ -89,7 +87,7 @@ def define_final_srna_output(ref_genome):
         spname = row['sample_name']
         rep_ids = get_replicate_sample_ids(row['sample_name'], samples)
         if len(rep_ids) >= 2:
-            for size in range(srna_min, srna_max + 1):
+            for size in SRNA_TRACK_SIZES:
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__plus.bw")
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__minus.bw")
     

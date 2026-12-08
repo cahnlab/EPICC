@@ -26,7 +26,7 @@ const ctx = {};
 vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
- "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "sheetHasSrnaRows", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
+ "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "sheetHasSrnaRows", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "srnaHeatmapSizesAsWritten", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
@@ -160,16 +160,26 @@ test("sRNA size marks: the valid Heatmap sizes entries, as the export writes the
   assert.deepStrictEqual(f(undefined), []);
 });
 
-test("sRNA heatmap sizes: whole numbers within the track sizes, others reported", () => {
+test("sRNA heatmap sizes: whole numbers within the track sizes, once each", () => {
   const p = (x, lo, hi) => plain(H("srnaHeatmapSizes")(x, lo, hi));
-  assert.deepStrictEqual(p("21, 22, 24", 21, 24), { sizes: [21, 22, 24], bad: [] });
+  assert.deepStrictEqual(p("21, 22, 24", 21, 24),
+    { sizes: [21, 22, 24], bad: [], outside: [], twice: [] });
   assert.deepStrictEqual(p("21, 20, 25, 21nt, 22.5, -22, , 0", 21, 24),
-    { sizes: [21], bad: ["20", "25", "21nt", "22.5", "-22", "0"] });
-  assert.deepStrictEqual(p("21", NaN, 24), { sizes: [], bad: ["21"] });
+    { sizes: [21], bad: ["21nt", "22.5", "-22", "0"], outside: [20, 25], twice: [] });
+  assert.deepStrictEqual(p("21, 22, 021, 22, 21", 21, 24),
+    { sizes: [21, 22], bad: [], outside: [], twice: [21, 22] });
+  assert.deepStrictEqual(p("21", NaN, 24), { sizes: [], bad: [], outside: [21], twice: [] });
   const e = H("srnaHeatmapSizesError");
   assert.strictEqual(e("21, 22, 24", 21, 24), "");
   assert.strictEqual(e("", 21, 24), "");
-  assert.match(e("21, 26", 21, 24), /within the min and max track sizes \(21-24 nt\): 26$/);
+  assert.strictEqual(e("22", 21, 24), "");   // a single size
+  assert.match(e("21, x", 21, 24), /must be positive whole numbers: x$/);
+  assert.match(e("21, 22, 21", 21, 24), /21 nt is listed twice; each size is one heatmap column/);
+  assert.match(e("26, 21, 19", 21, 24), /19, 26 nt are outside the track sizes \(21\.\.24\)/);
+  assert.match(e("26", 21, 24), /26 nt is outside/);
+  const w = H("srnaHeatmapSizesAsWritten");
+  assert.deepStrictEqual(plain(w("21, 26, 21, x, ")), [21, 26, 21, "x"]);
+  assert.deepStrictEqual(plain(w("")), []);
 });
 
 test("sRNA smallest read: the min read length, 1 when unset or trimmed", () => {

@@ -283,7 +283,7 @@ def _plot_columns(wildcards):
     # once every entry is in, so everything keyed by label is built afterwards
     # from these entries, in the same order as the bigwigs.
     grouped = defaultdict(list)
-    srna_sizes = config['srna_heatmap_sizes']
+    srna_sizes = config['srna_heatmap_sizes']   # ints: the Snakefile writes back SRNA_HEATMAP_SIZES
     plot_allreps = config['plot_allreps']
     mc_contexts = get_methylation_contexts()
     ref_genome = wildcards.ref_genome

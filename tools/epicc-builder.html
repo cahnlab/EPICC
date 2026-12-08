@@ -4995,27 +4995,42 @@ function srnaTrackSizesError(b) {
   return "";
 }
 
-// The sRNA heatmap sizes field ("21, 22, 24"; an imported list too), read
-// against the track range: the sizes in its order, once each, and the
-// entries that are not a whole number within min..max. Blank entries are
-// skipped.
+// The sRNA heatmap sizes field ("21, 22, 24"; an imported list or a single
+// size too), read against the track range as the pipeline reads it
+// (srna_size_settings): the valid sizes in the field's order, once each;
+// the entries that are not whole numbers; those outside min..max; and the
+// sizes listed more than once (each is one heatmap column). Blank entries
+// are skipped.
 function srnaHeatmapSizes(text, min, max) {
-  var sizes = [], bad = [];
+  var sizes = [], bad = [], outside = [], twice = [], seen = [];
   String(text == null ? "" : text).split(",").forEach(function(x) {
     var t = x.trim();
     if (t === "") return;
-    var n = /^\d+$/.test(t) ? parseInt(t, 10) : NaN;
-    if (isNaN(n) || !(n >= min && n <= max)) bad.push(t);
-    else if (sizes.indexOf(n) === -1) sizes.push(n);
+    if (!/^\d+$/.test(t) || parseInt(t, 10) < 1) { bad.push(t); return; }
+    var n = parseInt(t, 10);
+    if (seen.indexOf(n) !== -1) { if (twice.indexOf(n) === -1) twice.push(n); return; }
+    seen.push(n);
+    if (!(n >= min && n <= max)) outside.push(n);
+    else sizes.push(n);
   });
-  return { sizes: sizes, bad: bad };
+  return { sizes: sizes, bad: bad, outside: outside, twice: twice };
 }
 
-// The error shown for the field, "" when every entry is a valid size.
+// The error shown for the field, "" when every entry is a valid size; the
+// wording follows the pipeline's.
 function srnaHeatmapSizesError(text, min, max) {
-  var bad = srnaHeatmapSizes(text, min, max).bad;
-  return bad.length ? "heatmap sizes must lie within the min and max track sizes ("
-    + min + "-" + max + " nt): " + bad.join(", ") : "";
+  var r = srnaHeatmapSizes(text, min, max);
+  function nt(list) {
+    var sorted = list.slice().sort(function(a, b) { return a - b; });
+    return sorted.join(", ") + (sorted.length === 1 ? " nt is" : " nt are");
+  }
+  if (r.bad.length) return "heatmap sizes must be positive whole numbers: " + r.bad.join(", ");
+  if (r.twice.length) return "heatmap sizes " + nt(r.twice) + " listed twice; each size is one heatmap column, so list it once";
+  if (r.outside.length) {
+    return "heatmap sizes " + nt(r.outside) + " outside the track sizes (" + min + ".." + max
+      + "): a heatmap size needs its track, so widen the track sizes or drop the size";
+  }
+  return "";
 }
 
 // The marks of the valid sRNA heatmap sizes, as the pipeline names them:
@@ -5030,6 +5045,15 @@ function sheetHasSrnaRows(rows) {
   return (rows || []).some(function(r) {
     return !r._commented && !r._example && String(r.Assay || "").trim() === "sRNA";
   });
+}
+
+// The heatmap-size entries as written, whole numbers as numbers and the rest
+// as text: what the export writes when the sheet has no sRNA row, since the
+// pipeline then neither checks nor reads them, so nothing is lost on export.
+function srnaHeatmapSizesAsWritten(text) {
+  return String(text == null ? "" : text).split(",").map(function(x) { return x.trim(); })
+    .filter(function(t) { return t !== ""; })
+    .map(function(t) { return /^\d+$/.test(t) ? parseInt(t, 10) : t; });
 }
 
 // The valid heatmap sizes of the form as it stands.
@@ -5462,9 +5486,10 @@ function configStateToYAML() {
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
   cfg.srna_min_size = configState.srna_min_size;
   cfg.srna_max_size = configState.srna_max_size;
-  // Parse heatmap sizes string to array
-  // exportYAML refuses an invalid entry or track range first.
-  cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();
+  // With sRNA rows, exportYAML has refused an invalid entry or track range
+  // first; without, the entries go out as written (the pipeline ignores them).
+  cfg.srna_heatmap_sizes = sheetHasSrnaRows(table ? table.getData() : [])
+    ? srnaFormHeatmapSizes() : srnaHeatmapSizesAsWritten(configState.srna_heatmap_sizes);
 
   // Motifs
   cfg.motifs = configState.motifs;
@@ -5515,7 +5540,7 @@ function exportYAML() {
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
     return;
   }
-  // As the pipeline (srna_size_bounds, gated on sRNA rows in the Snakefile):
+  // As the pipeline (srna_size_settings, gated on sRNA rows in the Snakefile):
   // the sRNA sizes only matter, and are only refused, with sRNA samples.
   var sb = srnaSizeBounds(configState);
   var sizeErr = !sheetHasSrnaRows(table ? table.getData() : []) ? ""

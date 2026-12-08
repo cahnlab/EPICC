@@ -276,7 +276,7 @@ def test_every_rna_replicate_gets_its_bam_link(tmp_path):
 
 
 def test_heatmap_size_at_the_track_range_edge_is_linked(tmp_path):
-    """A heatmap size lies within srna_min/max_size (srna_size_bounds); one
+    """A heatmap size lies within srna_min/max_size (srna_size_settings); one
     at the edge of the range gets its replicate track in the cache."""
     tag, _, _, old, _, _, _, _ = CASES["sRNA"]
     out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",

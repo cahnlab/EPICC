@@ -142,7 +142,26 @@ def test_heatmap_size_outside_the_tracks_stops_the_run(tmp_path):
     res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
                     config=("srna_heatmap_sizes=[21,26]",))
     assert res.returncode != 0
-    assert "srna_heatmap_sizes [26] lie outside the track sizes" in res.stderr
+    assert "srna_heatmap_sizes: 26 nt is outside the track sizes" in res.stderr
+
+
+def test_repeated_heatmap_size_stops_the_run(tmp_path):
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
+                    config=("srna_heatmap_sizes=[21,22,21]",))
+    assert res.returncode != 0
+    assert "srna_heatmap_sizes: 21 nt is listed twice" in res.stderr
+
+
+def test_quoted_and_single_sizes_plan_the_tracks(tmp_path):
+    """Quoted track sizes and a single heatmap size reach the rules as ints:
+    every size of the range is linked, the single size is plotted."""
+    extra = tmp_path / "sizes.yaml"
+    extra.write_text('srna_min_size: "21"\nsrna_max_size: "24"\nsrna_heatmap_sizes: 22\n')
+    res = snakemake(tmp_path, SHEET, "--dry-run", "--printshellcmds",
+                    "--configfile", OPTIONS, str(extra), "--", "all")
+    assert res.returncode == 0, res.stderr[-3000:]
+    sizes = set(re.findall(r"/results/sRNA/tracks/[^ ]*__(\d+)nt__plus\.bw", res.stdout))
+    assert sizes == {"21", "22", "23", "24"}, sizes
 
 
 def test_without_depletion_shortstack_reads_the_trimmed_reads(tmp_path):
