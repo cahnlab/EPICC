@@ -341,3 +341,42 @@ def shortstack_settings(config):
         raise ValueError(f"shortstack_params: --dicermin ({bounds[0]}) is above "
                          f"--dicermax ({bounds[1]})")
     return params, tuple(bounds)
+
+
+def _size(value, key):
+    """A read size in nt from the options file: a positive integer (an int,
+    or its digits as a string from --config), never a boolean."""
+    if isinstance(value, bool) or not str(value).strip().isdigit() or int(value) < 1:
+        raise ValueError(f"{key}: a read size must be a positive integer, got {value!r}")
+    return int(value)
+
+
+def srna_size_settings(config):
+    """The sRNA track sizes and the heatmap sizes among them, (tracks, heatmaps).
+
+    srna_min_size..srna_max_size are the read sizes a replicate's sRNA tracks
+    are built for (and the size-stats zoom); srna_heatmap_sizes picks which
+    of them the heatmaps and browsers draw. A heatmap size outside the range
+    is an error rather than a track built for the plot alone, so one setting
+    says which tracks exist.
+
+    Raises ValueError on a size that is not a positive integer, a min above
+    the max, or a heatmap size outside the range.
+    """
+    lo = _size(config.get("srna_min_size", 21), "srna_min_size")
+    hi = _size(config.get("srna_max_size", 24), "srna_max_size")
+    if lo > hi:
+        raise ValueError(f"srna_min_size ({lo}) is above srna_max_size ({hi})")
+    heatmaps = config.get("srna_heatmap_sizes") or []
+    if not isinstance(heatmaps, (list, tuple)):
+        heatmaps = [heatmaps]
+    heatmaps = [_size(n, "srna_heatmap_sizes") for n in heatmaps]
+    outside = sorted({n for n in heatmaps if not lo <= n <= hi})
+    if outside:
+        raise ValueError(
+            f"srna_heatmap_sizes: {', '.join(map(str, outside))} nt "
+            f"{'is' if len(outside) == 1 else 'are'} outside the track sizes "
+            f"srna_min_size..srna_max_size ({lo}..{hi}). Tracks are built for that "
+            "range only: widen srna_min_size/srna_max_size, or drop the size from "
+            "srna_heatmap_sizes.")
+    return list(range(lo, hi + 1)), heatmaps

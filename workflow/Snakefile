@@ -18,6 +18,7 @@ from scripts.config_validation import (
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
+    srna_size_settings,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -233,6 +234,13 @@ if workflow.is_main_process:
 # pick the read sizes of the tracks
 try:
     SHORTSTACK_PARAMS, SHORTSTACK_DICER = shortstack_settings(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
+# The read sizes of the sRNA tracks, and the ones heatmaps and browsers draw,
+# which must be among them
+try:
+    SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = srna_size_settings(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -880,15 +888,6 @@ def _track_settings(row):
         return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded")}
     return {"mc": dict(st, tool="bedGraphToBigWig", contexts=get_methylation_contexts())}
 
-def srna_track_sizes():
-    """The read sizes a replicate's sRNA tracks are linked for: the track
-    range (srna_min_size..srna_max_size), which a full run builds, plus any
-    srna_heatmap_sizes outside it, which the plots ask for and which are
-    built on demand."""
-    sizes = set(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
-    sizes |= {int(n) for n in config.get("srna_heatmap_sizes") or []}
-    return sorted(sizes)
-
 def _track_links(row, tdirs):
     """The results-side track paths of a replicate (relative to RESULTS_DIR,
     without .bw) and the cached file behind each; `tdirs` maps each kind of
@@ -905,7 +904,7 @@ def _track_links(row, tdirs):
                 f"RNA/tracks/{m}__unstranded": f"{tdirs['unstranded']}/unstranded.bw"}
     if env == "sRNA":
         return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdirs['srna']}/{n}nt__{s}.bw"
-                for n in srna_track_sizes() for s in ("plus", "minus")}
+                for n in SRNA_TRACK_SIZES for s in ("plus", "minus")}
     raise ValueError(f"no linked replicate tracks for env {env}")
 
 def _align_letter(row):

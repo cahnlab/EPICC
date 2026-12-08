@@ -4440,8 +4440,9 @@ function buildConfigForm() {
   srnaBody.appendChild(buildNumberRow("Min track size:", "srna_min_size", 15, 100));
   srnaBody.appendChild(buildNumberRow("Max track size:", "srna_max_size", 15, 100));
   var srnaSizesRow = buildTextRow("Heatmap sizes (comma-separated):", "srna_heatmap_sizes", "21, 22, 24",
-    "sRNA sizes (in nt) drawn as their own heatmap columns; each gets a colour row under "
-    + "Plotting Options > Heatmap colours.");
+    "sRNA sizes (in nt) drawn as their own heatmap columns and browser tracks, from the "
+    + "min..max track sizes above (tracks are built for that range only); each gets a colour "
+    + "row under Plotting Options > Heatmap colours.");
   // The colour rows list one mark per size (sRNA_24nt): follow edits here.
   srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);
   srnaBody.appendChild(srnaSizesRow);
@@ -4730,6 +4731,32 @@ function jasparChoice(value) {
   if (low === "" || low === "auto" || low === "<auto>") return { choice: "auto", custom: "" };
   if (low === "all" || jasparGroups().indexOf(low) >= 0) return { choice: low, custom: "" };
   return { choice: "custom", custom: v };
+}
+
+// Why the sRNA sizes would stop the pipeline (config_validation.
+// srna_size_settings: tracks are built for min..max only, so every heatmap
+// size must be in it), or "" when they are fine. `sizes` is the field's text.
+function srnaSizesError(min, max, sizes) {
+  var lo = Number(min), hi = Number(max);
+  if (!(Number.isInteger(lo) && lo >= 1 && Number.isInteger(hi) && hi >= 1)) {
+    return "min and max track sizes must be positive integers";
+  }
+  if (lo > hi) return "min track size (" + lo + ") is above max track size (" + hi + ")";
+  var bad = [], outside = [];
+  String(sizes == null ? "" : sizes).split(",").forEach(function(t) {
+    t = t.trim();
+    if (t === "") return;
+    if (!/^\d+$/.test(t) || Number(t) < 1) { bad.push(t); return; }
+    var n = Number(t);
+    if ((n < lo || n > hi) && outside.indexOf(n) < 0) outside.push(n);
+  });
+  if (bad.length) return "heatmap sizes must be positive integers: " + bad.join(", ");
+  if (outside.length) {
+    outside.sort(function(a, b) { return a - b; });
+    return "heatmap sizes " + outside.join(", ") + " nt are outside the track sizes ("
+      + lo + ".." + hi + "): tracks are built for that range only, so widen it or drop the size";
+  }
+  return "";
 }
 
 // Why a custom JASPAR value would stop the pipeline (jaspar.parse_value: a
@@ -5369,6 +5396,12 @@ function exportYAML() {
   if (bad.length) {
     alert("Fix these heatmap colours (Plotting Options) before exporting:\n"
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
+    return;
+  }
+  var srnaErr = srnaSizesError(configState.srna_min_size, configState.srna_max_size,
+    configState.srna_heatmap_sizes);
+  if (srnaErr) {
+    alert("Fix the sRNA track sizes (sRNA-seq options) before exporting:\n  " + srnaErr);
     return;
   }
   var jasparBad = [];

@@ -27,7 +27,7 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError", "srnaSizesError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -270,6 +270,17 @@ test("custom jaspar_db: a bare word must be a group, as the pipeline says", () =
   for (const ok of ["", "plants", "/d/m.meme", "m.txt", "https://x.org/m", "./plant"]) {
     assert.strictEqual(err(ok), "", ok);
   }
+});
+
+test("sRNA heatmap sizes must lie in the track range, as the pipeline says", () => {
+  const err = H("srnaSizesError");
+  assert.strictEqual(err(21, 24, "21, 22, 24"), "");
+  assert.strictEqual(err(21, 24, ""), "");
+  assert.strictEqual(err("20", "22", "21"), "");
+  assert.ok(err(21, 24, "19, 21, 25").includes("19, 25 nt are outside the track sizes (21..24)"));
+  assert.ok(err(25, 24, "").includes("is above"));
+  assert.ok(err(0, 24, "").includes("positive integers"));
+  assert.ok(err(21, 24, "21, x").includes("positive integers: x"));
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

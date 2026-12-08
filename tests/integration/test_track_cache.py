@@ -275,16 +275,30 @@ def test_every_rna_replicate_gets_its_bam_link(tmp_path):
         r.split("\t")[3] == "rep2" for r in rows)
 
 
-def test_heatmap_size_outside_the_track_range_is_linked(tmp_path):
-    """A replicate's track for a heatmap size outside srna_min/max_size is
-    made in the cache on demand (the plots of a single-replicate analysis
-    ask for it), not left without a rule."""
+def test_heatmap_size_outside_the_track_range_stops_the_run(tmp_path):
+    """Tracks are built for srna_min_size..srna_max_size only; a heatmap
+    size outside it stops planning, naming the settings to change."""
+    tag = CASES["sRNA"][0]
+    res = snakemake(tmp_path, tag, DATA / f"test_samples_{tag}.tsv", "--dry-run",
+                    config=("srna_min_size=21", "srna_max_size=24",
+                            "srna_heatmap_sizes=[19,21]"))
+    assert res.returncode != 0
+    err = res.stderr + res.stdout
+    assert "srna_heatmap_sizes: 19 nt is outside" in err and "srna_min_size" in err, err[-2000:]
+
+
+def test_only_the_track_range_is_linked(tmp_path):
+    """A replicate's sRNA tracks are linked for the track range, every size
+    of it, whatever the heatmaps draw."""
     tag, _, _, old, _, _, _, _ = CASES["sRNA"]
     out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",
-               f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__19nt__plus.bw",
-               config=("srna_min_size=21", "srna_max_size=24", "srna_heatmap_sizes=[19,21]"))
+               f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__23nt__plus.bw",
+               config=("srna_min_size=21", "srna_max_size=24", "srna_heatmap_sizes=[21]"))
     assert {"track_srna", "link_track"} <= jobs(out)
-    assert any(re.search(rf"/k{B32}/w{B32}/19nt__plus\.bw$", p) for p in outputs(out)), out
+    res = snakemake(tmp_path, tag, DATA / f"test_samples_{tag}.tsv", "--dry-run", "--",
+                    f"{tmp_path}/results/sRNA/tracks/{old}__Spombe__25nt__plus.bw",
+                    config=("srna_min_size=21", "srna_max_size=24"))
+    assert res.returncode != 0
 
 
 def test_rna_strandedness_moves_only_the_stranded_tracks(tmp_path):
