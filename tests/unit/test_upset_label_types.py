@@ -165,8 +165,8 @@ class TestLabelTypeMap:
                 ' "{params.n_intersections}" "{params.allreps}" "{params.require_all_reps}"'
                 ' "{params.sample_groups}"' in block)
         # the sRNA script takes the sRNA switches, not upset_allreps
-        assert "allreps = UPSET['srna_allreps']," in block
-        assert "require_all_reps = UPSET['srna_require_all_reps']," in block
+        assert "UPSET['srna_allreps'] if wildcards.env == \"sRNA\" else \"\"" in block
+        assert "UPSET['srna_require_all_reps'] if wildcards.env == \"sRNA\" else \"\"" in block
 
     def test_srna_sample_groups_pool_replicates(self):
         # library label -> sample label: replicates of one sample share it,

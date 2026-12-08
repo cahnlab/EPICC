@@ -133,6 +133,30 @@ def test_build_sets_per_sample_every_replicate(tmp_path):
     assert got["#present"] == "24nt,21nt+24nt"
 
 
+@needs_r
+def test_by_hand_grouping_names_samples_from_labels(tmp_path):
+    """Without argument 11, a library's sample is its label without the
+    replicate the id ends with (before '__{genome}')."""
+    code = r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(dirname(args[1]), "upset_common.R"))
+id_labels <- c("WT_sRNA_rep1__Spombe" = "WT_rep1", "WT_sRNA_rep2__Spombe" = "WT_rep2",
+               "dcr1_sRNA_rep1__Spombe" = "dcr1")
+script <- args[1]
+args <- args[1:7]
+for (e in parse(script)) {
+	if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("lib_sample"))) eval(e)
+}
+cat(paste(names(lib_sample), lib_sample, sep = "=", collapse = ","))
+"""
+    f = tmp_path / "fallback.R"
+    f.write_text(code)
+    out = subprocess.run([RSCRIPT, str(f), str(CLUSTERS), *["x"] * 6],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout == "WT_rep1=WT,WT_rep2=WT,dcr1=dcr1"
+
+
 # --- the whole script ----------------------------------------------------------
 
 TYPES = ["21nt", "22nt", "24nt", "Others"]
