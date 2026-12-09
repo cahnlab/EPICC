@@ -437,7 +437,12 @@ rule analyze_all_srna_samples_on_target_file:
         if [[ "{params.target_name}" == "new_clusters" ]]; then
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --outdir "{params.outdir}"
+            # ShortStack's cluster cutoff, round(mincov x reads / 1e6), is 0
+            # under 500,000 reads in all: whole chromosomes would be clusters.
+            # shortstack_mincov.py gives the lowest --mincov that makes it 1
+            # in that case, else ShortStack's default (as map_srna does).
+            mincov=$(python3 "{SHORTSTACK_MINCOV}" "" {input.bamfiles})
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --mincov "$mincov" --outdir "{params.outdir}"
         else
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
             ShortStack --version
@@ -525,7 +530,7 @@ rule call_all_differential_srna_clusters:
         srna_samples = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/samples_for_edgeR.txt",
         srna_counts = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/counts_for_edgeR.txt"
     output:
-        mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}_d12.pdf",
+        mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf",
         touch = f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{{analysis_name}}__{{ref_genome}}__on_{{target_name}}.done"
     params:
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_srna_DEGs.R"),

@@ -49,21 +49,7 @@ cat(paste0("Calling DEGs with ", deg_describe(deg), "\n"))
 y<-DGEList(counts=filtered, group = samples)
 y<-calcNormFactors(y)
 
-pdf(paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,"_d12.pdf"),10,8)
-plotMDS(y, col=color_samples, pch=16)
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,"_d12_labs.pdf"),10,8)
-plotMDS(y, col=color_samples, labels=reps)
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,"_d23.pdf"),10,8)
-plotMDS(y, col=color_samples, pch=16, dim.plot=c(2,3))
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,"_d23_labs.pdf"),10,8)
-plotMDS(y, col=color_samples, labels=reps, dim.plot=c(2,3))
-dev.off()
+deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,".pdf"), color_samples, reps)
 
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y

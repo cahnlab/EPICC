@@ -757,6 +757,9 @@ def _validate_bed_target_file(path, key, errors):
     """Validate a BED-format target file (chrom, start, end[, name[, score, strand]])."""
     saw_data = False
     for lineno, cols in _iter_data_lines(path):
+        # UCSC 'track' / 'browser' lines are comments to EPICC, as '#' ones.
+        if cols[0].split(None, 1)[0:1] in (["track"], ["browser"]):
+            continue
         if not saw_data and _looks_like_header(cols):
             saw_data = True
             continue
@@ -825,10 +828,19 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
         ("srna_target_file", True, None),  # ShortStack accepts gff/bed/tab; existence only
     ]
 
+    entries = []
     for key, gated_on, validator in checks:
+        val = config.get(key)
+        # heatmap_target_file may list several files, one region group each
+        # (`epicc output --input-file a.bed,b.bed`).
+        if key == "heatmap_target_file" and isinstance(val, (list, tuple)):
+            entries.extend((key, gated_on, validator, str(v)) for v in val)
+        else:
+            entries.append((key, gated_on, validator, val))
+
+    for key, gated_on, validator, val in entries:
         if not gated_on:
             continue
-        val = config.get(key)
         if not val:
             continue
         if not check_paths:

@@ -52,21 +52,38 @@ def _run(cmd, tmp_path, path_dirs=()):
 
 
 STUB_SHORTSTACK = """#!/usr/bin/env bash
-# Stub: writes what ShortStack names after the read file.
+# Stub: writes what ShortStack names after the read file. --align_only stops
+# after the alignment; a --bamfile run writes the clustering.
 [[ "$1" == --version ]] && { echo "ShortStack 4.1.2 (stub)"; exit 0; }
+align_only=no
 while [[ $# -gt 0 ]]; do
-  case "$1" in --readfile) rf=$2; shift 2;; --outdir) out=$2; shift 2;; *) shift;; esac
+  case "$1" in --readfile) rf=$2; shift 2;; --bamfile) bf=$2; shift 2;;
+    --outdir) out=$2; shift 2;; --align_only) align_only=yes; shift;; *) shift;; esac
 done
 [[ -e "$out" ]] && { echo "outdir exists" >&2; exit 1; }
-base=$(basename "$rf"); base=${base%.gz}; base=${base%.*}
+mkdir -p "$out"
+if [[ -n "${rf:-}" ]]; then
+  base=$(basename "$rf"); base=${base%.gz}; base=${base%.*}
+  zcat "$rf" > /dev/null
+  echo bam > "$out/${base}_condensed.bam"
+  echo csi > "$out/${base}_condensed.bam.csi"
+  echo "$base" > "$out/readfile_base.txt"
+  [[ $align_only == yes ]] && exit 0
+fi
 mkdir -p "$out/strucVis"
-zcat "$rf" > /dev/null
-echo bam > "$out/${base}_condensed.bam"
-echo csi > "$out/${base}_condensed.bam.csi"
 printf 'Locus\\tName\\n' > "$out/Results.txt"
 echo gff > "$out/Results.gff3"
-echo "$base" > "$out/readfile_base.txt"
 """
+
+class _Q(str):
+    """A str that formats {x:q} as Snakemake does (shell-quoted)."""
+    def __format__(self, spec):
+        import shlex
+        return shlex.quote(str(self)) if spec == "q" else format(str(self), spec)
+
+
+# shortstack_mincov.py needs samtools and a real BAM; the stub BAM is text.
+STUB_MINCOV = "import sys\nprint('1.0')\n"
 
 
 def test_map_srna_names_the_read_file_by_uid(tmp_path):
@@ -84,9 +101,11 @@ def test_map_srna_names_the_read_file_by_uid(tmp_path):
     ns = dict(input=SimpleNamespace(reads=reads, fasta=tmp_path / "g.fa"),
               output=SimpleNamespace(bam=kdir / "condensed.bam", csi=kdir / "condensed.bam.csi",
                                      results=kdir / "Results.txt"),
-              params=SimpleNamespace(options="--mmap u", dn_mirna="--dn_mirna"),
+              params=SimpleNamespace(options=_Q("--mmap u"), dn_mirna="--dn_mirna"),
               wildcards=SimpleNamespace(uid=UID, genome="g"), threads=1,
-              log=tmp_path / "map.log")
+              log=tmp_path / "map.log",
+              SHORTSTACK_MINCOV=tmp_path / "mincov.py")
+    (tmp_path / "mincov.py").write_text(STUB_MINCOV)
     res = _run(_shell(TREE, "map_srna").format(**ns), tmp_path, [bindir])
     assert res.returncode == 0, res.stdout + res.stderr
     assert (kdir / "condensed.bam").read_text() == "bam\n"

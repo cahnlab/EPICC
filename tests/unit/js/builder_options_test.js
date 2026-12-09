@@ -28,7 +28,9 @@ vm.createContext(ctx);
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
- "flagFromConfig", "upsetIntersectionsError"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "flagFromConfig", "upsetIntersectionsError",
+ "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
+ "targetLabelsWithCommas", "targetGroupLabel"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -353,6 +355,44 @@ test("upset_n_intersections: a whole number from 1 to 500", () => {
   const err = H("upsetIntersectionsError");
   for (const ok of [1, 30, 500, "45", " 7 "]) assert.strictEqual(err(ok), "", String(ok));
   for (const bad of [0, 501, 1000, -3, 2.5, "", "many", null]) assert.ok(err(bad), String(bad));
+});
+
+// --- heatmap target files ------------------------------------------------------
+
+test("heatmap_target_file: one path, or several as region groups", () => {
+  const to = H("targetFilesToConfig"), from = H("targetFilesFromConfig");
+  assert.strictEqual(to("data/genes.bed"), "data/genes.bed");
+  assert.strictEqual(to(" data/genes.bed , "), "data/genes.bed");
+  assert.deepStrictEqual(plain(to("a.bed, b.bed,c.bed")), ["a.bed", "b.bed", "c.bed"]);
+  assert.strictEqual(to(""), "");
+  assert.strictEqual(from(["a.bed", "b.bed"]), "a.bed, b.bed");
+  assert.strictEqual(from("x.bed"), "x.bed");
+  assert.strictEqual(from(null), "");
+  assert.deepStrictEqual(plain(to(from(["a.bed", "b.bed"]))), ["a.bed", "b.bed"]);
+});
+
+test("heatmap_target_labels: one per file, checked as the pipeline does", () => {
+  const to = H("targetLabelsToConfig"), err = H("targetLabelsError");
+  assert.strictEqual(to(""), null);
+  assert.deepStrictEqual(plain(to("Up genes, Down")), ["Up genes", "Down"]);
+  assert.deepStrictEqual(plain(to("Only")), ["Only"]);
+  assert.strictEqual(err("a.bed, b.bed", ""), "");
+  assert.strictEqual(err("a.bed, b.bed", "A, B"), "");
+  assert.strictEqual(err("a.bed", "A"), "");
+  assert.match(err("a.bed, b.bed", "A"), /1 region label\(s\) for 2/);
+  assert.match(err("a.bed, b.bed", "A, A"), /repeated: A/);
+  assert.match(err("a.bed, b.bed", "g, g_nostrand"), /g_nostrand/);
+  // no labels: two files of one name are refused, as the pipeline does
+  assert.match(err("up/genes.bed, down/genes.bed.gz", ""), /share a name \(genes\)/);
+  assert.strictEqual(err("up/genes.bed, down/loci.bed", ""), "");
+  assert.strictEqual(err("rep.1.bed, rep.2.bed", ""), "");
+  assert.strictEqual(err("x.bed", ""), "");
+  const gl = H("targetGroupLabel");
+  assert.strictEqual(gl("/a/b/Genes.BED.gz"), "Genes");
+  assert.strictEqual(gl("C:\\d\\rep.1.bed"), "rep.1");
+  const commas = H("targetLabelsWithCommas");
+  assert.deepStrictEqual(plain(commas(["Genes, up", "Down"])), ["Genes, up"]);
+  assert.deepStrictEqual(plain(commas("A, B")), []);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

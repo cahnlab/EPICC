@@ -845,6 +845,10 @@ rule deplete_structural_rnas:
         }} 2>&1 | tee -a "{log}"
         """
 
+# ShortStack 4.1.2 can set its cluster cutoff to 0 reads on a small library
+# (shortstack_mincov.py); named in the shell text, like DMC_VALIDATE.
+SHORTSTACK_MINCOV = os.path.join(REPO_FOLDER, "workflow", "scripts", "shortstack_mincov.py")
+
 rule map_srna:
     # ShortStack on one library. It names its files and condensed reads
     # after the read file, so that is linked under the UID: nothing in the
@@ -878,8 +882,19 @@ rule map_srna:
         ln -s "$(realpath "{input.reads}")" "$work/{wildcards.uid}.fastq.gz"
         printf "\\nMapping to {wildcards.genome} with ShortStack version:\\n"
         ShortStack --version
+        # Align, then cluster from the condensed BAM: ShortStack 4.1.2 sets
+        # its cluster cutoff to round(mincov x reads / 1e6), 0 under 500,000
+        # reads at mincov 1, and then makes whole chromosomes clusters.
+        # shortstack_mincov.py counts the reads as ShortStack does and gives
+        # the options' --mincov, or the lowest one that makes the cutoff 1.
+        # A library with a cutoff of 1 or more gets the same clusters as a
+        # single run.
         ShortStack --readfile "$work/{wildcards.uid}.fastq.gz" --genomefile "{input.fasta}" \\
-            --threads {threads} {params.options} {params.dn_mirna} --outdir "$work/out"
+            --threads {threads} {params.options} --align_only --outdir "$work/out"
+        mincov=$(python3 "{SHORTSTACK_MINCOV}" {params.options:q} "$work/out/{wildcards.uid}_condensed.bam")
+        ShortStack --bamfile "$work/out/{wildcards.uid}_condensed.bam" --genomefile "{input.fasta}" \\
+            --threads {threads} {params.options} {params.dn_mirna} --mincov "$mincov" --outdir "$work/clusters"
+        mv "$work/clusters"/* "$work/out"/
         mv "$work/out/{wildcards.uid}_condensed.bam" "{output.bam}"
         mv "$work/out/{wildcards.uid}_condensed.bam.csi" "{output.csi}"
         mv "$work/out/Results.txt" "{output.results}"

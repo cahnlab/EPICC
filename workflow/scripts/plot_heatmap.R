@@ -87,6 +87,16 @@ read_heatmap_zlim <- function(path, keys) {
   }
   z
 }
+# The z limits with each column that has an epicc output --heatmap-plot-range
+# (display heatmap_min/heatmap_max, read_display_table) on that range.
+apply_zranges <- function(zlim, display) {
+  i <- match(zlim$key, display$key)
+  set <- !is.na(i) & !is.na(display$heatmap_min[i])
+  zlim$zmin[set] <- display$heatmap_min[i[set]]
+  zlim$zmax[set] <- display$heatmap_max[i[set]]
+  zlim
+}
+
 # heatmaps_scales: default -- the colour scale plotHeatmap chose with no
 # --zMin/--zMax (default_zlim: 1st/98th percentiles, or the full range when a
 # value is missing), from read_matrix_table's table column by column. One
@@ -383,10 +393,12 @@ build_heatmap <- function(m, display, th, prep, zlim, ylim, kind = "regions") {
     dk <- prep$d[as.character(prep$d$sample) == key, , drop = FALSE]
     col_ticks <- matrix_ticks(m, i, ref_label = if (kind == "tes") "end" else "start",
                               start_label = "start", end_label = "end")
-    top <- HeatmapAnnotation(
+    # The average profile above the column, unless the theme's
+    # heatmap_profile is false (--no-heatmap-profile).
+    top <- if (isTRUE(th$heatmap_profile)) HeatmapAnnotation(
       profile = .profile_annotation(dk, nb, y$ymin, y$ymax, display$colour[i], dashes, th,
                                     col_ticks, unit(th$profile_strip_height, "in")),
-      show_annotation_name = FALSE)
+      show_annotation_name = FALSE) else NULL
     bottom <- HeatmapAnnotation(
       axis = .bottom_annotation(nb, col_ticks, cf, z$zmin, z$zmax, th, unit(0.85, "in")),
       show_annotation_name = FALSE)
@@ -403,16 +415,17 @@ build_heatmap <- function(m, display, th, prep, zlim, ylim, kind = "regions") {
     ht_list <- if (is.null(ht_list)) ht else ht_list + ht
   }
   legends <- list()
-  if (ngroups > 1) {
+  if (ngroups > 1 && isTRUE(th$heatmap_profile)) {
     legends <- list(Legend(labels = unname(strips), type = "lines", title = NULL,
                            legend_gp = gpar(lty = unname(dashes), col = "grey20", lwd = 1.2),
                            labels_gp = epicc_gpar(th, 0.75)))
   }
   ncol <- nrow(m$samples)
   col_gap <- 0.55
-  legend_w <- if (ngroups > 1) epicc_legend_width(th, strips) else 0
+  legend_w <- if (ngroups > 1 && isTRUE(th$heatmap_profile)) epicc_legend_width(th, strips) else 0
   width <- 0.6 + row_title_w + ncol * th$heatmap_column_width + (ncol - 1) * col_gap + legend_w + 0.3
-  height <- 0.6 + th$profile_strip_height + 0.15 + th$heatmap_height + 0.85 + 0.4
+  top_h <- if (isTRUE(th$heatmap_profile)) th$profile_strip_height + 0.15 else 0
+  height <- 0.6 + top_h + th$heatmap_height + 0.85 + 0.4
   list(list = ht_list, legends = legends, width = width, height = height,
        gap = unit(col_gap, "in"))
 }

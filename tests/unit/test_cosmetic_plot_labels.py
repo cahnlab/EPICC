@@ -122,7 +122,9 @@ def test_display_covers_both_strand_layouts(env):
     for strand in ("unstranded", "plus"):
         wc = SimpleNamespace(ref_genome=genome, env=env, strand=strand)
         fn = ns["define_key_for_plots"]
-        cols = [fn(wc, m) for m in ("labels", "colors", "tracks", "series", "dtypes")]
+        cols = [fn(wc, m) for m in ("labels", "colors", "tracks", "series", "dtypes",
+                                    "panel_rows", "colour_labels", "dash_labels",
+                                    "heatmap_min", "heatmap_max", "profile_min", "profile_max")]
         for key, *rest in zip(fn(wc, "keys"), *cols):
             assert rows[key] == tuple(rest)
 

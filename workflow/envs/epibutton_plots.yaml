@@ -15,4 +15,5 @@ dependencies:
   - r-jsonlite
   - r-scales
   - r-ggplot2
+  - r-patchwork
   - bioconductor-complexheatmap
