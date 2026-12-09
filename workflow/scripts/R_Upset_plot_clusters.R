@@ -4,8 +4,8 @@
 #   1 merged clusters  2 annotated clusters  3 env  4 types (21nt:...:Others)
 #   5 label=type map  6 id=label map  7 output pdf  8 n_intersections (30)
 #   9 allreps (True)  10 require_all_reps (False)  11 label=sample map
-#     (default: id without '__{genome}' and '_{replicate}'; a Replicate_ID
-#     holding '_' needs the map)
+#     (default: the label without its '_{replicate}', the replicate taken
+#     from the id; a Replicate_ID holding '_' needs the map)
 # Sets: one per library (allreps) or per sample, replicates pooled (any
 # replicate, or every one with require_all_reps). A cluster's size class
 # always comes from every library.
@@ -44,7 +44,9 @@ merged$Samples<-recode_sample_ids(merged$Samples, id_labels, types)
 lib_sample<-if (length(args) >= 11 && nzchar(args[11])) {
 	upset_sample_map(args, unname(id_labels))
 } else {
-	setNames(sub("_[^_]+$", "", sub("__[^_].*$", "", names(id_labels))), id_labels)
+	reps<-sub("^.*_", "", sub("__[^_].*$", "", names(id_labels)))
+	labs<-unname(id_labels)
+	setNames(ifelse(endsWith(labs, paste0("_", reps)), substr(labs, 1, nchar(labs) - nchar(reps) - 1), labs), labs)
 }
 
 sampleslist<-unique(unlist(strsplit(as.character(merged$Samples), ",")))
@@ -66,7 +68,8 @@ if (length(sampleslist) < 2) {
 # '{sample}_{class}' per sample, set when any replicate (every one with
 # require_all) has the cluster as that class. With require_all,
 # '{sample}_Not consistent' marks a cluster found in the sample but in no class
-# shared by all its replicates, and clusters with no set left are dropped.
+# shared by all its replicates (drawn on the mixed-size page only), and
+# clusters with no set left are dropped.
 build_sets <- function(mat, types, lib_cols, allreps, lib_sample, require_all) {
 	base <- c("ClusterID", "Category", "Distance")
 	# size classes of each cluster over every library

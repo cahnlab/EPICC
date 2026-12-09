@@ -992,9 +992,9 @@ rule plotting_upset_regions:
         label_types = lambda wildcards: define_samples_for_upset(wildcards, "label_types"),
         relabel = lambda wildcards: define_samples_for_upset(wildcards, "relabel"),
         n_intersections = UPSET['n_intersections'],
-        # sRNA only
-        allreps = UPSET['srna_allreps'],
-        require_all_reps = UPSET['srna_require_all_reps'],
+        # sRNA only, empty otherwise: a change reruns no peak or TSS plot
+        allreps = lambda wildcards: UPSET['srna_allreps'] if wildcards.env == "sRNA" else "",
+        require_all_reps = lambda wildcards: UPSET['srna_require_all_reps'] if wildcards.env == "sRNA" else "",
         sample_groups = lambda wildcards: define_samples_for_upset(wildcards, "sample_groups"),
         script = lambda wildcards: define_upset_script(wildcards)
     log:

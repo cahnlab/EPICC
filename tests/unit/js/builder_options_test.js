@@ -27,7 +27,8 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "flagFromConfig", "upsetIntersectionsError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -336,6 +337,22 @@ test("custom jaspar_db: a bare word must be a group, as the pipeline says", () =
   for (const ok of ["", "plants", "/d/m.meme", "m.txt", "https://x.org/m", "./plant"]) {
     assert.strictEqual(err(ok), "", ok);
   }
+});
+
+test("UpSet switches import as the pipeline reads them (_flag)", () => {
+  const f = H("flagFromConfig");
+  for (const v of [true, "true", "Yes", "on", "1", 1]) assert.strictEqual(f(v, false), true, String(v));
+  for (const v of [false, "false", "No", "OFF", "0", 0]) assert.strictEqual(f(v, true), false, String(v));
+  assert.strictEqual(f(undefined, true), true);
+  assert.strictEqual(f(null, false), false);
+  assert.strictEqual(f("maybe", true), true);
+  assert.strictEqual(f("maybe", null), null);  // how import spots a value the pipeline refuses
+});
+
+test("upset_n_intersections: a whole number from 1 to 500", () => {
+  const err = H("upsetIntersectionsError");
+  for (const ok of [1, 30, 500, "45", " 7 "]) assert.strictEqual(err(ok), "", String(ok));
+  for (const bad of [0, 501, 1000, -3, 2.5, "", "many", null]) assert.ok(err(bad), String(bad));
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

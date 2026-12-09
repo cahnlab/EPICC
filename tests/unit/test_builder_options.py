@@ -310,3 +310,17 @@ def test_builder_script_parses(tmp_path):
     js.write_text("\n".join(scripts))
     proc = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_upset_options_wiring():
+    """Import reads the UpSet switches as the pipeline does (_flag), and
+    export refuses an intersection count the pipeline would."""
+    html = BUILDER.read_text()
+    imp = html[html.index("function handleYAMLImport"):]
+    imp = imp[:imp.index("\n}\n")]
+    assert '["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"]' in imp
+    assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
+    assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
+    exp = html[html.index("function exportYAML"):]
+    exp = exp[:exp.index("\n}\n")]
+    assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")
