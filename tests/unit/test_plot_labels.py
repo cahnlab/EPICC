@@ -29,8 +29,9 @@ from sample_sheet import (  # noqa: E402
     add_compat_columns, build_analysis_name, build_plot_labels,
     check_unique_labels, get_analysis_samples, get_replicate_sample_ids,
     plot_label_parts, read_sample_sheet,
+    legend_labels,
 )
-from config_validation import shortstack_settings  # noqa: E402
+from config_validation import plot_ranges_spec, shortstack_settings  # noqa: E402
 
 DATA = REPO / "tests" / "integration" / "data"
 SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
@@ -205,7 +206,9 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
         "SHORTSTACK_DICER": shortstack_settings(config)[1],
         "build_plot_labels": build_plot_labels,
         "check_unique_labels": check_unique_labels,
+        "legend_labels": legend_labels,
         "PLOT_ORDER": plot_order_spec(config),
+        "PLOT_RANGES": plot_ranges_spec(config),
     }
     exec(compile(code, str(SMK), "exec"), ns)
     return ns, samples["ref_genome"].iloc[0]
@@ -352,3 +355,123 @@ def test_series_with_one_context_is_the_label():
     key = ns["define_key_for_plots"]
     assert key(wc, "series") == key(wc, "labels")
     assert not any("mCG" in lab for lab in key(wc, "labels"))
+
+
+# --- Profile legends, rows, replicate shades and ranges (display table) --------
+
+DISPLAY_COLS = ["key", "label", "colour", "track", "series", "type", "row",
+                "colour_label", "dash_label", "heatmap_min", "heatmap_max",
+                "profile_min", "profile_max"]
+
+
+def _display(sheet, allreps, env, plot_order=None, ranges=None):
+    ns, genome = _builders(sheet, allreps, plot_order=plot_order)
+    if ranges is not None:
+        ns["PLOT_RANGES"] = ranges
+    text = ns["define_key_for_plots"](SimpleNamespace(ref_genome=genome, env=env), "display")
+    rows = [dict(zip(DISPLAY_COLS, line.split("\t"))) for line in text.split("\n")]
+    assert all(len(line.split("\t")) == len(DISPLAY_COLS) for line in text.split("\n"))
+    return rows
+
+
+def test_dash_names_the_mark_colour_the_sample():
+    rows = _display("test_samples_colcen.tsv", False, "ChIP")
+    by_key = {r["key"]: r for r in rows}
+    # A mark has one dash name in every sample; the colour name is the sample.
+    marks = {}
+    for r in rows:
+        marks.setdefault(r["track"], set()).add(r["dash_label"])
+    assert all(len(v) == 1 for v in marks.values())
+    assert len({r["dash_label"] for r in rows}) == len(marks)
+    for r in rows:
+        assert r["track"] in r["dash_label"] or r["dash_label"] in ("ChIP", "CUT_RUN")
+        assert r["track"] not in r["colour_label"]
+    # Samples of one colour share a colour name.
+    for a in rows:
+        for b in rows:
+            if a["colour_label"] == b["colour_label"]:
+                assert a["colour"] == b["colour"]
+    assert by_key
+
+
+def test_one_mark_has_no_dash_name():
+    rows = _display("test_samples_colcen.tsv", False, "ATAC")
+    assert {r["dash_label"] for r in rows} == {""}
+
+
+def test_stranded_halves_get_their_own_dash():
+    rows = _display("test_samples_colcen.tsv", False, "RNA")
+    dashes = {r["key"].rsplit("_", 1)[-1]: r["dash_label"] for r in rows if r["track"].endswith(("_plus", "_minus"))}
+    assert dashes["plus"] != dashes["minus"]
+
+
+@pytest.mark.parametrize("group_by", ["mark", "sample"])
+def test_profile_rows_follow_group_by(group_by):
+    order = {"group_by": group_by, "samples": "alphabetical", "marks": "default"}
+    rows = _display("test_samples_colcen.tsv", False, "most", plot_order=order)
+    for r in rows:
+        if group_by == "mark":
+            assert r["track"].startswith(r["row"])
+        else:
+            assert r["row"] and r["row"] in r["colour_label"] or r["colour_label"] in r["row"]
+
+
+def test_ranges_by_mark_then_type():
+    rows = _display("test_samples_colcen.tsv", False, "all", ranges={
+        "heatmap": {"H3K9me2": (0.0, 3.0), "ChIP": (-1.0, 1.0), "mC": (0.0, 50.0)},
+        "profile": {"ATAC": (0.0, 2.0)}, "browser": {}})
+    for r in rows:
+        if r["track"] == "H3K9me2":
+            assert (r["heatmap_min"], r["heatmap_max"]) == ("0.0", "3.0")
+        elif r["type"] == "ChIP":
+            assert (r["heatmap_min"], r["heatmap_max"]) == ("-1.0", "1.0")
+        elif r["type"].startswith("mC"):
+            assert (r["heatmap_min"], r["heatmap_max"]) == ("0.0", "50.0")
+        else:
+            assert (r["heatmap_min"], r["heatmap_max"]) == ("", "")
+        # each kind on its own: the profile range is ATAC's alone
+        want = ("0.0", "2.0") if r["track"] == "ATAC" else ("", "")
+        assert (r["profile_min"], r["profile_max"]) == want
+
+
+def test_browser_display_takes_the_browser_range():
+    ns, genome = _builders("test_samples_colcen.tsv", False)
+    ns["PLOT_RANGES"] = {"heatmap": {"ATAC": (0.0, 9.0)}, "profile": {},
+                         "browser": {"ATAC": (0.0, 2.0)}}
+    text = ns["define_key_for_plots"](SimpleNamespace(ref_genome=genome, env="ATAC"),
+                                      "browser_display")
+    for line in text.split("\n"):
+        f = line.split("\t")
+        assert len(f) == 8 and f[6:] == ["0.0", "2.0"]
+
+
+def test_replicates_shaded_under_allreps():
+    rows = _display("test_samples_mC.tsv", True, "mC")
+    colours = {}
+    for r in rows:
+        colours.setdefault(r["colour_label"], set()).add(r["colour"])
+    # one colour per sample x replicate, and the replicate in the colour name
+    assert all(len(v) == 1 for v in colours.values())
+    assert any("rep2" in k for k in colours)
+    assert len({c for v in colours.values() for c in v}) == len(colours)
+
+
+def test_too_many_samples_keep_replicates_alike():
+    # ColCEN has more than 10 Levels: replicates take their sample's colour,
+    # and the colour name leaves the replicate out.
+    rows = _display("test_samples_colcen.tsv", True, "ChIP")
+    assert not any("rep" in r["colour_label"] for r in rows)
+    by_sample = {}
+    for r in rows:
+        by_sample.setdefault(r["colour_label"], set()).add(r["colour"])
+    assert all(len(v) == 1 for v in by_sample.values())
+    # ... and the replicate joins the dash, so no two lines of a panel share
+    # both colour and dash (Evan's review of #167)
+    assert any("rep" in r["dash_label"] for r in rows)
+    pairs = [(r["colour_label"], r["dash_label"]) for r in rows]
+    assert len(set(pairs)) == len(pairs)
+
+
+def test_shaded_replicates_keep_the_dash_for_the_mark():
+    rows = _display("test_samples_mC.tsv", True, "mC")
+    assert not any("rep" in r["dash_label"] for r in rows)

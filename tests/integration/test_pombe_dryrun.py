@@ -547,49 +547,157 @@ def _pca_rule_inputs(debug_dag_output):
     return []
 
 
-class TestPCATrackIndexes:
-    """PCA over BAM tracks must declare the .bai indexes (issue #50).
+class TestPCATracks:
+    """The ChIP/ATAC PCA summarizes the replicates' coverage bigwigs (CPM by
+    default), not raw BAM counts, which put the deepest library alone on PC1."""
 
-    multiBamSummary reads each BAM's index, but the shell command never names
-    it. Without a declared input edge Snakemake can neither rebuild a missing
-    index nor keep a temp() one alive for this job, which surfaced as
-    intermittent "missing an index" failures in summarize_tracks_pca.
-    """
-
-    def test_chip_pca_declares_bam_indexes(self, snakemake_available, repo_root, test_options):
-        """Every BAM input of summarize_tracks_pca has its .bai declared too."""
+    def test_chip_pca_reads_every_replicate_coverage_track(self, snakemake_available,
+                                                            repo_root, test_options):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-
-        result = run_snakemake_dryrun(
-            repo_root, test_options, CHIP_PCA_TARGET, ["--debug-dag"]
-        )
+        result = run_snakemake_dryrun(repo_root, test_options, CHIP_PCA_TARGET, ["--debug-dag"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
-
         inputs = _pca_rule_inputs(result.stdout + result.stderr)
         assert inputs, "summarize_tracks_pca job not found in the DAG"
+        assert all(re.search(r"/ChIP/tracks/coverage__[^/]+__Spombe\.bw$", f) for f in inputs), inputs
+        # every ChIP row of the sheet, controls included
+        assert len(inputs) == 10
 
-        bams = [f for f in inputs if f.endswith(".bam")]
-        bais = {f for f in inputs if f.endswith(".bam.bai")}
-        assert bams, "expected BAM tracks for the ChIP PCA"
-        missing = [b for b in bams if b + ".bai" not in bais]
-        assert not missing, f"BAM inputs without a declared index: {missing}"
-
-    def test_chip_pca_inputs_are_only_bams_and_indexes(self, snakemake_available, repo_root, test_options):
-        """The index list is scoped to BAM envs, not appended blindly.
-
-        The mC contexts summarize bigwigs and must get no indexes; pombe has no
-        mC samples, so assert the ChIP job's inputs are exclusively BAM/BAI.
-        """
+    def test_no_all_chip_pca_without_atac(self, snakemake_available, repo_root, test_options):
+        """pombe has ChIP and no ATAC: PCA__all_chip__ would repeat PCA__ChIP__."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
+        result = run_snakemake_dryrun(repo_root, test_options, None, ["--debug-dag"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        out = result.stdout + result.stderr
+        assert "PCA__ChIP__test_pombe__Spombe.pdf" in out
+        assert "PCA__all_chip__" not in out
 
-        result = run_snakemake_dryrun(
-            repo_root, test_options, CHIP_PCA_TARGET, ["--debug-dag"]
-        )
+
+class TestRegionGroupTargets:
+    """Several BED files as region groups of one heatmap/metaplot (epicc output
+    --input-file a.bed,b.bed, a list in heatmap_target_file): one computeMatrix
+    job per strand pass with regions, every file in it, and the profile rule
+    drawing its three plots."""
+
+    def _options(self, tmp_path, test_options, files, labels=None):
+        import yaml
+        cfg = yaml.safe_load(Path(test_options).read_text())
+        cfg["heatmap_target_file"] = [str(f) for f in files]
+        if labels is not None:
+            cfg["heatmap_target_labels"] = labels
+        cfg["heatmap_target_file_label"] = "groups"
+        out = tmp_path / "opts.yaml"
+        out.write_text(yaml.safe_dump(cfg))
+        return str(out)
+
+    def _bed(self, path, lines, header, strands):
+        path.write_text("".join(line + "\n" for line in lines))
+        # What has_header and is_stranded write; present, so the checkpoints
+        # don't need to run for the plan to resolve.
+        Path(f"{path}.header").write_text(header + "\n")
+        Path(f"{path}.stranded").write_text(strands + "\n")
+        return path
+
+    @pytest.mark.parametrize("plot", ["Heatmap", "Profile"])
+    def test_groups_from_several_files(self, snakemake_available, repo_root, test_options,
+                                       tmp_path, plot):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        a = self._bed(tmp_path / "up.bed", ["# up genes", "I\t1000\t2000\tg1\t0\t+",
+                                            "I\t3000\t4000\tg2\t0\t-"], "no", "plus minus")
+        b = self._bed(tmp_path / "loci.bed", ["I\t5000\t6000"], "no", "nostrand")
+        opts = self._options(tmp_path, test_options, [a, b])
+        target = f"{_OUTPUT_DIR}/combined/plots/{plot}__regions__ChIP__test_pombe__Spombe__groups.pdf"
+        result = run_snakemake_dryrun(repo_root, opts, target, ["--debug-dag"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        out = result.stdout + result.stderr
+        passes = set(re.findall(r"matrix_regions__ChIP__test_pombe__Spombe__groups__(\w+)\.gz", out))
+        assert passes == {"plus", "minus", "nostrand"}
+        if plot == "Profile":
+            assert "Profile_permark__regions__ChIP__test_pombe__Spombe__groups.pdf" in out
+
+    def test_strand_check_runs(self, snakemake_available, repo_root, test_options, tmp_path):
+        """has_header and is_stranded for real (local run blocks, no conda)."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        from conftest import _run_planning
+        bed = tmp_path / "genes.bed"
+        bed.write_text("# notes\nI\t1000\t2000\tg1\t0\t+\nI\t3000\t4000\tg2\t0\t.\n")
+        opts = self._options(tmp_path, test_options, [bed])
+        result = _run_planning([], repo_root, opts, f"{bed}.stranded")
+        assert result.returncode == 0, result.stderr
+        assert Path(f"{bed}.stranded").read_text().split() == ["plus", "nostrand"]
+
+    def test_a_check_older_than_its_file_is_rerun(self, snakemake_available, repo_root,
+                                                  test_options, tmp_path):
+        """Snakemake reruns is_stranded when the BED was edited after it."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        import os
+        from conftest import _run_planning
+        a = self._bed(tmp_path / "up.bed", ["I\t1000\t2000\tg1\t0\t+"], "no", "nostrand")
+        os.utime(f"{a}.stranded", (1, 1))
+        os.utime(f"{a}.header", (1, 1))
+        opts = self._options(tmp_path, test_options, [a])
+        result = _run_planning([], repo_root, opts, f"{a}.stranded")
+        assert result.returncode == 0, result.stderr
+        assert Path(f"{a}.stranded").read_text().split() == ["plus"]
+
+    def test_a_check_of_the_old_format_is_worked_out_again(self, snakemake_available, repo_root,
+                                                           test_options, tmp_path):
+        """A check newer than its file but holding an old verdict ('stranded')
+        doesn't stop the run: the classes come from the file again."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        a = self._bed(tmp_path / "up.bed", ["I\t1000\t2000\tg1\t0\t+",
+                                            "I\t3000\t4000\tg2\t0\t-"], "no", "stranded")
+        b = self._bed(tmp_path / "loci.bed", ["I\t5000\t6000"], "no", "nostrand")
+        opts = self._options(tmp_path, test_options, [a, b])
+        target = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__ChIP__test_pombe__Spombe__groups.pdf"
+        result = run_snakemake_dryrun(repo_root, opts, target, ["--debug-dag"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        out = result.stdout + result.stderr
+        passes = set(re.findall(r"matrix_regions__ChIP__test_pombe__Spombe__groups__(\w+)\.gz", out))
+        assert passes == {"plus", "minus", "nostrand"}
+
+    def test_region_labels_checked_when_drawn(self, snakemake_available, repo_root,
+                                              test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        a = self._bed(tmp_path / "up.bed", ["I\t1000\t2000\tg1\t0\t+"], "no", "plus")
+        b = self._bed(tmp_path / "loci.bed", ["I\t5000\t6000"], "no", "nostrand")
+        target = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__ChIP__test_pombe__Spombe__groups.pdf"
+        bad = self._options(tmp_path, test_options, [a, b], ["only one"])
+        result = run_snakemake_dryrun(repo_root, bad, target)
+        assert result.returncode != 0
+        assert "1 region label(s) for 2 target file(s)" in result.stdout + result.stderr
+        good = self._options(tmp_path, test_options, [a, b], ["Up genes", "Loci"])
+        result = run_snakemake_dryrun(repo_root, good, target)
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        # the string form drops a blank entry, as --region-labels does
+        blank = self._options(tmp_path, test_options, [a, b], "Up genes,,Loci")
+        result = run_snakemake_dryrun(repo_root, blank, target)
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
 
-        inputs = _pca_rule_inputs(result.stdout + result.stderr)
-        assert inputs, "summarize_tracks_pca job not found in the DAG"
-        assert all(f.endswith((".bam", ".bam.bai")) for f in inputs), \
-            f"unexpected non-BAM inputs for a ChIP PCA: {inputs}"
+    def test_region_groups_checked_only_when_drawn(self, snakemake_available, repo_root,
+                                                   test_options, tmp_path):
+        """Clashing default names stop a run that draws the target with a
+        message, not a traceback; a run that doesn't draw it isn't stopped
+        (Evan's review of #167)."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        (tmp_path / "up").mkdir()
+        (tmp_path / "down").mkdir()
+        a = self._bed(tmp_path / "up" / "genes.bed", ["I\t1000\t2000\tg1\t0\t+"], "no", "plus")
+        b = self._bed(tmp_path / "down" / "genes.bed", ["I\t5000\t6000\tg2\t0\t-"], "no", "minus")
+        opts = self._options(tmp_path, test_options, [a, b])
+        target = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__ChIP__test_pombe__Spombe__groups.pdf"
+        result = run_snakemake_dryrun(repo_root, opts, target)
+        assert result.returncode != 0
+        out = result.stdout + result.stderr
+        assert "Region groups would share a name: genes" in out and "Traceback" not in out
+        # the whole run (default targets) never reads heatmap_target_file
+        bad = self._options(tmp_path, test_options, [a, b], ["only one"])
+        result = run_snakemake_dryrun(repo_root, bad, None)
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"

@@ -3,6 +3,8 @@
 Kept separate from samplefile_validation.py, which validates sample sheets.
 """
 
+import math
+
 
 def _walk(node, path, in_flags, problems):
     if isinstance(node, dict):
@@ -154,6 +156,81 @@ def unmatched_theme_entries(config, marks):
             for key in _TYPE_MAPS
             for entry in (overrides.get(key) or {})
             if entry not in known]
+
+
+# --- user-set plot ranges (epicc output --*-plot-range) ---------------------------
+
+PLOT_RANGE_KINDS = ("heatmap", "profile", "browser")
+
+
+def plot_ranges_spec(config):
+    """`plot_ranges` as {kind: {key: (min, max)}} for each kind of
+    PLOT_RANGE_KINDS: the axis range `epicc output --heatmap-plot-range`,
+    `--profile-plot-range` or `--browser-plot-range KEY=MIN:MAX` fixes for the
+    columns of a data type or mark -- a heatmap's colour scale, a profile's y
+    axis (the metaplots and the profiles above a heatmap's columns), a browser
+    track's y axis. A key is looked up like a heatmap_colors entry
+    (`range_for`). Missing or empty: every kind {}. `epicc run` and `validate`
+    refuse the key (one range per type rarely fits every target of a run);
+    the Snakefile takes it from any source. Raises ValueError on a malformed
+    entry."""
+    out = {k: {} for k in PLOT_RANGE_KINDS}
+    value = config.get("plot_ranges")
+    if not value:
+        return out
+    if not isinstance(value, dict):
+        raise ValueError(f"plot_ranges must map {', '.join(PLOT_RANGE_KINDS)} to ranges, got {value!r}")
+    unknown = [k for k in value if k not in PLOT_RANGE_KINDS]
+    if unknown:
+        raise ValueError(f"plot_ranges: unknown kind(s) {', '.join(map(repr, unknown))}; "
+                         f"choose from {', '.join(PLOT_RANGE_KINDS)}")
+    for kind, ranges in value.items():
+        if not ranges:
+            continue
+        if not isinstance(ranges, dict):
+            raise ValueError(f"plot_ranges.{kind} must map a data type or mark to [min, max], "
+                             f"got {ranges!r}")
+        for key, rng in ranges.items():
+            at = f"plot_ranges.{kind}.{key}"
+            if not isinstance(key, str) or not key:
+                raise ValueError(f"plot_ranges.{kind} keys must be data types or marks, got {key!r}")
+            if (not isinstance(rng, (list, tuple)) or len(rng) != 2
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rng)):
+                raise ValueError(f"{at} must be [min, max], two numbers, got {rng!r}")
+            lo, hi = float(rng[0]), float(rng[1])
+            if not (math.isfinite(lo) and math.isfinite(hi)):
+                raise ValueError(f"{at}: min and max must be finite numbers, got {rng!r}")
+            if not lo < hi:
+                raise ValueError(f"{at}: min ({rng[0]}) must be below max ({rng[1]})")
+            out[kind][key] = (lo, hi)
+    return out
+
+
+def unmatched_plot_ranges(ranges, marks):
+    """plot_ranges entries (`ranges` from plot_ranges_spec) whose key names
+    neither a data type or family range_for looks up nor one of `marks`, the
+    marks this run plots: never looked up -- a typo, most likely (keys are
+    case-sensitive: atac is not ATAC)."""
+    known = (set(THEME_TYPES) - {"default"}) | set(marks)
+    return [f"plot_ranges.{kind}.{key}"
+            for kind in PLOT_RANGE_KINDS
+            for key in (ranges.get(kind) or {})
+            if key not in known]
+
+
+def range_for(ranges, dtype, mark):
+    """The range of a plotted column: its mark's entry (an IP_target, ATAC,
+    RAMPAGE, sRNA_24nt, mCG), else its data type's (ChIP, RNA, RNA_RAMPAGE,
+    sRNA, mCG), else its family's (mC for a context, the type before '_':
+    RNA_RAMPAGE -> RNA), as plot_theme.R looks up heatmap_colors. None when no
+    entry applies."""
+    if not ranges:
+        return None
+    for k in (mark, dtype, "mC" if str(dtype).startswith("mC") else None,
+              str(dtype).split("_", 1)[0]):
+        if k and k in ranges:
+            return ranges[k]
+    return None
 
 
 # --- which heatmaps and profiles a full run draws (#130) ----------------------

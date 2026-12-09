@@ -14,7 +14,9 @@ from scripts.config_validation import (
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
+    plot_ranges_spec,
     unmatched_theme_entries,
+    unmatched_plot_ranges,
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
@@ -57,7 +59,7 @@ from scripts.sample_sheet import (
     get_sample_field, get_control_sample_id,
     get_env, get_peaktype,
     add_compat_columns,
-    build_plot_labels, check_unique_labels,
+    build_plot_labels, check_unique_labels, legend_labels,
 )
 
 min_version("9.0")
@@ -198,6 +200,10 @@ except ValueError as e:
 
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
+    # Axis ranges per kind of plot and data type or mark (epicc output
+    # --heatmap-plot-range, --profile-plot-range, --browser-plot-range), joined
+    # onto the plot rules' display tables only.
+    PLOT_RANGES = plot_ranges_spec(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -463,6 +469,10 @@ if workflow.is_main_process and not analysis_samples.empty:
     for _entry in unmatched_theme_entries(config, _theme_marks):
         print(f"WARNING: {_entry} names no data type or mark of this run; "
               "its columns keep their data type's entry.", file=sys.stderr)
+    # epicc output --heatmap/--profile/--browser-plot-range keys, the same way.
+    for _entry in unmatched_plot_ranges(PLOT_RANGES, _theme_marks | {"ATAC", "sRNA"}):
+        print(f"WARNING: {_entry} names no data type or mark of this run, so "
+              "it sets no range (keys are case-sensitive).", file=sys.stderr)
     _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
     for _warning in plot_order_warnings(PLOT_ORDER, _factors):
         print(f"WARNING: {_warning}.", file=sys.stderr)

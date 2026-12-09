@@ -59,7 +59,12 @@ suppressPackageStartupMessages({
   # Lines
   line_width = 0.6,          # mm (ggplot2 linewidth) for profile lines
   profile_type = "lines",    # lines | fill | se | std (deeptools --plotType)
-  dash_cycle = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash"),
+  # Dash patterns handed out in order: per mark in the line-per-column
+  # profiles, per region group in Profile__ and Profile_permark__. The last
+  # four are R's hex dash strings (on/off lengths), still told apart in print
+  # at line_width; past ten, patterns repeat (with a message in the log).
+  dash_cycle = c("solid", "dashed", "dotted", "dotdash", "longdash", "twodash",
+                 "1343", "F282", "3313", "8222"),
   # Panels and facets
   grid_minor = FALSE,
   panel_spacing = 1.4,       # lines, between facet columns
@@ -99,6 +104,11 @@ suppressPackageStartupMessages({
     mC = "nearest"
   ),
   heatmap_raster_dpi = 150,   # pixels per inch of the drawn heatmap images
+  heatmap_profile = TRUE,     # the average profile above each heatmap column
+  # Profile__: a row of panels per mark (plot_order.group_by: mark) or per
+  # sample (group_by: sample), wrapped at this many panels; also the panels
+  # per row of Profile_permark__.
+  profile_panels_per_row = 6,
   # PDF dimensions, inches
   panel_width = 3.2,         # one profile/facet panel
   panel_height = 3.2,
@@ -271,6 +281,21 @@ epicc_dashes <- function(th, colours) {
   rank <- ave(seq_along(colours), unname(colours), FUN = seq_along)
   cycle <- th$dash_cycle
   setNames(cycle[(rank - 1) %% length(cycle) + 1], names(colours))
+}
+
+# Dash pattern per value (a mark, a region group), in the order given, from
+# the theme's dash_cycle. Past its length patterns repeat; the log names the
+# values that share one.
+epicc_dash_map <- function(th, values, what = "marks") {
+  values <- unique(as.character(values))
+  cycle <- th$dash_cycle
+  idx <- (seq_along(values) - 1) %% length(cycle) + 1
+  if (length(values) > length(cycle)) {
+    shared <- vapply(seq_len(length(cycle)), function(i) paste(values[idx == i], collapse = " / "), "")
+    message("More ", what, " (", length(values), ") than dash patterns (", length(cycle),
+            "); these share one: ", paste(shared[grepl(" / ", shared, fixed = TRUE)], collapse = "; "))
+  }
+  setNames(cycle[idx], values)
 }
 
 # Colour ramp (hex stops) for a heatmap column of one data type and mark: the

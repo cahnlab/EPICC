@@ -54,21 +54,7 @@ if ( is_te_file || filename %in% c(paste0(output_dir,"/combined/bedfiles/",refge
 y<-DGEList(counts=filtered, group = samples)
 y<-calcNormFactors(y)
 
-pdf(paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,"_d12.pdf"),10,8)
-plotMDS(y, col=color_samples, pch=16)
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,"_d12_labs.pdf"),10,8)
-plotMDS(y, col=color_samples, labels=reps)
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,"_d23.pdf"),10,8)
-plotMDS(y, col=color_samples, pch=16, dim.plot=c(2,3))
-dev.off()
-
-pdf(paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,"_d23_labs.pdf"),10,8)
-plotMDS(y, col=color_samples, labels=reps, dim.plot=c(2,3))
-dev.off()
+deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"), color_samples, reps)
 
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
