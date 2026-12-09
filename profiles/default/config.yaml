@@ -98,6 +98,7 @@ set-resources:
   idr_analysis_replicates: *single
   merging_bam_replicates: *heavy
   making_pseudo_replicates: *heavy
+  matching_pseudo_replicate_control: *heavy
   best_peaks_pseudoreps: *low
   find_motifs_in_file: *heavy
   compare_motifs_to_jaspar: *standard
@@ -240,6 +241,7 @@ set-threads:
   idr_analysis_replicates: 1
   merging_bam_replicates: 4
   making_pseudo_replicates: 4
+  matching_pseudo_replicate_control: 4
   best_peaks_pseudoreps: 1
   find_motifs_in_file: 1   # meme-chip is serial: bioconda's MEME has no MPI
   compare_motifs_to_jaspar: 1

@@ -18,6 +18,7 @@ import pytest
 from pathlib import Path
 
 from tests.integration.conftest import (
+    control_plan,
     load_output_dir, run_snakemake_dryrun,
 )
 
@@ -355,3 +356,42 @@ class TestPerReplicatePeakTypeMatchesAnalysis:
         assert result.returncode != 0, \
             "requesting a broadPeak path for a narrow sample should fail"
         assert "Peak type mismatch" in (result.stdout + result.stderr)
+
+
+@pytest.fixture(scope="module")
+def plan(snakemake_available, repo_root, test_options):
+    """control_plan of a full dry-run with the shell commands printed."""
+    if not snakemake_available:
+        pytest.skip("Snakemake not installed")
+    result = run_snakemake_dryrun(repo_root, test_options, None, ["--printshellcmds"])
+    assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+    return control_plan(result.stdout + result.stderr)
+
+
+class TestCutControlsStayApart:
+    """A CUT&RUN IgG and a CUT&Tag IgG of the same Levels are two experiments:
+    each merged CUT&x call, and its pseudo-replicates, use the merged control
+    of its own assay (build_control_merge_key keeps the assay)."""
+
+    G = "test_genome"
+
+    def test_each_assay_merges_its_own_igg(self, plan):
+        merges = plan[0]
+        assert merges[f"merged__CUT_RUN__WT__IgG__{self.G}.bam"] == [
+            f"final__WT_CR_IgG_rep1__{self.G}.bam"]
+        assert merges[f"merged__CUT_TAG__WT__IgG__{self.G}.bam"] == [
+            f"final__WT_CT_IgG_rep1__{self.G}.bam"]
+
+    @pytest.mark.parametrize("file_type", ["merged", "pseudo1", "pseudo2"])
+    @pytest.mark.parametrize("assay", ["CUT_RUN", "CUT_TAG"])
+    def test_merged_calls_use_their_assays_control(self, plan, assay, file_type):
+        _, _, calls, matched = plan
+        ip = f"{file_type}__{assay}_broad__WT__H3K27me3__{self.G}.bam"
+        merged_ctrl = f"merged__{assay}__WT__IgG__{self.G}.bam"
+        if file_type == "merged":
+            assert (ip, merged_ctrl) in calls
+        else:
+            # pseudorep_control: matched (default), sampled from the merged IgG
+            ctrl = f"matchedctrl_{file_type}__{assay}_broad__WT__H3K27me3__{self.G}.bam"
+            assert (ip, ctrl) in calls
+            assert matched[ctrl] == (ip, merged_ctrl)

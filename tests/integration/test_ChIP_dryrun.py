@@ -27,7 +27,7 @@ import pytest
 from pathlib import Path
 
 from tests.integration.conftest import (
-    load_output_dir, run_snakemake_dryrun, run_snakemake_dag,
+    control_plan, load_output_dir, run_snakemake_dryrun, run_snakemake_dag,
 )
 
 
@@ -389,3 +389,196 @@ class TestChipCallerArgs:
         # The snakemake command line is echoed; no job's shell may hold it.
         shells = [l for l in out.splitlines() if "--config" not in l]
         assert not any("CANARY" in l for l in shells)
+
+
+_PLANS = {}
+
+
+@pytest.fixture(scope="module")
+def plan_for(snakemake_available, repo_root, test_options):
+    """control_plan of a full dry-run (shell commands printed) per
+    pseudorep_control mode, None for the shipped default."""
+    if not snakemake_available:
+        pytest.skip("Snakemake not installed")
+
+    def run(mode=None):
+        if mode not in _PLANS:
+            extra = ["--printshellcmds"]
+            if mode:
+                extra += ["--config", f"pseudorep_control={mode}"]
+            result = run_snakemake_dryrun(repo_root, test_options, None, extra)
+            assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+            _PLANS[mode] = control_plan(result.stdout + result.stderr)
+        return _PLANS[mode]
+    return run
+
+
+class TestPseudoReplicateControls:
+    """A merged IP's calls use the merged control, named after its group and
+    never after one replicate, and its pseudo-replicates a control derived
+    from it by pseudorep_control. WT H3K9me2's replicates name WCE rep1 and
+    rep2 (a control of two replicates); the H3K4me3 IPs name Input rep1
+    (one replicate)."""
+
+    G = "test_genome"
+    BROAD = f"ChIP_broad__WT__H3K9me2__{G}"
+    NARROW = f"ChIP_narrow__WT__H3K4me3__{G}"
+    WCE = f"ChIP__WT__WCE__{G}"
+    INPUT = f"ChIP__WT__Input__{G}"
+
+    def test_two_replicate_control_is_merged_under_its_group_name(self, plan_for):
+        merges = plan_for()[0]
+        assert merges[f"merged__{self.WCE}.bam"] == [
+            f"final__WT_ChIP_WCE_rep1__{self.G}.bam",
+            f"final__WT_ChIP_WCE_rep2__{self.G}.bam"]
+
+    def test_one_replicate_control_is_merged_too(self, plan_for):
+        merges = plan_for()[0]
+        assert merges[f"merged__{self.INPUT}.bam"] == [
+            f"final__WT_ChIP_Input_rep1__{self.G}.bam"]
+
+    @pytest.mark.parametrize("mode", [None, "halves", "full"])
+    def test_no_merged_file_is_named_after_a_replicate(self, plan_for, mode):
+        merges, splits, calls, matched = plan_for(mode)
+        names = (set(merges) | set(splits.values()) | {c for _, c in calls}
+                 | {c for _, c in matched.values()})
+        assert not [n for n in names if n.startswith("merged__") and "_rep" in n]
+
+    @pytest.mark.parametrize("mode", [None, "halves", "full"])
+    def test_merged_calls_use_the_merged_control(self, plan_for, mode):
+        calls = plan_for(mode)[2]
+        assert (f"merged__{self.BROAD}.bam", f"merged__{self.WCE}.bam") in calls
+        assert (f"merged__{self.NARROW}.bam", f"merged__{self.INPUT}.bam") in calls
+
+    @pytest.mark.parametrize("ft", ["pseudo1", "pseudo2"])
+    def test_matched_is_the_default(self, plan_for, ft):
+        _, splits, calls, matched = plan_for()
+        for ip, ctrl in ((self.BROAD, self.WCE), (self.NARROW, self.INPUT)):
+            out = f"matchedctrl_{ft}__{ip}.bam"
+            assert matched[out] == (f"{ft}__{ip}.bam", f"merged__{ctrl}.bam")
+            assert (f"{ft}__{ip}.bam", out) in calls
+        # no control is split into halves
+        assert not [k for k in splits if "WCE" in k or "Input" in k]
+
+    @pytest.mark.parametrize("ft", ["pseudo1", "pseudo2"])
+    def test_halves_split_the_merged_control(self, plan_for, ft):
+        _, splits, calls, matched = plan_for("halves")
+        assert not matched
+        assert splits[f"pseudo1__{self.WCE}"] == f"merged__{self.WCE}.bam"
+        assert splits[f"pseudo1__{self.INPUT}"] == f"merged__{self.INPUT}.bam"
+        assert (f"{ft}__{self.BROAD}.bam", f"{ft}__{self.WCE}.bam") in calls
+        assert not [k for k in splits if "WCE_rep" in k or "Input_rep" in k]
+
+    @pytest.mark.parametrize("ft", ["pseudo1", "pseudo2"])
+    def test_full_uses_the_whole_merged_control(self, plan_for, ft):
+        _, splits, calls, matched = plan_for("full")
+        assert not matched
+        assert (f"{ft}__{self.BROAD}.bam", f"merged__{self.WCE}.bam") in calls
+        assert not [k for k in splits if "WCE" in k or "Input" in k]
+
+    def test_replicate_calls_keep_their_own_control(self, plan_for):
+        calls = plan_for()[2]
+        assert (f"final__WT_ChIP_H3K9me2_rep2__{self.G}.bam",
+                f"final__WT_ChIP_WCE_rep2__{self.G}.bam") in calls
+
+
+class TestReplicateNamedMerged:
+    """A Replicate_ID of `merged` is a replicate like any other: its calls use
+    the control its row names (assign_chip_input tests the name against the
+    replicates' mapped names, not parse_sample_name's replicate field)."""
+
+    def test_its_final_call_uses_its_own_control(self, snakemake_available, repo_root,
+                                                 test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        src = repo_root / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+        lines = src.read_text().splitlines()
+        out = []
+        for line in lines:
+            f = line.split("\t")
+            if len(f) > 6 and f[6] == "H3K9me2" and f[2] == "genotype:WT" and f[3] == "rep2":
+                f[3] = "merged"
+                line = "\t".join(f)
+            out.append(line)
+        sheet = tmp_path / "merged_rep.tsv"
+        sheet.write_text("\n".join(out) + "\n")
+        result = run_snakemake_dryrun(repo_root, test_options, None, [
+            "--printshellcmds", "--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr[-2000:]}"
+        calls = control_plan(result.stdout + result.stderr)[2]
+        assert ("final__WT_ChIP_H3K9me2_merged__test_genome.bam",
+                "final__WT_ChIP_WCE_rep2__test_genome.bam") in calls
+
+
+class TestNamedControlsPooled:
+    """A merged sample's merged control pools exactly the controls its
+    replicates name. With WT H3K9me2 rep1 on WCE rep1 and rep2 on Input
+    rep1, that is no whole merge group: `<sample>__controls`, from those two
+    BAMs, and its pseudo-replicates' controls are sampled from it."""
+
+    SAMPLE = "ChIP_broad__WT__H3K9me2__test_genome"
+
+    def test_controls_of_two_groups(self, snakemake_available, repo_root,
+                                    test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        src = repo_root / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+        out = []
+        for line in src.read_text().splitlines():
+            f = line.split("\t")
+            if len(f) > 7 and f[6] == "H3K9me2" and f[2] == "genotype:WT" and f[3] == "rep2":
+                f[7] = "WT_ChIP_Input_rep1"
+                line = "\t".join(f)
+            out.append(line)
+        sheet = tmp_path / "two_groups.tsv"
+        sheet.write_text("\n".join(out) + "\n")
+        result = run_snakemake_dryrun(repo_root, test_options, None, [
+            "--printshellcmds", "--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr[-2000:]}"
+        merges, _, calls, matched = control_plan(result.stdout + result.stderr)
+        pooled = f"merged__{self.SAMPLE}__controls.bam"
+        assert merges[pooled] == ["final__WT_ChIP_Input_rep1__test_genome.bam",
+                                  "final__WT_ChIP_WCE_rep1__test_genome.bam"]
+        assert (f"merged__{self.SAMPLE}.bam", pooled) in calls
+        assert matched[f"matchedctrl_pseudo1__{self.SAMPLE}.bam"] == (
+            f"pseudo1__{self.SAMPLE}.bam", pooled)
+        # WCE rep2 is named by no row now; H3K4me3 keeps the Input group
+        assert not [m for m in merges.values()
+                    if "final__WT_ChIP_WCE_rep2__test_genome.bam" in m]
+        assert ("merged__ChIP_narrow__WT__H3K4me3__test_genome.bam",
+                "merged__ChIP__WT__Input__test_genome.bam") in calls
+
+
+class TestDualRoleControlMergedOnce:
+    """A dual-role control (peak-called itself) whose analysis group holds the
+    same replicates as its merge group is merged once, under its analysis
+    name. Here WT WCE rep1 and rep2 get a Control (Input rep1) and a peak
+    type, so WCE is an analysis sample too, and WT H3K9me2 names both."""
+
+    def test_one_merge_of_the_wce_replicates(self, snakemake_available, repo_root,
+                                             test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        src = repo_root / "tests" / "integration" / "data" / "test_samples_ChIP.tsv"
+        out = []
+        for line in src.read_text().splitlines():
+            f = line.split("\t")
+            if len(f) > 7 and f[6] == "WCE" and f[2] == "genotype:WT":
+                f[7] = "WT_ChIP_Input_rep1"
+                f[8] = "broad"
+                line = "\t".join(f)
+            out.append(line)
+        sheet = tmp_path / "dual_role.tsv"
+        sheet.write_text("\n".join(out) + "\n")
+        result = run_snakemake_dryrun(repo_root, test_options, None, [
+            "--printshellcmds", "--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr[-2000:]}"
+        merges, _, calls, matched = control_plan(result.stdout + result.stderr)
+        wce = ["final__WT_ChIP_WCE_rep1__test_genome.bam",
+               "final__WT_ChIP_WCE_rep2__test_genome.bam"]
+        assert [k for k, v in merges.items() if v == wce] == [
+            "merged__ChIP_broad__WT__WCE__test_genome.bam"]
+        assert ("merged__ChIP_broad__WT__H3K9me2__test_genome.bam",
+                "merged__ChIP_broad__WT__WCE__test_genome.bam") in calls
+        assert matched["matchedctrl_pseudo1__ChIP_broad__WT__H3K9me2__test_genome.bam"][1] == \
+            "merged__ChIP_broad__WT__WCE__test_genome.bam"

@@ -1,6 +1,23 @@
 CONDA_ENV_CHIP=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_chip.yaml")
 CONDA_ENV_IDR=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_idr.yaml")
 
+from scripts.sample_sheet import analysis_control_group
+from scripts.config_validation import pseudorep_control_mode
+
+# The control a pseudo-replicate call is made against (pseudorep_control):
+# matched (default), halves or full; see chip_control_bam.
+try:
+    PSEUDOREP_CONTROL = pseudorep_control_mode(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
+# Replicates' mapped names. Any other name a ChIP/ATAC BAM is made for is a
+# merged sample (an analysis name) or a merged control (a merge-group name).
+REPLICATE_MAPPED_NAMES = set(samples["mapped_name"])
+
+MATCH_CONTROL_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "match_control_depth.sh")
+
+
 def return_log_chip(env, sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,env,"logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
@@ -160,32 +177,66 @@ def assign_mapping_paired(wildcards, rulename, outputfile):
 
     return getattr(rule_obj.output, outputfile).format(sample_name=sname, env=env)
 
-def assign_chip_input(wildcards):
-    """Get the control sample name for a ChIP sample.
+_MERGED_CONTROL = {}
 
-    For merged/pseudo file_types, finds any replicate's control.
-    For per-replicate file_types, uses direct Control column lookup.
+
+def assign_chip_input(wildcards):
+    """Name of the control of a ChIP/CUT&x sample's own call.
+
+    A replicate (its final call, and the pseudo-replicates of a
+    single-replicate sample) is compared with the control its row names. A
+    merged sample (an analysis name: its merged call, merged track and
+    pseudo-replicates) is compared with the merged control of exactly the
+    controls its replicates name (``analysis_control_group``): their merge
+    group's (``ChIP__WT__WCE__Spombe``) when they are the whole group, else
+    ``<analysis name>__controls``; never named after one replicate.
     """
     sname = wildcards.sample_name
-    if hasattr(wildcards, 'file_type') and wildcards.file_type in ['merged', 'pseudo1', 'pseudo2']:
-        # For merged/pseudo peak calling, find any replicate's control
-        # The sample_name here is an analysis_name; look up replicate Sample_IDs
-        rep_sids = get_replicate_sample_ids(sname, samples)
-        if rep_sids:
-            for sid in rep_sids:
-                ctrl = get_control_sample_id(sid, samples)
-                if ctrl:
-                    return ctrl
-        # Fallback: try direct lookup in case it's a per-replicate name
-        ctrl = get_control_sample_id(sname, samples)
-        if ctrl:
-            return ctrl
-        raise ValueError(f"No control found for {sname}")
-    else:
-        ctrl = get_control_sample_id(sname, samples)
-        if ctrl is None:
-            raise ValueError(f"No control found for sample '{sname}'")
-        return ctrl
+    if sname not in REPLICATE_MAPPED_NAMES:
+        # Worked out once per name: it scans the sheet several times, and
+        # every input and param of every job of the sample asks for it.
+        if sname not in _MERGED_CONTROL:
+            _MERGED_CONTROL[sname] = analysis_control_group(sname, samples)
+        return _MERGED_CONTROL[sname]
+    ctrl = get_control_sample_id(sname, samples)
+    if ctrl is None:
+        raise ValueError(f"No control found for sample '{sname}'")
+    return ctrl
+
+
+def _parent_file_type(sample_name):
+    """final for a replicate, merged for a merged sample or control."""
+    return "final" if sample_name in REPLICATE_MAPPED_NAMES else "merged"
+
+
+def chip_control_bam(wildcards):
+    """The control BAM a ChIP/CUT&x call or fold-change track reads.
+
+    final and merged files read the control of the sample's call
+    (``assign_chip_input``): ``final__<control>`` or ``merged__<group>``.
+    A pseudo-replicate is checked against its parent call, so its control
+    derives from the parent call's control, by ``pseudorep_control``:
+    full, that whole control (ENCODE); halves, its pseudo-replicate of the
+    same number; matched (default), a random sample of it with as many reads
+    as the IP pseudo-replicate (``matching_pseudo_replicate_control``), or
+    all of it when it has fewer.
+    """
+    mapped = f"{RESULTS_DIR}/{wildcards.env}/mapped"
+    ctrl = assign_chip_input(wildcards)
+    file_type = wildcards.file_type
+    if file_type in ("final", "merged"):
+        return f"{mapped}/{file_type}__{ctrl}.bam"
+    if PSEUDOREP_CONTROL == "full":
+        return f"{mapped}/{_parent_file_type(wildcards.sample_name)}__{ctrl}.bam"
+    if PSEUDOREP_CONTROL == "halves":
+        return f"{mapped}/{file_type}__{ctrl}.bam"
+    return f"{mapped}/matchedctrl_{file_type}__{wildcards.sample_name}.bam"
+
+
+def chip_control_label(wildcards):
+    """The control file's name without .bam, for make_bigwig_chip's log line
+    (the value it always had: ``{file_type}__<control>``)."""
+    return os.path.basename(chip_control_bam(wildcards))[:-len(".bam")]
 
 def _peak_prefix_for_sample(sid, env):
     """Return the peak file prefix for a per-replicate sample."""
@@ -766,8 +817,8 @@ rule make_bigwig_chip:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
         ipbai = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam.bai",
-        inputfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{wildcards.file_type}__{assign_chip_input(wildcards)}.bam",
-        inputbai = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{wildcards.file_type}__{assign_chip_input(wildcards)}.bam.bai"
+        inputfile = chip_control_bam,
+        inputbai = lambda wildcards: chip_control_bam(wildcards) + ".bai"
     output:
         bigwigfile = f"{RESULTS_DIR}/{{env}}/tracks/FC__{{file_type}}__{{sample_name}}.bw"
     wildcard_constraints:
@@ -775,7 +826,7 @@ rule make_bigwig_chip:
         file_type = "final|merged"
     params:
         ipname = lambda wildcards: f"{wildcards.file_type}__{wildcards.sample_name}",
-        inputname = lambda wildcards: f"{wildcards.file_type}__{assign_chip_input(wildcards)}",
+        inputname = chip_control_label,
         binsize = config['chip_tracks']['binsize'],
         params = config['chip_tracks']['params']
     log:
@@ -836,7 +887,7 @@ print(int(total_bins * 0.5))
 rule calling_peaks_pe:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
-        inputfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{wildcards.file_type}__{assign_chip_input(wildcards)}.bam",
+        inputfile = chip_control_bam,
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
         converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
@@ -848,6 +899,8 @@ rule calling_peaks_pe:
         peaktype = "broad|narrow"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
+        # the control's name, as before chip_control_bam: a replicate's final
+        # call keeps its params, so nothing reruns for a log line
         inputname = lambda wildcards: assign_chip_input(wildcards),
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
@@ -926,7 +979,7 @@ rule calling_peaks_pe:
 rule calling_peaks_se:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
-        inputfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{wildcards.file_type}__{assign_chip_input(wildcards)}.bam",
+        inputfile = chip_control_bam,
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
         converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
@@ -938,6 +991,8 @@ rule calling_peaks_se:
         peaktype = "broad|narrow"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
+        # the control's name, as before chip_control_bam: a replicate's final
+        # call keeps its params, so nothing reruns for a log line
         inputname = lambda wildcards: assign_chip_input(wildcards),
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
@@ -1131,9 +1186,19 @@ rule merging_bam_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
+def _pseudo_replicate_source(wildcards):
+    """The BAM split into pseudo-replicates: a replicate's final BAM, or the
+    merged BAM of a merged sample or merged control. A name that is neither
+    stops the run here rather than planning a merge of no BAM."""
+    name = wildcards.sample_name
+    if name not in REPLICATE_MAPPED_NAMES and not get_replicate_sample_ids(name, samples):
+        raise ValueError(f"No sample, merged sample or merged control is named '{name}'")
+    return f"{RESULTS_DIR}/{wildcards.env}/mapped/{_parent_file_type(name)}__{name}.bam"
+
+
 rule making_pseudo_replicates:
     input:
-        bamfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam"
+        bamfile = _pseudo_replicate_source
     output:
         temp_pseudo1 = temp(f"{RESULTS_DIR}/{{env}}/mapped/temp_pseudo1__{{sample_name}}.bam"),
         temp_pseudo2 = temp(f"{RESULTS_DIR}/{{env}}/mapped/temp_pseudo2__{{sample_name}}.bam"),
@@ -1160,6 +1225,32 @@ rule making_pseudo_replicates:
         # which calls alignmentSieve) can require a fresh .bai as input.
         samtools index -@ {threads} {output.pseudo1}
         samtools index -@ {threads} {output.pseudo2}
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule matching_pseudo_replicate_control:
+    """pseudorep_control: matched. A random sample of the parent call's
+    control (chip_control_bam) with as many reads as the IP
+    pseudo-replicate, or all of it when it has fewer."""
+    input:
+        ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
+        control = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{_parent_file_type(wildcards.sample_name)}__{assign_chip_input(wildcards)}.bam"
+    output:
+        bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/matchedctrl_{{file_type}}__{{sample_name}}.bam")
+    wildcard_constraints:
+        env = "ChIP",
+        file_type = "pseudo1|pseudo2"
+    params:
+        # one random sample per pseudo-replicate, apart from the split's seed
+        seed = lambda wildcards: {"pseudo1": 11, "pseudo2": 12}[wildcards.file_type]
+    log:
+        temp(return_log_chip("{env}","{sample_name}", "matching_control_{file_type}", ""))
+    conda: CONDA_ENV_CHIP
+    shell:
+        """
+        {{
+        printf "\nSampling the control of {wildcards.sample_name} to the depth of its {wildcards.file_type}\n"
+        bash {MATCH_CONTROL_SCRIPT} {input.ipfile} {input.control} {output.bamfile} {params.seed} {threads}
         }} 2>&1 | tee -a "{log}"
         """
 

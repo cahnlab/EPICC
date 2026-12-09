@@ -689,6 +689,8 @@ def _collect_config_overrides(args):
         ov.append(f"GO={'true' if args.GO else 'false'}")
     if getattr(args, "rna_deduplicate", None) is not None:
         ov.append(f"rna_deduplicate={args.rna_deduplicate}")
+    if getattr(args, "pseudorep_control", None):
+        ov.append(f"pseudorep_control={args.pseudorep_control}")
     # Methylation / DMR (top-level keys)
     if getattr(args, "methylation_contexts", None):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
@@ -3014,6 +3016,15 @@ def add_analysis_options(parser):
         choices=["seacr", "macs2"], metavar="{seacr,macs2}",
         help="Peak caller for CUT&RUN/CUT&Tag narrow marks/TFs "
              "(overrides cut_callpeaks.narrow_caller; default: seacr).",
+    )
+    parser.add_argument(
+        "--pseudorep-control", dest="pseudorep_control",
+        choices=["matched", "halves", "full"], metavar="{matched,halves,full}",
+        help="Control of the ChIP/CUT&RUN/CUT&Tag pseudo-replicate peak calls "
+             "(overrides pseudorep_control; default: matched): matched samples "
+             "the control to the IP pseudo-replicate's read count (all of it "
+             "when it has fewer), halves splits it in two as the IP is, full "
+             "uses it whole (ENCODE).",
     )
 
 

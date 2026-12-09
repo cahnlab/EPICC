@@ -10,8 +10,6 @@
 
 * [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key. (Jon)
 
-* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon)
-      
 ### Testing
 
 #### Unit tests
@@ -201,6 +199,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
    - **Phase 2 done**: `min_diff: "auto"` triggers a `calibrate_dmr_min_diff` rule that estimates `threshold = max(0.05, sigma_n × σ)` per-(pair, context), where σ = SD of per-position between-group methylation differences (noise-floor dominated; naturally scales CG > CHG > CHH with organism methylation levels). Writes a JSON consumed by `call_DMRs_for_pair_context`. Not the default — opt-in. `sigma_n` (default 3.0) is tunable.
 
 * [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
+
+* [x] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control was `merged__<control rep1>`, built from every control replicate, but the pseudo1/pseudo2 calls of a merged IP were made against halves of `final__<control rep1>` only, so each half of the merged IP was compared with half of control rep1, not with half of the merged control. (Jon) **Done** (#174): a merged IP's calls and merged fold-change track use the merged control, named after its group (`merged__ChIP__WT__WCE__Spombe`, never after a replicate); pseudo-replicate calls use a control derived from their parent call's, chosen by `pseudorep_control`: `matched` (default, sampled to the IP half's read count, all of it when smaller), `halves` or `full` (ENCODE); CUT&RUN and CUT&Tag controls are no longer merged together (`build_control_merge_key` keeps the assay, without the peak type), and a merged sample's merged control pools exactly the controls its replicates name (`merged__<sample>__controls` when they are no whole group, e.g. the hg38 CTCF samples' PE and SE Inputs).
 
 #### CUT&RUN / CUT&Tag support
 

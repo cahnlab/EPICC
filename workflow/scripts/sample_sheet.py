@@ -600,19 +600,141 @@ def build_analysis_name(row):
 
 
 def build_control_merge_key(row):
-    """Build a merge-key for control samples that ignores Assay.
+    """Build the merge key of a control sample (Input/WCE/IgG).
 
-    Returns a tuple: (levels_label, IP_target, Genome). Used to group
-    control-sample rows (Input/WCE/IgG) into one merged-replicate group
-    when they represent the same biological control material, regardless
-    of which Assay the rows happen to be labeled with. A single Input
-    that serves as control for both broad and narrow ChIP IPs merges
-    correctly as long as Levels, IP_target, and Genome match — even if
-    rep1 is labeled ChIP_broad and rep2 ChIP_narrow.
+    Returns a tuple: (assay, levels_label, IP_target, Genome), the assay
+    without its peak type. Control rows with the same key are replicates of
+    one control and are merged together. The peak type is left out, so one
+    Input serving both broad and narrow ChIP IPs merges even if rep1 is
+    labeled broad and rep2 narrow; the assay is kept, so a CUT&RUN IgG and a
+    CUT&Tag IgG of the same Levels stay two controls (different experiments).
     """
     levels_label = levels_to_label(row["Levels"])
     ip_target = row.get("IP_target", "") or ""
-    return (levels_label, ip_target, row["Genome"])
+    assay = _strip_peak_type(str(row.get("Assay", "") or ""))
+    return (assay, levels_label, ip_target, row["Genome"])
+
+
+def build_control_group_name(row):
+    """Name of the merge group a control row belongs to.
+
+    The merge key joined with '__' (``ChIP__WT__WCE__Spombe``): the assay has
+    no peak type, so it never equals the analysis name of a peak-called
+    pulldown sample (``ChIP_broad__...``), and it names no replicate, so a
+    merged control is never called after one of its replicates.
+    """
+    return "__".join(part for part in build_control_merge_key(row) if part)
+
+
+def _pulldown_control_rows(df):
+    """Rows some Control column names that are pulldown controls.
+
+    RAMPAGE rows name an RNA-seq row as Control; those are no merge group
+    (their group name would be the RNA-seq analysis name).
+    """
+    controls = identify_control_samples(df)
+    rows = df[df["Sample_ID"].isin(controls)]
+    if not len(rows):
+        return rows
+    assays = rows["Assay"].fillna("").astype(str).map(_strip_peak_type)
+    return rows[assays.isin(PEAK_TYPE_ASSAYS)]
+
+
+def control_group_name(control_name, df):
+    """Name of the merged control of the control sample ``control_name``.
+
+    ``control_name`` is a Sample_ID or mapped_name some pulldown row names in
+    its Control column; None when it names no such control. Usually the merge
+    group's name (``build_control_group_name``). For a dual-role control (it
+    is peak-called itself) whose analysis group holds the same replicates,
+    it is that analysis name, so the merged BAM and its pseudo-replicates
+    are made once.
+    """
+    match = match_sample_rows(_pulldown_control_rows(df), control_name)
+    if match.empty:
+        return None
+    row = match.iloc[0]
+    group = build_control_group_name(row)
+    if is_peak_call_target(row):
+        analysis = build_analysis_name(row)
+        if set(get_replicate_sample_ids(analysis, df)) == \
+                set(get_replicate_sample_ids(group, df)):
+            return analysis
+    return group
+
+
+# Suffix of the merged control of a merged sample whose replicates name a set
+# of controls that is no whole merge group: '<analysis name>__controls'.
+NAMED_CONTROLS_SUFFIX = "__controls"
+
+
+def _named_controls(analysis_name, df):
+    """The distinct controls the replicates of ``analysis_name`` name, in
+    replicate order (mapped names). Raises ValueError when one has no row
+    for that replicate's genome."""
+    controls = _pulldown_control_rows(df)
+    named = []
+    for sid in get_replicate_sample_ids(analysis_name, df):
+        ctrl = get_control_sample_id(sid, df)
+        if not ctrl:
+            continue
+        match = match_sample_rows(controls, ctrl)
+        if match.empty and not match_sample_rows(df, ctrl).empty:
+            raise ValueError(
+                f"The control of {sid}, {ctrl}, is not a ChIP, CUT&RUN or "
+                f"CUT&Tag sample; name an Input, WCE or IgG row of the same "
+                f"assay family as its Control.")
+        if match.empty:
+            raise ValueError(
+                f"The control of {sid}, {ctrl}, has no row in the sample sheet "
+                f"for that genome; map the control to every genome its samples "
+                f"are mapped to.")
+        name = match.iloc[0].get("mapped_name", match.iloc[0]["Sample_ID"])
+        if name not in named:
+            named.append(name)
+    return named
+
+
+def analysis_control_group(analysis_name, df):
+    """Name of the merged control of the merged sample ``analysis_name``.
+
+    The merged control holds exactly the controls its replicates name, and
+    no other. When those are one whole merge group, it is that group's
+    merged control (``control_group_name``), shared with every sample that
+    names the same controls; otherwise (some replicates of a group, or
+    controls of several groups) it is ``<owner>__controls``, owner being the
+    first, in name order, of the samples whose replicates name that same set,
+    so they share one merged control; ``get_replicate_sample_ids`` resolves
+    it to those controls. Raises
+    ValueError when no replicate has a control, or one has no row for the
+    genome.
+    """
+    named = _named_controls(analysis_name, df)
+    if not named:
+        raise ValueError(f"No control found for {analysis_name}")
+    group = build_control_group_name(
+        match_sample_rows(_pulldown_control_rows(df), named[0]).iloc[0])
+    if set(get_replicate_sample_ids(group, df)) == set(named):
+        return control_group_name(named[0], df)
+    return _named_controls_owner(analysis_name, set(named), df) + NAMED_CONTROLS_SUFFIX
+
+
+def _named_controls_owner(analysis_name, named, df):
+    """First, in name order, of the pulldown samples whose replicates name
+    exactly the controls ``named`` (``analysis_name`` among them)."""
+    owners = {analysis_name}
+    for _, row in peak_callable_rows(df).iterrows():
+        if row.get("Assay") not in IP_PEAK_ASSAYS:
+            continue
+        other = build_analysis_name(row)
+        if other in owners:
+            continue
+        try:
+            if set(_named_controls(other, df)) == named:
+                owners.add(other)
+        except ValueError:
+            continue
+    return min(owners)
 
 
 def build_analysis_to_replicates(df):
@@ -637,24 +759,24 @@ def get_replicate_sample_ids(analysis_name, df):
 
     Returns ``mapped_name`` values ('{Sample_ID}__{Genome}'), not bare
     Sample_IDs: every caller uses these to build post-alignment paths, where the
-    reference is part of the file's identity. The *lookup key* is still a bare
-    analysis name or control Sample_ID.
-
+    reference is part of the file's identity.
 
     The analysis_name can be:
     - An analysis name like "ChIP_broad__WT_cell__H3K9me2__Spombe"
-    - A control Sample_ID like "WT_cell_Input_rep1" (for merging controls)
+    - A merged-control name like "ChIP__WT_cell__Input__Spombe"
+      (``build_control_group_name``), for merging controls
+    - "<analysis name>__controls": the controls that analysis's replicates
+      name (``analysis_control_group``)
 
-    Returns the list of Sample_IDs that belong to that analysis group.
+    Returns [] for any other name.
     """
-    controls = identify_control_samples(df)
     # Analysable rows (dual-role samples included — see build_analysis_to_replicates).
     # A dual-role sample is reachable BOTH ways: by its analysis name here, and
-    # by its Sample_ID through the control-merge fallback below. The two lookups
-    # use different key formats, so they cannot collide.
+    # by its merge-group name below. The analysis name of a peak-called
+    # pulldown row carries its peak type and a pulldown merge-group name does
+    # not, so the two cannot collide.
     non_control = peak_callable_rows(df)
 
-    # Try matching non-control analysis names first
     result = []
     for _, row in non_control.iterrows():
         if build_analysis_name(row) == analysis_name:
@@ -662,22 +784,19 @@ def get_replicate_sample_ids(analysis_name, df):
     if result:
         return result
 
-    # If no match, check whether the key names a control sample and collect
-    # every control in the same merge group. build_control_merge_key is
-    # Assay-agnostic, so one biological Input/IgG/WCE merges across reps whose
-    # Levels/IP_target/Genome match regardless of each row's Assay label.
-    #
-    # match_sample_rows, not a bare ==: the key arrives genome-qualified here
-    # (merging is post-alignment) while identify_control_samples yields bare
-    # Sample_IDs. It also pins one (Sample_ID, Genome) row, and the merge key
-    # includes Genome, so multi-genome sheets never mix references.
-    control_df = df[df["Sample_ID"].isin(controls)]
-    match = match_sample_rows(control_df, analysis_name)
-    if not match.empty:
-        ctrl_key = build_control_merge_key(match.iloc[0])
-        for _, row in control_df.iterrows():
-            if build_control_merge_key(row) == ctrl_key:
-                result.append(row.get("mapped_name", row["Sample_ID"]))
+    # Merged control of a merged sample whose replicates name no whole merge
+    # group: exactly the controls they name (analysis_control_group).
+    if analysis_name.endswith(NAMED_CONTROLS_SUFFIX):
+        sample = analysis_name[:-len(NAMED_CONTROLS_SUFFIX)]
+        if get_replicate_sample_ids(sample, df):
+            return _named_controls(sample, df)
+
+    # Merged control: every pulldown control row (a row some Control column
+    # names) of that merge group. The group name includes the Genome, so
+    # multi-genome sheets never mix references.
+    for _, row in _pulldown_control_rows(df).iterrows():
+        if build_control_group_name(row) == analysis_name:
+            result.append(row.get("mapped_name", row["Sample_ID"]))
 
     return result
 
