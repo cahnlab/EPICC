@@ -112,7 +112,7 @@ What the R versions must reproduce:
 |---|---|---|---|
 | `R_profile.R` + `plot_profile.R` (phase 2) | `Profile__*.pdf`, `Profile_pergroup__*.pdf` (mC faceted on context) | ggplot2 | **Uses the theme.** Replaced `plotProfile` and `R_mc_profile_by_context.R`. |
 | `R_browser_plot.R` | `Browser_full_chromosomes__*.pdf`, `single_browser__*.pdf` | Gviz | Fonts/sizes via Gviz `displayPars` (`fontsize`, `cex.*`), which can be mapped from the theme. Track colours already come from the pipeline palette. |
-| `R_Upset_plot_{peaks,clusters,TSS}.R` + `upset_common.R` | `Upset_combined_*.pdf` | ComplexUpset (ggplot2) | `themes = upset_modify_themes(...)` takes ggplot themes; `colorlist` from all qualitative Brewer palettes should become the theme palette. Fixed category colours (`Distal_downstream`, …) become a theme key. |
+| `R_Upset_plot_{regions,clusters}.R` + `upset_common.R` | `Upset_combined_*.pdf` | ComplexUpset (ggplot2) | `themes = upset_modify_themes(...)` takes ggplot themes; `colorlist` from all qualitative Brewer palettes should become the theme palette. Fixed category colours (`Distal_downstream`, …) become a theme key. |
 | `R_mapping_stats.R` | `mapping_stats_*.pdf` | ggplot2 + cowplot | `brewer.pal(4, "Paired")` → a theme key for category fills. |
 | `R_peak_stats.R` | `peak_stats_*.pdf` | ggplot2 | Same. |
 | `R_sizes_stats.R` | `srna_sizes_stats_*.pdf` (full + zoom) | ggplot2 | Fixed fill per read category. |

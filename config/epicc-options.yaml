@@ -294,7 +294,10 @@ diffpeaks_params:
   ATAC_pe: "-w 1000 --pe"   # PE pairs always run with --pe (fragment centres); without it MAnorm counts no paired reads
   ATAC_se: "-w 1000 --s1 75 --s2 75"
 
-upset_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates). Only affects Upset for peaks and TSS, not sRNA clusters (always allreps).
+upset_allreps: false # peak and TSS UpSet plots: one set per replicate (true) or per sample, from the merged-replicate peaks (false, default)
+srna_upset_allreps: true # sRNA cluster UpSet plot: one set per library (true, default) or per sample, its replicates pooled (false)
+srna_upset_require_all_reps: false # with srna_upset_allreps false: a sample has a cluster as a size class only if every replicate has it (default: one replicate is enough)
+upset_n_intersections: 30 # intersections drawn on each UpSet page, 1 to 500
 
 # RNA parameters
 rna_tracks:

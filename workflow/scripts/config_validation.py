@@ -341,3 +341,40 @@ def shortstack_settings(config):
         raise ValueError(f"shortstack_params: --dicermin ({bounds[0]}) is above "
                          f"--dicermax ({bounds[1]})")
     return params, tuple(bounds)
+
+
+def _flag(config, key, default):
+    value = config.get(key, default)
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "yes", "on", "1"):
+        return True
+    if text in ("false", "no", "off", "0"):
+        return False
+    raise ValueError(f"{key} must be true or false; got {value!r}")
+
+
+UPSET_MAX_INTERSECTIONS = 500
+
+
+def upset_settings(config):
+    """upset_allreps (peaks, TSS), srna_upset_allreps, srna_upset_require_all_reps
+    and upset_n_intersections, checked.
+    Raises ValueError on a bad value.
+    """
+    n = config.get("upset_n_intersections", 30)
+    if n is None:
+        n = 30
+    if (isinstance(n, bool) or not str(n).strip().isdigit()
+            or not 1 <= int(n) <= UPSET_MAX_INTERSECTIONS):
+        raise ValueError(f"upset_n_intersections must be an integer from 1 to "
+                         f"{UPSET_MAX_INTERSECTIONS}; got {n!r}")
+    return {
+        "allreps": _flag(config, "upset_allreps", False),
+        "srna_allreps": _flag(config, "srna_upset_allreps", True),
+        "srna_require_all_reps": _flag(config, "srna_upset_require_all_reps", False),
+        "n_intersections": int(n),
+    }
