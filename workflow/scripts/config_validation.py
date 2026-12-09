@@ -233,6 +233,130 @@ def range_for(ranges, dtype, mark):
     return None
 
 
+# --- browser track colours (browser_colors) -----------------------------------
+
+# The browser's annotation tracks, which take a browser_colors entry of their
+# own; every other key is a mark, as the browser names its tracks: an
+# IP_target, ATAC, RNAseq, RAMPAGE, sRNA_<size>nt, mCG / mCHG / mCHH.
+BROWSER_ANNOTATION_KEYS = ("genes", "TEs")
+# What an entry may set: a data track's outline, its fill above the baseline
+# and its fill below it (fold-change dips, a minus strand drawn negative); an
+# annotation track's outline and fill.
+BROWSER_TRACK_FIELDS = ("line", "fill", "fill_below")
+BROWSER_ANNOTATION_FIELDS = ("line", "fill")
+# Data types, which name several marks (or none: RNA's is RNAseq): not
+# browser_colors keys, so each mark keeps a colour of its own.
+BROWSER_DATA_TYPE_HINTS = {
+    "ChIP": "each IP_target (H3K9me2, H3K27me3, ...)",
+    "sRNA": "each size (sRNA_21nt, sRNA_24nt, ...)",
+    "mC": "each context (mCG, mCHG, mCHH)",
+    "RNA": "RNAseq or RAMPAGE",
+    "RNA_RAMPAGE": "RAMPAGE",
+    "default": "the marks",
+}
+
+_R_COLOURS = None
+
+
+def _r_colours():
+    """{name: hex} of R's colours() (r_colors.json, dev/gen_r_colors.py)."""
+    global _R_COLOURS
+    if _R_COLOURS is None:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "r_colors.json")
+        with open(path) as fh:
+            _R_COLOURS = json.load(fh)["colors"]
+    return _R_COLOURS
+
+
+def r_colour_hex(value):
+    """A colour as R reads it, in lowercase hex (#rrggbb, or #rrggbbaa with an
+    alpha): #RGB, #RGBA, #RRGGBB, #RRGGBBAA (a short form's digits doubled, as
+    R reads them), an R colour name (case and spaces ignored, as R does: "Dark
+    Green" is darkgreen) or transparent. None when R would not know it."""
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if s.startswith("#"):
+        h = s[1:]
+        if len(h) in (3, 4, 6, 8) and all(c in "0123456789abcdefABCDEF" for c in h):
+            if len(h) < 6:
+                h = "".join(c * 2 for c in h)
+            return "#" + h.lower()
+        return None
+    name = s.replace(" ", "").lower()
+    if name == "transparent":
+        return "#ffffff00"
+    return _r_colours().get(name)
+
+
+def browser_colors_spec(config):
+    """`browser_colors` as {key: {field: hex}}: the colours of the browser's
+    data tracks, one entry per mark (an IP_target, ATAC, RNAseq, RAMPAGE,
+    sRNA_<size>nt, mCG / mCHG / mCHH), and of the `genes` and `TEs`
+    annotation tracks.
+
+    An entry is one colour or a mapping of fields to colours. One colour is a
+    data track's line, its fills derived from it as from the default palette
+    (plot_colours.track_colours), and an annotation track's fill. A mapping
+    sets any of `line`, `fill`, `fill_below` (data tracks) or `line`, `fill`
+    (annotation tracks); a field it leaves out keeps its default, the fills
+    derived from the line. Colours are resolved to hex here, so a bad one
+    stops the run at startup rather than when the first browser is drawn.
+    Missing, null or {}: {}. Raises ValueError."""
+    value = config.get("browser_colors")
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("browser_colors must map marks, genes or TEs to colours, "
+                         f"got {value!r}")
+    out = {}
+    for key, entry in value.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError(f"browser_colors keys must be marks, genes or TEs, got {key!r}")
+        at = f"browser_colors.{key}"
+        if key in BROWSER_DATA_TYPE_HINTS:
+            raise ValueError(f"{at}: browser colours are set per mark, and {key} is a data "
+                             f"type; name {BROWSER_DATA_TYPE_HINTS[key]} instead")
+        if entry is None:
+            raise ValueError(f"{at} is empty; quote a hex colour ('#1b9e77'): unquoted, "
+                             "YAML reads # as the start of a comment")
+        annotation = key in BROWSER_ANNOTATION_KEYS
+        fields = BROWSER_ANNOTATION_FIELDS if annotation else BROWSER_TRACK_FIELDS
+        if isinstance(entry, str):
+            entry = {"fill" if annotation else "line": entry}
+        elif not isinstance(entry, dict) or not entry:
+            raise ValueError(f"{at} must be a colour or a mapping of {', '.join(fields)} "
+                             f"to colours, got {entry!r}")
+        unknown = [f for f in entry if f not in fields]
+        if unknown:
+            raise ValueError(f"{at}: unknown field(s) {', '.join(map(repr, unknown))}; "
+                             f"{'an annotation track' if annotation else 'a data track'} "
+                             f"takes {', '.join(fields)}")
+        resolved = {}
+        for field, colour in entry.items():
+            if colour is None:
+                raise ValueError(f"{at}.{field} is empty; quote a hex colour ('#1b9e77'): "
+                                 "unquoted, YAML reads # as the start of a comment")
+            h = r_colour_hex(colour)
+            if h is None:
+                raise ValueError(f"{at}.{field}: {colour!r} is no colour R knows: give "
+                                 "#RRGGBB, #RRGGBBAA, #RGB or an R colour name "
+                                 "(darkgreen, grey60)")
+            resolved[field] = h
+        out[key] = resolved
+    return out
+
+
+def unmatched_browser_colors(spec, marks):
+    """browser_colors keys that name no annotation track and none of `marks`,
+    the marks this run plots: never looked up -- a typo, most likely (keys are
+    case-sensitive), or a mark of another sample sheet."""
+    known = set(BROWSER_ANNOTATION_KEYS) | set(marks)
+    return [f"browser_colors.{key}" for key in spec if key not in known]
+
+
 # --- which heatmaps and profiles a full run draws (#130) ----------------------
 
 MATRIX_KINDS = ("regions", "tss", "tes")

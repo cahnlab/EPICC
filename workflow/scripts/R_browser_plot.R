@@ -15,7 +15,9 @@ options(ucscChromosomeNames=FALSE)
 args = commandArgs(trailingOnly=TRUE)
 # 1 track table, 2 genes GFF, 3 TEs BED, 4 title, 5 output PDF,
 # 6 highlight starts, 7 highlight widths (both may be empty files),
-# 8 extra-track table (optional; Label/Color/Path, one row per BED track)
+# 8 extra-track table (optional; Label/Color/Path, one row per BED track),
+# 9-12 outline and fill of the genes track, then of the TEs track
+# (browser_colors; optional, the defaults below)
 
 nonempty_path<-function(p) { file.exists(p) && file.info(p)$size > 0 }
 nonempty<-function(i) { length(args) >= i && nonempty_path(args[i]) }
@@ -33,6 +35,12 @@ plotname<-args[4]
 pdfname<-args[5]
 
 tot<-nrow(filenames)
+
+colour_arg<-function(i, default) { if ( length(args) >= i && nzchar(args[i]) ) args[i] else default }
+geneline<-colour_arg(9, "black")
+genefill<-colour_arg(10, "grey60")
+teline<-colour_arg(11, "darkgray")
+tefill<-colour_arg(12, "lightgreen")
 
 # The first highlighted region is blue and every further one red, however
 # many the target file lists (issue #98: the old fixed six-colour vector left
@@ -85,7 +93,7 @@ for ( i in c(1:tot) ) {
 }
 
 axistrack<-GenomeAxisTrack(scale=0.1, labelPos="above")
-tetrack<-AnnotationTrack(tes, name="TEs", stacking = "dense", fill = "lightgreen", shape="box", rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black")
+tetrack<-AnnotationTrack(tes, name="TEs", stacking = "dense", col = teline, fill = tefill, shape="box", rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black")
 
 # Gene track layouts, most detailed first. Gviz refuses to draw a squished
 # track whose rows don't fit the space it gets ("Too many stacks to draw"),
@@ -101,7 +109,7 @@ gene_layouts<-list(
 )
 
 make_gene_track<-function(layout) {
-	do.call(GeneRegionTrack, c(list(genes, name="Genes", col="black", fill="grey60", rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black"), layout))
+	do.call(GeneRegionTrack, c(list(genes, name="Genes", col=geneline, fill=genefill, rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black"), layout))
 }
 
 draw_browser<-function(genetrack) {

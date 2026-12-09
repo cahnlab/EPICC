@@ -30,7 +30,9 @@ vm.createContext(ctx);
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
- "targetLabelsWithCommas", "targetGroupLabel"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "targetLabelsWithCommas", "targetGroupLabel",
+ "rColorTable", "rColorHex", "browserColorFields", "browserColorsToConfig",
+ "browserColorsFromConfig", "browserColorMarks", "browserKeyError"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 
 let failures = 0;
@@ -393,6 +395,85 @@ test("heatmap_target_labels: one per file, checked as the pipeline does", () => 
   const commas = H("targetLabelsWithCommas");
   assert.deepStrictEqual(plain(commas(["Genes, up", "Down"])), ["Genes, up"]);
   assert.deepStrictEqual(plain(commas("A, B")), []);
+});
+
+// --- browser colors ------------------------------------------------------------
+
+test("R colours: hex, names as R reads them, transparent; else null", () => {
+  const t = H("rColorTable")(), hex = H("rColorHex");
+  assert.strictEqual(hex("#1B9E77", t), "#1b9e77");
+  assert.strictEqual(hex("#1b9e7780", t), "#1b9e7780");
+  assert.strictEqual(hex("Dark Green", t), "#006400");
+  assert.strictEqual(hex("grey60", t), "#999999");
+  assert.strictEqual(hex("transparent", t), "#ffffff00");
+  assert.strictEqual(hex("#C00", t), "#cc0000");       // short forms, as R reads them
+  assert.strictEqual(hex("#c008", t), "#cc000088");
+  for (const bad of ["#12345", "#12", "verydarkgreen", "", null, "1"]) assert.strictEqual(hex(bad, t), null);
+  const shipped = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "..", "..",
+    "workflow", "scripts", "r_colors.json"), "utf8")).colors;
+  assert.deepStrictEqual(plain(t), shipped);
+});
+
+test("browser fields: line, fill, fill below; genes and TEs line and fill", () => {
+  const f = H("browserColorFields");
+  assert.deepStrictEqual(plain(f("H3K9me2")), ["line", "fill", "fill_below"]);
+  assert.deepStrictEqual(plain(f("genes")), ["line", "fill"]);
+  assert.deepStrictEqual(plain(f("TEs")), ["line", "fill"]);
+});
+
+test("browser export: main field alone as one colour, else a mapping; errors by key", () => {
+  const t = H("rColorTable")();
+  const r = H("browserColorsToConfig")({
+    H3K9me2: { line: "darkred" }, RNAseq: { fill: "steelblue", fill_below: " " },
+    genes: { fill: "grey80" }, TEs: { line: "black", fill: "forestgreen" },
+    ATAC: { line: "" }, mCG: { line: "nope", fill: "red" } }, t);
+  assert.deepStrictEqual(plain(r.map), { H3K9me2: "darkred", RNAseq: { fill: "steelblue" },
+    genes: "grey80", TEs: { line: "black", fill: "forestgreen" } });
+  assert.deepStrictEqual(Object.keys(r.errors), ["mCG"]);
+  assert.match(r.errors.mCG, /line 'nope'/);
+  // A data track's lone fill, an annotation track's lone line: mappings.
+  assert.deepStrictEqual(plain(H("browserColorsToConfig")({ ATAC: { fill: "red" },
+    genes: { line: "red" } }, t).map), { ATAC: { fill: "red" }, genes: { line: "red" } });
+  // Data types are no keys: each mark keeps its own color.
+  const dt = H("browserColorsToConfig")({ ChIP: { line: "red" }, mC: { line: "red" } }, t);
+  assert.deepStrictEqual(plain(dt.map), {});
+  assert.match(dt.errors.ChIP, /set per mark.*IP_target/);
+  assert.match(dt.errors.mC, /mCG, mCHG, mCHH/);
+});
+
+test("browser keys: data types refused, marks accepted", () => {
+  const e = H("browserKeyError");
+  for (const k of ["ChIP", "sRNA", "mC", "RNA", "RNA_RAMPAGE", "default"]) assert.ok(e(k), k);
+  for (const k of ["H3K9me2", "ATAC", "RNAseq", "RAMPAGE", "sRNA_24nt", "mCHG", "genes"]) {
+    assert.strictEqual(e(k), null, k);
+  }
+});
+
+test("browser marks: the sheet's marks in the browser's order", () => {
+  const m = H("browserColorMarks");
+  const rows = [
+    { Assay: "ChIP", IP_target: "H3K9me2", Control: "WT_ChIP_Input_rep1" },
+    { Assay: "ChIP", IP_target: "Input", Control: "" },          // control only: no track
+    { Assay: "CUT_RUN", IP_target: "H3K27me3", Control: "x" },
+    { Assay: "RAMPAGE" }, { Assay: "RNAseq" }, { Assay: "ATAC" },
+    { Assay: "sRNA" }, { Assay: "EMseq" },
+    { Assay: "ChIP", IP_target: "H3K4me3", Control: "x", _commented: true },
+  ];
+  assert.deepStrictEqual(plain(m(rows, ["CG", "CHH"], [24, 21])),
+    ["H3K27me3", "H3K9me2", "ATAC", "RAMPAGE", "RNAseq", "sRNA_21nt", "sRNA_24nt", "mCG", "mCHH"]);
+  assert.deepStrictEqual(plain(m([{ Assay: "RNAseq" }], ["CG"], [24])), ["RNAseq"]);
+  assert.deepStrictEqual(plain(m([], ["CG"], [24])), []);
+});
+
+test("browser import: one colour is the main field; round-trips", () => {
+  const map = { H3K9me2: "darkred", RNAseq: { fill: "steelblue", fill_below: "lightsteelblue" },
+    genes: "grey80", TEs: { line: "black", fill: "forestgreen" } };
+  const state = H("browserColorsFromConfig")(map);
+  assert.deepStrictEqual(plain(state), { H3K9me2: { line: "darkred" },
+    RNAseq: { fill: "steelblue", fill_below: "lightsteelblue" }, genes: { fill: "grey80" },
+    TEs: { line: "black", fill: "forestgreen" } });
+  assert.deepStrictEqual(plain(H("browserColorsToConfig")(state, H("rColorTable")()).map), map);
+  assert.deepStrictEqual(plain(H("browserColorsFromConfig")(undefined)), {});
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

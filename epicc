@@ -752,6 +752,13 @@ def _collect_nested_overrides(args):
     for key, value in (getattr(args, "heatmap_colors", None) or {}).items():
         nested.append((("plot_theme_overrides", "heatmap_colors", key), value))
 
+    # Browser colours, field by field, so the options file's other entries and
+    # the fields the flag leaves out stay (_prepare_options_file first turns a
+    # one-colour entry of the options file into its main field).
+    for key, entry in (getattr(args, "browser_colors", None) or {}).items():
+        for field, colour in entry.items():
+            nested.append((("browser_colors", key, field), colour))
+
     if getattr(args, "jaspar_pin_release", None) is not None:
         nested.append((("jaspar_pin_release",), args.jaspar_pin_release))
 
@@ -1289,6 +1296,15 @@ def _prepare_options_file(args):
                 sys.exit(f"Error: {e}")
         for genome, value in _jaspar_db_by_genome(jdb, configured).items():
             nested.append((("genomes", genome, "jaspar_db"), value))
+
+    # A one-colour browser_colors entry is its main field (a data track's line,
+    # an annotation track's fill), so --browser-colors setting another field of
+    # that key keeps it.
+    if getattr(args, "browser_colors", None) and isinstance(config.get("browser_colors"), dict):
+        bc = config["browser_colors"]
+        for key, value in list(bc.items()):
+            if isinstance(value, str):
+                bc[key] = {("fill" if key in BROWSER_ANNOTATION_TRACKS else "line"): value}
 
     for dotpath, value in nested:
         parts = list(dotpath) if isinstance(dotpath, tuple) else dotpath.split(".")
@@ -2583,6 +2599,48 @@ def _parse_heatmap_colors(s):
     return out
 
 
+# Fields a --browser-colors value sets by position (LINE:FILL:FILL_BELOW); the
+# genes and TEs annotation tracks take LINE:FILL (config_validation).
+BROWSER_COLOR_FIELDS = ("line", "fill", "fill_below")
+BROWSER_ANNOTATION_TRACKS = ("genes", "TEs")
+
+
+def _parse_browser_colors(s):
+    """--browser-colors 'H3K9me2=darkred,RNAseq=:lightblue,genes=black:grey80' ->
+    {key: {field: colour}}.
+
+    A key is a mark (an IP_target, ATAC, RNAseq, RAMPAGE, sRNA_24nt, mCG),
+    genes or TEs. One colour is a data track's line (its fills derived from
+    it) or an annotation track's fill; colours joined by ':' set
+    LINE:FILL:FILL_BELOW (LINE:FILL for genes and TEs) by position, an empty
+    one left as it is. Colours are checked at startup
+    (config_validation.browser_colors_spec)."""
+    out = {}
+    for item in (p.strip() for p in s.split(",")):
+        if not item:
+            continue
+        key, eq, value = item.partition("=")
+        key, value = key.strip(), value.strip()
+        if not eq or not key or not value:
+            raise argparse.ArgumentTypeError(
+                f"'{item}': expected KEY=COLOR or KEY=LINE:FILL[:FILL_BELOW]")
+        parts = [c.strip() for c in value.split(":")]
+        fields = BROWSER_COLOR_FIELDS[:2] if key in BROWSER_ANNOTATION_TRACKS else BROWSER_COLOR_FIELDS
+        if len(parts) == 1:
+            out[key] = {fields[-1] if key in BROWSER_ANNOTATION_TRACKS else "line": value}
+            continue
+        if len(parts) > len(fields):
+            raise argparse.ArgumentTypeError(
+                f"'{item}': {key} takes at most {len(fields)} colours ({':'.join(f.upper() for f in fields)})")
+        entry = {f: c for f, c in zip(fields, parts) if c}
+        if not entry:
+            raise argparse.ArgumentTypeError(f"'{item}': no colour in {value!r}")
+        out[key] = entry
+    if not out:
+        raise argparse.ArgumentTypeError("expected at least one KEY=VALUE")
+    return out
+
+
 # epicc output's range flags: (dest, plot_ranges kind, plot types it applies to).
 PLOT_RANGE_FLAGS = (
     ("heatmap_plot_range", "heatmap", ("heatmap",)),
@@ -2756,8 +2814,8 @@ def add_jaspar_options(parser):
 
 
 def add_plot_options(parser):
-    """Heatmap/profile look, for run/validate/output. Override the options file."""
-    group = parser.add_argument_group("heatmap and profile plots")
+    """Heatmap, profile and browser look, for run/validate/output. Override the options file."""
+    group = parser.add_argument_group("heatmap, profile and browser plots")
     group.add_argument(
         "--heatmap-colors", "--heatmap-colours", dest="heatmap_colors", type=_parse_heatmap_colors,
         metavar="KEY=VALUE[,...]",
@@ -2767,6 +2825,18 @@ def add_plot_options(parser):
              "colour-map name (Reds, viridis, RdBu_r) or colours joined by ':' "
              "(white:darkgreen). Sets plot_theme_overrides.heatmap_colors.KEY; "
              "entries the flag doesn't name keep their options-file value.",
+    )
+    group.add_argument(
+        "--browser-colors", "--browser-colours", dest="browser_colors", type=_parse_browser_colors,
+        metavar="KEY=VALUE[,...]",
+        help="Browser track colours per mark (an IP_target such as H3K9me2, ATAC, "
+             "RNAseq, RAMPAGE, sRNA_24nt, mCG, mCHG, mCHH) and of the genes and TEs "
+             "tracks. VALUE is one colour (hex or an R name: darkred, '#1b9e77'): a "
+             "data track's line, its fills derived from it, or the fill of genes or "
+             "TEs; or colours joined by ':' for LINE:FILL:FILL_BELOW (genes and TEs: "
+             "LINE:FILL), by position (RNAseq=:lightblue sets the fill only). Sets "
+             "browser_colors.KEY.FIELD for the fields given; other fields and keys "
+             "keep their options-file value.",
     )
     group.add_argument(
         "--heatmaps-scales", dest="heatmaps_scales", choices=HEATMAPS_SCALES,

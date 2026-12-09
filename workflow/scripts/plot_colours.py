@@ -116,3 +116,66 @@ def replicate_shades(sample_reps):
         current = colours()
         bad = _bad_samples(current)
     return {(s, r): current[s][k] for s, reps in sample_reps for k, r in enumerate(reps)}
+
+
+# --- browser track colours ----------------------------------------------------
+
+# Annotation tracks of the browser, as R_browser_plot.R drew them before
+# browser_colors: genes outlined black and filled grey, TEs in light green with
+# Gviz's default outline.
+BROWSER_ANNOTATION_DEFAULTS = {"genes": {"line": "black", "fill": "grey60"},
+                               "TEs": {"line": "darkgray", "fill": "lightgreen"}}
+
+
+# Default line colours of the browser's data tracks, one per mark of the
+# genome: Set2 (the colours the browser always drew), then Dark2, its hues
+# darker, so up to 16 marks get colours of their own before any repeats.
+BROWSER_TRACK_PALETTE = [
+    "#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f", "#e5c494", "#b3b3b3",
+    "#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666",
+]
+
+
+def browser_track_palette(marks):
+    """{mark: hex} over `marks`, the genome's marks in the browser's order:
+    BROWSER_TRACK_PALETTE in turn, repeating past its 16 colours."""
+    return {m: BROWSER_TRACK_PALETTE[i % len(BROWSER_TRACK_PALETTE)] for i, m in enumerate(marks)}
+
+
+def lighter(colour, factor):
+    """A hex colour (#rrggbb or #rrggbbaa) with its HLS lightness times
+    `factor`, capped at 0.9 but never below the colour's own (a colour
+    lighter than 0.9 is kept as it is, not darkened); an alpha is kept."""
+    r, g, b = _hex_to_rgb(colour)
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    rr, gg, bb = colorsys.hls_to_rgb(h, max(l, min(0.9, l * factor)), s)
+    out = f"#{int(rr * 255 + .5):02x}{int(gg * 255 + .5):02x}{int(bb * 255 + .5):02x}"
+    return out + colour[7:9] if len(colour) == 9 else out
+
+
+def track_colours(entry, default_line, same_below):
+    """(line, fill above, fill below) of one browser data track.
+
+    `entry` is the track's browser_colors entry ({field: hex}, maybe empty)
+    and `default_line` its mark's palette colour. A field the entry leaves out
+    is derived as before browser_colors: the line is the palette colour, the
+    fill above it a shade lighter, the fill below lighter still -- or the fill
+    above when `same_below` (RNA and sRNA, whose minus strand is drawn below
+    the baseline) or when the entry gives a fill but no fill_below."""
+    line = entry.get("line") or default_line
+    fill = entry.get("fill") or lighter(line, 1.1)
+    if entry.get("fill_below"):
+        below = entry["fill_below"]
+    elif entry.get("fill") or same_below:
+        below = fill
+    else:
+        below = lighter(line, 1.4)
+    return line, fill, below
+
+
+def annotation_colours(spec):
+    """{track: {"line", "fill"}} of the browser's genes and TEs tracks: the
+    browser_colors entry of each (`spec` from browser_colors_spec), field by
+    field over BROWSER_ANNOTATION_DEFAULTS."""
+    return {track: {**defaults, **(spec.get(track) or {})}
+            for track, defaults in BROWSER_ANNOTATION_DEFAULTS.items()}

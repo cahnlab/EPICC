@@ -256,10 +256,12 @@ def define_upset_script(wildcards):
 
     return script
 
-import colorsys
 import shlex
 from scripts.config_validation import range_for
-from scripts.plot_colours import replicate_shades
+from scripts.plot_colours import (annotation_colours, browser_track_palette,
+                                  replicate_shades, track_colours)
+# Genes and TEs tracks of the browsers: browser_colors over the defaults.
+BROWSER_ANNOTATION_COLOURS = annotation_colours(BROWSER_COLORS)
 from types import SimpleNamespace
 from scripts.plot_order import (
     sample_keys as plot_sample_keys,
@@ -290,15 +292,18 @@ def assign_colors(keys, cmap_name="tab20", ordered=False):
         colors[key] = pal[i % len(pal)]
     return colors
 
-def make_it_lighter(palette, factor):
-    new_palette = {}
-    for k, c in palette.items():
-        r, g, b = int(c[1:3], 16) / 255, int(c[3:5], 16) / 255, int(c[5:7], 16) / 255
-        h, l, s = colorsys.rgb_to_hls(r, g, b)
-        l = min(0.9, l * factor)
-        rr, gg, bb = colorsys.hls_to_rgb(h, l, s)
-        new_palette[k] = f"#{int(rr*255+.5):02x}{int(gg*255+.5):02x}{int(bb*255+.5):02x}"
-    return new_palette
+def browser_marks(ref_genome):
+    """The marks a genome's browsers can draw, in the browser's order (ChIP
+    marks, ATAC, RNA assays, sRNA sizes, mC contexts, each alphabetical, as
+    _plot_columns orders them): what the default track colours are assigned
+    over."""
+    g = analysis_samples[analysis_samples["ref_genome"] == ref_genome]
+    envs = set(g["env"])
+    return (sorted(set(g.loc[g["env"] == "ChIP", "sample_type"]))
+            + (["ATAC"] if "ATAC" in envs else [])
+            + sorted(set(g.loc[g["env"] == "RNA", "data_type"]))
+            + (sorted(f"sRNA_{n}nt" for n in config["srna_heatmap_sizes"]) if "sRNA" in envs else [])
+            + (sorted(f"m{c}" for c in get_methylation_contexts()) if "mC" in envs else []))
 
 def define_key_for_plots(wildcards, string):
     if string == "display":
@@ -542,7 +547,6 @@ def _plot_columns(wildcards):
     # (plot_profile_by_context in plot_profile.R): the label without its mark.
     series = build_plot_labels(entries, omit=("mark",))
     check_unique_labels(labels, f"the {globenv} plots")
-    marksforbrowser = ( sorted(unique_chip) + sorted(unique_atac) + sorted(unique_rna) + sorted(unique_srna) + sorted(unique_mc) )
 
     # Plot order (plot_order): data steps take the lists above in this fixed
     # order; plots are drawn in sortkeys order. Sample keys and colours are
@@ -570,11 +574,9 @@ def _plot_columns(wildcards):
         types = [t for t in types if t in shown]
 
     back_palette = assign_colors(types, "tab20", ordered=True)
-    track_palette = assign_colors(marksforbrowser, "Set2")
-    plus_palette = make_it_lighter(track_palette, 1.1)
-    minus_palette = make_it_lighter(track_palette, 1.4)
-    for m in unique_rna | unique_srna:
-        minus_palette[m] = plus_palette[m]
+    # Browser line colours, one per mark of the genome (not of this plot), so
+    # a mark keeps its colour in every browser of the run.
+    track_palette = browser_track_palette(browser_marks(ref_genome))
 
     backcolors = [back_palette[e["type"]] for e in entries]
     # All-replicates plots: one tab10 hue per sample and a shade per replicate
@@ -604,9 +606,17 @@ def _plot_columns(wildcards):
         rs = [range_for(PLOT_RANGES[kind], e["dtype"], e["mark"]) for e in entries]
         plot_ranges[f"{kind}_min"] = ["" if r is None else repr(r[0]) for r in rs]
         plot_ranges[f"{kind}_max"] = ["" if r is None else repr(r[1]) for r in rs]
-    trackcolors = [track_palette[e["mark"]] for e in entries]
-    fillcolorsplus = [plus_palette[e["mark"]] for e in entries]
-    fillcolorsminus = [minus_palette[e["mark"]] for e in entries]
+    # Browser line and fills: the mark's browser_colors entry, its fields left
+    # out derived from the line as the default palette's are
+    # (plot_colours.track_colours; RNA and sRNA fill below the baseline, their
+    # minus strand, as above it).
+    browser = [track_colours(BROWSER_COLORS.get(e["mark"], {}),
+                             track_palette[e["mark"]],
+                             e["mark"] in unique_rna or e["mark"] in unique_srna)
+               for e in entries]
+    trackcolors = [b[0] for b in browser]
+    fillcolorsplus = [b[1] for b in browser]
+    fillcolorsminus = [b[2] for b in browser]
     alignedmarks = [e["track"] for e in entries]
     dtypes = [e["dtype"] for e in entries]
 
@@ -1640,6 +1650,9 @@ rule make_single_loci_browser_plot:
         title = lambda wildcards: f"{RESULTS_DIR}/combined/plots/single_browser__{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}.pdf",
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_browser_plot.R"),
         display = lambda wildcards: define_key_for_plots(wildcards, "browser_display"),
+        # Outline and fill of the genes and TEs tracks (browser_colors).
+        annotation_colours = " ".join(shlex.quote(c[f]) for c in BROWSER_ANNOTATION_COLOURS.values()
+                                      for f in ("line", "fill")),
         trackfolder = lambda wildcards: f"{RESULTS_DIR}/combined/matrix/tracks_{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}"
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "single_browser_{target_name}_{regionID}"))
@@ -1664,7 +1677,7 @@ rule make_single_loci_browser_plot:
             END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
-        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}"
+        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours}
         rm -rf {params.trackfolder}
         }} 2>&1 | tee -a "{log}"
         """

@@ -31,7 +31,7 @@ from sample_sheet import (  # noqa: E402
     plot_label_parts, read_sample_sheet,
     legend_labels,
 )
-from config_validation import plot_ranges_spec, shortstack_settings  # noqa: E402
+from config_validation import browser_colors_spec, plot_ranges_spec, shortstack_settings  # noqa: E402
 
 DATA = REPO / "tests" / "integration" / "data"
 SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
@@ -209,6 +209,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
         "legend_labels": legend_labels,
         "PLOT_ORDER": plot_order_spec(config),
         "PLOT_RANGES": plot_ranges_spec(config),
+        "BROWSER_COLORS": browser_colors_spec(config),
     }
     exec(compile(code, str(SMK), "exec"), ns)
     return ns, samples["ref_genome"].iloc[0]
