@@ -108,5 +108,5 @@ tools/
 
 - **Commits**: Imperative mood, concise subject line. No co-author attribution lines.
 - **Tests**: Write tests for new logic. Unit tests go in `tests/unit/test_<module>.py`. Use `@pytest.mark.slow` for anything that takes more than a few seconds.
-- **Design decisions**: When making a significant architectural choice, add an entry to `dev/docs/design-decisions.md`.
+- **Design decisions**: When making a significant architectural choice, add an entry to `dev/docs/design-decisions.md`, at the end of the topic section it belongs to (not at the end of the file).
 - **Conda environments**: Analysis tool environments live in `workflow/envs/`. See `dev/docs/design-decisions.md` (Conda Environment Strategy) for the rationale behind the current 5-env structure.

@@ -155,6 +155,10 @@ scripts/validate_pombe.sh --all
 - `tests/integration/data/test_samples_colcen.tsv` - A. thaliana ColCEN test sample sheet (38 samples: ChIP, ATAC, EMseq, PBAT, dmC)
 - `tests/integration/data/test_options_colcen.yaml` - ColCEN test options (GitHub URLs for genome, SRA/URL inputs)
 
+## Design Decisions
+
+`dev/docs/design-decisions.md` records why things are built the way they are, one `###` entry per decision (**Decision**, **Rationale**, **Alternatives considered**). Entries are grouped by topic (sample sheet, sample cache, small RNA, plots, …), listed in the file's contents: add a new entry at the end of the section it belongs to, never at the end of the file, so PRs on different topics don't conflict there. Add a section only when none fits, and add it to the contents too.
+
 ## Key Details
 
 - Snakemake 9.0+. Results go to `{output_dir}/{env}/` (`ChIP`, `ATAC`, `RNA`, `sRNA`, `mC`, `combined`); genomes to `{genome_dir}/{ref_genome}/`. Both directories default to `results` and `genomes` respectively, configurable via `output_dir`/`genome_dir` config keys or `epicc --output-dir`/`--genome-dir` CLI flags.
