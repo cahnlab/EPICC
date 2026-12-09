@@ -3457,6 +3457,9 @@ var configState = {
   plot_heatmaps: ["regions", "tss", "tes"],
   plot_profiles: ["regions", "tss", "tes"],
   upset_allreps: false,
+  srna_upset_allreps: true,
+  srna_upset_require_all_reps: false,
+  upset_n_intersections: 30,
   heatmaps_scales: "type",
   // Plot order (plot_order): plotOrderToConfig / plotOrderFromConfig
   plot_order_group_by: "mark",
@@ -4472,9 +4475,34 @@ function buildConfigForm() {
   plotBody.appendChild(buildToggleRow("Use all replicates in plots", "plot_allreps",
     "I want EVERYTHING! \uD83E\uDD24",
     "Using merged replicates for plots."));
-  plotBody.appendChild(buildToggleRow("Use all replicates for Upset plots", "upset_allreps",
-    "All individual replicates for Upset plots!",
-    "Merged replicates for Upset plots."));
+  plotBody.appendChild(buildToggleRow("Use all replicates for peak and TSS Upset plots", "upset_allreps",
+    "All individual replicates for peak and TSS Upset plots!",
+    "Merged replicates for peak and TSS Upset plots."));
+  var srnaUpsetRow = buildToggleRow("Use all replicates for the sRNA cluster Upset plot", "srna_upset_allreps",
+    "One set per sRNA library.",
+    "One set per sRNA sample, its replicates pooled.");
+  // only acts on pooled replicates
+  var srnaRequireRow = buildToggleRow("sRNA Upset: require every replicate", "srna_upset_require_all_reps",
+    "A sample has an sRNA cluster as a size class only if every replicate has it.",
+    "One replicate is enough for a sample to have an sRNA cluster.");
+  function syncSrnaRequireRow() {
+    srnaRequireRow.style.display = configState.srna_upset_allreps ? "none" : "";
+  }
+  srnaUpsetRow.querySelector("input").addEventListener("change", syncSrnaRequireRow);
+  syncSrnaRequireRow();
+  plotBody.appendChild(srnaUpsetRow);
+  plotBody.appendChild(srnaRequireRow);
+  var upsetNRow = el("div", { className: "cfg-row" });
+  upsetNRow.appendChild(el("label", { htmlFor: "cfg-upset_n_intersections", textContent: "Intersections per Upset page:" }));
+  var upsetNErr = el("div", { className: "cfg-error" });
+  var upsetNInput = el("input", { type: "number", id: "cfg-upset_n_intersections", min: "1", max: "500", step: "1",
+    value: String(configState.upset_n_intersections) });
+  function checkUpsetN() { upsetNErr.textContent = upsetIntersectionsError(configState.upset_n_intersections); }
+  upsetNInput.addEventListener("input", function() { configState.upset_n_intersections = this.value; checkUpsetN(); });
+  checkUpsetN();
+  upsetNRow.appendChild(upsetNInput);
+  upsetNRow.appendChild(upsetNErr);
+  plotBody.appendChild(upsetNRow);
   plotBody.appendChild(buildChoiceChecklist("Heatmaps drawn:", "plot_heatmaps",
     [["regions", "regions (scaled bodies)"], ["tss", "TSS"], ["tes", "TES"]],
     "Heatmaps a full run draws on all genes (and TEs with TE analysis). Untick all for none. "
@@ -4730,6 +4758,24 @@ function jasparChoice(value) {
   if (low === "" || low === "auto" || low === "<auto>") return { choice: "auto", custom: "" };
   if (low === "all" || jasparGroups().indexOf(low) >= 0) return { choice: low, custom: "" };
   return { choice: "custom", custom: v };
+}
+
+// A yes/no option as the pipeline reads it (config_validation._flag):
+// true/yes/on/1 and false/no/off/0, any case; dflt when absent or unreadable.
+function flagFromConfig(v, dflt) {
+  if (v === null || v === undefined) return dflt;
+  if (typeof v === "boolean") return v;
+  var t = String(v).trim().toLowerCase();
+  if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
+  if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
+  return dflt;
+}
+
+// Why upset_n_intersections would stop the pipeline (upset_settings), or "".
+function upsetIntersectionsError(v) {
+  var t = v === null || v === undefined ? "" : String(v).trim();
+  if (/^[0-9]+$/.test(t) && Number(t) >= 1 && Number(t) <= 500) return "";
+  return "a whole number from 1 to 500";
 }
 
 // Why a custom JASPAR value would stop the pipeline (jaspar.parse_value: a
@@ -5277,6 +5323,9 @@ function configStateToYAML() {
     macs2_params_se: configState.cut_macs2_params_se
   };
   cfg.upset_allreps = configState.upset_allreps;
+  cfg.srna_upset_allreps = configState.srna_upset_allreps;
+  if (!configState.srna_upset_allreps) cfg.srna_upset_require_all_reps = configState.srna_upset_require_all_reps;
+  cfg.upset_n_intersections = Number(configState.upset_n_intersections);
 
   // RNA
   cfg.rna_tracks = {
@@ -5382,6 +5431,11 @@ function exportYAML() {
       + jasparBad.join("\n"));
     return;
   }
+  var upsetNErrText = upsetIntersectionsError(configState.upset_n_intersections);
+  if (upsetNErrText) {
+    alert("Fix Intersections per Upset page (Plotting Options) before exporting: " + upsetNErrText + ".");
+    return;
+  }
   var cfg = configStateToYAML();
   var yamlStr = jsyaml.dump(cfg, { sortKeys: false, lineWidth: -1, noRefs: true });
   downloadBlob(yamlStr, "application/x-yaml", "epicc-options.yaml");
@@ -5463,7 +5517,13 @@ function handleYAMLImport(text) {
   if (cfg.plot_allreps != null) configState.plot_allreps = !!cfg.plot_allreps;
   if ("plot_heatmaps" in cfg) configState.plot_heatmaps = matrixKindsFromConfig(cfg.plot_heatmaps);
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
-  if (cfg.upset_allreps != null) configState.upset_allreps = !!cfg.upset_allreps;
+  // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
+  var badFlags = [];
+  ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"].forEach(function(k) {
+    if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
+    configState[k] = flagFromConfig(cfg[k], configState[k]);
+  });
+  if (cfg.upset_n_intersections != null) configState.upset_n_intersections = String(cfg.upset_n_intersections).trim();
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
   if (cfg.plot_order != null) Object.assign(configState, plotOrderFromConfig(cfg.plot_order));
   if (cfg.stranded_heatmaps != null) configState.stranded_heatmaps = !!cfg.stranded_heatmaps;
@@ -5571,7 +5631,7 @@ function handleYAMLImport(text) {
       "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
       "chip_mapping_option","atac_mapping_option",
       "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
-      "rampage_calltss","diffpeaks_params","upset_allreps","rna_tracks","methylation_contexts","pca_bs",
+      "rampage_calltss","diffpeaks_params","upset_allreps","srna_upset_allreps","srna_upset_require_all_reps","upset_n_intersections","rna_tracks","methylation_contexts","pca_bs",
       "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
       "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
       "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
@@ -5636,6 +5696,10 @@ function handleYAMLImport(text) {
 
   // Rebuild the form
   buildConfigForm();
+  if (badFlags.length) {
+    alert("These options are not true or false, which the pipeline refuses; the form keeps its value:\n  "
+      + badFlags.join("\n  "));
+  }
 }
 
 // Config toolbar event handlers

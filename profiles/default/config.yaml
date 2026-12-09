@@ -188,7 +188,7 @@ set-resources:
   combine_clusterfiles: *low
   combine_TSS: *low
   get_annotations_for_bedfile: *low
-  plotting_upset_regions: *intermediate  # 2.6 GB at 60 sRNA samples x 200k clusters (upset_common.R)
+  plotting_upset_regions: *intermediate  # 2.6 GB, 50 s at 60 sRNA libraries x 200k clusters, every page (upset_common.R)
   making_stranded_matrix_on_targetfile: *heavy
   merging_matrix: *single
   joining_all_matrix: *standard
