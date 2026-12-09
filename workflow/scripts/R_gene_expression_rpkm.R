@@ -24,12 +24,13 @@ if (length(args) != 4) {
 script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)[1])))
 source(file.path(script_dir, "deg_common.R"))
 
+# na.strings: a gene ID such as NA is an ID, not a missing value
 counts <- read.delim(args[1], header = TRUE, check.names = FALSE,
-                     colClasses = c(GID = "character"))
+                     colClasses = c(GID = "character"), na.strings = character(0))
 counts <- counts[!grepl("^N_", counts$GID), ]
 targets <- deg_read_targets(args[2])
 genes <- read.delim(args[3], header = TRUE, check.names = FALSE,
-                    colClasses = c(GID = "character", Length = "numeric"))
+                    colClasses = c(GID = "character", Length = "numeric"), na.strings = character(0))
 output <- args[4]
 
 m <- as.matrix(deg_counts(counts, targets))

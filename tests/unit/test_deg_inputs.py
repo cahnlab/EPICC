@@ -31,13 +31,15 @@ def _shell(text, name):
 
 # featureCounts output for -s 0/1/2. g1: three exons on chr1, two of them
 # overlapping (Length 250 = 101-250 + 301-400); g3: exons on two chromosomes
-# and strands.
+# and strands; NA: an ID pandas and R would read as missing, on a
+# chromosome past 2^31 bp (printed whole, not as 3e+09).
 FC_GENES = [
     ("g1", "chr1;chr1;chr1", "101;151;301", "200;250;400", "+;+;+", "250"),
     ("g2", "chr2", "1", "1000", "-", "1000"),
     ("g3", "chr3;chr4", "5;10", "50;90", "+;-", "127"),
+    ("NA", "chrBig", "3000000001", "3000000100", "+", "100"),
 ]
-FC_COUNTS = {0: [10, 20, 3], 1: [4, 15, 1], 2: [6, 5, 2]}
+FC_COUNTS = {0: [10, 20, 3, 8], 1: [4, 15, 1, 2], 2: [6, 5, 2, 6]}
 FC_SUMMARY = {"Unassigned_Unmapped": 0, "Unassigned_MultiMapping": 7,
               "Unassigned_NoFeatures": 8, "Unassigned_Ambiguity": 9,
               "Unassigned_Duplicate": 11}
@@ -110,6 +112,7 @@ def test_counts_tab_layout(tmp_path):
         ["g1", "10", "4", "6", "chr1", "100", "400", "+", "250"],
         ["g2", "20", "15", "5", "chr2", "0", "1000", "-", "1000"],
         ["g3", "3", "1", "2", "chr3,chr4", "4", "90", "+,-", "127"],
+        ["NA", "8", "2", "6", "chrBig", "3000000000", "3000000100", "+", "100"],
     ]
 
 
@@ -145,12 +148,12 @@ def test_rna_tables(tmp_path, strandedness, column):
     counts, genes = rna_tables(samples, mapped, lambda m: out, strandedness)
     assert list(counts.columns) == ["GID", "WT__rep1", "WT__rep2"]
     assert list(counts["GID"]) == ["N_unmapped", "N_multimapping", "N_noFeature",
-                                   "N_ambiguous", "N_duplicate", "g1", "g2", "g3"]
-    assert list(counts["WT__rep1"][5:].astype(int)) == [FC_COUNTS[column][i] for i in range(3)]
+                                   "N_ambiguous", "N_duplicate", "g1", "g2", "g3", "NA"]
+    assert list(counts["WT__rep1"][5:].astype(int)) == FC_COUNTS[column]
     assert genes.to_dict("list") == {
-        "GID": ["g1", "g2", "g3"], "Chr": ["chr1", "chr2", "chr3,chr4"],
-        "Start": [100, 0, 4], "Stop": [400, 1000, 90], "Strand": ["+", "-", "+,-"],
-        "Length": [250, 1000, 127],
+        "GID": ["g1", "g2", "g3", "NA"], "Chr": ["chr1", "chr2", "chr3,chr4", "chrBig"],
+        "Start": [100, 0, 4, 3000000000], "Stop": [400, 1000, 90, 3000000100],
+        "Strand": ["+", "-", "+,-", "+"], "Length": [250, 1000, 127, 100],
     }
 
 
@@ -174,7 +177,7 @@ def test_rna_tables_old_counts_tab(tmp_path):
     old = tmp_path / "old.tab"
     old.write_text("N_unmapped\t0\t0\t0\ng1\t1\t2\t3\n")
     samples, mapped = edger_samples(_rows(("WT", "rep1")))
-    with pytest.raises(ValueError, match="no gene annotation columns"):
+    with pytest.raises(ValueError, match="no gene annotation columns.*--forcerun count_rna"):
         rna_tables(samples, mapped, lambda m: old, "reverse")
 
 
@@ -197,5 +200,6 @@ def test_srna_counts_missing_column(tmp_path):
 
 def test_read_counts_tab_keeps_ids_as_text(tmp_path):
     f = tmp_path / "c.tab"
-    f.write_text("N_unmapped\t0\t0\t0\t.\t.\t.\t.\t.\n001\t1\t2\t3\tchr1\t0\t10\t+\t10\n")
-    assert list(read_counts_tab(f)["GID"]) == ["N_unmapped", "001"]
+    f.write_text("N_unmapped\t0\t0\t0\t.\t.\t.\t.\t.\n001\t1\t2\t3\tchr1\t0\t10\t+\t10\n"
+                 "NA\t1\t2\t3\tchr1\t0\t10\t+\t10\nnull\t1\t2\t3\tchr1\t0\t10\t+\t10\n")
+    assert list(read_counts_tab(f)["GID"]) == ["N_unmapped", "001", "NA", "null"]

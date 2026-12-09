@@ -56,14 +56,14 @@ def test_deg_rule_reads_the_genes_table():
 
 # --- RPKM --------------------------------------------------------------------
 
-GENE_LEN = {"g1": 200, "g2": 1000, "g3": 500}
+GENE_LEN = {"g1": 200, "g2": 1000, "NA": 500}  # NA: an ID, not a missing value
 
 # Sample WT's name is part of WT_leaf's: the columns must be matched exactly.
 # The file's column order differs from the samples table's.
 COUNTS = {
-    "WT_leaf__rep1": {"g1": 10, "g2": 10, "g3": 980},
-    "WT__rep2": {"g1": 300, "g2": 1000, "g3": 700},
-    "WT__rep1": {"g1": 100, "g2": 500, "g3": 400},
+    "WT_leaf__rep1": {"g1": 10, "g2": 10, "NA": 980},
+    "WT__rep2": {"g1": 300, "g2": 1000, "NA": 700},
+    "WT__rep1": {"g1": 100, "g2": 500, "NA": 400},
 }
 SUMMARY_ROWS = {"N_noFeature": 5000, "N_multimapping": 7000, "N_ambiguous": 30}
 TARGETS = [("WT__rep1", "WT"), ("WT__rep2", "WT"), ("WT_leaf__rep1", "WT_leaf")]
@@ -132,7 +132,7 @@ def test_rpkm_missing_replicate_column(tmp_path):
 
 
 def test_rpkm_gene_missing_from_genes_table(tmp_path):
-    res, _ = _run_rpkm(tmp_path, lengths={"g1": 200, "g3": 500})
+    res, _ = _run_rpkm(tmp_path, lengths={"g1": 200, "NA": 500})
     assert res.returncode != 0
     assert "1 counted gene(s) missing from the genes table, e.g. g2" in res.stderr
 

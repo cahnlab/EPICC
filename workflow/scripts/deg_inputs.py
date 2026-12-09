@@ -44,8 +44,10 @@ def edger_samples(rows):
 
 
 def read_counts_tab(path):
+    # No NA parsing: a gene ID such as NA or null is an ID.
     return pd.read_csv(path, sep="\t", header=None, names=COUNTS_TAB_COLUMNS,
-                       dtype={"GID": str, "Chr": str, "Strand": str})
+                       dtype={"GID": str, "Chr": str, "Strand": str},
+                       keep_default_na=False, na_values={})
 
 
 def rna_tables(samples, mapped, path_of, strandedness):
@@ -61,9 +63,11 @@ def rna_tables(samples, mapped, path_of, strandedness):
     counts, genes, first = None, None, None
     for rep in samples["Replicate"]:
         tab = read_counts_tab(path_of(mapped[rep]))
-        if tab["Length"].isna().all() or (tab["Length"] == ".").all():
+        if (tab["Length"].isin([".", ""])).all():
             raise ValueError(f"{path_of(mapped[rep])} has no gene annotation columns; "
-                             "it was written before count_rna added them")
+                             "it was written before count_rna added them. Rerun the "
+                             "counting with `epicc run ... -- --forcerun count_rna`, or "
+                             "delete the counts.tab it links to")
         is_gene = ~tab["GID"].str.startswith("N_")
         part = tab.loc[is_gene, ["GID", column]].rename(columns={column: rep})
         ann = tab.loc[is_gene, GENE_COLUMNS].reset_index(drop=True)
@@ -89,7 +93,7 @@ def srna_counts(count_file, samples, mapped):
     ShortStack names its columns after the merged BAMs, ``clean__{mapped_name}
     _condensed``; they are renamed to the Replicate names.
     """
-    tab = pd.read_csv(count_file, sep="\t", header=0)
+    tab = pd.read_csv(count_file, sep="\t", header=0, keep_default_na=False, na_values={})
     tab = tab.rename(columns=lambda x: x[7:] if x.startswith("clean__") else x)
     tab = tab.rename(columns=lambda x: x[:-10] if x.endswith("_condensed") else x)
     wanted = [mapped[r] for r in samples["Replicate"]]

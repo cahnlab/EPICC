@@ -402,7 +402,7 @@ rule count_rna:
                         if (b[i] + 0 < lo) lo = b[i] + 0
                         if (e[i] + 0 > hi) hi = e[i] + 0
                     }}
-                    print chr, lo - 1, hi, str, $6
+                    printf "%s\\t%.0f\\t%.0f\\t%s\\t%s\\n", chr, lo - 1, hi, str, $6
                 }}')
         }} > "$work/counts.tab"
         mv "$work/counts.tab" "{output.counts}"

@@ -12,7 +12,8 @@ args = commandArgs(trailingOnly=TRUE)
 script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
 source(file.path(script_dir, "deg_common.R"))
 
-genecount<-read.delim(args[1], header = TRUE, row.names = "GID", check.names = FALSE)
+# na.strings: a gene ID such as NA is an ID, not a missing value
+genecount<-read.delim(args[1], header = TRUE, row.names = "GID", check.names = FALSE, na.strings = character(0))
 genecount<-genecount[!grepl("^N_", rownames(genecount)), , drop = FALSE]
 
 targets<-deg_read_targets(args[2])
@@ -38,7 +39,8 @@ refgenome<-args[4]
 # The genes featureCounts counted (prep_files_for_DEGs): GID Chr Start Stop
 # Strand Length, so every counted gene has its coordinates.
 ref_genes<-read.delim(args[5], header = TRUE, check.names = FALSE,
-                      colClasses = c(GID = "character", Chr = "character", Strand = "character")) %>%
+                      colClasses = c(GID = "character", Chr = "character", Strand = "character"),
+                      na.strings = character(0)) %>%
   select(GID, Chr, Start, Stop, Strand)
 
 output_dir<-args[6]
