@@ -54,15 +54,19 @@ keys <- m$samples$label
 zlim <- read_heatmap_zlim(args[8], keys)
 m <- order_samples(m, display$key)
 if (is.null(zlim)) zlim <- default_heatmap_zlim(m, display, shared = mode == "shared")
+# epicc output --heatmap-plot-range: a column's colour scale on its range.
+zlim <- apply_zranges(zlim, display)
 
 prep <- prepare_heatmap(m, display, th, sort[1], sort[2], average, env)
 # The table is no longer needed: everything the figure draws is in `prep`.
 m$table <- NULL
 invisible(gc())
 
-# Top profiles on Profile__'s limits (each column its own range under default,
+# Top profiles on Profile__'s limits (drawn unless the theme's heatmap_profile
+# is false) (each column its own range under default,
 # one range over every column under shared).
-ylim <- profile_limits(m, prep$d, mode, per_column = mode == "default")
+# epicc output --profile-plot-range sets them as it sets the metaplots'.
+ylim <- apply_ranges(profile_limits(m, prep$d, mode, per_column = mode == "default"), display)
 write_sorted_regions(m, prep$ord, args[10])
 fig <- build_heatmap(m, display, th, prep, zlim, ylim, kind)
 draw_heatmap_pdf(fig, args[9])

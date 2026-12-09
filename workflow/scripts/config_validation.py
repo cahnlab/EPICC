@@ -3,6 +3,8 @@
 Kept separate from samplefile_validation.py, which validates sample sheets.
 """
 
+import math
+
 
 def _walk(node, path, in_flags, problems):
     if isinstance(node, dict):
@@ -154,6 +156,81 @@ def unmatched_theme_entries(config, marks):
             for key in _TYPE_MAPS
             for entry in (overrides.get(key) or {})
             if entry not in known]
+
+
+# --- user-set plot ranges (epicc output --*-plot-range) ---------------------------
+
+PLOT_RANGE_KINDS = ("heatmap", "profile", "browser")
+
+
+def plot_ranges_spec(config):
+    """`plot_ranges` as {kind: {key: (min, max)}} for each kind of
+    PLOT_RANGE_KINDS: the axis range `epicc output --heatmap-plot-range`,
+    `--profile-plot-range` or `--browser-plot-range KEY=MIN:MAX` fixes for the
+    columns of a data type or mark -- a heatmap's colour scale, a profile's y
+    axis (the metaplots and the profiles above a heatmap's columns), a browser
+    track's y axis. A key is looked up like a heatmap_colors entry
+    (`range_for`). Missing or empty: every kind {}. `epicc run` and `validate`
+    refuse the key (one range per type rarely fits every target of a run);
+    the Snakefile takes it from any source. Raises ValueError on a malformed
+    entry."""
+    out = {k: {} for k in PLOT_RANGE_KINDS}
+    value = config.get("plot_ranges")
+    if not value:
+        return out
+    if not isinstance(value, dict):
+        raise ValueError(f"plot_ranges must map {', '.join(PLOT_RANGE_KINDS)} to ranges, got {value!r}")
+    unknown = [k for k in value if k not in PLOT_RANGE_KINDS]
+    if unknown:
+        raise ValueError(f"plot_ranges: unknown kind(s) {', '.join(map(repr, unknown))}; "
+                         f"choose from {', '.join(PLOT_RANGE_KINDS)}")
+    for kind, ranges in value.items():
+        if not ranges:
+            continue
+        if not isinstance(ranges, dict):
+            raise ValueError(f"plot_ranges.{kind} must map a data type or mark to [min, max], "
+                             f"got {ranges!r}")
+        for key, rng in ranges.items():
+            at = f"plot_ranges.{kind}.{key}"
+            if not isinstance(key, str) or not key:
+                raise ValueError(f"plot_ranges.{kind} keys must be data types or marks, got {key!r}")
+            if (not isinstance(rng, (list, tuple)) or len(rng) != 2
+                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rng)):
+                raise ValueError(f"{at} must be [min, max], two numbers, got {rng!r}")
+            lo, hi = float(rng[0]), float(rng[1])
+            if not (math.isfinite(lo) and math.isfinite(hi)):
+                raise ValueError(f"{at}: min and max must be finite numbers, got {rng!r}")
+            if not lo < hi:
+                raise ValueError(f"{at}: min ({rng[0]}) must be below max ({rng[1]})")
+            out[kind][key] = (lo, hi)
+    return out
+
+
+def unmatched_plot_ranges(ranges, marks):
+    """plot_ranges entries (`ranges` from plot_ranges_spec) whose key names
+    neither a data type or family range_for looks up nor one of `marks`, the
+    marks this run plots: never looked up -- a typo, most likely (keys are
+    case-sensitive: atac is not ATAC)."""
+    known = (set(THEME_TYPES) - {"default"}) | set(marks)
+    return [f"plot_ranges.{kind}.{key}"
+            for kind in PLOT_RANGE_KINDS
+            for key in (ranges.get(kind) or {})
+            if key not in known]
+
+
+def range_for(ranges, dtype, mark):
+    """The range of a plotted column: its mark's entry (an IP_target, ATAC,
+    RAMPAGE, sRNA_24nt, mCG), else its data type's (ChIP, RNA, RNA_RAMPAGE,
+    sRNA, mCG), else its family's (mC for a context, the type before '_':
+    RNA_RAMPAGE -> RNA), as plot_theme.R looks up heatmap_colors. None when no
+    entry applies."""
+    if not ranges:
+        return None
+    for k in (mark, dtype, "mC" if str(dtype).startswith("mC") else None,
+              str(dtype).split("_", 1)[0]):
+        if k and k in ranges:
+            return ranges[k]
+    return None
 
 
 # --- which heatmaps and profiles a full run draws (#130) ----------------------
@@ -378,3 +455,84 @@ def upset_settings(config):
         "srna_require_all_reps": _flag(config, "srna_upset_require_all_reps", False),
         "n_intersections": int(n),
     }
+
+
+def nextflex_dedup(config):
+    """Whether NEXTflex deduplication runs, and a warning when it is set but
+    skipped: (on, warnings).
+
+    It runs on reads EPICC trimmed itself. With trimmed_fastqs the reads go
+    straight to structural-RNA depletion and ShortStack, as given: their
+    random ends may already be cut, and no length filter is applied to them.
+    """
+    asked = bool(config.get("nextflex_v3_deduplication"))
+    if asked and config.get("trimmed_fastqs"):
+        return False, ["nextflex_v3_deduplication is ignored with trimmed_fastqs: "
+                       "trimmed reads go straight to mapping, as given."]
+    return asked, []
+
+
+def _whole(value, name, smallest=1):
+    """A whole number from the options file: an integer, or its digits as a
+    string (quoted in the YAML, or from --config); never a boolean or a
+    float. At least `smallest`."""
+    text = str(value).strip()
+    if isinstance(value, bool) or not (text.isascii() and text.isdigit()) or int(text) < smallest:
+        kind = "positive" if smallest == 1 else "non-negative"
+        raise ValueError(f"{name} must be a {kind} whole number, got {value!r}")
+    return int(text)
+
+
+def _sizes_text(sizes):
+    return ", ".join(map(str, sizes)) + (" nt is" if len(sizes) == 1 else " nt are")
+
+
+def srna_size_settings(config, min_read_length):
+    """The sRNA track sizes and the heatmap sizes among them, checked:
+    (tracks, heatmaps), lists of ints.
+
+    One bigwig track is made per read size from srna_min_size to
+    srna_max_size (also the size-stats zoom), and srna_heatmap_sizes picks
+    which of them the heatmaps and browsers draw. A heatmap column is drawn
+    from its size's track, so each heatmap size lies within that range, and
+    is listed once (each is one column). No read is shorter than the sRNA
+    min_read_length (fastp, and the NEXTflex deduplication on the insert), so
+    srna_min_size is at least that; with trimmed_fastqs no length filter runs
+    and any size from 1 is allowed, as with a min read length of 0 (fastp's
+    filter off). min_read_length is the sRNA samples' setting, as
+    trimming_setting resolves it (sample_sheet.py).
+
+    Sizes may be quoted ("21") and srna_heatmap_sizes a single size (22); the
+    Snakefile writes the returned ints back into the config, which the rules
+    read. Raises ValueError, naming the settings to change.
+    """
+    lo = _whole(config.get("srna_min_size"), "srna_min_size")
+    hi = _whole(config.get("srna_max_size"), "srna_max_size")
+    if hi < lo:
+        raise ValueError(f"srna_max_size ({hi}) is below srna_min_size ({lo})")
+    if not config.get("trimmed_fastqs"):
+        floor = max(1, _whole(min_read_length, "min_read_length.sRNA", smallest=0))
+        if lo < floor:
+            raise ValueError(
+                f"srna_min_size ({lo}) is below the sRNA min_read_length ({floor}): no "
+                f"read is shorter, so its tracks would be empty. Set srna_min_size to "
+                f"{floor} or more.")
+    heatmaps = config.get("srna_heatmap_sizes")
+    if heatmaps is None:
+        heatmaps = []
+    elif not isinstance(heatmaps, (list, tuple)):
+        heatmaps = [heatmaps]
+    heatmaps = [_whole(n, "srna_heatmap_sizes") for n in heatmaps]
+    twice = sorted({n for n in heatmaps if heatmaps.count(n) > 1})
+    if twice:
+        raise ValueError(
+            f"srna_heatmap_sizes: {_sizes_text(twice)} listed twice; each size is one "
+            "heatmap column, so list it once.")
+    outside = sorted({n for n in heatmaps if not lo <= n <= hi})
+    if outside:
+        raise ValueError(
+            f"srna_heatmap_sizes: {_sizes_text(outside)} outside the track sizes "
+            f"srna_min_size..srna_max_size ({lo}..{hi}): a heatmap size needs its "
+            "bigwig track. Widen srna_min_size/srna_max_size, or drop the size from "
+            "srna_heatmap_sizes.")
+    return list(range(lo, hi + 1)), heatmaps

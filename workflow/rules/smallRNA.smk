@@ -59,8 +59,6 @@ def define_final_srna_output(ref_genome):
     analysis = config['full_analysis']
     te_analysis = config['te_analysis']
     analysis_name = config['analysis_name']
-    srna_min = config['srna_min_size']
-    srna_max = config['srna_max_size']
     map_files = []
     bigwig_files = []
     qc_files = []
@@ -80,7 +78,7 @@ def define_final_srna_output(ref_genome):
         map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
         
-        for size in range(srna_min, srna_max + 1):
+        for size in SRNA_TRACK_SIZES:
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__minus.bw")
         
@@ -89,7 +87,7 @@ def define_final_srna_output(ref_genome):
         spname = row['sample_name']
         rep_ids = get_replicate_sample_ids(row['sample_name'], samples)
         if len(rep_ids) >= 2:
-            for size in range(srna_min, srna_max + 1):
+            for size in SRNA_TRACK_SIZES:
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__plus.bw")
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__minus.bw")
     
@@ -247,7 +245,7 @@ def srna_size_stats_inputs(wildcards):
     when those steps are on."""
     d = srna_dirs(wildcards.sample_name)
     tables = {"trimmed": f"{d['tdir']}/trim_lengths.txt"}
-    if config['nextflex_v3_deduplication']:
+    if NEXTFLEX_DEDUP:
         tables["deduplicated"] = f"{d['tdir']}/nextflex/lengths.txt"
     if d["ddir"]:
         tables["filtered"] = f"{d['ddir']}/lengths.txt"
@@ -262,7 +260,12 @@ rule make_srna_size_stats:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        nextflex = "true" if config['nextflex_v3_deduplication'] else "false",
+        nextflex = "true" if NEXTFLEX_DEDUP else "false",
+        # deduplicate_srna's insert cutoff: the sRNA min read length, at least
+        # 1. Read only when NEXTflex runs, which is never with trimmed_fastqs
+        # (nextflex_dedup), and srna_size_settings checks it as a whole number
+        # on every run without trimmed_fastqs.
+        min_length = lambda wildcards: max(1, int(trimming_setting(config, "min_read_length", "sRNA", "sRNA"))) if NEXTFLEX_DEDUP else 1,
         deduplicated = lambda wildcards, input: input.get("deduplicated", ""),
         filtered = lambda wildcards, input: input.get("filtered", "")
     log:
@@ -282,8 +285,9 @@ rule make_srna_size_stats:
         fi
         if [[ "{params.nextflex}" == true ]]; then
             # NEXTflex reads still carry their 4-nt random adapters on both
-            # ends: count them at their insert length, 15 nt or more.
-            awk -F"\t" -v OFS="\t" '$1 - 8 >= 15 {{print $1 - 8, $2}}' "{input.trimmed}" | label trimmed >> "{output.report}"
+            # ends: count them at their insert length, at least the min read
+            # length, as deduplicate_srna keeps them.
+            awk -F"\t" -v OFS="\t" -v m={params.min_length} '$1 - 8 >= m {{print $1 - 8, $2}}' "{input.trimmed}" | label trimmed >> "{output.report}"
         else
             label trimmed < "{input.trimmed}" >> "{output.report}"
         fi
@@ -433,7 +437,12 @@ rule analyze_all_srna_samples_on_target_file:
         if [[ "{params.target_name}" == "new_clusters" ]]; then
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --outdir "{params.outdir}"
+            # ShortStack's cluster cutoff, round(mincov x reads / 1e6), is 0
+            # under 500,000 reads in all: whole chromosomes would be clusters.
+            # shortstack_mincov.py gives the lowest --mincov that makes it 1
+            # in that case, else ShortStack's default (as map_srna does).
+            mincov=$(python3 "{SHORTSTACK_MINCOV}" "" {input.bamfiles})
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --mincov "$mincov" --outdir "{params.outdir}"
         else
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
             ShortStack --version
@@ -521,7 +530,7 @@ rule call_all_differential_srna_clusters:
         srna_samples = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/samples_for_edgeR.txt",
         srna_counts = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/counts_for_edgeR.txt"
     output:
-        mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}_d12.pdf",
+        mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf",
         touch = f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{{analysis_name}}__{{ref_genome}}__on_{{target_name}}.done"
     params:
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_srna_DEGs.R"),

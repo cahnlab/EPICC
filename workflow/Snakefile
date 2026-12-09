@@ -14,10 +14,14 @@ from scripts.config_validation import (
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
+    plot_ranges_spec,
     unmatched_theme_entries,
+    unmatched_plot_ranges,
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
+    nextflex_dedup,
+    srna_size_settings,
     motif_settings,
 )
 from scripts.rfam_classes import (
@@ -55,7 +59,7 @@ from scripts.sample_sheet import (
     get_sample_field, get_control_sample_id,
     get_env, get_peaktype,
     add_compat_columns,
-    build_plot_labels, check_unique_labels,
+    build_plot_labels, check_unique_labels, legend_labels,
 )
 
 min_version("9.0")
@@ -196,6 +200,10 @@ except ValueError as e:
 
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
+    # Axis ranges per kind of plot and data type or mark (epicc output
+    # --heatmap-plot-range, --profile-plot-range, --browser-plot-range), joined
+    # onto the plot rules' display tables only.
+    PLOT_RANGES = plot_ranges_spec(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -227,6 +235,10 @@ except ValueError as e:
 if workflow.is_main_process:
     for _w in _dedup_warnings:
         print(f"WARNING: {_w}", file=sys.stderr)
+
+# NEXTflex deduplication runs only on reads EPICC trims (not on
+# trimmed_fastqs); its warning waits for the sample sheet (sRNA rows only)
+NEXTFLEX_DEDUP, _nextflex_warnings = nextflex_dedup(config)
 
 # ShortStack's options and the Dicer size range they set (map_srna, the
 # joint run, the cluster size classes); apart from srna_min/max_size, which
@@ -414,6 +426,25 @@ analysis_to_replicates = build_analysis_to_replicates(samples)
 analysis_samples = get_analysis_samples(samples)
 analysis_samples = add_compat_columns(analysis_samples)
 
+# sRNA sizes: the track range at or above the min read length, and every
+# heatmap size within it, once (its bigwig track has to be built). Checked
+# on every run, with or without sRNA samples, so an options file is refused
+# the same way whatever sheet it runs with; the sizes, as ints, go back into
+# the config for the rules that read it (a quoted "21" or a single size
+# would otherwise reach range() or a loop as given). The NEXTflex warning
+# (set with trimmed_fastqs on) concerns sRNA reads only.
+try:
+    SRNA_TRACK_SIZES, SRNA_HEATMAP_SIZES = srna_size_settings(
+        config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+config["srna_min_size"], config["srna_max_size"] = SRNA_TRACK_SIZES[0], SRNA_TRACK_SIZES[-1]
+config["srna_heatmap_sizes"] = SRNA_HEATMAP_SIZES
+if (samples["env"] == "sRNA").any():
+    if workflow.is_main_process and config.get("trimmed_fastqs"):
+        for _w in _nextflex_warnings:
+            print(f"WARNING: {_w}", file=sys.stderr)
+
 # Build analysis_samples with sample_name = analysis name (for backward compat)
 if not analysis_samples.empty:
     analysis_samples["sample_name"] = analysis_samples.apply(
@@ -434,10 +465,14 @@ if not analysis_samples.empty:
 if workflow.is_main_process and not analysis_samples.empty:
     _theme_marks = set(analysis_samples.loc[analysis_samples["env"] == "ChIP", "sample_type"])
     _theme_marks |= set(analysis_samples.loc[analysis_samples["env"] == "RNA", "data_type"])
-    _theme_marks |= {f"sRNA_{n}nt" for n in config.get("srna_heatmap_sizes") or []}
+    _theme_marks |= {f"sRNA_{n}nt" for n in SRNA_HEATMAP_SIZES}
     for _entry in unmatched_theme_entries(config, _theme_marks):
         print(f"WARNING: {_entry} names no data type or mark of this run; "
               "its columns keep their data type's entry.", file=sys.stderr)
+    # epicc output --heatmap/--profile/--browser-plot-range keys, the same way.
+    for _entry in unmatched_plot_ranges(PLOT_RANGES, _theme_marks | {"ATAC", "sRNA"}):
+        print(f"WARNING: {_entry} names no data type or mark of this run, so "
+              "it sets no range (keys are case-sensitive).", file=sys.stderr)
     _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
     for _warning in plot_order_warnings(PLOT_ORDER, _factors):
         print(f"WARNING: {_warning}.", file=sys.stderr)
@@ -828,13 +863,14 @@ def _dmc_settings(row):
 
 def _srna_settings(row):
     """sRNA's digests after trimming: structural-RNA depletion (when on) and
-    ShortStack. NEXTflex deduplication has no settings of its own (its
-    seqkit options are fixed), so it has no digest: it sits in
-    the trim directory's nextflex/, shared by every genome. Each step names
+    ShortStack. NEXTflex deduplication (NEXTFLEX_DEDUP: never on
+    trimmed_fastqs) has no digest of its own: its one setting, the min read
+    length, is in the trim digest, so it sits in the trim directory's
+    nextflex/, shared by every genome. Each step names
     the reads it takes, so a change upstream moves it too."""
     genome = row["ref_genome"]
     fasta = str(config["genomes"][genome].get("fasta_file", ""))
-    reads = "deduplicated" if config["nextflex_v3_deduplication"] else "trimmed"
+    reads = "deduplicated" if NEXTFLEX_DEDUP else "trimmed"
     out = {}
     if STRUCTURAL_RNA_DEPLETION:
         override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
@@ -880,15 +916,6 @@ def _track_settings(row):
         return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded")}
     return {"mc": dict(st, tool="bedGraphToBigWig", contexts=get_methylation_contexts())}
 
-def srna_track_sizes():
-    """The read sizes a replicate's sRNA tracks are linked for: the track
-    range (srna_min_size..srna_max_size), which a full run builds, plus any
-    srna_heatmap_sizes outside it, which the plots ask for and which are
-    built on demand."""
-    sizes = set(range(int(config["srna_min_size"]), int(config["srna_max_size"]) + 1))
-    sizes |= {int(n) for n in config.get("srna_heatmap_sizes") or []}
-    return sorted(sizes)
-
 def _track_links(row, tdirs):
     """The results-side track paths of a replicate (relative to RESULTS_DIR,
     without .bw) and the cached file behind each; `tdirs` maps each kind of
@@ -905,7 +932,7 @@ def _track_links(row, tdirs):
                 f"RNA/tracks/{m}__unstranded": f"{tdirs['unstranded']}/unstranded.bw"}
     if env == "sRNA":
         return {f"sRNA/tracks/{m}__{n}nt__{s}": f"{tdirs['srna']}/{n}nt__{s}.bw"
-                for n in srna_track_sizes() for s in ("plus", "minus")}
+                for n in SRNA_TRACK_SIZES for s in ("plus", "minus")}
     raise ValueError(f"no linked replicate tracks for env {env}")
 
 def _align_letter(row):
@@ -1086,9 +1113,9 @@ def read_qc(row):
     steps = [("trim", sname, r) for r in reads]
     if not config['trimmed_fastqs']:
         steps += [("raw", sname, r) for r in reads]
-    # deduplication and depletion run on trimmed_fastqs input too
+    # depletion runs on trimmed_fastqs input too; NEXTflex deduplication not
     if env == "sRNA":
-        if config['nextflex_v3_deduplication']:
+        if NEXTFLEX_DEDUP:
             steps.append(("deduplicated", sname, "R0"))
         if STRUCTURAL_RNA_DEPLETION:
             steps.append(("filtered", mname, "R0"))

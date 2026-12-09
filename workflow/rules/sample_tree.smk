@@ -747,7 +747,8 @@ rule convert_dmc_cx:
 #
 # After the shared download and trimming: NEXTflex deduplication (when
 # nextflex_v3_deduplication) once per trimmed read set, in the trim
-# directory's nextflex/ (its seqkit options are fixed, so it has no digest),
+# directory's nextflex/ (no digest of its own: its one setting, the min
+# read length, is in the trim digest),
 # shared by every genome; then per genome structural-RNA
 # depletion (when structural_rna_classes.filter is not empty) and ShortStack,
 # each under its own digest. Each digest names the reads it takes
@@ -784,7 +785,10 @@ rule deduplicate_srna:
     # taken as PCR copies of one ligated molecule: keep the first (seqkit
     # rmdup -s, exact; -P, as by default it also takes a read's reverse
     # complement for a copy, which on stranded reads drops real molecules),
-    # then cut the random ends and keep inserts of 15 nt or more.
+    # then cut the random ends and keep inserts of at least the sRNA min read
+    # length (fastp applied it to the read with its ends; the insert is 8 nt
+    # shorter). The trim digest holds that length, so the tdig directory
+    # already changes with it.
     # Collapsing after the cut would merge distinct molecules of an sRNA,
     # and so its count.
     input:
@@ -792,6 +796,12 @@ rule deduplicate_srna:
     output:
         reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/deduplicated.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
+    params:
+        # At least 1: with fastp's filter off (0), a read of 8 nt or fewer
+        # would leave an empty record after the cut. This rule runs only
+        # without trimmed_fastqs (nextflex_dedup), where srna_size_settings
+        # has checked the value is a whole number.
+        min_length = lambda wildcards: max(1, int(_settings(wildcards.tdig, "min_read_length")))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
     conda: CONDA_ENV
@@ -802,7 +812,7 @@ rule deduplicate_srna:
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
-        seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m 15 > "$work/deduplicated.fastq"
+        seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m {params.min_length} > "$work/deduplicated.fastq"
         cat "$work/deduplicated.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/deduplicated.fastq" > "{output.reads}"
         }} 2>&1 | tee -a "{log}"
@@ -837,6 +847,10 @@ rule deplete_structural_rnas:
         }} 2>&1 | tee -a "{log}"
         """
 
+# ShortStack 4.1.2 can set its cluster cutoff to 0 reads on a small library
+# (shortstack_mincov.py); named in the shell text, like DMC_VALIDATE.
+SHORTSTACK_MINCOV = os.path.join(REPO_FOLDER, "workflow", "scripts", "shortstack_mincov.py")
+
 rule map_srna:
     # ShortStack on one library. It names its files and condensed reads
     # after the read file, so that is linked under the UID: nothing in the
@@ -870,8 +884,19 @@ rule map_srna:
         ln -s "$(realpath "{input.reads}")" "$work/{wildcards.uid}.fastq.gz"
         printf "\\nMapping to {wildcards.genome} with ShortStack version:\\n"
         ShortStack --version
+        # Align, then cluster from the condensed BAM: ShortStack 4.1.2 sets
+        # its cluster cutoff to round(mincov x reads / 1e6), 0 under 500,000
+        # reads at mincov 1, and then makes whole chromosomes clusters.
+        # shortstack_mincov.py counts the reads as ShortStack does and gives
+        # the options' --mincov, or the lowest one that makes the cutoff 1.
+        # A library with a cutoff of 1 or more gets the same clusters as a
+        # single run.
         ShortStack --readfile "$work/{wildcards.uid}.fastq.gz" --genomefile "{input.fasta}" \\
-            --threads {threads} {params.options} {params.dn_mirna} --outdir "$work/out"
+            --threads {threads} {params.options} --align_only --outdir "$work/out"
+        mincov=$(python3 "{SHORTSTACK_MINCOV}" {params.options:q} "$work/out/{wildcards.uid}_condensed.bam")
+        ShortStack --bamfile "$work/out/{wildcards.uid}_condensed.bam" --genomefile "{input.fasta}" \\
+            --threads {threads} {params.options} {params.dn_mirna} --mincov "$mincov" --outdir "$work/clusters"
+        mv "$work/clusters"/* "$work/out"/
         mv "$work/out/{wildcards.uid}_condensed.bam" "{output.bam}"
         mv "$work/out/{wildcards.uid}_condensed.bam.csi" "{output.csi}"
         mv "$work/out/Results.txt" "{output.results}"
