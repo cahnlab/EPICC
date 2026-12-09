@@ -56,17 +56,49 @@ else
 fi
 
 # --- Download files ---
-curl_opts=(-fsSL --retry 2 --connect-timeout 30)
+# ENA's HTTPS server refuses connections in bursts lasting seconds to a minute
+# (curl exit 7, within one round trip) and sometimes cuts a long transfer
+# (exit 56). curl's --retry covers neither: a refused connection needs
+# --retry-connrefused, and a cut transfer is resumed below with -C -, as ENA
+# serves byte ranges. curl's own retries (refusals, timeouts, 5xx) stop two
+# minutes after the first attempt (--retry-max-time), so a route that drops
+# packets reaches the fasterq-dump fallback in minutes; a transfer that slows
+# below 1 kB/s for two minutes counts as a timeout (--speed-limit). Other
+# errors, a 404 above all (no FASTQ at ENA, which the caller answers with
+# fasterq-dump), fail at once.
+curl_opts=(-fsSL --connect-timeout 30 --retry 10 --retry-delay 10 --retry-max-time 120
+           --retry-connrefused --speed-limit 1000 --speed-time 120)
+max_attempts=4
 
 download_file() {
     local url="$1"
     local dest="$2"
+    local attempt=1 rc resume
     printf "ENA: downloading %s\n" "$url"
-    if ! curl "${curl_opts[@]}" -o "$dest" "$url"; then
-        printf "ENA: failed to download %s\n" "$url" >&2
+    rm -f "$dest"
+    while true; do
+        rc=0
+        curl "${curl_opts[@]}" -C - -o "$dest" "$url" || rc=$?
+        (( rc == 0 )) && break
+        # Resume a transfer that was cut (partial file, empty reply, send or
+        # receive error, HTTP/2 framing or stream error, TLS handshake reset),
+        # and one that stalled (timeout) once it has data: a timeout with
+        # nothing received is a dead route, which goes to the fallback.
+        resume=false
+        case "$rc" in
+            16|18|35|52|55|56|92) resume=true ;;
+            28) [[ -s "$dest" ]] && resume=true ;;
+        esac
+        if [[ "$resume" == true ]] && (( attempt < max_attempts )); then
+            attempt=$(( attempt + 1 ))
+            printf "ENA: transfer interrupted (curl exit %d), resuming, attempt %d of %d\n" "$rc" "$attempt" "$max_attempts"
+            sleep 10
+            continue
+        fi
+        printf "ENA: failed to download %s (curl exit %d)\n" "$url" "$rc" >&2
         rm -f "$dest"
         return 1
-    fi
+    done
     if ! gzip -t "$dest" 2>/dev/null; then
         printf "ENA: gzip integrity check failed for %s\n" "$dest" >&2
         rm -f "$dest"

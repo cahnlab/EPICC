@@ -48,12 +48,13 @@ genomes:
   # omitted entirely.
   #
   # --- Schizosaccharomyces pombe (PomBase, dated release) ---
-  # Same files used by tests/integration/test_options_pombe.yaml.
+  # The release bundled in tests/integration/data/Spombe/ (the sequence and
+  # gene features are the same; PomBase has since updated some attribute text).
   #Spombe:
   #  genus: "Schizosaccharomyces"
   #  species: "pombe"
-  #  fasta_file: "https://www.pombase.org/monthly_releases/2026/pombase-2026-02-01/genome_sequence/Schizosaccharomyces_pombe_all_chromosomes.fa.gz"
-  #  gff_file: "https://www.pombase.org/monthly_releases/2026/pombase-2026-02-01/gff3/Schizosaccharomyces_pombe_all_chromosomes.gff3.gz"
+  #  fasta_file: "https://www.pombase.org/monthly_releases/2026/pombase-2026-02-01/genome_sequence_and_features/fasta_format/bgzip_chromosomes/Schizosaccharomyces_pombe_all_chromosomes.fa.gz"
+  #  gff_file: "https://www.pombase.org/monthly_releases/2026/pombase-2026-02-01/genome_sequence_and_features/gff_format/Schizosaccharomyces_pombe_all_chromosomes.gff3"
   #  ncbi_taxid: "4896"
   #
   # --- Arabidopsis thaliana TAIR10 (Ensembl Plants) ---
