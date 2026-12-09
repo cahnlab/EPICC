@@ -318,9 +318,30 @@ def test_upset_options_wiring():
     html = BUILDER.read_text()
     imp = html[html.index("function handleYAMLImport"):]
     imp = imp[:imp.index("\n}\n")]
-    assert '["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"]' in imp
+    assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
+            '   "motifs", "motifs_allreps"]') in imp
     assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
     assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
+    assert "!!cfg.motifs" not in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")
+
+
+def test_motifs_allreps_follows_motifs():
+    """motifs_allreps only adds to motifs (config_validation.motif_switches):
+    its row sits right under the motifs toggle, shows only while motifs is
+    on, and is exported only then."""
+    html = BUILDER.read_text()
+    form = html[html.index("function buildConfigForm"):]
+    form = form[:form.index("\n}\n")]
+    assert ("  outSec.appendChild(motifsRow);\n"
+            "  outSec.appendChild(motifsAllrepsRow);") in form
+    assert 'motifsAllrepsRow.style.display = configState.motifs ? "" : "none";' in form
+    assert 'motifsRow.querySelector("input").addEventListener("change", syncMotifsAllrepsRow);' in form
+    assert form.count('"motifs_allreps"') == 1
+    exp = html[html.index("function configStateToYAML"):]
+    exp = exp[:exp.index("\n}\n")]
+    assert "  if (configState.motifs) cfg.motifs_allreps = configState.motifs_allreps;" in exp
+    assert exp.count("cfg.motifs_allreps") == 1
+

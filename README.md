@@ -495,7 +495,7 @@ Output includes two pdf treemaps under `results/RNA/plots/` (`topGO__<analysis_n
 
 ### **3. Finding motifs on target regions**
 Given a bed file containing different regions, it will perform a motifs analysis with meme.\
-By default motifs analysis is only performed on the final selected TF peak files (`motifs: true` in the options file). Edit to `motifs_allreps: true` in the options file for motifs analysis to be performed on all replicates and pairwise IDR peaks if available. Change `motif_ref_genome` to match the samples.\
+With `motifs: true` in the options file, motifs analysis is performed on the final selected peaks of every sample with narrow peaks (TFs, ATAC called narrow), and on its IDR peaks when it has two replicates or more. With motifs on, `motifs_allreps: true` adds motifs analysis on the peaks of each replicate (`peaks_{pe,se,atac}__final__<Sample_ID>__<GENOME>_peaks`); with motifs off it is ignored, with a warning. Change `motif_ref_genome` to match the samples.\
 The motifs found are compared with JASPAR's CORE non-redundant collection by tomtom. Each genome takes its own database, `genomes.<GENOME>.jaspar_db`:
 - `auto` (the default, also when blank or absent): the JASPAR group of the genome's taxonomy. EPICC reads the lineage of the NCBI TaxId it already looks up for GO (from `genus` and `species`, or `ncbi_taxid` when set) and picks `plants` (Viridiplantae), `fungi`, `insects`, `nematodes`, `urochordates` (Tunicata) or `vertebrates`; a genome in none of them gets the all-taxa collection, with a warning in `results/logs/jaspar_group__<GENOME>.log`.
 - a group (`plants`, `fungi`, `insects`, `nematodes`, `urochordates`, `vertebrates`), or `all` for the all-taxa collection;

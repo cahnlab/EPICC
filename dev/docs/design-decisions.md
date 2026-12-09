@@ -487,6 +487,14 @@ So STREME's time is set by the input size, not the motif count: the cap saved 5%
 3. Making `n_motifs` an error. Rejected: an options file copied from an older default has it, and ignoring it with a warning only lifts a cap.
 4. Keeping `-meme-p` for MPI builds. Rejected: EPICC's environments come from bioconda. Using an MPI build would mean editing the rule.
 
+### Per-replicate motifs come only with motifs on, and a motif target is known only as the pipeline names it
+
+**Decision** (cahnlab/EPICC#173): `motifs_allreps` adds motifs on each replicate's peaks to `motifs`. With `motifs` off it adds no target, turns on neither the JASPAR lookup nor `epicc validate`'s database check, and gets a startup warning. Both keys are read once as switches (`config_validation.motif_switches`, on `_flag`, as the UpSet switches are) and written back into `config` as booleans, so every reader, `epicc validate` included, agrees that `"false"` is off. The builder shows it under the motifs toggle, only while motifs is on, and exports it only then. `_motif_input` (`ChIPseq.smk`) knows a `peaks_*` name only in the form the peak calls give it: a replicate by its mapped name, called as `final` (or `pseudo1`/`pseudo2`), and only if its peaks can be called (not a control); an analysis by its analysis name, as `merged`, `pseudo1` or `pseudo2`; with the prefix of its layout and env and the `_peaks` suffix. The options file's `motif_target_file_label` is checked before any of these.
+
+**Rationale**: The per-replicate targets were named after the mapped name but looked up by bare Sample_ID, so every `motifs_allreps` run stopped while building the DAG; a run with only `motifs_allreps` on would have run motif analyses the user had turned off. A name the lookup accepted but no rule makes failed later on a missing input or "No control found", far from the name that caused it. `epicc output --plot-type motifs` names the label after the input file, which may be called `peaks_….bed`, so the label must win over the peak-file forms.
+
+**Alternatives considered**: (1) `motifs_allreps` on its own turning motifs on for replicates only. Rejected: the replicate results are read against the merged ones, and the key reads as an addition to `motifs`. (2) Matching a replicate by bare Sample_ID or mapped name (`match_sample_rows`). Rejected: no rule names a replicate's peak file by its bare Sample_ID, and on a multi-genome sheet the bare name is ambiguous.
+
 ---
 
 ## RNA-seq

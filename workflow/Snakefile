@@ -23,6 +23,7 @@ from scripts.config_validation import (
     nextflex_dedup,
     srna_size_settings,
     motif_settings,
+    motif_switches,
 )
 from scripts.rfam_classes import (
     validate_structural_rna_classes,
@@ -255,10 +256,15 @@ if workflow.is_main_process and "QC_option" in config:
           "reran the alignment. Remove it from the options file.", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
-# Motif discovery (meme-chip): motif_params with defaults filled in
+# Motif discovery (meme-chip): motif_params with defaults filled in, and the
+# motifs / motifs_allreps switches
 # ---------------------------------------------------------------------------
 try:
     MOTIF_PARAMS, _motif_warnings = motif_settings(config)
+    # every reader (rules, sample-sheet checks, JASPAR) takes the booleans;
+    # motifs_allreps is off whenever motifs is
+    config["motifs"], config["motifs_allreps"], _switch_warnings = motif_switches(config)
+    _motif_warnings += _switch_warnings
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 if workflow.is_main_process:
