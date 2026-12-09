@@ -4120,6 +4120,19 @@ function buildBoundTextRow(label, stateObj, key, placeholder, ariaHint) {
   return row;
 }
 
+function buildConversionControlsRow(g) {
+  var row = buildBoundTextRow("Conversion-control chromosomes", g, "conversion_controls",
+    "Pt, ChrC, chrC", "ChrC, Lambda");
+  row.appendChild(el("div", { className: "cfg-help", textContent:
+    "Chromosomes whose cytosines are unmethylated (a plastid, a lambda or pUC spike-in), "
+    + "names as in the FASTA, separated by commas. Their methylation is the False_positive_rate "
+    + "of the mC mapping stats: the non-conversion rate for bisulfite and EM-seq, and an "
+    + "estimate for dmC, which gets it only when this is set. Blank = Pt, ChrC, chrC; "
+    + "none = no control (the rate is NA). A name holding a comma can be set only in the "
+    + "options file; an imported one is kept while this field is left as it is." }));
+  return row;
+}
+
 function buildJasparRow(g) {
   var row = el("div", { className: "cfg-row" });
   row.appendChild(el("label", { textContent: "JASPAR motif database" }));
@@ -4159,7 +4172,8 @@ function buildGenomeSection(genomeName) {
       fasta_file: "", gff_file: "", gtf_file: "",
       gaf_file: "", gene_info_file: "", te_file: "", structural_rna_fafile: "",
       star_index: "", genomesize: "",
-      ncbi_taxid: "", jaspar_choice: "auto", jaspar_custom: ""
+      ncbi_taxid: "", jaspar_choice: "auto", jaspar_custom: "",
+      conversion_controls: ""
     };
   }
   var g = configState.genomes[genomeName];
@@ -4188,7 +4202,7 @@ function buildGenomeSection(genomeName) {
 
   // Optional files and GO fields in a collapsible
   var details = el("details", { className: "cfg-details" });
-  details.appendChild(el("summary", { textContent: "Optional files & Gene Ontology" }));
+  details.appendChild(el("summary", { textContent: "Optional files, Gene Ontology, motifs & methylation QC" }));
   var body = el("div", { className: "cfg-details-body" });
   var optFields = [
     ["GAF file (Gene Ontology)", "gaf_file", "data/ColCEN_infoGO.tab.gz", "data/ColCEN_infoGO.tab.gz"],
@@ -4202,6 +4216,7 @@ function buildGenomeSection(genomeName) {
     body.appendChild(buildBoundTextRow(optFields[i][0], g, optFields[i][1], optFields[i][2], ariaHint));
   }
   body.appendChild(buildJasparRow(g));
+  body.appendChild(buildConversionControlsRow(g));
   details.appendChild(body);
   group.appendChild(details);
   return group;
@@ -4915,6 +4930,32 @@ function jasparCustomError(custom) {
     + " (./" + v + " for a file of that name)";
 }
 
+// genomes.<G>.conversion_control_chroms from the builder field (names split
+// on commas or spaces; a FASTA name ends at the first space): null when blank,
+// the pipeline's default (Pt, ChrC, chrC), not exported; [] for "none".
+// `imported` is the list an options file gave (conversion_controls_imported):
+// while the field still shows it unedited, it is exported as it was, so a name
+// holding a comma, or a contig named none, survives import and export.
+function conversionControlsToConfig(text, imported) {
+  if (Array.isArray(imported) && text === conversionControlsFromConfig(imported)) {
+    return imported.map(String);
+  }
+  var t = text == null ? "" : String(text).trim();
+  if (t === "") return null;
+  if (t.toLowerCase() === "none") return [];
+  var out = [];
+  t.split(/[\s,]+/).forEach(function(n) { if (n !== "" && out.indexOf(n) < 0) out.push(n); });
+  return out;
+}
+
+// The builder field for an imported conversion_control_chroms.
+function conversionControlsFromConfig(value) {
+  if (value == null) return "";
+  var list = Array.isArray(value) ? value : [value];
+  if (list.length === 0) return "none";
+  return list.map(String).join(", ");
+}
+
 function jasparToConfig(choice, custom) {
   if (choice === "custom") {
     var c = custom == null ? "" : String(custom).trim();
@@ -5477,6 +5518,8 @@ function configStateToYAML() {
     if (g.ncbi_taxid && g.ncbi_taxid !== "<auto>") cfg.genomes[gn].ncbi_taxid = g.ncbi_taxid;
     var jdb = jasparToConfig(g.jaspar_choice, g.jaspar_custom);
     if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;
+    var ccc = conversionControlsToConfig(g.conversion_controls, g.conversion_controls_imported);
+    if (ccc != null) cfg.genomes[gn].conversion_control_chroms = ccc;
     if (g.genus) cfg.genomes[gn].genus = g.genus;
   }
 
@@ -5838,7 +5881,10 @@ function handleYAMLImport(text) {
       structural_rna_fafile: val.structural_rna_fafile || "",
       star_index: val.star_index || "",
       genomesize: String(val.genomesize || ""),
-      ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : (val.ncbiID ? String(val.ncbiID) : "")
+      ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : (val.ncbiID ? String(val.ncbiID) : ""),
+      conversion_controls: conversionControlsFromConfig(val.conversion_control_chroms),
+      conversion_controls_imported: val.conversion_control_chroms == null ? null
+        : [].concat(val.conversion_control_chroms)
     };
     var jc = jasparChoice(val.jaspar_db);
     configState.genomes[key].jaspar_choice = jc.choice;

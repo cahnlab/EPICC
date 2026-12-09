@@ -1,5 +1,8 @@
 import json as _json
 
+from scripts.config_validation import (
+    CONVERSION_CONTROL_DEFAULT, conversion_controls, false_positive_method)
+
 
 # Build wildcard constraint patterns for dmC vs bisulfite rule routing.
 # dmC samples (Assay == "dmC") use modkit/ONT pipeline; all others use Bismark.
@@ -23,6 +26,27 @@ else:
 
 # dmC-specific rules take priority over bisulfite rules when both match
 ruleorder: make_mc_stats_dmc > make_mc_stats_se
+
+# Conversion-control chromosomes per genome (genomes.<G>.conversion_control_chroms),
+# checked at startup. They give the mC stats files' False_positive_rate.
+try:
+    CONVERSION_CONTROLS = conversion_controls(
+        config, set(samples.loc[samples["env"] == "mC", "ref_genome"]))
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+
+# Named in the stats rules' shell text, never a param, so a moved checkout
+# reruns no stats job (as JASPAR_SCRIPT does for tomtom).
+MC_STATS_AWK = os.path.join(REPO_FOLDER, "workflow", "scripts", "mc_stats.awk")
+
+def conversion_control_names(sample_name, direct=False):
+    """The conversion-control chromosomes of a sample's genome, joined by
+    spaces for mc_stats.awk. A dmC sample (direct) gets them only when its
+    genome sets the key: the default plastid names are a bisulfite habit, and
+    a direct call has no conversion to check."""
+    genome = parse_sample_name(sample_name)['ref_genome']
+    names, given = CONVERSION_CONTROLS.get(genome, (CONVERSION_CONTROL_DEFAULT, False))
+    return "" if direct and not given else " ".join(names)
 
 def return_log_mc(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
@@ -301,6 +325,7 @@ rule link_mc_bam:
         """
 
 MC_STATS_SHELL = """
+        {{
         printf "\\nMaking mapping statistics summary\\n"
         if [[ "{params.trimmed_fastq}" == "False" ]]; then
             tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // {params.reads_per_fragment})")
@@ -312,9 +337,9 @@ MC_STATS_SHELL = """
         single=$(grep "{params.unique_label}" "{input.metrics_map}" | awk '{{print $NF}}')
         uniq=$(grep "Total count of deduplicated leftover sequences" {input.metrics_dedup} | awk -v FS=":" 'END {{print $2}}' | awk '{{print $1}}')
         allmap=$((single+multi))
-        printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\tPercentage_covered\\tPercentage_covered_min3reads\\tAverage_coverage_all\\tAverage_coverage_covered\\tNon_conversion_rate(Pt/Lambda)\\n" > {output.stat_file}
-        ## Can change the name of the plastid chromosome to calculate non-conversion rate
-        zcat {input.cx_report} | awk -v OFS="\\t" -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} '{{a+=1; b=$4+$5; i+=b; if ($1 == "Pt" || $1 == "ChrC" || $1 == "chrC") {{m+=$4; n+=b;}}; if (b>0) {{c+=1; d+=b;}}; if (b>2) e+=1}} END {{if (n>0) {{o=m/n*100;}} else o="NA"; print l,t,s,r,g,x,y" ("y/x*100"%)",z" ("z/x*100"%)",u" ("u/x*100"%)",c/a*100,e/a*100,i/a,d/c,o}}' >> "{output.stat_file}"
+        # mc_stats.awk writes the header and the row; the control chromosomes
+        # reach it through the environment, matched exactly on column 1.
+        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
 
         printf "\\nMaking final html report for {params.sample_name}\\n"
         bismark2report -o "$(basename {output.reportfile})" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
@@ -322,6 +347,7 @@ MC_STATS_SHELL = """
         cp "{input.metrics_map}" "{output.map_report}"
         cp "{input.splitting_report}" "{output.splitting_copy}"
         cp "{input.mbias_report}" "{output.mbias_copy}"
+        }} 2>&1 | tee "{log}"
         """
 
 rule make_mc_stats_pe:
@@ -342,13 +368,17 @@ rule make_mc_stats_pe:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
         trimmed_fastq = config['trimmed_fastqs'],
         reads_per_fragment = 2,
         total_label = "Sequence pairs analysed in total",
         multi_label = "Sequence pairs did not map uniquely",
         unique_label = "Number of paired-end alignments with a unique best hit"
     log:
-        temp(return_log_mc("{sample_name}", "making_stats", "PE"))
+        # kept, under a plain name (tmp__ logs are scratch): it is the only
+        # record of why the False_positive_rate is NA
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -371,13 +401,17 @@ rule make_mc_stats_se:
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
         trimmed_fastq = config['trimmed_fastqs'],
         reads_per_fragment = 1,
         total_label = "Sequences analysed in total",
         multi_label = "Sequences did not map uniquely",
         unique_label = "Number of alignments with a unique best hit"
     log:
-        temp(return_log_mc("{sample_name}", "making_stats", "SE"))
+        # kept, under a plain name (tmp__ logs are scratch): it is the only
+        # record of why the False_positive_rate is NA
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -880,67 +914,39 @@ rule make_mc_stats_dmc:
         sample_type = "dmC",
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        counts = lambda wildcards, input: input.get("counts", "")
+        counts = lambda wildcards, input: input.get("counts", ""),
+        controls = lambda wildcards: conversion_control_names(wildcards.sample_name, direct=True),
+        fp_method = false_positive_method("dmC")
     log:
-        temp(return_log_mc("{sample_name}", "making_stats", "dmC"))
+        # kept, under a plain name (tmp__ logs are scratch): it is the only
+        # record of why the False_positive_rate is NA
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         """
         {{
         printf "\nMaking mapping statistics summary for dmC sample {params.sample_name}\n"
 
-        # Get genome size and coverage stats from CX_report (CG sites only for consistency)
         genome_size=$(awk '{{sum+=$2}} END {{print sum}}' {input.chrom_sizes})
-        cov_stats=$(zcat {input.cx_report} | awk -v gs="$genome_size" '
-            BEGIN {{total_cov=0; n_sites=0; n_sites_3x=0}}
-            $6 == "CG" {{
-                cov = $4 + $5;
-                total_cov += cov;
-                n_sites += 1;
-                if (cov >= 3) n_sites_3x += 1;
-            }}
-            END {{
-                if (n_sites > 0) {{
-                    pct_cov = n_sites / gs * 100;
-                    pct_cov_3x = n_sites_3x / gs * 100;
-                    avg_cov_all = total_cov / gs;
-                    avg_cov_covered = total_cov / n_sites;
-                }} else {{
-                    pct_cov = 0; pct_cov_3x = 0; avg_cov_all = 0; avg_cov_covered = 0;
-                }}
-                printf "%.4f\\t%.4f\\t%.4f\\t%.4f", pct_cov, pct_cov_3x, avg_cov_all, avg_cov_covered;
-            }}
-        ')
-
-        pct_cov=$(echo "$cov_stats" | cut -f1)
-        pct_cov_3x=$(echo "$cov_stats" | cut -f2)
-        avg_cov_all=$(echo "$cov_stats" | cut -f3)
-        avg_cov_covered=$(echo "$cov_stats" | cut -f4)
-
-        # Write header
-        printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\tPercentage_covered\\tPercentage_covered_min3reads\\tAverage_coverage_all\\tAverage_coverage_covered\\tNon_conversion_rate(Pt/Lambda)\\n" > {output.stat_file}
 
         # Read counts of a modBAM, taken when it was aligned (prepare_modbam);
-        # a pre-computed bedMethyl has none.
+        # a pre-computed bedMethyl has none (tot empty: NA columns).
         # Nothing filters dmC reads, so all pass (Passing_filtering 100%).
         counts="{params.counts}"
+        tot=""; mapped=""; uniq=""
         if [[ -n "$counts" ]]; then
             tot=$(awk 'NR==2 {{print $1}}' "$counts")
             mapped=$(awk 'NR==2 {{print $2}}' "$counts")
             uniq=$(awk 'NR==2 {{print $3}}' "$counts")
-            if [ "$tot" -gt 0 ]; then
-                pct_mapped=$(awk "BEGIN {{printf \\"%.2f\\", $mapped/$tot*100}}")
-                pct_uniq=$(awk "BEGIN {{printf \\"%.2f\\", $uniq/$tot*100}}")
-            else
-                pct_mapped="0.00"
-                pct_uniq="0.00"
-            fi
-            printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\t$tot\\t$tot (100.00%%)\\t$mapped (${{pct_mapped}}%%)\\t$uniq (${{pct_uniq}}%%)\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
-        else
-            printf "{params.group}\\t{params.levels}\\t{params.sample_type}\\t{params.replicate}\\t{params.ref_genome}\\tNA\\tNA\\tNA\\tNA\\t$pct_cov\\t$pct_cov_3x\\t$avg_cov_all\\t$avg_cov_covered\\tNA\\n" >> {output.stat_file}
         fi
 
+        # mc_stats.awk writes the header and the row: coverage over CG calls
+        # and the genome size, and the False_positive_rate on the control
+        # chromosomes, which reach it through the environment (empty when the
+        # genome sets none: not applicable).
+        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=dmc -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x="$tot" -v z="$mapped" -v u="$uniq" -v gs="$genome_size" -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
+
         printf "\ndmC stats complete\\n"
-        }} 2>&1 | tee -a "{log}"
+        }} 2>&1 | tee "{log}"
         """
 

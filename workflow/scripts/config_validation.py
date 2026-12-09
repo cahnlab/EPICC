@@ -536,3 +536,69 @@ def srna_size_settings(config, min_read_length):
             "bigwig track. Widen srna_min_size/srna_max_size, or drop the size from "
             "srna_heatmap_sizes.")
     return list(range(lo, hi + 1)), heatmaps
+
+
+# Conversion-control chromosomes of a genome without the key: the plastid
+# names plant references use. A genome that has none of them gets NA.
+CONVERSION_CONTROL_DEFAULT = ("Pt", "ChrC", "chrC")
+
+# How the mC stats files name their False_positive_rate, by Assay: bisulfite
+# leaves an unmethylated C unconverted, EM-seq's enzymes leave it undeaminated,
+# and a direct call (dmC) reads it as methylated.
+FALSE_POSITIVE_METHODS = {
+    "WGBS": "bisulfite non-conversion rate from",
+    "WGBS_nd": "bisulfite non-conversion rate from",
+    "PBAT": "bisulfite non-conversion rate from",
+    "EMseq": "enzymatic non-conversion rate from",
+}
+FALSE_POSITIVE_DIRECT = "estimated from"
+
+
+def false_positive_method(assay):
+    """The words before the chromosome names in the False_positive_rate
+    header of an mC stats file, for an Assay."""
+    return FALSE_POSITIVE_METHODS.get(assay, FALSE_POSITIVE_DIRECT)
+
+
+def conversion_controls(config, genomes=None):
+    """genomes.<G>.conversion_control_chroms, checked: {genome: (names, set)},
+    names a tuple of strings in the given order and set whether the genome's
+    entry gives the key. Only the genomes in `genomes` (the genomes of the
+    sheet's mC rows) are checked and returned, every configured one when it
+    is None: an entry for a genome no mC sample uses, such as one left in the
+    shipped options file, never stops a run.
+
+    The chromosomes whose cytosines are taken as unmethylated (a plastid, a
+    lambda or pUC spike-in): their methylated calls are the mC stats files'
+    False_positive_rate. Absent or null: CONVERSION_CONTROL_DEFAULT. A
+    single name may be given as a string; [] means none. Names are matched
+    exactly against the CX report's first column, so each must be a
+    non-empty chromosome name without whitespace (a FASTA name ends at the
+    first space). An unquoted number (1) is read as its digits.
+    Raises ValueError naming the genome.
+    """
+    out = {}
+    for genome, gcfg in (config.get("genomes") or {}).items():
+        if genomes is not None and genome not in genomes:
+            continue
+        gcfg = gcfg if isinstance(gcfg, dict) else {}
+        value = gcfg.get("conversion_control_chroms")
+        if value is None:
+            out[genome] = (CONVERSION_CONTROL_DEFAULT, False)
+            continue
+        key = f"genomes.{genome}.conversion_control_chroms"
+        items = list(value) if isinstance(value, (list, tuple)) else [value]
+        names = []
+        for item in items:
+            if isinstance(item, bool) or not isinstance(item, (str, int)):
+                raise ValueError(f"{key}: {item!r} is not a chromosome name; give a list "
+                                 f"of names, such as [ChrC, Lambda], or [] for none")
+            name = str(item)
+            if not name.strip() or any(c.isspace() for c in name):
+                raise ValueError(f"{key}: {name!r} is not a chromosome name (empty or "
+                                 f"holding whitespace; a FASTA name ends at the first space). "
+                                 f"Give a list of names, such as [ChrC, Lambda], or [] for none")
+            if name not in names:
+                names.append(name)
+        out[genome] = (tuple(names), True)
+    return out
