@@ -2,7 +2,55 @@
 
 ## Pending
 
-### Documentation
+### Analysis (Jon)
+
+* [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
+
+* [ ] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon)
+
+* [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key. (Jon)
+
+* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon)
+      
+### Testing
+
+#### Unit tests
+
+* [ ] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it. (Jon)
+
+#### H. sapiens test case
+
+* [ ] Re-examine hg38 chr21 test data quality. The current dataset has limitations: (Evan)
+  * **sRNA**: EN-TEx sRNA libraries are rRNA-depleted total RNA, not true miRNA-seq. ~~No miRNAs detected in the chr21 subset (zero reads in 21-24 nt range).~~ **Fixed**: the zero was `scripts/subset_test_data.sh` aligning untrimmed reads, so only long inserts reached the subset; it now trims the adapter before aligning and keeps the untrimmed reads by name. The regenerated subset has a 22 nt peak among uniquely mapped reads and non-empty 21/22/24 nt tracks, but the library is still dominated by 32-33 nt tRNA fragments, and chr21 holds few miRNA loci. Consider sourcing dedicated miRNA-seq libraries (e.g. TCGA miRNA-seq) or adding a second organism's sRNA test that exercises the miRNA discovery path.
+  * **dmC**: Only a pre-computed bedMethyl sample (HG002). Adding a modBAM sample would exercise the `modkit pileup` path (alignment, pileup, `--combine-mods` handling) which is currently untested in integration.
+  * **mC coverage**: ~~WGBS samples have very low chr21 mapping rates (~0.001%), resulting in sparse methylation data that causes PCA failures and uninformative DMR calls. May be inherent to the chr21 subset approach with whole-genome libraries.~~ **Fixed**: Root cause was Snakemake's `OMP_NUM_THREADS` export breaking bowtie2 inside bismark (see commit caa0809). WGBS samples now map at 99.8-99.9%. mCHG/mCHH PCA plots are still empty/corrupt because animals lack asymmetric methylation — those contexts contain only background false-positive calls.
+
+### Performance/Resource Usage
+
+* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan)
+      
+* [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
+
+* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon)
+
+* [ ] Small perf items, left from the full code review: (Jon)
+  - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
+  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
+  - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle.
+
+* [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`). This includes the builder import that should not accept previous keys. (either)
+
+* [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis. (Either)
+  - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review.
+
+### Per-sample caching (Evan)
+
+* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152), sRNA (#156, follow-ups in #161) and per-replicate bigwigs for every env (#158, #160: ChIP and ATAC coverage, RNA stranded and unstranded, sRNA per size, mC per context; fold-change and merged-replicate tracks stay in `results/`). Left, in order:
+  * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
+  * [ ] Name-substituted copies of the reports written inside the cache. Steps there know a sample only by its UID, so their own logs and tables name the UID or nothing (ShortStack's logs, its `Results.txt` and condensed read names, Bismark's reports, the FastQC pages). Produce copies in `results/` with the UID replaced by the pipeline's sample names (from the manifest's `uid_samples`), rather than links, where a reader would otherwise see only a UID.
+* [ ] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it.
+      
+### Documentation (Either)
 
 * [ ] Review the README and CLAUDE.md as a whole, and the test docs with them:
   - `tests/README.md` lists 4 of the 76 unit test files and leaves out several integration test files.
@@ -25,11 +73,9 @@
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
 
-### Analysis
-
-* [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
-
-### Distribution
+* [ ] When everything else is done - Bring the READTHEDOCS up to date.
+      
+### Distribution (Evan)
 
 * [~] **High priority** Prepare for bioconda distribution - sticking point: snakemake execution profiles, investigate snakemake default search paths for these profiles, update README with information on how users can adapt to their cluster. **Done**: Added `epicc init-profile TYPE [NAME]` subcommand (copies bundled profile template to `~/.config/snakemake/<name>/config.yaml`, the XDG path Snakemake searches when `--profile <name>` is used). `find_repo_root()` now detects conda-installed layout (`$PREFIX/share/epicc/`); all command handlers skip `os.chdir(repo)` in installed mode and inject `--snakefile` so Snakemake finds the workflow without needing CWD = repo root. `check_profile_placeholders()` resolves XDG-named profiles. README cluster-setup section updated with both setup paths (init-profile and in-place edit). Packaging infrastructure: `pyproject.toml` (metadata + note on pip-install gap), `conda-recipe/meta.yaml` (Bioconda-ready recipe skeleton). Remaining gap: pip wheel install requires renaming `epicc` → `epicc.py` for `console_scripts`; deferred until Bioconda submission is confirmed working.
   - Remaining blockers for a Bioconda submission: no `v1.0.0` tag exists, so the recipe's source tarball URL 404s and its `sha256` can't match anything yet — tag the release, then fill in the real hash and run `conda-build`/`bioconda-utils lint` on the recipe. `jobstep<0.6.1` must stay pinned until upstream jobstep PR #52 / issue #53 is released.
@@ -37,56 +83,6 @@
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
 * [ ] GitHub Pages: two publishers race on the builder site, Pages' own branch build and `.github/workflows/deploy-builder.yml`. Keep one (proposal: the workflow). To settle with Evan.
-
-### Performance/Resource Usage
-
-#### Full code review of snakemake rules
-
-* [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis.
-  - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review. The follow-ups of the previous review (see Complete) are the separate items below.
-
-* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature).
-
-* [ ] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth.
-
-* [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key.
-
-* [ ] Small perf items, left from the full code review:
-  - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
-  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
-  - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle.
-
-* [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`).
-
-### Per-sample caching
-
-* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152), sRNA (#156, follow-ups in #161) and per-replicate bigwigs for every env (#158, #160: ChIP and ATAC coverage, RNA stranded and unstranded, sRNA per size, mC per context; fold-change and merged-replicate tracks stay in `results/`). Left, in order:
-  * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
-  * [ ] Name-substituted copies of the reports written inside the cache. Steps there know a sample only by its UID, so their own logs and tables name the UID or nothing (ShortStack's logs, its `Results.txt` and condensed read names, Bismark's reports, the FastQC pages). Produce copies in `results/` with the UID replaced by the pipeline's sample names (from the manifest's `uid_samples`), rather than links, where a reader would otherwise see only a UID.
-* [ ] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it.
-
-### Testing
-
-#### ColCEN
-
-* [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon to do).
-
-#### H. sapiens test case
-
-* [ ] Re-examine hg38 chr21 test data quality. The current dataset has limitations:
-  * **sRNA**: EN-TEx sRNA libraries are rRNA-depleted total RNA, not true miRNA-seq. ~~No miRNAs detected in the chr21 subset (zero reads in 21-24 nt range).~~ **Fixed**: the zero was `scripts/subset_test_data.sh` aligning untrimmed reads, so only long inserts reached the subset; it now trims the adapter before aligning and keeps the untrimmed reads by name. The regenerated subset has a 22 nt peak among uniquely mapped reads and non-empty 21/22/24 nt tracks, but the library is still dominated by 32-33 nt tRNA fragments, and chr21 holds few miRNA loci. Consider sourcing dedicated miRNA-seq libraries (e.g. TCGA miRNA-seq) or adding a second organism's sRNA test that exercises the miRNA discovery path.
-  * **dmC**: Only a pre-computed bedMethyl sample (HG002). Adding a modBAM sample would exercise the `modkit pileup` path (alignment, pileup, `--combine-mods` handling) which is currently untested in integration.
-  * **mC coverage**: ~~WGBS samples have very low chr21 mapping rates (~0.001%), resulting in sparse methylation data that causes PCA failures and uninformative DMR calls. May be inherent to the chr21 subset approach with whole-genome libraries.~~ **Fixed**: Root cause was Snakemake's `OMP_NUM_THREADS` export breaking bowtie2 inside bismark (see commit caa0809). WGBS samples now map at 99.8-99.9%. mCHG/mCHH PCA plots are still empty/corrupt because animals lack asymmetric methylation — those contexts contain only background false-positive calls.
-
-#### Unit tests
-
-* [ ] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it.
-
-### Known Issues/Bugs
-
-* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates.
-
-* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case.
 
 ## Deferred
 
