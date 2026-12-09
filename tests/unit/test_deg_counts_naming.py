@@ -57,8 +57,10 @@ class TestCountsPathUsesMappedName:
             f"counts path uses {{{m.group(1)}}}; it must use the mapped_name")
 
     def test_replicate_frame_selects_mapped_name(self, deg_rule):
-        assert "filtered_samples[['mapped_name', 'Replicate']]" in deg_rule, \
-            "the replicate frame must carry mapped_name, not sample_name"
+        # edger_samples maps each Replicate to its mapped_name (test_deg_inputs.py)
+        assert "edger_samples(filtered_samples)" in deg_rule
+        assert 'counts__{mname}.tab' in deg_rule, \
+            "the replicate counts must be addressed by mapped_name, not sample_name"
 
     def test_bare_sample_name_is_not_used_for_counts(self, deg_rule):
         assert "counts__{sname}.tab" not in deg_rule
@@ -89,21 +91,10 @@ class TestShortStackCountsColumns:
         assert "clean__{mname}_condensed.bam" in srna_grouped_input, (
             "the ShortStack BAM path must be built from mapped_name")
 
-    def test_column_order_uses_mapped_name(self, srna_prep_rule):
-        assert "ROW['mapped_name']" in srna_prep_rule, \
-            "count columns must be selected by mapped_name"
-        assert "ROW['sample_name']" not in srna_prep_rule, \
+    def test_prep_uses_the_shared_helpers(self, srna_prep_rule):
+        # edger_samples maps each Replicate to its mapped_name, and srna_counts
+        # selects ShortStack's columns by it (behaviour: test_deg_inputs.py)
+        assert "edger_samples(filtered_samples)" in srna_prep_rule
+        assert "srna_counts(input.count_file, sRNA_samples, mapped)" in srna_prep_rule
+        assert "sample_name" not in srna_prep_rule.split("run:", 1)[1], \
             "sample_name lacks the genome suffix ShortStack's columns carry"
-
-    def test_missing_columns_raise_a_named_error(self, srna_prep_rule):
-        assert "missing" in srna_prep_rule and "raise ValueError" in srna_prep_rule, (
-            "a column mismatch must name the missing columns, not surface as "
-            "a bare pandas KeyError")
-
-    def test_renames_strip_shortstack_decoration(self, srna_prep_rule):
-        """The renames must leave exactly the mapped_name behind."""
-        col = "clean__WT_sRNA_rep1__Spombe_condensed"
-        assert col.removeprefix("clean__").removesuffix("_condensed") == \
-            "WT_sRNA_rep1__Spombe"
-        assert 'x[7:] if x.startswith("clean__")' in srna_prep_rule
-        assert 'x[:-10] if x.endswith("_condensed")' in srna_prep_rule

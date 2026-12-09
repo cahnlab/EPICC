@@ -45,6 +45,24 @@ deg_mds_pages <- function(y, file, col, labels) {
   invisible(length(dims) * 2)
 }
 
+# The counts columns of the libraries in `targets` (Replicate, Sample),
+# taken by exact Replicate name in the targets' order: the groups come from
+# the targets row by row, so a column is never matched by position or by
+# pattern (deg_inputs.py writes both tables).
+deg_counts <- function(counts, targets) {
+  missing <- setdiff(targets$Replicate, colnames(counts))
+  if (length(missing) > 0) {
+    stop("no counts column for replicate(s): ", paste(missing, collapse = ", "))
+  }
+  counts[, targets$Replicate, drop = FALSE]
+}
+
+# The samples table, with the names read as text.
+deg_read_targets <- function(file) {
+  read.delim(file, header = TRUE, check.names = FALSE,
+             colClasses = c(Replicate = "character", Sample = "character"))
+}
+
 deg_settings_from_args <- function(args, first) {
   if (length(args) < first + 3) {
     stop("expected the DEG settings (test fdr min_log2fc prior_count) from argument ", first)

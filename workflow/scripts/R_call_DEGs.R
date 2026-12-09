@@ -4,18 +4,23 @@ library(limma)
 library(edgeR)
 library(dplyr)
 library(tidyr)
-library(stringr)
 library(gplots)
 library(RColorBrewer)
 
 args = commandArgs(trailingOnly=TRUE)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "deg_common.R"))
+
 genecount<-read.delim(args[1], header = TRUE, row.names = "GID", check.names = FALSE)
-genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
+genecount<-genecount[!grepl("^N_", rownames(genecount)), , drop = FALSE]
+
+targets<-deg_read_targets(args[2])
+genecount<-deg_counts(genecount, targets)
+
 keep.exprs<-rowSums(cpm(genecount)>1)>=2
 filtered<-genecount[keep.exprs,]
 
-targets<-read.delim(args[2], header = TRUE, check.names = FALSE)
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
 genotypes<-unique(samples)
@@ -30,17 +35,15 @@ analysisname<-args[3]
 
 refgenome<-args[4]
 
-ref_genes<-read.delim(args[5], header = FALSE, 
-                      col.names = c("Chr","Start","Stop","Name","Value","Strand"))
-ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = ".*ID=(gene:)?([^;]+).*", replacement = "\\2")) %>%
-  select(-Name, -Value)
-ref_genes$GID<-str_remove_all(ref_genes$GID, pattern = "_.$")
+# The genes featureCounts counted (prep_files_for_DEGs): GID Chr Start Stop
+# Strand Length, so every counted gene has its coordinates.
+ref_genes<-read.delim(args[5], header = TRUE, check.names = FALSE,
+                      colClasses = c(GID = "character", Chr = "character", Strand = "character")) %>%
+  select(GID, Chr, Start, Stop, Strand)
 
 output_dir<-args[6]
 
 # Test and cutoffs from deg_options (args 7-10: test fdr min_log2fc prior_count)
-script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
-source(file.path(script_dir, "deg_common.R"))
 deg<-deg_settings_from_args(args, 7)
 cat(paste0("Calling DEGs with ", deg_describe(deg), "\n"))
 

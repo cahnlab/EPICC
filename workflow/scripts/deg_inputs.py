@@ -1,0 +1,102 @@
+"""Inputs of the edgeR steps, shared by RNA-seq (prep_files_for_DEGs) and sRNA
+(prep_files_for_differential_srna_clusters).
+
+Both write the same two tables:
+  samples: Replicate, Sample, Color, one row per library, sorted by Sample
+           then Replicate; Replicate is ``{levels_label}__{replicate}``.
+  counts:  the feature ID column, then one column per library named by its
+           Replicate, in the samples table's order.
+The R scripts (deg_common.R, ``deg_counts``) take the counts columns by those
+names, so a column is never matched by position or by pattern.
+
+RNA-seq also writes a gene table from featureCounts' annotation
+(``count_rna`` adds Chr, Start, End, Strand and Length to ``counts.tab``):
+the coordinates of the FC/DEG tables and the length of RPKM, so neither is
+parsed again from the GFF.
+"""
+
+import pandas as pd
+
+# counts.tab columns (count_rna): STAR's ReadsPerGene layout, then the gene
+# annotation featureCounts used. N_ rows have "." for the annotation.
+COUNTS_TAB_COLUMNS = ["GID", "unstranded", "forward", "reverse",
+                      "Chr", "Start", "Stop", "Strand", "Length"]
+GENE_COLUMNS = ["GID", "Chr", "Start", "Stop", "Strand", "Length"]
+STRAND_COLUMN = {"unstranded": "unstranded", "forward": "forward", "reverse": "reverse"}
+
+
+def edger_samples(rows):
+    """Samples table and the library behind each Replicate.
+
+    ``rows``: one row per library with ``levels_label``, ``replicate`` and
+    ``mapped_name``. Returns (samples, mapped) where mapped is a dict
+    Replicate -> mapped_name.
+    """
+    df = rows[["levels_label", "replicate", "mapped_name"]].drop_duplicates().copy()
+    df["Sample"] = df["levels_label"]
+    df["Replicate"] = df["Sample"] + "__" + df["replicate"].astype(str)
+    dup = df["Replicate"][df["Replicate"].duplicated()]
+    if len(dup):
+        raise ValueError(f"two libraries share the replicate name {dup.iloc[0]!r}")
+    df = df.sort_values(by=["Sample", "Replicate"]).reset_index(drop=True)
+    df["Color"] = pd.factorize(df["Sample"])[0] + 1
+    return df[["Replicate", "Sample", "Color"]], dict(zip(df["Replicate"], df["mapped_name"]))
+
+
+def read_counts_tab(path):
+    return pd.read_csv(path, sep="\t", header=None, names=COUNTS_TAB_COLUMNS,
+                       dtype={"GID": str, "Chr": str, "Strand": str})
+
+
+def rna_tables(samples, mapped, path_of, strandedness):
+    """(counts, genes) for RNA-seq from each library's counts.tab.
+
+    ``path_of(mapped_name)`` gives a library's counts.tab. The genes, their
+    order and annotation must agree between libraries (one GTF per genome).
+    """
+    if strandedness not in STRAND_COLUMN:
+        raise ValueError(f"unknown rna_tracks strandedness {strandedness!r}; "
+                         f"use one of {', '.join(STRAND_COLUMN)}")
+    column = STRAND_COLUMN[strandedness]
+    counts, genes, first = None, None, None
+    for rep in samples["Replicate"]:
+        tab = read_counts_tab(path_of(mapped[rep]))
+        if tab["Length"].isna().all() or (tab["Length"] == ".").all():
+            raise ValueError(f"{path_of(mapped[rep])} has no gene annotation columns; "
+                             "it was written before count_rna added them")
+        is_gene = ~tab["GID"].str.startswith("N_")
+        part = tab.loc[is_gene, ["GID", column]].rename(columns={column: rep})
+        ann = tab.loc[is_gene, GENE_COLUMNS].reset_index(drop=True)
+        if counts is None:
+            counts, genes, first = part.reset_index(drop=True), ann, rep
+            n_rows = tab.loc[~is_gene, ["GID", column]].rename(columns={column: rep})
+            summary = n_rows.reset_index(drop=True)
+            continue
+        if not ann.astype(str).equals(genes.astype(str)):
+            raise ValueError(f"the genes of {rep} differ from those of {first}: "
+                             "their counts were made on different annotations")
+        counts[rep] = part[rep].to_numpy()
+        summary[rep] = tab.loc[~is_gene, column].to_numpy()
+    # N_ rows first, as in counts.tab: the R scripts drop them.
+    counts = pd.concat([summary, counts], ignore_index=True)
+    genes = genes.astype({"Start": int, "Stop": int, "Length": int})
+    return counts, genes
+
+
+def srna_counts(count_file, samples, mapped):
+    """Counts for sRNA clusters from ShortStack's Counts.txt.
+
+    ShortStack names its columns after the merged BAMs, ``clean__{mapped_name}
+    _condensed``; they are renamed to the Replicate names.
+    """
+    tab = pd.read_csv(count_file, sep="\t", header=0)
+    tab = tab.rename(columns=lambda x: x[7:] if x.startswith("clean__") else x)
+    tab = tab.rename(columns=lambda x: x[:-10] if x.endswith("_condensed") else x)
+    wanted = [mapped[r] for r in samples["Replicate"]]
+    missing = [c for c in wanted if c not in tab.columns]
+    if missing:
+        raise ValueError(f"{count_file} has no column for: {', '.join(missing)}.\n"
+                         f"Columns present: {', '.join(map(str, tab.columns))}")
+    out = tab[["Name", *wanted]]
+    out.columns = ["Name", *samples["Replicate"]]
+    return out

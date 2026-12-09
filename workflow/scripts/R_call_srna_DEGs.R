@@ -10,11 +10,15 @@ library(RColorBrewer)
 
 args = commandArgs(trailingOnly=TRUE)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "deg_common.R"))
+
 genecount<-read.delim(args[1], header = TRUE, row.names = "Name", check.names = FALSE)
+targets<-deg_read_targets(args[2])
+genecount<-deg_counts(genecount, targets)
 keep.exprs<-rowSums(cpm(genecount)>1)>=2
 filtered<-genecount[keep.exprs,]
 
-targets<-read.delim(args[2], header = TRUE, check.names = FALSE)
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
 genotypes<-unique(samples)
@@ -33,8 +37,6 @@ output_dir<-args[7]
 genome_dir<-args[8]
 
 # Test and cutoffs from srna_deg_options (args 9-12: test fdr min_log2fc prior_count)
-script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
-source(file.path(script_dir, "deg_common.R"))
 deg<-deg_settings_from_args(args, 9)
 cat(paste0("Calling differential sRNA clusters with ", deg_describe(deg), "\n"))
 

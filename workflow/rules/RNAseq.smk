@@ -1,3 +1,5 @@
+from scripts.deg_inputs import edger_samples, rna_tables
+
 def return_log_rna(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
@@ -410,61 +412,39 @@ rule track_merged_rna_unstranded:
         """
 
 rule prep_files_for_DEGs:
+    # The edgeR inputs (deg_inputs.py, shared with the sRNA clusters): the
+    # samples table, the counts with one column per library named by its
+    # Replicate, and the genes featureCounts counted (coordinates and Length)
+    # for the FC/DEG tables and RPKM.
     input:
         lambda wildcards: define_RNA_input_for_degs(wildcards.ref_genome)
     output:
         rna_samples = temp(f"{RESULTS_DIR}/RNA/DEG/samples__{{analysis_name}}__{{ref_genome}}.txt"),
-        rna_counts = temp(f"{RESULTS_DIR}/RNA/DEG/counts__{{analysis_name}}__{{ref_genome}}.txt")
+        rna_counts = temp(f"{RESULTS_DIR}/RNA/DEG/counts__{{analysis_name}}__{{ref_genome}}.txt"),
+        genes = temp(f"{RESULTS_DIR}/RNA/DEG/genes__{{analysis_name}}__{{ref_genome}}.txt")
     params:
         ref_genome = lambda wildcards: wildcards.ref_genome,
         strand = config['rna_tracks']['RNAseq']['strandedness']
     log:
         temp(return_log_rna("{ref_genome}", "prep_for_DEGs", "{analysis_name}"))
     run:
-        filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)].copy()
-        # Group by the full factor-level combination (see define_rnaseq_outputs).
-        filtered_samples['Sample'] = filtered_samples['levels_label']
-        filtered_samples['Replicate'] = filtered_samples['Sample'] + "__" + filtered_samples['replicate'].astype(str)
-
-        RNA_samples = filtered_samples[['Replicate','Sample']].drop_duplicates()
-        RNA_samples = RNA_samples.sort_values(by=['Sample', 'Replicate'],ascending=[True, True]).reset_index(drop=True)
-        RNA_samples['Color'] = pd.factorize(RNA_samples['Sample'])[0] + 1
-
-        RNA_samples.to_csv(output.rna_samples, sep="\t", index=False)
-
-        RNA_counts = None
+        # Grouped by the full factor-level combination (see define_rnaseq_outputs).
+        filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
+        rna_samples, mapped = edger_samples(filtered_samples)
         # mapped_name, not sample_name: the per-replicate counts are a
         # post-alignment product, so they carry the genome.
-        replicates = filtered_samples[['mapped_name', 'Replicate']].drop_duplicates()
-        for mname, rep in replicates.values:
-            file_path = f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab"
-            if params.strand == "reverse":
-                temp = pd.read_csv(file_path, sep="\t", header=None, usecols=[0, 3])
-            elif params.strand == "forward":
-                temp = pd.read_csv(file_path, sep="\t", header=None, usecols=[0, 2])
-            elif params.strand == "unstranded":
-                temp = pd.read_csv(file_path, sep="\t", header=None, usecols=[0, 1])
-            else:
-                print("Unknown strandedness option, defaulting to unstranded")
-                temp = pd.read_csv(file_path, sep="\t", header=None, usecols=[0, 1])
-
-            temp.columns = ['GID', rep]
-
-            if RNA_counts is None:
-                RNA_counts = temp
-            else:
-                RNA_counts = pd.merge(RNA_counts, temp, on='GID', how='outer')
-
-        replicate_order = RNA_samples['Replicate'].tolist()
-        column_order = ['GID'] + replicate_order
-        RNA_counts = RNA_counts[column_order]
-        RNA_counts.to_csv(output.rna_counts, sep="\t", index=False)
+        rna_counts, genes = rna_tables(rna_samples, mapped,
+                                       lambda mname: f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab",
+                                       params.strand)
+        rna_samples.to_csv(output.rna_samples, sep="\t", index=False)
+        rna_counts.to_csv(output.rna_counts, sep="\t", index=False)
+        genes.to_csv(output.genes, sep="\t", index=False)
 
 rule call_all_DEGs:
     input:
         samples = f"{RESULTS_DIR}/RNA/DEG/samples__{{analysis_name}}__{{ref_genome}}.txt",
         counts = f"{RESULTS_DIR}/RNA/DEG/counts__{{analysis_name}}__{{ref_genome}}.txt",
-        region_file = f"{RESULTS_DIR}/combined/bedfiles/{{ref_genome}}__all_genes.bed"
+        genes = f"{RESULTS_DIR}/RNA/DEG/genes__{{analysis_name}}__{{ref_genome}}.txt"
     output:
         rdata = temp(f"{RESULTS_DIR}/RNA/DEG/ReadyToPlot__{{analysis_name}}__{{ref_genome}}.RData"),
         unique_degs = f"{RESULTS_DIR}/RNA/DEG/unique_DEGs__{{analysis_name}}__{{ref_genome}}.txt",
@@ -482,16 +462,18 @@ rule call_all_DEGs:
         """
         {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.region_file}" "{config[output_dir]}" {params.deg}
+        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.genes}" "{config[output_dir]}" {params.deg}
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """
 
+# RPKM per replicate on its own library size (summed gene counts) and
+# featureCounts' gene Length, then the mean per sample.
 rule gather_gene_expression_rpkm:
     input:
         samples = f"{RESULTS_DIR}/RNA/DEG/samples__{{analysis_name}}__{{ref_genome}}.txt",
         counts = f"{RESULTS_DIR}/RNA/DEG/counts__{{analysis_name}}__{{ref_genome}}.txt",
-        region_file = f"{RESULTS_DIR}/combined/bedfiles/{{ref_genome}}__all_genes.bed"
+        genes = f"{RESULTS_DIR}/RNA/DEG/genes__{{analysis_name}}__{{ref_genome}}.txt"
     output:
         rpkm = f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{{analysis_name}}__{{ref_genome}}.txt"
     params:
@@ -504,8 +486,8 @@ rule gather_gene_expression_rpkm:
     shell:
         """
         {{
-        printf "Gathering gene expression levels for samples from {params.analysis_name} mapping to {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.region_file}" "{config[output_dir]}"
+        printf "Gathering gene expression levels (RPKM) for samples from {params.analysis_name} mapping to {params.ref_genome}\n"
+        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{input.genes}" "{output.rpkm}"
         }} 2>&1 | tee -a "{log}"
         """
 

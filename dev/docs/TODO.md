@@ -6,7 +6,7 @@
 
 * [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
 
-* [ ] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon)
+* [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
 * [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key. (Jon)
 
