@@ -262,7 +262,9 @@ rule make_srna_size_stats:
         sample_name = lambda wildcards: wildcards.sample_name,
         nextflex = "true" if NEXTFLEX_DEDUP else "false",
         # deduplicate_srna's insert cutoff: the sRNA min read length, at least
-        # 1. Read only with NEXTflex, when srna_size_settings has checked it.
+        # 1. Read only when NEXTflex runs, which is never with trimmed_fastqs
+        # (nextflex_dedup), and srna_size_settings checks it as a whole number
+        # on every run without trimmed_fastqs.
         min_length = lambda wildcards: max(1, int(trimming_setting(config, "min_read_length", "sRNA", "sRNA"))) if NEXTFLEX_DEDUP else 1,
         deduplicated = lambda wildcards, input: input.get("deduplicated", ""),
         filtered = lambda wildcards, input: input.get("filtered", "")

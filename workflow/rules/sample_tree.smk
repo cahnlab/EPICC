@@ -796,7 +796,9 @@ rule deduplicate_srna:
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/lengths.txt"
     params:
         # At least 1: with fastp's filter off (0), a read of 8 nt or fewer
-        # would leave an empty record after the cut.
+        # would leave an empty record after the cut. This rule runs only
+        # without trimmed_fastqs (nextflex_dedup), where srna_size_settings
+        # has checked the value is a whole number.
         min_length = lambda wildcards: max(1, int(_settings(wildcards.tdig, "min_read_length")))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/nextflex/logs/deduplicate.log"
