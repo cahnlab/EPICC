@@ -10,18 +10,18 @@ Annotations routinely carry a few rows that are neither '+' nor '-' -- GFF3 uses
 Those go to the 'nostrand' pass. Note its predicate is the only one of the three
 that a header line also satisfies, which is why it carries an explicit guard.
 
-The awk text is taken out of the .smk rather than copied, so an edit there is
-what these tests actually check.
+The split is target_regions.py's, run as the rule runs it (`split PASS OUTDIR
+FILE HEADER LABEL`); test_stranded_matrix_merge.py runs the rule's own shell.
 """
 
-import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[2]
-SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
+SPLITTER = REPO / "workflow" / "scripts" / "target_regions.py"
 
 STRANDS = ("plus", "minus", "nostrand", "unstranded")
 
@@ -34,50 +34,25 @@ BED_ROWS = [
     ("chr1", "1100", "1200", "minus_b", "0", "-"),
     ("chr1", "1300", "1400", "dot_b", "0", "."),
 ]
-HEADER_ROW = ("#chrom", "start", "end", "name", "score", "strand")
-
-
-def _render_filter(strand, target_file, out_file):
-    """Extract the strand-splitting head of the rule and expand it like Snakemake.
-
-    Everything up to the computeMatrix call: reading the header flag, the
-    case/awk partition, and the '?' -> '.' normalisation. The computeMatrix call
-    itself needs bigwigs, so it is left out.
-    """
-    text = SMK.read_text()
-    start = text.index("rule making_stranded_matrix_on_targetfile:")
-    block = text[start:text.index("rule merging_matrix:", start)]
-    body = re.search(r'shell:\s*"""(.*?)"""', block, re.DOTALL).group(1)
-    body = body[: body.index('printf "Making {params.strand}')]
-    body = body[body.index('header="$(cat'):]
-
-    for placeholder, value in (
-        ("{input.header}", str(target_file) + ".header"),
-        ("{input.target_file}", str(target_file)),
-        ("{output.temp}", str(out_file)),
-        ("{params.strand}", strand),
-    ):
-        body = body.replace(placeholder, value)
-    return body.replace("{{", "{").replace("}}", "}")
+HEADER_ROW = ("chrom", "start", "end", "name", "score", "strand")
 
 
 def _run(strand, tmp_path, rows, header=False):
     bed = tmp_path / "target.bed"
     lines = ([HEADER_ROW] if header else []) + list(rows)
     bed.write_text("\n".join("\t".join(r) for r in lines) + "\n")
-    (tmp_path / "target.bed.header").write_text("yes\n" if header else "no\n")
-
-    out = tmp_path / f"temp_{strand}.bed"
-    script = _render_filter(strand, bed, out)
-    workdir = tmp_path / "tmpdir"
-    workdir.mkdir(exist_ok=True)
+    out = tmp_path / f"split_{strand}"
     proc = subprocess.run(
-        ["bash", "-c", script], capture_output=True, text=True,
-        env={"PATH": __import__("os").environ["PATH"], "TMPDIR": str(workdir)},
-    )
+        [sys.executable, str(SPLITTER), "split", strand, str(out), str(bed),
+         "yes" if header else "no", "target"], capture_output=True, text=True)
+    if proc.returncode == 1 and "no region" in proc.stderr:
+        return []
     assert proc.returncode == 0, f"{strand} pass failed:\n{proc.stdout}\n{proc.stderr}"
-    text = out.read_text()
-    return [l.split("\t") for l in text.splitlines() if l]
+    rows = []
+    for line in proc.stdout.splitlines():
+        path = line.split("\t")[0]
+        rows += [l.split("\t") for l in Path(path).read_text().splitlines() if l]
+    return rows
 
 
 def _names(rows):
@@ -111,7 +86,7 @@ class TestStrandPartition:
 
     @pytest.mark.parametrize("strand", STRANDS)
     def test_header_row_is_never_emitted(self, strand, tmp_path):
-        """'nostrand' is the one predicate a header line also matches."""
+        """A header line has no '+'/'-', so it would land in 'nostrand'."""
         rows = _run(strand, tmp_path, BED_ROWS, header=True)
         assert HEADER_ROW[0] not in [r[0] for r in rows]
 

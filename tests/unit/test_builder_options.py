@@ -194,7 +194,14 @@ class TestBuilderWording:
         assert m, key
 
     def test_srna_sizes_refresh_the_colour_rows(self, html):
-        assert 'srnaSizesRow.querySelector("input").addEventListener("input", refreshHeatmapColorRows);' in html
+        check = html[html.index("  function checkSrnaSizes() {"):]
+        check = check[:check.index("\n  }\n")]
+        assert "refreshHeatmapColorRows();" in check
+        # Every field that moves a size or a bound rechecks: min read length,
+        # track sizes, heatmap sizes, and the trimmed-FASTQs toggle.
+        assert ("[srnaMinLenRow, srnaMinTrackRow, srnaMaxTrackRow, srnaSizesRow].forEach(function(row) {\n"
+                '    row.querySelector("input").addEventListener("input", checkSrnaSizes);') in html
+        assert 'trimmedRow.querySelector("input").addEventListener("change", function() { checkSrnaSizes(); });' in html
 
     def test_colour_rows_name_the_type_and_take_typed_marks(self, html):
         body = html[html.index("function refreshHeatmapColorRows() {"):]
@@ -205,6 +212,63 @@ class TestBuilderWording:
         assert 'm !== "RAMPAGE"' in body
         # The add box's id must not be a possible colour-row id (cfg-hc-<mark>).
         assert 'id: "cfg-hcnew"' in body and '"cfg-hc-new"' not in body
+
+    def test_srna_sizes_have_color_rows_without_srna_rows(self, html):
+        body = html[html.index("function refreshHeatmapColorRows() {"):]
+        body = body[:body.index("\n}\n")]
+        assert "heatmapSrnaSizeMarks(configState.srna_heatmap_sizes, sb.min, sb.max)" in body
+        # Under the sRNA type row, with no subheading of their own.
+        assert 'if (t[0] === "sRNA") sizes.forEach(addMarkRow);' in body
+        assert "sRNA sizes (" not in body
+        # A size given a color then dropped from the field moves to "Other marks".
+        assert "shownTypes.map(function(t) { return t[0]; }).concat(sizes, marks)" in body
+        assert "heatmapColorMarks(table.getData())" in body
+
+    def test_srna_sizes_checked_in_field_and_export(self, html):
+        # The heatmap sizes are read against the track range everywhere: the
+        # color rows, the plot-order preview and the export, which refuses a
+        # bad track range or heatmap size first.
+        assert "return srnaFormHeatmapSizes();" in html  # plot order
+        assert "cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();" in html
+        export = html[html.index("function exportYAML() {"):]
+        export = export[:export.index("\n}\n")]
+        assert "srnaTrackSizesError(sb)" in export
+        # Refused with or without sRNA samples, as the pipeline checks.
+        assert "sheetHasSrnaRows" not in html
+        assert "srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max)" in export
+        assert export.index("srnaTrackSizesError") < export.index("configStateToYAML()")
+        # The track sizes' own floor moves with the min read length.
+        assert 'buildNumberRow("Min track size:", "srna_min_size", 1, 100)' in html
+        assert "least the min read length (1 when the FASTQs come trimmed)" in html
+
+    def test_mc_context_rows_follow_the_toggles(self, html):
+        body = html[html.index("function refreshHeatmapColorRows() {"):]
+        body = body[:body.index("\n}\n")]
+        assert "heatmapShownTypes(types, plotOrderContexts())" in body
+        assert 'row.querySelector("input").addEventListener("change", refreshHeatmapColorRows);' in html
+        for c in ("CG", "CHG", "CHH"):
+            assert f'"mc_context_{c}"' in html
+            assert f"mc_context_{c}: true," in html  # all three on by default
+
+    def test_nextflex_toggle_says_it_is_ignored_with_trimmed_fastqs(self, html):
+        start = html.index('buildToggleRow("Nextflex V3 deduplication"')
+        assert "ignored when \\\"Trimmed FASTQs already available?\\\"" in html[start:start + 700]
+
+    def test_builder_spells_color(self, html):
+        assert "colour" not in html.lower()
+
+    def test_de_novo_mirna_gives_mirbase_advice(self, html):
+        start = html.index('buildToggleRow("De novo miRNA discovery"')
+        after = html[start:start + 900]
+        assert "--known_miRNAs KNOWN_MIRNAS.fa" in after
+        assert "where KNOWN_MIRNAS.fa holds your species' miRNA sequences" in after
+        assert 'el("a", { href: "https://www.mirbase.org"' in after and 'textContent: "miRBase"' in after
+        opts = (REPO / "config" / "epicc-options.yaml").read_text()
+        assert "--known_miRNAs KNOWN_MIRNAS.fa" in opts and "miRBase" in opts
+
+    def test_results_folder_help_has_no_colon_after_results(self, html):
+        assert 'a folder named \\"results\\" inside' in html
+        assert 'a folder named \\"results\\":' not in html
 
     def test_seacr_help_gives_seacr_recommendation(self, html):
         row = re.search(r'buildSelectRow\("SEACR normalisation:".*?\)\);', html, re.S).group(0)

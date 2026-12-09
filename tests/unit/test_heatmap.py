@@ -518,3 +518,68 @@ def test_plots_env_has_complexheatmap():
     env = (REPO / "workflow" / "envs" / "epibutton_plots.yaml").read_text()
     assert "bioconductor-complexheatmap" in env
     assert "complexheatmap" not in (REPO / "workflow" / "envs" / "epibutton.yaml").read_text().lower()
+
+
+# --- heatmap_profile and epicc output --heatmap-plot-range ------------------------------
+
+@needs_ch
+class TestProfileToggleAndRanges:
+    def _inputs(self, tmp_path):
+        path, cols, scales = tmp_path / "m.gz", tmp_path / "cols.tsv", tmp_path / "s.txt"
+        build(path)
+        columns_tsv(cols)
+        scales_txt(scales)
+        return path, cols, scales
+
+    def test_no_heatmap_profile(self, tmp_path):
+        path, cols, scales = self._inputs(tmp_path)
+        out = run_r_ok(f'''
+            m <- read_matrix_table("{path}")
+            display <- read_display_table("{cols}")
+            zlim <- read_heatmap_zlim("{scales}", m$samples$label)
+            for (on in c(TRUE, FALSE)) {{
+              th <- epicc_theme(); th$heatmap_profile <- on
+              prep <- prepare_heatmap(m, display, th, "descend", "mean", "mean", "all")
+              ylim <- profile_limits(m, prep$d, "type")
+              fig <- build_heatmap(m, display, th, prep, zlim, ylim)
+              ht <- fig$list@ht_list[[1]]
+              cat(on, is.null(ht@top_annotation), fig$height, length(fig$legends), "\\n")
+            }}''')
+        on, off = (line.split() for line in out.strip().splitlines())
+        assert on[:2] == ["TRUE", "FALSE"] and off[:2] == ["FALSE", "TRUE"]
+        assert float(on[2]) - float(off[2]) == pytest.approx(1.2 + 0.15)
+        assert on[3] == "1" and off[3] == "0"   # the region-group dash legend goes too
+
+    def test_script_without_profiles(self, tmp_path):
+        path, cols, scales = self._inputs(tmp_path)
+        theme = tmp_path / "t.json"
+        theme.write_text('{"theme": "default", "overrides": {"heatmap_profile": false}}')
+        proc, pdf, _ = run_script(tmp_path, path, cols, scales, env="most", theme=theme)
+        assert proc.returncode == 0, proc.stderr
+        assert pdf.read_bytes().startswith(b"%PDF")
+
+    def test_plot_range_replaces_the_z_limits(self, tmp_path):
+        path, cols, scales = self._inputs(tmp_path)
+        lines = cols.read_text().splitlines()
+        # H3K9me2 columns get a range; the others keep theirs.
+        # six columns (key .. type), then row, colour_label, dash_label blank,
+        # then the heatmap range and (blank) profile range
+        lines = [ln + "\t\t\t\t-2\t7\t\t" if "H3K9me2" in ln else ln for ln in lines]
+        cols.write_text("\n".join(lines) + "\n")
+        out = run_r_ok(f'''
+            display <- read_display_table("{cols}")
+            keys <- display$key
+            z <- apply_zranges(read_heatmap_zlim("{scales}", keys), display)
+            cat(paste(z$key, z$zmin, z$zmax), sep = "\\n")''')
+        got = {k: (float(a), float(b)) for k, a, b in (ln.split() for ln in out.strip().splitlines())}
+        for i, k in enumerate(ALL_KEYS):
+            want = (-2.0, 7.0) if "H3K9me2" in k else (float(i), float(10 + i))
+            assert got[k] == want
+
+
+def test_top_profiles_take_the_profile_range():
+    """--profile-plot-range sets the profiles above the heatmap columns as it
+    sets the metaplots; --heatmap-plot-range only the colour scale."""
+    text = SCRIPT.read_text()
+    assert "ylim <- apply_ranges(profile_limits(" in text
+    assert "zlim <- apply_zranges(zlim, display)" in text

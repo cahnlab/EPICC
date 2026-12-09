@@ -198,6 +198,22 @@ upset_sample_bands <- function(drawn, set_sample, set_class = NULL) {
 		colors = ifelse(band %% 2 == 0, grDevices::adjustcolor("#9E9A9E", alpha.f = 0.4), "#FFFFFF00"))
 }
 
+# The y axis of the "Distance to closest gene" violins: distances are
+# |distance| + 1 bp, so 1 bp means the region overlaps the gene. Log10 from
+# 1 bp up to at least 10 bp, log breaks, none below 1 bp: when every region
+# overlaps a gene (every distance 1), a log axis over a single value spread
+# around it, and the SI labels printed 0.95 as "950 mbp".
+upset_distance_limits <- function(r) c(1, max(10, r[2], na.rm = TRUE))
+upset_distance_breaks <- function(r) {
+	b <- scales::breaks_log(n = 6)(upset_distance_limits(r))
+	b[b >= 1]
+}
+upset_distance_scale <- function() {
+	ggplot2::scale_y_continuous(trans = "log10", limits = upset_distance_limits,
+	                            breaks = upset_distance_breaks,
+	                            labels = scales::label_number(accuracy = 1, scale_cut = scales::cut_si("bp")))
+}
+
 upset_category_colors <- c("Distal_downstream" = "#B8B5B3", "Terminator" = "#B233FF",
                            "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e")
 upset_shared_bars <- function(label) {

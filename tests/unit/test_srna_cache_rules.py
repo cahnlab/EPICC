@@ -52,21 +52,38 @@ def _run(cmd, tmp_path, path_dirs=()):
 
 
 STUB_SHORTSTACK = """#!/usr/bin/env bash
-# Stub: writes what ShortStack names after the read file.
+# Stub: writes what ShortStack names after the read file. --align_only stops
+# after the alignment; a --bamfile run writes the clustering.
 [[ "$1" == --version ]] && { echo "ShortStack 4.1.2 (stub)"; exit 0; }
+align_only=no
 while [[ $# -gt 0 ]]; do
-  case "$1" in --readfile) rf=$2; shift 2;; --outdir) out=$2; shift 2;; *) shift;; esac
+  case "$1" in --readfile) rf=$2; shift 2;; --bamfile) bf=$2; shift 2;;
+    --outdir) out=$2; shift 2;; --align_only) align_only=yes; shift;; *) shift;; esac
 done
 [[ -e "$out" ]] && { echo "outdir exists" >&2; exit 1; }
-base=$(basename "$rf"); base=${base%.gz}; base=${base%.*}
+mkdir -p "$out"
+if [[ -n "${rf:-}" ]]; then
+  base=$(basename "$rf"); base=${base%.gz}; base=${base%.*}
+  zcat "$rf" > /dev/null
+  echo bam > "$out/${base}_condensed.bam"
+  echo csi > "$out/${base}_condensed.bam.csi"
+  echo "$base" > "$out/readfile_base.txt"
+  [[ $align_only == yes ]] && exit 0
+fi
 mkdir -p "$out/strucVis"
-zcat "$rf" > /dev/null
-echo bam > "$out/${base}_condensed.bam"
-echo csi > "$out/${base}_condensed.bam.csi"
 printf 'Locus\\tName\\n' > "$out/Results.txt"
 echo gff > "$out/Results.gff3"
-echo "$base" > "$out/readfile_base.txt"
 """
+
+class _Q(str):
+    """A str that formats {x:q} as Snakemake does (shell-quoted)."""
+    def __format__(self, spec):
+        import shlex
+        return shlex.quote(str(self)) if spec == "q" else format(str(self), spec)
+
+
+# shortstack_mincov.py needs samtools and a real BAM; the stub BAM is text.
+STUB_MINCOV = "import sys\nprint('1.0')\n"
 
 
 def test_map_srna_names_the_read_file_by_uid(tmp_path):
@@ -84,9 +101,11 @@ def test_map_srna_names_the_read_file_by_uid(tmp_path):
     ns = dict(input=SimpleNamespace(reads=reads, fasta=tmp_path / "g.fa"),
               output=SimpleNamespace(bam=kdir / "condensed.bam", csi=kdir / "condensed.bam.csi",
                                      results=kdir / "Results.txt"),
-              params=SimpleNamespace(options="--mmap u", dn_mirna="--dn_mirna"),
+              params=SimpleNamespace(options=_Q("--mmap u"), dn_mirna="--dn_mirna"),
               wildcards=SimpleNamespace(uid=UID, genome="g"), threads=1,
-              log=tmp_path / "map.log")
+              log=tmp_path / "map.log",
+              SHORTSTACK_MINCOV=tmp_path / "mincov.py")
+    (tmp_path / "mincov.py").write_text(STUB_MINCOV)
     res = _run(_shell(TREE, "map_srna").format(**ns), tmp_path, [bindir])
     assert res.returncode == 0, res.stdout + res.stderr
     assert (kdir / "condensed.bam").read_text() == "bam\n"
@@ -97,13 +116,14 @@ def test_map_srna_names_the_read_file_by_uid(tmp_path):
     assert not list(kdir.glob("work.*"))
 
 
-def _stats_ns(tmp_path, bam, tables, nextflex):
+def _stats_ns(tmp_path, bam, tables, nextflex, min_length=15):
     out = tmp_path / "sizes_stats.txt"
     return out, dict(
         input=SimpleNamespace(bamfile=bam, trimmed=tables["trimmed"]),
         output=SimpleNamespace(report=out),
         params=SimpleNamespace(sample_name="WT_sRNA_rep1__G",
                                nextflex="true" if nextflex else "false",
+                               min_length=min_length,
                                deduplicated=tables.get("deduplicated", ""),
                                filtered=tables.get("filtered", "")),
         log=tmp_path / "stats.log")
@@ -159,6 +179,19 @@ def test_read_length_table(tmp_path):
     assert res.stdout == "3\t1\n4\t2\n"
 
 
+@pytest.mark.skipif(SAMTOOLS is None, reason="samtools not on PATH")
+def test_size_stats_nextflex_cutoff_is_the_min_read_length(tmp_path):
+    tables = {"trimmed": tmp_path / "trim_lengths.txt"}
+    tables["trimmed"].write_text("20\t4\n29\t7\n32\t9\n")
+    out, ns = _stats_ns(tmp_path, _condensed_bam(tmp_path), tables, True, min_length=22)
+    res = _run(_shell(SRNA, "make_srna_size_stats").format(**ns), tmp_path,
+               [Path(SAMTOOLS).parent])
+    assert res.returncode == 0, res.stdout + res.stderr
+    trimmed = {int(r.split("\t")[2]) for r in out.read_text().splitlines()[1:]
+               if r.split("\t")[1] == "trimmed"}
+    assert trimmed == {24}   # 21 nt inserts are under 22
+
+
 def test_seqkit_is_pinned_to_a_release_with_rmdup_P():
     """deduplicate_srna runs seqkit rmdup -P, which came in seqkit 2.0.0;
     an older build conda might resolve would fail on the flag."""
@@ -171,7 +204,8 @@ SEQKIT = shutil.which("seqkit")
 
 
 @pytest.mark.skipif(SEQKIT is None, reason="seqkit not on PATH (workflow/envs/epibutton.yaml)")
-def test_deduplicate_srna_with_seqkit(tmp_path):
+@pytest.mark.parametrize("min_length", [15, 20, 21])
+def test_deduplicate_srna_with_seqkit(tmp_path, min_length):
     """Duplicates collapse on the full read, random ends included, before the
     ends are cut: two molecules of one insert with different random ends
     both stay, and so does a read's reverse complement (seqkit's default
@@ -187,6 +221,7 @@ def test_deduplicate_srna_with_seqkit(tmp_path):
     nf = tmp_path / "nextflex"
     nf.mkdir()
     ns = dict(SRNA_LENGTHS=_srna_lengths(), input=trim, threads=1, log=tmp_path / "d.log",
+              params=SimpleNamespace(min_length=min_length),
               output=SimpleNamespace(reads=nf / "deduplicated.fastq.gz",
                                      lengths=nf / "lengths.txt"))
     res = _run(_shell(TREE, "deduplicate_srna").format(**ns), tmp_path,
@@ -194,8 +229,40 @@ def test_deduplicate_srna_with_seqkit(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     with gzip.open(nf / "deduplicated.fastq.gz", "rt") as fh:
         seqs = fh.read().splitlines()[1::4]
-    # PCR copies collapsed, 4 nt off each end, under 15 nt dropped
-    assert sorted(seqs) == ["ACCCCCGGGGGTTTTTACGT", "ACCCCCGGGGGTTTTTACGT",
-                            "ACGTAAAAACCCCCGGGGGT", "ACGTACGTACGTACGTACGT"]
-    assert (nf / "lengths.txt").read_text() == "20\t4\n"
+    # PCR copies collapsed, 4 nt off each end, inserts under the sRNA min
+    # read length dropped (all are 20 nt, but for one of 8 nt)
+    kept = ["ACCCCCGGGGGTTTTTACGT", "ACCCCCGGGGGTTTTTACGT",
+            "ACGTAAAAACCCCCGGGGGT", "ACGTACGTACGTACGTACGT"] if min_length <= 20 else []
+    assert sorted(seqs) == kept
+    assert (nf / "lengths.txt").read_text() == ("20\t4\n" if kept else "")
     assert not list(nf.glob("work.*"))
+
+
+def test_nextflex_cutoff_is_at_least_one():
+    """With min_read_length 0 (fastp's filter off) the cutoff stays 1:
+    seqkit seq -m 0 keeps the empty record a read of 8 nt or fewer leaves
+    after the cut, and the size stats would count 0-nt inserts."""
+    assert ('min_length = lambda wildcards: max(1, int(_settings(wildcards.tdig, "min_read_length")))'
+            in _rule(TREE, "deduplicate_srna"))
+    assert ('min_length = lambda wildcards: max(1, int(trimming_setting(config, "min_read_length", '
+            '"sRNA", "sRNA"))) if NEXTFLEX_DEDUP else 1' in _rule(SRNA, "make_srna_size_stats"))
+
+
+@pytest.mark.skipif(SEQKIT is None, reason="seqkit not on PATH (workflow/envs/epibutton.yaml)")
+def test_deduplicate_srna_drops_empty_inserts(tmp_path):
+    trim = tmp_path / "trim__R0.fastq.gz"
+    with gzip.open(trim, "wt") as fh:
+        for i, r in enumerate(["AAAATTTT", "AAAACGGTTT", "GGGGACGTACGTCCCC"]):
+            fh.write(f"@r{i}\n{r}\n+\n{'I' * len(r)}\n")
+    nf = tmp_path / "nextflex"
+    nf.mkdir()
+    ns = dict(SRNA_LENGTHS=_srna_lengths(), input=trim, threads=1, log=tmp_path / "d.log",
+              params=SimpleNamespace(min_length=1),
+              output=SimpleNamespace(reads=nf / "deduplicated.fastq.gz",
+                                     lengths=nf / "lengths.txt"))
+    res = _run(_shell(TREE, "deduplicate_srna").format(**ns), tmp_path,
+               [Path(SEQKIT).resolve().parent])
+    assert res.returncode == 0, res.stdout + res.stderr
+    with gzip.open(nf / "deduplicated.fastq.gz", "rt") as fh:
+        seqs = fh.read().splitlines()[1::4]
+    assert sorted(seqs) == ["ACGTACGT", "CG"]

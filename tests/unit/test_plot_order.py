@@ -401,7 +401,7 @@ def test_profile_panels_follow_display_order(tmp_path):
     d <- profile_data(m, "mean", .spread(t))
     limits <- profile_limits(m, d, scale_mode("type"))
     p <- plot_profile_per_column(m, display, t, limits, "mean", "regions", "signal", data = d)
-    cat(levels(p$plot$data$panel), "\\n")
+    cat(unlist(lapply(p$rows, function(r) levels(r$data$panel))), "\\n")
     # each panel's curve is its own column's
     a <- group_means(original)
     b <- group_means(m)
