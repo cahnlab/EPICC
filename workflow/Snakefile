@@ -879,9 +879,11 @@ def _srna_settings(row):
         if override and override != "<auto>":
             out["d"]["structural_rnas"] = str(override)
         else:
-            # From Rfam: the classes picked, and cmscan's threshold
-            # (build_structural_rna_db), which also sets which RNAs are found.
+            # From Rfam: the release, the classes picked, and cmscan's
+            # threshold (build_structural_rna_db), which with the release
+            # sets which RNAs are found.
             out["d"]["structural_rnas"] = f"rfam {STRUCTURAL_RNA_SELECTION}"
+            out["d"]["rfam_release"] = RFAM_RELEASE
             out["d"]["infernal_threshold"] = str(config.get("infernal_threshold", "ga"))
         reads = settings_digest("d", out["d"])
     out["k"] = {"step": "map", "tool": "ShortStack", "genome": genome, "fasta": fasta,

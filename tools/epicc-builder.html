@@ -3446,6 +3446,7 @@ var configState = {
   structural_rna_filter: ["rRNA", "tRNA", "snRNA"],
   structural_rna_keep: [],
   infernal_threshold: "ga",
+  rfam_pin_release: true,
   shortstack_params: "--mmap u --dicermin 21 --dicermax 24",
   shortstack_dn_mirna: true,
   srna_min_size: 21,
@@ -4526,6 +4527,11 @@ function buildConfigForm() {
   syncSrPanel();
   srnaBody.appendChild(buildTextRow("Infernal threshold:", "infernal_threshold",
     "ga", 'Rfam gathering threshold ("ga", recommended) or numeric E-value (e.g. 1e-5)'));
+  srnaBody.appendChild(buildToggleRow("Pin the Rfam release (15.1)", "rfam_pin_release",
+    "Rfam 15.1: the structural RNAs found stay the same until EPICC moves the pin.",
+    "Current Rfam release: a new release reruns the Rfam scan of each genome, then depletion "
+    + "and ShortStack for its sRNA samples. Ignore this if every genome sets its own "
+    + "structural RNA FASTA."));
   srnaBody.appendChild(buildTextRow("ShortStack parameters:", "shortstack_params",
     "--mmap u --dicermin 21 --dicermax 24",
     "Passed to ShortStack; its --dicermin/--dicermax also set the cluster size classes"));
@@ -4895,6 +4901,25 @@ function flagFromConfig(v, dflt) {
   if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
   if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
   return dflt;
+}
+
+// A release pin (rfam_pin_release, jaspar_pin_release) as the pipeline reads it:
+// true when absent or null, a boolean or true/false/yes/no/on/off/1/0, else
+// null (a value the pipeline refuses). on/off: the pipeline's YAML 1.1 reads an
+// unquoted on/off as a boolean, which js-yaml (YAML 1.2) hands over as text.
+function releasePinFromConfig(v) {
+  if (v === null || v === undefined) return true;
+  if (typeof v === "boolean") return v;
+  var t = String(v).trim().toLowerCase();
+  if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
+  if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
+  return null;
+}
+
+// Export a release pin only when it is off: on is the pipeline's default.
+function releasePinToConfig(cfg, key, pin) {
+  if (pin === false) cfg[key] = false;
+  return cfg;
 }
 
 // Why upset_n_intersections would stop the pipeline (upset_settings), or "".
@@ -5574,6 +5599,7 @@ function configStateToYAML() {
     keep: configState.structural_rna_keep.slice()
   };
   cfg.infernal_threshold = configState.infernal_threshold;
+  releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);
   cfg.shortstack_params = configState.shortstack_params;
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
   cfg.srna_min_size = configState.srna_min_size;
@@ -5584,7 +5610,7 @@ function configStateToYAML() {
   // Motifs
   cfg.motifs = configState.motifs;
   cfg.motifs_allreps = configState.motifs_allreps;
-  if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;
+  releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);
 
   // Plotting
   cfg.plot_allreps = configState.plot_allreps;
@@ -5699,7 +5725,6 @@ function handleYAMLImport(text) {
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
   if (cfg.motifs != null) configState.motifs = !!cfg.motifs;
-  configState.jaspar_pin_release = cfg.jaspar_pin_release == null ? true : !!cfg.jaspar_pin_release;
   if (cfg.motifs_allreps != null) configState.motifs_allreps = !!cfg.motifs_allreps;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
@@ -5747,6 +5772,12 @@ function handleYAMLImport(text) {
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
+  });
+  // a release pin is on unless the file turns it off
+  ["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {
+    var pin = releasePinFromConfig(cfg[k]);
+    if (pin === null) badFlags.push(k + ": " + cfg[k]);
+    else configState[k] = pin;
   });
   if (cfg.upset_n_intersections != null) configState.upset_n_intersections = String(cfg.upset_n_intersections).trim();
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
@@ -5866,7 +5897,7 @@ function handleYAMLImport(text) {
       "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
       "rampage_calltss","diffpeaks_params","upset_allreps","srna_upset_allreps","srna_upset_require_all_reps","upset_n_intersections","rna_tracks","methylation_contexts","pca_bs",
       "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
-      "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
+      "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","rfam_pin_release","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
       "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
       "stranded_heatmaps","heatmaps_sort_options","heatmap_sort_mc_after_others",
       "profiles_scale","profiles_plot_params","heatmaps_plot_params","heatmaps",

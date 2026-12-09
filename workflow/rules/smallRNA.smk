@@ -118,19 +118,22 @@ def get_structural_rna_fasta(wildcards):
     A user-provided file is used as given; structural_rna_classes applies only
     to the auto-derived one (select_structural_rna_classes).
     """
-    override = config["genomes"][wildcards.ref_genome].get("structural_rna_fafile", "<auto>")
-    if override and override != "<auto>":
-        return resolve_repo_data(override)
-    return f"{GENOMES_DIR}/structural_RNAs/{wildcards.ref_genome}/structural_rnas_selected.fa"
+    if wildcards.source == "fafile":
+        return resolve_repo_data(config["genomes"][wildcards.ref_genome]["structural_rna_fafile"])
+    return f"{GENOMES_DIR}/structural_RNAs/{wildcards.ref_genome}/{wildcards.source}/structural_rnas_selected.fa"
 
 rule make_bt2_indices_for_structural_RNAs:
     input:
         fasta = get_structural_rna_fasta
     output:
-        temp_fasta = temp(f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/temp.fa"),
-        indices = directory(f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}_bt2_index")
+        temp_fasta = temp(f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/{{source}}/temp.fa"),
+        indices = directory(f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/{{source}}/structural_rnas_bt2_index")
+    wildcard_constraints:
+        ref_genome = "[^/]+",
+        # structural_rna_source: the genome's own FASTA, or an Rfam release
+        source = r"fafile|rfam_\d+\.\d+"
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","structural_RNA_bt2_index_{ref_genome}.log"))
+        temp(os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "structural_RNA_bt2_index_{ref_genome}_{source}.log"))
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -143,7 +146,7 @@ rule make_bt2_indices_for_structural_RNAs:
             cp {input.fasta} {output.temp_fasta}
         fi
         printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
-        mkdir -p {config[genome_dir]}/structural_RNAs/{wildcards.ref_genome}_bt2_index
+        mkdir -p "{output.indices}"
         bowtie2-build --threads {threads} "{output.temp_fasta}" "{output.indices}/{wildcards.ref_genome}"
         }} 2>&1 | tee -a "{log}"
         """

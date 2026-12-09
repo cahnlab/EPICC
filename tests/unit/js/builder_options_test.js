@@ -28,7 +28,7 @@ vm.createContext(ctx);
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
- "flagFromConfig", "upsetIntersectionsError",
+ "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
@@ -330,6 +330,22 @@ test("jaspar_db: auto / group / all / custom, and back", () => {
   for (const g of H("jasparGroups")().concat(["all"])) {
     const c = choice(g);
     assert.strictEqual(to(c.choice, c.custom), g);
+  }
+});
+
+test("release pins: on unless turned off, exported only when off", () => {
+  const from = H("releasePinFromConfig"), to = H("releasePinToConfig");
+  for (const v of [undefined, null, true, "true", "Yes", "1", 1]) assert.strictEqual(from(v), true, String(v));
+  for (const v of [false, "false", "No", "0", 0]) assert.strictEqual(from(v), false, String(v));
+  // an unquoted on/off: a boolean to the pipeline's YAML 1.1, text to js-yaml
+  assert.strictEqual(from("on"), true);
+  assert.strictEqual(from("OFF"), false);
+  // what rfam_release.pin_setting refuses
+  for (const v of ["maybe", "2", 2]) assert.strictEqual(from(v), null, String(v));
+  for (const key of ["rfam_pin_release", "jaspar_pin_release"]) {
+    assert.deepStrictEqual(plain(to({}, key, true)), {});
+    assert.deepStrictEqual(plain(to({}, key, false)), { [key]: false });
+    assert.strictEqual(from(to({}, key, false)[key]), false);
   }
 });
 

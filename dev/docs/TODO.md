@@ -4,8 +4,6 @@
 
 ### Analysis (Jon)
 
-* [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
-
 * [ ] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon)
 
 * [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key. (Jon)
@@ -201,6 +199,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
    - **Phase 2 done**: `min_diff: "auto"` triggers a `calibrate_dmr_min_diff` rule that estimates `threshold = max(0.05, sigma_n × σ)` per-(pair, context), where σ = SD of per-position between-group methylation differences (noise-floor dominated; naturally scales CG > CHG > CHH with organism methylation levels). Writes a JSON consumed by `call_DMRs_for_pair_context`. Not the default — opt-in. `sigma_n` (default 3.0) is tunable.
 
 * [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
+
+* [x] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR. **Done** (#PR): `rfam_pin_release` (default true) pins Rfam 15.1, downloaded from its own EBI folder into `genomes/rfam/15.1/`; what is built from it (cmscan, class selection, index) goes in `genomes/structural_RNAs/<GENOME>/rfam_15.1/`. false takes the release `CURRENT/README` names, recorded in `results/.epicc/rfam_release.json` for cluster jobs. The release is in the sRNA depletion digest; `--[no-]rfam-pin-release` on run/validate/output and a builder toggle.
 
 #### CUT&RUN / CUT&Tag support
 

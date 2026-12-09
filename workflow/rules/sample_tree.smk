@@ -824,7 +824,7 @@ rule deplete_structural_rnas:
     # structural_rna_fafile).
     input:
         reads = lambda wildcards: _srna_reads(wildcards, _settings(wildcards.ddig, "reads")),
-        index = f"{GENOMES_DIR}/structural_RNAs/{{genome}}_bt2_index"
+        index = lambda wildcards: structural_rna_index(wildcards.genome)
     output:
         reads = maybe_temp(f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/filtered.fastq.gz", config.get('keep_trimmed_fastqs', False)),
         lengths = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{ddig}}/lengths.txt"
