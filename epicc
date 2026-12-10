@@ -1637,10 +1637,17 @@ def cmd_validate(args, extra_args):
     if only_genome and only_genome not in genomes:
         errors.append(f"--ref-genome {only_genome}: no entry under genomes: in {options_file}")
     # The JASPAR database is read only by motif analyses: check it only when
-    # the options file turns motifs on and the genome has a sample with
-    # narrow peaks to run them on.
+    # motifs are on (as the Snakefile reads the switch, the shipped value when
+    # the options file has none) and the genome has a sample with narrow peaks
+    # to run them on.
     motif_genomes = set()
-    if config.get("motifs") or config.get("motifs_allreps"):
+    try:
+        switches = {k: config.get(k, _shipped_option(k)) for k in ("motifs", "motifs_allreps")}
+        motifs_on = _load_workflow_module("config_validation").motif_switches(switches)[0]
+    except ValueError as e:
+        errors.append(str(e))
+        motifs_on = False
+    if motifs_on:
         atac_cfg = config.get("atac_callpeaks") or {}
         atac_narrow = atac_cfg.get("peaktype", _shipped_option("atac_callpeaks", "peaktype")) == "narrow"
         if Path(sample_file).exists():

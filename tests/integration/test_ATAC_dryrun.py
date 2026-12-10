@@ -13,6 +13,8 @@ Test samples (from test_samples_ATAC.tsv):
   mutant2_ATAC_rep2   ATAC  PE  genotype:mutant2
 """
 
+import re
+
 import yaml
 import pytest
 from pathlib import Path
@@ -259,6 +261,21 @@ class TestWildcardResolution:
         for target in targets:
             result = run_snakemake_dryrun(repo_root, test_options, target)
             assert result.returncode == 0, f"Wildcard resolution failed for {target}: {result.stderr}"
+
+    def test_allreps_motifs_plan(self, snakemake_available, repo_root, test_options):
+        """motifs_allreps asks for a motif analysis per replicate, named after
+        its mapped_name; _motif_input took that name for an unknown one, so
+        the whole run stopped while building the DAG."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        result = run_snakemake_dryrun(repo_root, test_options, extra_args=[
+            "--printshellcmds", "--config", "motifs=True", "motifs_allreps=True"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "is unknown" not in result.stderr
+        peaks = "peaks_atac__final__WT_ATAC_rep1__test_genome_peaks"
+        # the motif job's own input line (find_motifs_in_file)
+        assert re.search(rf'peakfile="[^"]*/ATAC/peaks/{re.escape(peaks)}\.narrowPeak"',
+                         result.stdout), result.stdout[-3000:]
 
     def test_analysis_level_targets_resolve(self, snakemake_available, repo_root, test_options):
         """Test that analysis-level selected peaks resolve for all genotypes."""

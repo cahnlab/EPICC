@@ -16,7 +16,7 @@
 
 #### Unit tests
 
-* [ ] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it. (Jon)
+* [x] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it. (Jon) **Done** (#173): `tests/unit/test_motif_target_file.py` runs the rule-file functions over the ChIP fixture: unknown names raise naming themselves, known names give their region file and genome. It found that `_motif_input` looked a replicate's peak file up by bare Sample_ID while its name holds the mapped_name, so every `motifs_allreps` target (ChIP and ATAC) was "unknown" and such a run stopped while building the DAG. A `peaks_` name is now known only as the peak calls name it: a replicate by its mapped_name (final, pseudo1/2) or an analysis by its name (merged, pseudo1/2), with the prefix of its layout and env; any other is "unknown" rather than a missing input later. The options file's label is checked first, so `epicc output --input-file peaks_x.bed` (label `peaks_x`) is no longer "unknown", and a control replicate is unknown. `motifs_allreps` now only adds to `motifs`: off, it adds no targets (warning), and the builder shows it under the motifs toggle only while motifs is on. Both are read as switches (`config_validation.motif_switches`, as the UpSet ones), so `"false"` from `--config` or a quoted YAML value is off rather than on. The ChIP and ATAC dry-runs plan `motifs_allreps`, and the ChIP one checks it does nothing without `motifs`.
 
 #### H. sapiens test case
 

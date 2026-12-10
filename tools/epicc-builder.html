@@ -4521,9 +4521,20 @@ function buildConfigForm() {
   outSec.appendChild(buildToggleRow("Gene Ontology analysis", "GO",
     "Gene Ontology will be performed! Good luck! \uD83E\uDD1E",
     "Gene ontology deactivated. Probably safer! \uD83D\uDE25"));
-  outSec.appendChild(buildToggleRow("Motifs analysis for TFs", "motifs",
+  var motifsRow = buildToggleRow("Motifs analysis for TFs", "motifs",
     "Motifs analysis selected! \uD83D\uDE00",
-    "No motifs analysis will be performed! \uD83D\uDE22"));
+    "No motifs analysis will be performed! \uD83D\uDE22");
+  // the pipeline adds per-replicate motifs only with motifs on
+  var motifsAllrepsRow = buildToggleRow("Motifs on all replicates", "motifs_allreps",
+    "Let's go! Motifs on all individual replicates it is! \uD83D\uDCB8",
+    "Motifs only on merged replicates.");
+  function syncMotifsAllrepsRow() {
+    motifsAllrepsRow.style.display = configState.motifs ? "" : "none";
+  }
+  motifsRow.querySelector("input").addEventListener("change", syncMotifsAllrepsRow);
+  syncMotifsAllrepsRow();
+  outSec.appendChild(motifsRow);
+  outSec.appendChild(motifsAllrepsRow);
   var jasparRow = buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release",
     "JASPAR 2026: results stay the same until EPICC moves the pin.",
     "Latest JASPAR release: a new release reruns the motif comparison (tomtom) of every "
@@ -4536,9 +4547,6 @@ function buildConfigForm() {
               textContent: "JASPAR downloads page" }),
     "."]));
   outSec.appendChild(jasparRow);
-  outSec.appendChild(buildToggleRow("Motifs on all replicates", "motifs_allreps",
-    "Let's go! Motifs on all individual replicates it is! \uD83D\uDCB8",
-    "Motifs only on merged replicates."));
 
   // --- Intermediate File Retention ---
   var retRow = buildSelectRow("Keep intermediate files", "keep_intermediates", ["standard", "none", "custom", "all"],
@@ -6520,7 +6528,7 @@ function configStateToYAML() {
 
   // Motifs
   cfg.motifs = configState.motifs;
-  cfg.motifs_allreps = configState.motifs_allreps;
+  if (configState.motifs) cfg.motifs_allreps = configState.motifs_allreps;
   if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;
 
   // Plotting
@@ -6647,9 +6655,7 @@ function handleYAMLImport(text) {
   if (cfg.keep_shifted_bams != null) configState.keep_shifted_bams = !!cfg.keep_shifted_bams;
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
-  if (cfg.motifs != null) configState.motifs = !!cfg.motifs;
   configState.jaspar_pin_release = cfg.jaspar_pin_release == null ? true : !!cfg.jaspar_pin_release;
-  if (cfg.motifs_allreps != null) configState.motifs_allreps = !!cfg.motifs_allreps;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
@@ -6693,7 +6699,8 @@ function handleYAMLImport(text) {
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
-  ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"].forEach(function(k) {
+  ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
+   "motifs", "motifs_allreps"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
   });

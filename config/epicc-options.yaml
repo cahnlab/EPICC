@@ -577,7 +577,7 @@ heat_mchh: 40
 # CUT_RUN_narrow, CUT_TAG_narrow, and ATAC (when called narrow). Runs on each
 # analysis sample's selected peaks (and IDR peaks when >=2 reps).
 motifs: true # set false to disable motif discovery
-motifs_allreps: false # set true to also run motifs on every individual replicate
+motifs_allreps: false # with motifs on, set true to also run motifs on every individual replicate
 # tomtom compares the motifs found with JASPAR's CORE non-redundant collection: each genome takes its own
 # database, genomes.<GENOME>.jaspar_db (above; default auto), downloaded once into <genome_dir>/JASPAR/.
 jaspar_pin_release: true # use JASPAR 2026. false: the latest release, read from JASPAR at each start; a new release

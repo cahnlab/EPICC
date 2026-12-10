@@ -23,6 +23,8 @@ Test samples (from test_samples_ChIP.tsv):
     mutant_ChIP_Input_rep1      ChIP_narrow  SE   genotype:mutant   (control)
 """
 
+import re
+
 import pytest
 from pathlib import Path
 
@@ -367,6 +369,30 @@ class TestMotifs:
                                       ["--config", "motif_params={'streme_nmotifs': -1}"])
         assert result.returncode != 0
         assert "motif_params.streme_nmotifs must be a whole number" in result.stderr
+
+    def test_allreps_plans(self, repo_root, test_options):
+        """motifs_allreps asks for a motif analysis per replicate, named after
+        its mapped_name; _motif_input took that name for an unknown one, so
+        the whole run stopped while building the DAG."""
+        result = run_snakemake_dryrun(repo_root, test_options, extra_args=[
+            "--printshellcmds", "--config", "motifs=True", "motifs_allreps=True"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "is unknown" not in result.stderr
+        peaks = "peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks"
+        # the motif job's own input line (find_motifs_in_file)
+        assert re.search(rf'peakfile="[^"]*/ChIP/peaks/{re.escape(peaks)}\.narrowPeak"',
+                         result.stdout), result.stdout[-3000:]
+
+    # snakemake --config keeps `false` a string: read as a switch, it is off
+    @pytest.mark.parametrize("off", ["False", "false"])
+    def test_allreps_needs_motifs(self, repo_root, test_options, off):
+        """motifs_allreps only adds per-replicate motifs to motifs: with motifs
+        off it plans no motif job and says it is ignored."""
+        result = run_snakemake_dryrun(repo_root, test_options, extra_args=[
+            "--printshellcmds", "--config", f"motifs={off}", "motifs_allreps=True"])
+        assert result.returncode == 0, result.stderr[-3000:]
+        assert "motifs_allreps is ignored" in result.stderr
+        assert "peakfile=" not in result.stdout
 
 
 class TestChipCallerArgs:

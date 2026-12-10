@@ -694,6 +694,22 @@ def upset_settings(config):
     }
 
 
+def motif_switches(config):
+    """(motifs, motifs_allreps) as booleans, read as the UpSet switches are
+    (_flag: 'false', 'no', 'off', '0' are false), and the startup warnings.
+
+    motifs_allreps adds per-replicate motifs to motifs, so with motifs off it
+    is ignored, with a warning. Raises ValueError on a value that is no switch.
+    """
+    motifs = _flag(config, "motifs", True)
+    allreps = _flag(config, "motifs_allreps", False)
+    warnings = []
+    if allreps and not motifs:
+        warnings.append("motifs_allreps is ignored: it adds per-replicate motifs to "
+                        "motifs, which is off.")
+    return motifs, motifs and allreps, warnings
+
+
 def nextflex_dedup(config):
     """Whether NEXTflex deduplication runs, and a warning when it is set but
     skipped: (on, warnings).
