@@ -20,12 +20,12 @@ Summary
 
 Prepare your sample metadata file (start from the documented template at
 ``config/example_samples.tsv``). It is a tab-separated file (TSV) with a header
-row and 11 columns; each row defines one sample. Pass it to the pipeline via
+row and 10 columns; each row defines one sample. Pass it to the pipeline via
 ``epicc run --samples your_samples.tsv``.
 
 .. code-block:: text
 
-   Sample_ID  Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
+   Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
 The four trailing columns (``IP_target``, ``Control``, ``Peak_type``,
 ``Comments``) may be left blank or omitted from the right-hand end of a row; a
@@ -33,9 +33,9 @@ WGBS row can stop after ``Read_layout``. Lines starting with ``#`` are skipped,
 so rows can be parked without deleting them. Trailing whitespace on any field is
 stripped.
 
-- **Sample_ID**: Unique identifier for the sample, used in output filenames and
-  as the target of the ``Control`` column. Must be filesystem-safe — no ``__``,
-  ``/``, whitespace, or shell metacharacters.
+- **Sample_ID** (derived, not a column): EPICC builds each sample's ID from the
+  other columns. It names the sample's files and is what the ``Control`` column
+  refers to. See :ref:`Derived Sample_ID <ref-derived-sample-id>` below.
 
 - **Assay**: The experimental method only. Must be one of:
   ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``,
@@ -96,8 +96,8 @@ stripped.
   or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples.
   Leave blank for other assays.
 
-- **Control**: Sample_ID of the control sample for this IP (e.g. the Input or
-  IgG sample's Sample_ID). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows
+- **Control**: Derived Sample_ID of the control sample for this IP (e.g.
+  ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows
   for peak calling, and on ``RAMPAGE`` rows. Leave blank for plain control
   samples and other assays. Several IP samples can share one control. A
   control may itself declare a ``Control`` (a *dual-role* sample, see
@@ -117,16 +117,47 @@ stripped.
   never part of analysis names or output paths. The column may be omitted
   entirely.
 
+.. _ref-derived-sample-id:
+
+Derived Sample_ID
+-----------------
+
+There is no ``Sample_ID`` column. EPICC derives each sample's ID from its row:
+
+- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
+  ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
+  ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same
+  rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``,
+  ``WT_leaf_CR_IgG_rep1``.
+- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the
+  assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``,
+  ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example:
+  ``WT_leaf_RNA_rep1``.
+
+``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and
+``Comments`` never contribute to the ID.
+
+Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They
+must not contain whitespace, ``/`` or shell metacharacters, must not contain
+``__``, and must not start or end with ``_``. Two rows must not derive the same
+ID for the same genome: give different libraries different ``Replicate_ID``
+values (or ``IP_target`` values), and list several sequencing runs of one
+library in one row with ``+``.
+
+A sheet that still has a ``Sample_ID`` column is rejected. Remove the column
+and set each ``Control`` to the derived ID of its control row. The builder
+shows the derived IDs read-only and updates ``Control`` values when you change
+a row.
+
 .. _ref-multi-genome:
 
 Mapping one sample to several genomes
 -------------------------------------
 
 A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed
-reference. Reads are downloaded and trimmed once, using the bare ``Sample_ID``
-(e.g. ``trim__WT_H3K9me2_rep1__R1.fastq.gz``), and then aligned to each
+reference. Reads are downloaded and trimmed once, and then aligned to each
 reference. From alignment onward every file name carries the genome as
-``<Sample_ID>__<Genome>`` (e.g. ``final__WT_H3K9me2_rep1__B73.bam``), so the
+``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the
 analyses for different references never collide. Each genome needs its own
 entry under ``genomes:`` in the options file and may not appear twice in the
 list.
@@ -168,7 +199,7 @@ ChIP-seq — Histones and Transcription Factors
   of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``,
   ``WCE``, or ``IgG`` for controls).
 
-- **Control**: For IP samples, the Sample_ID of the control sample. Multiple
+- **Control**: For IP samples, the derived Sample_ID of the control sample. Multiple
   IP samples can share the same control. A control may itself declare a
   ``Control``: in this *dual-role* case a sample is both another row's
   control and an analysis target in its own right (e.g. H3 serving as
@@ -177,31 +208,31 @@ ChIP-seq — Histones and Transcription Factors
   Chaining stops there: the control's control must not declare one.
 
 To use different controls for different marks (e.g. H3 vs H4 pulldown as
-controls for different IPs), assign the appropriate control Sample_ID in the
+controls for different IPs), assign the appropriate control's derived Sample_ID in the
 Control column for each IP row.
 
 Example (histone):
 
 .. code-block:: text
 
-   WT_leaf_H3K9me2_rep1  ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12345  PE  H3K9me2  WT_leaf_Input_rep1  broad
-   WT_leaf_Input_rep1    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12346  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12345  PE  H3K9me2  WT_leaf_ChIP_Input_rep1  broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12346  PE  Input
 
 Example (transcription factor):
 
 .. code-block:: text
 
-   WT_leaf_TB1_rep1    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12347  PE  TB1    WT_leaf_Input_rep1  narrow
-   WT_leaf_Input_rep1  ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12348  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12347  PE  TB1    WT_leaf_ChIP_Input_rep1  narrow
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12348  PE  Input
 
 Example (dual-role control; H3 is normalized against Input and also serves as
 the control for H3K9me2):
 
 .. code-block:: text
 
-   Input_rep1     ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR1  PE  Input
-   H3_rep1        ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       Input_rep1  broad
-   H3K9me2_rep1   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  H3_rep1     broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR1  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       WT_leaf_ChIP_Input_rep1  broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  WT_leaf_ChIP_H3_rep1     broad
 
 Differential nucleosome sensitivity (DNS-seq) can be analyzed with
 ``Assay=ChIP`` and ``Peak_type=broad``, using ``MNase`` as IP_target for the
@@ -219,7 +250,7 @@ CUT&RUN and CUT&Tag
 - **IP_target**: Required for all CUT&x samples including controls. Use the
   antibody target for IPs and ``IgG`` for controls.
 
-- **Control**: For IP samples, the Sample_ID of the IgG control. Multiple IPs
+- **Control**: For IP samples, the derived Sample_ID of the IgG control. Multiple IPs
   commonly share a single IgG (the typical CUT&RUN convention is one IgG per
   batch, not per replicate). One biological IgG can serve broad and narrow IPs,
   and CUT&RUN and CUT&Tag IPs, at once.
@@ -234,16 +265,16 @@ Example (CUT&RUN sharing one IgG across replicates):
 
 .. code-block:: text
 
-   WT_endo_H3K27me3_rep1  CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310960  PE  H3K27me3  WT_endo_IgG_rep1  broad
-   WT_endo_H3K27me3_rep2  CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep2  SRR8310958  PE  H3K27me3  WT_endo_IgG_rep1  broad
-   WT_endo_IgG_rep1       CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310961  PE  IgG
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310960  PE  H3K27me3  WT_endosperm_CR_IgG_rep1  broad
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep2  SRR8310958  PE  H3K27me3  WT_endosperm_CR_IgG_rep1  broad
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310961  PE  IgG
 
 Example (CUT&Tag for a TF, single-end; SEACR is the default narrow caller):
 
 .. code-block:: text
 
-   WT_leaf_CTCF_rep1  CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12345  SE  CTCF  WT_leaf_IgG_rep1  narrow
-   WT_leaf_IgG_rep1   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12346  SE  IgG
+   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12345  SE  CTCF  WT_leaf_CT_IgG_rep1  narrow
+   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12346  SE  IgG
 
 ATAC-seq
 ^^^^^^^^^
@@ -265,7 +296,7 @@ RAMPAGE
 
 - **Assay**: ``RAMPAGE``
 - **IP_target**: Leave blank.
-- **Control**: Sample_ID of the corresponding RNAseq sample (used for
+- **Control**: Derived Sample_ID of the corresponding RNAseq sample (used for
   normalization).
 
 small RNA-seq
