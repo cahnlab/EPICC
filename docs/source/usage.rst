@@ -417,6 +417,8 @@ enrichment tables under ``results/RNA/GO/``.
 See :ref:`Example output <ref-go-analysis>`.
 
 
+.. _ref-motifs-usage:
+
 Finding motifs on target regions
 --------------------------------
 
@@ -424,9 +426,35 @@ Given a BED file of regions, performs motif analysis with the MEME suite.
 
 By default motifs analysis is only performed on the final selected TF peak
 files (``motifs: true`` in the options file). To also run on all replicates
-and pairwise IDR peaks, set ``motifs_allreps: true``. A plant motifs database
-is used by default for TOMTOM. Download the appropriate file from JASPAR and
-update ``jaspar_db`` and ``motif_ref_genome`` in the options file.
+and pairwise IDR peaks, set ``motifs_allreps: true``. Set ``motif_ref_genome``
+in the options file to match the samples.
+
+The motifs found are compared with JASPAR's CORE non-redundant collection by
+TOMTOM. Each genome takes its own database, ``genomes.<GENOME>.jaspar_db``:
+
+- ``auto`` (default, also when blank or absent): the JASPAR group of the
+  genome's taxonomy. EPICC reads the lineage of the NCBI TaxId it already looks
+  up for GO and picks ``plants``, ``fungi``, ``insects``, ``nematodes``,
+  ``urochordates`` or ``vertebrates``. A genome in none of them gets the
+  all-taxa collection, with a warning.
+- a group name (``plants``, ``fungi``, ``insects``, ``nematodes``,
+  ``urochordates``, ``vertebrates``), or ``all`` for the all-taxa collection;
+- a URL or a local MEME motif file, used as given.
+
+Group files are downloaded once into ``genomes/JASPAR/`` and shared by every
+genome of the group. A run over several taxa needs nothing more: each motif
+analysis uses the database of its own genome. ``--jaspar-db`` sets the database
+for one run, for every genome or genome by genome
+(``--jaspar-db plants`` or ``--jaspar-db ColCEN=plants,Hsapiens=vertebrates``).
+If the taxonomy lookup fails (NCBI unreachable), that job fails and the next run
+retries. A TaxId NCBI does not recognise stops the run and names ``ncbi_taxid``.
+
+The release is pinned to JASPAR 2026 (``jaspar_pin_release: true``). Set it to
+``false``, or pass ``--no-jaspar-pin-release``, for the latest release; a new
+release changes the database file and reruns the TOMTOM comparison of every
+motif analysis. EPICC no longer ships a JASPAR file. A top-level ``jaspar_db`` in
+an older options file stops the run with a message giving the line to write
+under each genome entry instead.
 
 .. code-block:: bash
 
@@ -448,7 +476,12 @@ Performing sRNA differential analysis on target regions
 -------------------------------------------------------
 
 Given a BED or GFF file, runs ShortStack followed by differential expression
-with edgeR, limiting mapping and counts to the provided loci.
+with edgeR, limiting mapping and counts to the provided loci. ShortStack runs
+once over all the sRNA libraries of the genome, in
+``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``. The key is a short
+code for the set of libraries, so a run under another ``--analysis-name`` over
+the same samples reuses it. The test and cutoffs come from ``srna_deg_options``
+(or ``--srna-deg-test``, ``--srna-deg-fdr`` and ``--srna-deg-min-log2fc``).
 
 .. code-block:: bash
 
@@ -458,6 +491,8 @@ with edgeR, limiting mapping and counts to the provided loci.
      --ref-genome ColCEN
 
 Output: ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/``
+(counts, ``FC_*`` and ``DEG_*`` tables), with a summary in
+``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``.
 
 The BED or GFF file **must have** a column called "Name" (the 4th column of a
 BED file or the 9th column of a GFF3).

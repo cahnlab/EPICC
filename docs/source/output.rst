@@ -24,9 +24,12 @@ Output Structure
 	│	├── scripts/		# R and Python scripts for analysis and plotting
 	│	└── Snakefile		# Main Snakefile
 	├── genomes/			# Genome directories created upon run
-	│	└── {ref_genome}/	# Reference genome directories with sequence, annotation and indexes
+	│	├── {ref_genome}/	# Reference genome directories with sequence, annotation and indexes
+	│	└── JASPAR/		# JASPAR motif databases downloaded for tomtom, shared by all genomes
 	└── results/			# Results directories created upon run
+		├── .epicc/		# Sample registration manifest (keep it with the results)
 		├── .tmp/		# Per-job TMPDIR scratch space (auto-cleaned after each job)
+		├── sample_cache/	# Per-sample downloads, trimming, alignments and tracks, by sample UID; results/<env>/ links into it
 		├── combined/		# Combined analysis results
 		│	├── bedfiles/	# Peak calling results
 		│	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
@@ -295,6 +298,11 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
 	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>.pdf # Multidimensional scaling of all the samples, one page per view
 
+  The MDS PDF has four pages: dimensions 1 and 2 with points, the same with
+  replicate labels, then dimensions 2 and 3 the same two ways. With three
+  libraries only the first two pages are drawn. With two libraries, one page
+  says that an MDS plot needs at least three.
+
 .. _fig-bcv-deg:
 
 - Examples:
@@ -310,11 +318,6 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
    :align: center
 
    MDS plot for all RNA-seq samples
-
-  The MDS PDF has four pages: dimensions 1 and 2 with points, the same with
-  replicate labels, then dimensions 2 and 3 the same two ways. With three
-  libraries only the first two pages are drawn. With two libraries, one page
-  says that an MDS plot needs at least three.
 
 - Volcano plot for each pairwise comparison::
 
@@ -644,7 +647,7 @@ PCA
 
 - Plots with 3 replicates or more::
 
-	results/combined/plots/PCA__<ChIP|ATAC|all_chip|mCG|mCHG|mCHH>__<analysis_name>__<ref_genome>.pdf
+	results/combined/plots/PCA__<ChIP|ATAC|all_chip|mCG|mCHG|mCHH>__….pdf
 
   Each replicate is one point, controls included. ChIP and ATAC use the replicate
   coverage tracks, averaged over ``pca_bs``-bp bins every ``pca_step`` bp and

@@ -9,7 +9,12 @@ For new users, it is recommended to use the local HTML builder at
 loads its Tabulator and js-yaml libraries from a CDN, so the page needs internet
 access) to build and validate your sample metadata file and choose analysis
 options. The tool exports a validated sample sheet and an
-options YAML ready to pass to ``epicc run``.
+options YAML ready to pass to ``epicc run``. The options form has two parts,
+Required and Optional, with plain-language help for the less obvious settings.
+It also sets the results folder, the EPICC folder and the temporary-folder
+toggle; edits trimming per assay, the differential expression options, the
+sRNA read sizes and the plot colours and order; and checks sRNA sizes and
+JASPAR values before export, as the pipeline does.
 
 
 Metadata sample file
@@ -341,8 +346,10 @@ Direct Methylation from Long-Read Sequencing (dmC)
   - **bedMethyl**: Pre-computed methylation calls in bedMethyl format
     (e.g. from ``modkit pileup``)
 
-  The pipeline automatically detects the format. modBAM files are aligned
-  and processed through ``modkit pileup``. Both formats are converted to
+  The pipeline automatically detects the format, from the file name and then
+  from the content. modBAM files are aligned (or used as they are, if already
+  aligned and sorted against the reference) and processed through
+  ``modkit pileup``. Both formats are converted to
   Bismark-compatible CX_report format for downstream analysis. BAM and
   bedMethyl inputs cannot be ``+``-merged.
 
@@ -821,6 +828,13 @@ dmC samples use ``dmc_dmr_method`` (default ``"dmrcaller"``; ``"modkit"`` is
 experimental and only valid for dmC versus dmC comparisons) regardless of
 ``dmr_caller``.
 
+``methylation_contexts`` covers every mC assay, dmC included. Most Oxford
+Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC
+sample with no call in a listed context stops at the bedMethyl conversion, and
+the message names the setting. Either list only the contexts the calls cover
+(``["CG"]``), or call the reads with an all-context model (Dorado's
+``5mC_5hmC``).
+
 Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for
 Arabidopsis leaves (`Catoni et al. 2018
 <https://academic.oup.com/nar/article/46/19/e114/5050634>`__); methylation
@@ -884,8 +898,56 @@ and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
 ``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or
 ``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds
 the per-caller parameters (``epic2_params``, ``seacr_norm``,
-``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``); set
-``seacr_norm`` to ``"non"`` when an IgG control is supplied.
+``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales
+the control to the target by default (``seacr_norm: "norm"``, which SEACR
+recommends unless the two are already normalised to each other, for example by
+spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
+Each peak-calling job takes only its own caller's settings, so a change to one
+caller's settings reruns only that caller's peak calls.
+
+Differential peaks
+^^^^^^^^^^^^^^^^^^
+
+Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and
+peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options. A
+pair where both samples are paired-end always runs with ``--pe`` (fragment
+centres). A paired-end and single-end pair is compared as single-end reads (the
+first mates of the paired-end sample). Each data type gets a summary,
+``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``,
+with the peaks higher in each sample and the unbiased peaks for every pair. A
+pair that MAnorm skipped is listed with the reason.
+
+Motifs
+^^^^^^
+
+``motifs`` (default ``true``) and ``motifs_allreps`` turn motif analysis on.
+``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see
+:ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets
+``meme-chip``:
+
+- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a
+  time, so each one adds minutes per peak file.
+- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value
+  of 0 for either count skips that finder.
+- ``min_region_size``, ``min_width``, ``max_width``.
+
+Trimming
+^^^^^^^^
+
+``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and
+``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also
+covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter
+set to ``"auto"`` is detected by fastp. Each block can also name an assay
+(``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies
+to that assay's samples, and the others keep their data type's value. For
+example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from
+ChIP-seq's:
+
+.. code-block:: yaml
+
+   adapter1:
+     ChIP: "auto"
+     CUT_TAG: "CTGTCTCTTATACACATCT"
 
 Differential expression
 ^^^^^^^^^^^^^^^^^^^^^^^

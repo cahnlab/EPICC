@@ -11,8 +11,9 @@ Help Structural RNA database with Rfam
 
 How to get the file of structural RNAs from Rfam database to filter from sRNA-seq in the EPICC pipeline.
 
-By default (``structural_rna_depletion: true``) the file is derived automatically
-for each genome via Infernal and Rfam, so no action is needed. Follow the steps
+By default the file is derived automatically for each genome via Infernal and
+Rfam (only the classes in ``structural_rna_classes.filter`` are depleted), so no
+action is needed. Follow the steps
 below only to supply your own file through ``structural_rna_fafile`` in the
 genome block of the options file.
 
