@@ -869,14 +869,19 @@ rule prepping_mapping_stats:
     output:
         temp_stat_file = temp(f"{RESULTS_DIR}/combined/reports/temp_summary_mapping_stats_{{analysis_name}}_{{env}}.txt"),
         stat_file = f"{RESULTS_DIR}/combined/reports/summary_mapping_stats_{{analysis_name}}_{{env}}.txt"
+    params:
+        # mC also keeps its False_positive_rate and False_positive_source
+        # (columns 14-15 of every mC stats file, mc_stats.awk)
+        extra_header = lambda wildcards: "\\tFalse_positive_rate\\tFalse_positive_source" if wildcards.env == "mC" else "",
+        extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else ""
     log:
         temp(return_log_combined("{analysis_name}", "{env}", "prep_mapping_stats"))
     shell:
         """
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > "{output.stat_file}"
+        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads{params.extra_header}\n" > "{output.stat_file}"
         for f in {input.sample_stat_files}
         do
-            awk -F "\t" -v OFS="\t" 'NR>1 {{print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' $f >> "{output.temp_stat_file}"
+            awk -F "\t" -v OFS="\t" 'NR>1 {{print $1,$2,$3,$4,$5,$6,$7,$8,$9{params.extra_columns}}}' $f >> "{output.temp_stat_file}"
         done
         sort {output.temp_stat_file} -u >> "{output.stat_file}"
         """

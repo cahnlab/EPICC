@@ -46,6 +46,11 @@ OLD_DMC_COVERAGE = (
     'else {pct_cov = 0; pct_cov_3x = 0; avg_cov_all = 0; avg_cov_covered = 0;} '
     'printf "%.4f\\t%.4f\\t%.4f\\t%.4f", pct_cov, pct_cov_3x, avg_cov_all, avg_cov_covered;}')
 
+HEADER = ["Group", "Levels", "Sample", "Rep", "Reference_genome", "Total_reads",
+          "Passing_filtering", "All_mapped_reads", "Uniquely_mapped_reads",
+          "Percentage_covered", "Percentage_covered_min3reads", "Average_coverage_all",
+          "Average_coverage_covered", "False_positive_rate", "False_positive_source"]
+
 LABELS = ["-v", "l=WT", "-v", "t=WT", "-v", "s=WGBS", "-v", "r=rep1", "-v", "g=ColCEN"]
 
 
@@ -72,7 +77,10 @@ def run(awk, report, controls, mode="bisulfite", extra=(), method="bisulfite non
     proc = subprocess.run(args, input=report, capture_output=True, text=True, env=env)
     assert proc.returncode == 0, proc.stderr
     header, row = proc.stdout.rstrip("\n").split("\n")
-    return header.split("\t"), row.split("\t"), proc.stderr
+    header, row = header.split("\t"), row.split("\t")
+    # One header for every sample, so prepping_mapping_stats can gather rows
+    assert header == HEADER and len(row) == len(HEADER)
+    return header, row, proc.stderr
 
 
 BISULFITE_READS = ["-v", "x=100", "-v", "y=90", "-v", "z=80", "-v", "u=70"]
@@ -88,48 +96,48 @@ class TestBisulfite:
         old = subprocess.run([awk, "-v", "OFS=\t", *LABELS, "-v", "x=100", "-v", "y=90",
                               "-v", "z=80", "-v", "u=70", OLD_BISULFITE],
                              input=REPORT, capture_output=True, text=True, check=True)
-        assert row == old.stdout.rstrip("\n").split("\t")
-        assert len(header) == len(row) == 14
-        assert header[13] == "False_positive_rate(bisulfite non-conversion rate from ChrC)"
-        assert row[13] == "1"
+        assert row[:14] == old.stdout.rstrip("\n").split("\t")
+        assert row[13:] == ["1", "bisulfite non-conversion rate from ChrC"]
         assert err == ""
 
     def test_exact_names_only(self, awk):
         # ChrC2, xChrC and Ptx1 are not controls; Lambda and ChrC are.
         header, row, _ = run(awk, REPORT, "Lambda Pt.1 ChrC", extra=BISULFITE_READS)
         assert float(row[13]) == pytest.approx((2 + 1) / (50 + 100) * 100)
-        assert header[13] == "False_positive_rate(bisulfite non-conversion rate from Lambda,ChrC)"
+        assert row[14] == "bisulfite non-conversion rate from Lambda,ChrC"
 
     def test_a_name_with_regex_or_escape_characters_matches_itself(self, awk):
         report = cx([("Chr1", 1, 5, 5, "CG"), ("lam.b\\da", 1, 3, 1, "CG"),
                      ("lamxbda", 1, 0, 4, "CG")])
         header, row, _ = run(awk, report, "lam.b\\da", extra=BISULFITE_READS)
         assert row[13] == "75"
-        assert header[13].endswith("from lam.b\\da)")
+        assert row[14].endswith("from lam.b\\da")
 
     def test_no_control_in_the_report_is_na_with_a_warning(self, awk):
         header, row, err = run(awk, REPORT, "Pt chrC", extra=BISULFITE_READS)
-        assert row[13] == "NA"
-        assert header[13] == "False_positive_rate(not applicable)"
+        assert row[13:] == ["NA", "not applicable"]
         assert "no conversion control found for WT_WGBS_rep1__ColCEN" in err
         assert "genomes.ColCEN.conversion_control_chroms (Pt, chrC)" in err
+        assert "set it to [] to silence this" in err
 
     def test_an_uncovered_control_is_na(self, awk):
         report = cx([("Chr1", 1, 5, 5, "CG"), ("ChrC", 1, 0, 0, "CG")])
         header, row, err = run(awk, report, "ChrC", extra=BISULFITE_READS)
-        assert (row[13], header[13]) == ("NA", "False_positive_rate(not applicable)")
+        assert row[13:] == ["NA", "not applicable"]
         assert "WARNING: no conversion control found" in err
 
-    def test_an_empty_list_is_na_with_a_warning(self, awk):
+    def test_an_empty_list_is_na_without_a_warning(self, awk):
+        # [] is a choice: NA without a warning
         header, row, err = run(awk, REPORT, "", extra=BISULFITE_READS)
-        assert (row[13], header[13]) == ("NA", "False_positive_rate(not applicable)")
-        assert "none is listed in genomes.ColCEN.conversion_control_chroms" in err
+        assert row[13:] == ["NA", "not applicable"]
+        assert err == ""
 
     def test_no_reads_and_no_coverage_give_zeros_not_a_division_error(self, awk):
         report = cx([("Chr1", 1, 0, 0, "CG"), ("ChrC", 1, 0, 0, "CG")])
         _, row, _ = run(awk, report, "ChrC",
                         extra=["-v", "x=0", "-v", "y=0", "-v", "z=0", "-v", "u=0"])
-        assert row[5:] == ["0", "0 (0%)", "0 (0%)", "0 (0%)", "0", "0", "0", "0", "NA"]
+        assert row[5:] == ["0", "0 (0%)", "0 (0%)", "0 (0%)", "0", "0", "0", "0", "NA",
+                           "not applicable"]
 
     def test_empty_report(self, awk):
         env = dict(os.environ, MC_CONTROLS="ChrC")
@@ -137,12 +145,14 @@ class TestBisulfite:
                                "-v", "name=n", "-v", "method=m", "-f", str(AWK_SCRIPT)],
                               input="", capture_output=True, text=True, env=env)
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.splitlines()[1].split("\t")[9:] == ["0", "0", "0", "0", "NA"]
+        assert proc.stdout.splitlines()[0].split("\t") == HEADER
+        assert proc.stdout.splitlines()[1].split("\t")[9:] == ["0", "0", "0", "0", "NA",
+                                                                "not applicable"]
 
     def test_emseq_wording(self, awk):
-        header, _, _ = run(awk, REPORT, "ChrC", extra=BISULFITE_READS,
-                           method=false_positive_method("EMseq"))
-        assert header[13] == "False_positive_rate(enzymatic non-conversion rate from ChrC)"
+        _, row, _ = run(awk, REPORT, "ChrC", extra=BISULFITE_READS,
+                        method=false_positive_method("EMseq"))
+        assert row[14] == "enzymatic non-conversion rate from ChrC"
 
 
 def old_dmc_row(awk, report, gs, reads):
@@ -159,8 +169,7 @@ class TestDmc:
                                extra=["-v", "x=200", "-v", "z=150", "-v", "u=99", "-v", "gs=1000"])
         assert row[:13] == old_dmc_row(awk, REPORT, 1000, [
             "200", "200 (100.00%)", "150 (75.00%)", "99 (49.50%)"])
-        assert row[13] == "4"
-        assert header[13] == "False_positive_rate(estimated from Lambda)"
+        assert row[13:] == ["4", "estimated from Lambda"]
         assert err == ""
 
     def test_bedmethyl_has_no_read_counts(self, awk):
@@ -174,18 +183,24 @@ class TestDmc:
         _, row, _ = run(awk, report, "", mode="dmc", method="estimated from",
                         extra=["-v", "x=0", "-v", "z=0", "-v", "u=0", "-v", "gs=1000"])
         assert row[5:] == ["0", "0 (100.00%)", "0 (0.00%)", "0 (0.00%)",
-                           "0.0000", "0.0000", "0.0000", "0.0000", "NA"]
+                           "0.0000", "0.0000", "0.0000", "0.0000", "NA", "not applicable"]
 
     def test_empty_genome_size_gives_zeros(self, awk):
         _, row, _ = run(awk, REPORT, "ChrC", mode="dmc", method="estimated from",
                         extra=["-v", "x=", "-v", "gs="])
         assert row[9:12] == ["0.0000", "0.0000", "0.0000"]
 
-    def test_unset_key_is_not_applicable(self, awk):
+    def test_unset_key_is_not_applicable_without_a_warning(self, awk):
         header, row, err = run(awk, REPORT, "", mode="dmc", method="estimated from",
                                extra=["-v", "x=", "-v", "gs=1000"])
-        assert (row[13], header[13]) == ("NA", "False_positive_rate(not applicable)")
-        assert "conversion_control_chroms" in err
+        assert row[13:] == ["NA", "not applicable"]
+        assert err == ""
+
+    def test_listed_but_absent_still_warns(self, awk):
+        _, row, err = run(awk, REPORT, "pUC19", mode="dmc", method="estimated from",
+                          extra=["-v", "x=", "-v", "gs=1000"])
+        assert row[13:] == ["NA", "not applicable"]
+        assert "WARNING: no conversion control found" in err and "(pUC19)" in err
 
 
 # --- the key ---------------------------------------------------------------------
@@ -214,7 +229,8 @@ def test_null_key_is_the_default():
     assert out["G"] == (CONVERSION_CONTROL_DEFAULT, False)
 
 
-@pytest.mark.parametrize("value", [[""], ["Chr C"], ["Lambda\t"], [True], [1.5], [{"a": 1}]])
+@pytest.mark.parametrize("value", [[""], ["Chr C"], ["Lambda\t"], [True], [1.5], [{"a": 1}],
+                                   ['lam"bda'], ["it's"]])
 def test_bad_names_are_refused(value):
     with pytest.raises(ValueError, match=r"genomes\.G\.conversion_control_chroms"):
         conversion_controls({"genomes": {"G": {"conversion_control_chroms": value}}})
@@ -294,3 +310,16 @@ def test_stats_logs_are_kept():
     for lay in ("PE", "SE", "dmC"):
         assert f'"mapping_stats_{lay}__{{sample_name}}.log")' in text
     assert 'return_log_mc("{sample_name}", "making_stats"' not in text
+
+
+def test_combined_mc_table_gathers_the_rate():
+    """prepping_mapping_stats keeps columns 14-15 for mC only, under the
+    fixed header mc_stats.awk writes."""
+    text = (REPO / "workflow" / "rules" / "combined_analysis.smk").read_text()
+    rule = text[text.index("rule prepping_mapping_stats:"):text.index("rule plotting_mapping_stats:")]
+    assert ('extra_header = lambda wildcards: "\\\\tFalse_positive_rate\\\\tFalse_positive_source" '
+            'if wildcards.env == "mC" else ""') in rule
+    assert 'extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else ""' in rule
+    assert "$9{params.extra_columns}}}' $f" in rule
+    assert "Uniquely_mapped_reads{params.extra_header}" in rule
+    assert HEADER[13:] == ["False_positive_rate", "False_positive_source"]

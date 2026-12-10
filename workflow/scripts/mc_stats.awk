@@ -1,6 +1,7 @@
 # Mapping and coverage summary of one mC sample, from its CX report on stdin:
 # a header line and one row, the per-sample file prepping_mapping_stats
-# gathers (it reads columns 1-9).
+# gathers (columns 1-9 for every env, 14-15 too for mC). The header is the
+# same for every sample, so the rows can be gathered under it.
 #
 # Variables (awk -v):
 #   mode     bisulfite or dmc
@@ -10,18 +11,22 @@
 #            came as a bedMethyl, which holds no read counts)
 #   gs       dmc only: genome size, the denominator of its coverage columns
 #   name     the sample, for the warning
-#   method   the words before the control names in the False_positive_rate
-#            header ("non-conversion rate from", ...)
+#   method   the words before the control names in False_positive_source
+#            ("bisulfite non-conversion rate from", ...)
 # Environment:
 #   MC_CONTROLS  the conversion-control chromosomes (genomes.<G>.
 #            conversion_control_chroms), separated by spaces. Read from the
 #            environment because awk -v would process backslash escapes.
 #            Matched exactly against column 1: an array lookup, no regex.
 #
-# False_positive_rate: methylated calls over all calls on the control
-# chromosomes, in percent. When no listed chromosome has a call (absent from
-# the reference, uncovered, or none listed) it is NA, the header says
-# "not applicable", and a warning goes to stderr.
+# False_positive_rate (column 14): methylated calls over all calls on the
+# control chromosomes, in percent. False_positive_source (column 15) says how
+# it was measured and on which of them: "<method> <names with calls>".
+# With no call on any of them it is NA and the source "not applicable"; a
+# warning goes to stderr only when chromosomes were listed (none of them in
+# the reference, or none covered), the default list included, so a genome
+# without a plastid warns until its entry says []. None listed, as for dmC
+# without the key or a genome set to [], is a choice and stays quiet.
 #
 # Bisulfite coverage columns are over every cytosine of the report (Bismark
 # lists all of them, covered or not); dmc ones over CG calls and the genome
@@ -61,22 +66,20 @@ END {
     } else {
         rate = "NA"
         desc = "not applicable"
-        listed = ""
-        for (k = 1; k <= nctrl; k++) listed = listed (k > 1 ? ", " : "") ctrl_list[k]
-        if (nctrl == 0)
-            why = "none is listed in genomes." g ".conversion_control_chroms; list the " \
-                  "unmethylated chromosomes there (a plastid, a lambda or pUC spike-in) to estimate it"
-        else
-            why = "none of the conversion-control chromosomes of genomes." g \
-                  ".conversion_control_chroms (" listed ") has a call in the CX report"
-        print "WARNING: no conversion control found for " name ": " why \
-              ". False_positive_rate is NA." > "/dev/stderr"
+        if (nctrl > 0) {
+            listed = ""
+            for (k = 1; k <= nctrl; k++) listed = listed (k > 1 ? ", " : "") ctrl_list[k]
+            print "WARNING: no conversion control found for " name ": none of the " \
+                  "conversion-control chromosomes of genomes." g ".conversion_control_chroms (" \
+                  listed ") has a call in the CX report. False_positive_rate is NA. For a " \
+                  "genome with no conversion control, set it to [] to silence this." > "/dev/stderr"
+        }
     }
 
     print "Group", "Levels", "Sample", "Rep", "Reference_genome", "Total_reads", \
           "Passing_filtering", "All_mapped_reads", "Uniquely_mapped_reads", \
           "Percentage_covered", "Percentage_covered_min3reads", "Average_coverage_all", \
-          "Average_coverage_covered", "False_positive_rate(" desc ")"
+          "Average_coverage_covered", "False_positive_rate", "False_positive_source"
 
     if (mode == "dmc") {
         cols = sprintf("%.4f\t%.4f\t%.4f\t%.4f", ratio(sites, gs) * 100,
@@ -87,10 +90,10 @@ END {
             reads = sprintf("%s\t%s (100.00%%)\t%s (%.2f%%)\t%s (%.2f%%)", x, x,
                             z, ratio(z, x) * 100, u, ratio(u, x) * 100)
         }
-        print l, t, s, r, g, reads, cols, rate
+        print l, t, s, r, g, reads, cols, rate, desc
     } else {
         print l, t, s, r, g, x, y " (" ratio(y, x) * 100 "%)", z " (" ratio(z, x) * 100 "%)", \
               u " (" ratio(u, x) * 100 "%)", ratio(c, a) * 100, ratio(e, a) * 100, \
-              ratio(i, a), ratio(d, c), rate
+              ratio(i, a), ratio(d, c), rate, desc
     }
 }

@@ -35,6 +35,8 @@ def test_field_is_wired():
     assert "conversionControlsFromConfig(val.conversion_control_chroms)" in html
     assert "conversion_controls_imported: val.conversion_control_chroms == null" in html
     assert '"Optional files, Gene Ontology, motifs & methylation QC"' in html
+    assert ("var ce = conversionControlsError(cs.conversion_controls, "
+            "cs.conversion_controls_imported);") in html
 
 
 def test_placeholder_is_the_pipeline_default():

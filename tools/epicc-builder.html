@@ -4388,7 +4388,8 @@ function buildConversionControlsRow(g) {
     + "names as in the FASTA, separated by commas. Their methylation is the False_positive_rate "
     + "of the mC mapping stats: the non-conversion rate for bisulfite and EM-seq, and an "
     + "estimate for dmC, which gets it only when this is set. Blank = Pt, ChrC, chrC; "
-    + "none = no control (the rate is NA). A name holding a comma can be set only in the "
+    + "none = no control (the rate is NA, and no warning for a genome without a plastid). "
+    + "Names may not hold a quote. A name holding a comma can be set only in the "
     + "options file; an imported one is kept while this field is left as it is." }));
   return row;
 }
@@ -5231,6 +5232,16 @@ function conversionControlsToConfig(text, imported) {
   var out = [];
   t.split(/[\s,]+/).forEach(function(n) { if (n !== "" && out.indexOf(n) < 0) out.push(n); });
   return out;
+}
+
+// Why the field's names would stop the pipeline (conversion_controls), or "":
+// a quote, which the mapping-stats tables cannot carry.
+function conversionControlsError(text, imported) {
+  var names = conversionControlsToConfig(text, imported) || [];
+  var bad = names.filter(function(n) { return /["']/.test(n); });
+  if (!bad.length) return "";
+  return bad.join(", ") + " holds a quote, which the mapping-stats tables cannot carry; "
+    + "rename that sequence in the FASTA";
 }
 
 // The builder field for an imported conversion_control_chroms.
@@ -6649,6 +6660,17 @@ function exportYAML() {
   if (jasparBad.length) {
     alert("Fix these JASPAR motif databases (Reference Genome entries) before exporting:\n"
       + jasparBad.join("\n"));
+    return;
+  }
+  var controlBad = [];
+  for (var cg in configState.genomes) {
+    var cs = configState.genomes[cg];
+    var ce = conversionControlsError(cs.conversion_controls, cs.conversion_controls_imported);
+    if (ce) controlBad.push("  " + cg + ": " + ce);
+  }
+  if (controlBad.length) {
+    alert("Fix these conversion-control chromosomes (Reference Genome entries) before exporting:\n"
+      + controlBad.join("\n"));
     return;
   }
   var upsetNErrText = upsetIntersectionsError(configState.upset_n_intersections);

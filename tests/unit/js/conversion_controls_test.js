@@ -25,7 +25,7 @@ function extract(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-["conversionControlsToConfig", "conversionControlsFromConfig"]
+["conversionControlsToConfig", "conversionControlsFromConfig", "conversionControlsError"]
   .forEach((n) => vm.runInContext(extract(n), ctx));
 const toConfig = ctx.conversionControlsToConfig;
 const fromConfig = ctx.conversionControlsFromConfig;
@@ -88,6 +88,16 @@ test("an edited field is parsed, whatever was imported", () => {
   assert.deepStrictEqual(plain(toConfig("none", ["none"])), ["none"]);
   assert.deepStrictEqual(plain(toConfig("none", ["ChrC"])), []);
   assert.deepStrictEqual(plain(toConfig("ChrC", null)), ["ChrC"]);
+});
+
+test("a name with a quote is refused, as the pipeline refuses it", () => {
+  const err = ctx.conversionControlsError;
+  assert.strictEqual(err("ChrC, Lambda"), "");
+  assert.strictEqual(err(""), "");
+  assert.strictEqual(err("none"), "");
+  assert.match(err("ChrC, lam\"bda"), /lam"bda holds a quote/);
+  assert.match(err("it's"), /it's holds a quote/);
+  assert.match(err("x\"y", ["x\"y"]), /holds a quote/);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

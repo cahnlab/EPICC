@@ -827,7 +827,8 @@ def conversion_controls(config, genomes=None):
     single name may be given as a string; [] means none. Names are matched
     exactly against the CX report's first column, so each must be a
     non-empty chromosome name without whitespace (a FASTA name ends at the
-    first space). An unquoted number (1) is read as its digits.
+    first space) or quote (the names go into the combined mC table, which R
+    reads with read.delim). An unquoted number (1) is read as its digits.
     Raises ValueError naming the genome.
     """
     out = {}
@@ -851,6 +852,11 @@ def conversion_controls(config, genomes=None):
                 raise ValueError(f"{key}: {name!r} is not a chromosome name (empty or "
                                  f"holding whitespace; a FASTA name ends at the first space). "
                                  f"Give a list of names, such as [ChrC, Lambda], or [] for none")
+            if '"' in name or "'" in name:
+                # The names reach the combined mC table (False_positive_source),
+                # which R reads with read.delim, whose quote characters they are.
+                raise ValueError(f"{key}: {name!r} holds a quote, which the mapping-stats "
+                                 f"tables cannot carry; rename that sequence in the FASTA")
             if name not in names:
                 names.append(name)
         out[genome] = (tuple(names), True)

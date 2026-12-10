@@ -376,8 +376,8 @@ rule make_mc_stats_pe:
         multi_label = "Sequence pairs did not map uniquely",
         unique_label = "Number of paired-end alignments with a unique best hit"
     log:
-        # kept, under a plain name (tmp__ logs are scratch): it is the only
-        # record of why the False_positive_rate is NA
+        # kept, under a plain name (tmp__ logs are scratch): it holds the
+        # warning when listed conversion controls have no call
         os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
@@ -409,8 +409,8 @@ rule make_mc_stats_se:
         multi_label = "Sequences did not map uniquely",
         unique_label = "Number of alignments with a unique best hit"
     log:
-        # kept, under a plain name (tmp__ logs are scratch): it is the only
-        # record of why the False_positive_rate is NA
+        # kept, under a plain name (tmp__ logs are scratch): it holds the
+        # warning when listed conversion controls have no call
         os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
@@ -918,8 +918,8 @@ rule make_mc_stats_dmc:
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name, direct=True),
         fp_method = false_positive_method("dmC")
     log:
-        # kept, under a plain name (tmp__ logs are scratch): it is the only
-        # record of why the False_positive_rate is NA
+        # kept, under a plain name (tmp__ logs are scratch): it holds the
+        # warning when listed conversion controls have no call
         os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
