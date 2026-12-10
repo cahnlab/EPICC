@@ -171,6 +171,15 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [ ] **Defer** Merging rules to call peaks for ChIP and TSS for RAMPAGE (both macs2), for merging regions (clusters, peaks, TSS)? Check existing conditions.
 
+### Per-sample caching
+
+* [ ] **Defer until after the Bioconda release** (a major release) `epicc merge`: reuse the sample-cache work of other EPICC output directories, so samples from several runs can be analyzed together without downloading, trimming or aligning them again (cahnlab/EPICC#147, which has the design). Every env is in the cache now, replicate tracks included, so the merge covers all of them, not only ChIP and ATAC as the issue says. Points to add to the issue's list:
+  - Hard links (`cp -al`) when the source is on the same filesystem: no extra disk, as with a move, and the source run stays intact, as with a copy; cache links stay relative. Copy otherwise.
+  - Keep file times (`cp -p`), or copied outputs come out newer than what was built from them and rerun.
+  - Leave out the source's `linked` markers, or `onsuccess` (`release_cached`) could delete a merged BAM or CX report before this run has linked it.
+  - Temp reads deleted in the source aren't there to copy. Nothing reruns for that, but a later setting change that needs them downloads them again.
+  - Merging sources with a different `uid_prefix_length` needs the in-place rename (§11.2) first; until then, refuse.
+
 ### Performance/Resource Usage
 
 #### Default behavior adapted to number of samples
