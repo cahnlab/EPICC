@@ -514,6 +514,15 @@ def test_default_targets_are_the_combined_heatmap():
     assert "Heatmap__regions__most__" not in block and "Heatmap__regions__mC__" not in block
 
 
+def test_default_profiles_are_the_all_env_too():
+    # As the heatmaps: one set of profiles with every data type, no most/mC sets.
+    text = SMK.read_text()
+    block = text[text.index("def define_final_combined_output"):]
+    block = block[:block.index("\ndef ", 1)]
+    assert "Profile__{mp}__all__" in block
+    assert "profile_envs" not in block and "Profile__{mp}__{env}__" not in block
+
+
 def test_plots_env_has_complexheatmap():
     env = (REPO / "workflow" / "envs" / "epibutton_plots.yaml").read_text()
     assert "bioconductor-complexheatmap" in env

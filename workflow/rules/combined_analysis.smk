@@ -765,7 +765,6 @@ def define_final_combined_output(ref_genome):
     all_analysis_samples = analysis_samples[ analysis_samples['ref_genome'] == ref_genome ].copy()
     chip_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ChIP') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     atac_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    mc_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     rna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'RNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     srna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     rampage_analysis_samples = analysis_samples[ (analysis_samples['data_type'] == 'RAMPAGE') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
@@ -789,24 +788,18 @@ def define_final_combined_output(ref_genome):
     if len(rampage_analysis_samples) >=2:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Upset_combined_TSS__RAMPAGE__{analysis_name}__{ref_genome}.pdf")
 
-    # One heatmap per matrix kind and target, with every data type: the all
-    # env, joined from the most and mC matrices (joining_all_matrix), its rows
-    # sorted on the non-mC columns. The per-env heatmaps (Heatmap__..__mC__,
-    # __most__, ...) stay available on demand (epicc output --env).
-    profile_envs = []
-    if len(all_analysis_samples) > len(mc_analysis_samples) or len(mc_analysis_samples) == 0:
-        profile_envs.append("most")
-    if len(mc_analysis_samples) >= 1:
-        profile_envs.append("mC")
-    # plot_heatmaps / plot_profiles pick the matrix kinds ([] = none); a
-    # matrix no plot asks for is never computed.
+    # One heatmap and one set of profiles per matrix kind and target, with
+    # every data type: the all env, joined from the most and mC matrices
+    # (joining_all_matrix), the heatmap's rows sorted on the non-mC columns.
+    # The per-env plots (__mC__, __most__, ...) stay available on demand
+    # (epicc output --env). plot_heatmaps / plot_profiles pick the matrix
+    # kinds ([] = none); a matrix no plot asks for is never computed.
     for mp in PLOT_HEATMAPS:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Heatmap__{mp}__all__{analysis_name}__{ref_genome}__all_genes.pdf")
         te_plots.append(f"{RESULTS_DIR}/combined/plots/Heatmap__{mp}__all__{analysis_name}__{ref_genome}__{te_target}.pdf")
-    for env in profile_envs:
-        for mp in PLOT_PROFILES:
-            plot_files.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__{env}__{analysis_name}__{ref_genome}__all_genes.pdf")
-            te_plots.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__{env}__{analysis_name}__{ref_genome}__{te_target}.pdf")
+    for mp in PLOT_PROFILES:
+        plot_files.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__all__{analysis_name}__{ref_genome}__all_genes.pdf")
+        te_plots.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__all__{analysis_name}__{ref_genome}__{te_target}.pdf")
 
     mc_rep_samples = samples[ (samples['env'] == "mC") & (samples['ref_genome'] == ref_genome) ].copy()
     if len(mc_rep_samples) >=3:

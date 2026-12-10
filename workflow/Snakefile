@@ -485,8 +485,12 @@ if workflow.is_main_process and not analysis_samples.empty:
     _browser_marks = (_theme_marks | ({"ATAC"} if "ATAC" in _envs else set())
                       | ({f"m{c}" for c in config.get("methylation_contexts") or ("CG", "CHG", "CHH")}
                          if "mC" in _envs else set()))
-    for _entry in unmatched_browser_colors(BROWSER_COLORS, _browser_marks):
-        print(f"WARNING: {_entry} names no data type, mark or annotation track of this "
+    # Their data types, as browser_entry names them.
+    _browser_types = (({"ChIP"} if "ChIP" in _envs else set())
+                      | (_envs & {"ATAC", "sRNA", "mC"})
+                      | set(analysis_samples.loc[analysis_samples["env"] == "RNA", "data_type"]))
+    for _entry in unmatched_browser_colors(BROWSER_COLORS, _browser_marks, _browser_types):
+        print(f"WARNING: {_entry} names no mark, data type or annotation track of this "
               "run, so it colours nothing (keys are case-sensitive).", file=sys.stderr)
     _skipped = palette_skipped(config)
     if _skipped:

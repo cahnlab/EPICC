@@ -133,9 +133,13 @@ VISIBLE_LUMINANCE = 0.75
 
 
 def colour_luminance(hex_colour):
-    """WCAG relative luminance of a #rrggbb colour (0 black, 1 white)."""
+    """WCAG relative luminance of a #rrggbb or #rrggbbaa colour as drawn on a
+    white page (0 black, 1 white): an alpha is blended with white first, so
+    black at 6 % opacity counts as the near-white it looks like."""
+    alpha = int(hex_colour[7:9], 16) / 255 if len(hex_colour) == 9 else 1.0
+
     def lin(v):
-        v = int(v, 16) / 255
+        v = alpha * int(v, 16) / 255 + (1 - alpha)
         return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
     r, g, b = (lin(hex_colour[i:i + 2]) for i in (1, 3, 5))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -415,6 +419,10 @@ def _browser_palette(at, entry):
     if isinstance(entry, str):
         if entry in palettes:
             return [c for c in palettes[entry] if is_visible(c)]
+        if r_colour_hex(entry) is not None:
+            raise ValueError(f"{at}: {entry!r} is a colour, not a palette: name a palette "
+                             f"({', '.join(palettes)}) or give a list of colours "
+                             f"([{entry}] colours every mark alike)")
         raise ValueError(f"{at}: unknown palette {entry!r}; choose from "
                          f"{', '.join(palettes)}, or give a list of colours")
     if not isinstance(entry, list) or not entry:
@@ -453,11 +461,12 @@ def browser_entry(spec, dtype, mark):
     return spec.get("mC" if str(dtype).startswith("mC") else dtype, {})
 
 
-def unmatched_browser_colors(spec, marks):
-    """browser_colors keys that name no annotation track, no data type and
-    none of `marks`, the marks this run plots: never looked up -- a typo, most
-    likely (keys are case-sensitive), or a mark of another sample sheet."""
-    known = set(BROWSER_ANNOTATION_KEYS) | set(BROWSER_DATA_TYPES) | {"default"} | set(marks)
+def unmatched_browser_colors(spec, marks, types):
+    """browser_colors keys that name no annotation track and none of `marks`
+    or `types`, the marks this run plots and their data types: never looked
+    up -- a typo, most likely (keys are case-sensitive), a mark of another
+    sample sheet, or a data type the run has no sample of."""
+    known = set(BROWSER_ANNOTATION_KEYS) | {"default"} | set(marks) | set(types)
     return [f"browser_colors.{key}" for key in spec if key not in known]
 
 

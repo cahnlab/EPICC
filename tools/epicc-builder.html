@@ -5669,10 +5669,13 @@ function heatmapSpecColors(spec, stops) {
   return rev ? out.reverse() : out;
 }
 
-// WCAG relative luminance of a #rrggbb color (0 black, 1 white).
+// WCAG relative luminance of a #rrggbb or #rrggbbaa color as drawn on the
+// white page (0 black, 1 white): an alpha is blended with white first
+// (the pipeline's luminance check, config_validation).
 function colorLuminance(hex) {
+  var a = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) / 255 : 1;
   var c = [1, 3, 5].map(function(i) {
-    var v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    var v = a * parseInt(hex.slice(i, i + 2), 16) / 255 + (1 - a);
     return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   });
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -5694,7 +5697,7 @@ function heatmapTopColor(spec, stops) {
   var typed = s.indexOf(":") !== -1
     ? s.split(":").map(function(x) { return x.trim(); }).filter(Boolean) : cols;
   for (var i = cols.length - 1; i >= 0; i--) {
-    var h = /^#[0-9a-f]{6}/i.test(cols[i]) ? cols[i].slice(0, 7) : null;
+    var h = /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(cols[i]) ? cols[i] : null;
     if (h && colorLuminance(h) <= VISIBLE_LUMINANCE) return typed[i];
   }
   return null;
@@ -5720,7 +5723,7 @@ function browserMarkType(mark) {
 // as visible: the R color check reports it.
 function isVisibleColor(c) {
   var h = rColorHex(c, rColorTable());
-  return h === null || colorLuminance(h.slice(0, 7)) <= VISIBLE_LUMINANCE;
+  return h === null || colorLuminance(h) <= VISIBLE_LUMINANCE;
 }
 
 // After a push of data-type entries (types), the target's entries of marks
@@ -5827,7 +5830,11 @@ function browserPaletteSkipped(choice, palettes) {
 function browserPaletteError(choice, palettes, table) {
   if (choice == null) return null;
   if (typeof choice === "string") {
-    return palettes[choice] ? null : "unknown palette '" + choice + "': choose one of the list";
+    if (palettes[choice]) return null;
+    return rColorHex(choice, table) !== null
+      ? "'" + choice + "' is a color, not a palette: choose a palette (a list of colors such as ["
+        + choice + "] colors every mark alike)"
+      : "unknown palette '" + choice + "': choose one of the list";
   }
   for (var i = 0; i < choice.length; i++) {
     if (rColorHex(choice[i], table) === null) return "'" + choice[i] + "' is no R color";

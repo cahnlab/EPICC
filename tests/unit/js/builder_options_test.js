@@ -550,6 +550,7 @@ test("browser palettes match browser_palettes.json; default Set2_Dark2", () => {
   assert.strictEqual(err(null, pal, t), null);
   assert.strictEqual(err("tab10", pal, t), null);
   assert.match(err("Set21", pal, t), /unknown palette/);
+  assert.match(err("black", pal, t), /is a color, not a palette/);
   assert.match(err(["navy", "ivory"], pal, t), /nearly so/);
   assert.match(err(["navy", "nope"], pal, t), /no R color/);
   assert.strictEqual(err(["navy", "#c00"], pal, t), null);
@@ -623,6 +624,7 @@ test("invisible entries refused in both maps (white or nearly so)", () => {
   const v = H("isVisibleColor");
   assert.ok(v("#d8e219") && v("navy") && v("unknowncolor"));
   assert.ok(!v("ivory") && !v("#fde725") && !v("white"));
+  assert.ok(!v("#00000010") && v("#000000cc"));   // alpha blended with white
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

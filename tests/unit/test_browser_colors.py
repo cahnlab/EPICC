@@ -219,8 +219,22 @@ def test_unquoted_hex_in_yaml_is_named():
 def test_unmatched_keys():
     spec = {"H3K9me2": {}, "genes": {}, "TEs": {}, "atac": {}, "mCHH": {}, "ChIP": {}, "mC": {},
             "default": []}
-    assert unmatched_browser_colors(spec, {"H3K9me2", "ATAC", "mCG"}) == [
-        "browser_colors.atac", "browser_colors.mCHH"]
+    # A data type counts only when the run has a mark of it: mC here has none.
+    assert unmatched_browser_colors(spec, {"H3K9me2", "ATAC", "mCG"}, {"ChIP", "ATAC"}) == [
+        "browser_colors.atac", "browser_colors.mCHH", "browser_colors.mC"]
+
+
+def test_alpha_counts_as_blended_with_white():
+    from config_validation import is_visible
+    assert not is_visible("#00000010")          # black at 6 %: near-white on the page
+    assert is_visible("#000000cc") and is_visible("#000000")
+    with pytest.raises(ValueError, match="white or nearly so"):
+        browser_colors_spec({"browser_colors": {"H3K9me2": "#00000010"}})
+
+
+def test_one_colour_default_says_it_is_a_colour():
+    with pytest.raises(ValueError, match=r"'black' is a colour, not a palette.*\[black\]"):
+        browser_colors_spec({"browser_colors": {"default": "black"}})
 
 
 # --- the colours a track gets ---------------------------------------------------------
