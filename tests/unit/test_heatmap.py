@@ -44,7 +44,7 @@ needs_deeptools = pytest.mark.skipif(not shutil.which("plotHeatmap"), reason="de
 # columns, then mC contexts; a stranded group and a nostrand group.
 ALL_KEYS = ["WT__H3K9me2", "ddm1__H3K9me2", "WT__RNAseq_plus", "WT__RNAseq_minus",
             "WT__mCG", "ddm1__mCG", "WT__mCHH"]
-TYPES = {"H3K9me2": "ChIP", "RNAseq_plus": "RNA", "RNAseq_minus": "RNA",
+TYPES = {"H3K9me2": "ChIP", "RNAseq_plus": "RNAseq", "RNAseq_minus": "RNAseq",
          "mCG": "mCG", "mCHH": "mCHH"}
 GROUPS = [("all_genes", 6), ("all_genes_nostrand", 3)]
 COLOURS = {"WT": "#1f77b4", "ddm1": "#ff7f0e"}

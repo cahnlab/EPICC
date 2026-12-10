@@ -30,6 +30,7 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 from config_validation import (  # noqa: E402
     browser_colors_spec,
+    browser_entry,
     r_colour_hex,
     unmatched_browser_colors,
 )
@@ -84,18 +85,99 @@ def test_missing_or_empty_is_no_entry():
 
 @pytest.mark.parametrize("value", [[], "", False, 0, "red", ["H3K9me2"]])
 def test_not_a_mapping_stops_the_run(value):
-    with pytest.raises(ValueError, match="must map marks"):
+    with pytest.raises(ValueError, match="must map marks, data types"):
         browser_colors_spec({"browser_colors": value})
 
 
-@pytest.mark.parametrize("key,hint", [
-    ("ChIP", "IP_target"), ("sRNA", "sRNA_21nt"), ("mC", "mCG, mCHG, mCHH"),
-    ("RNA", "RNAseq or RAMPAGE"), ("RNA_RAMPAGE", "RAMPAGE"), ("default", "marks"),
+@pytest.mark.parametrize("key,match", [
+    ("RNA_RAMPAGE", "now RAMPAGE"), ("RNA", "now RNAseq"),
 ])
-def test_data_types_are_no_keys(key, hint):
-    # One colour per mark: a data type would paint its marks alike.
-    with pytest.raises(ValueError, match=f"set per mark.*{re.escape(hint)}"):
+def test_refused_keys(key, match):
+    with pytest.raises(ValueError, match=match):
         browser_colors_spec({"browser_colors": {key: "red"}})
+
+
+@pytest.mark.parametrize("entry", ["white", "#FFF", "ivory", {"line": "grey100", "fill": "white"},
+                                   {"line": "white", "fill_below": "#ffffff80"},
+                                   {"line": "lightyellow", "fill": "ivory"}])
+def test_invisible_track_refused(entry):
+    with pytest.raises(ValueError, match="white or nearly so"):
+        browser_colors_spec({"browser_colors": {"H3K9me2": entry}})
+
+
+def test_light_line_with_a_fill_or_white_annotation_fill_accepted():
+    browser_colors_spec({"browser_colors": {"H3K9me2": {"line": "white", "fill": "red"},
+                                            "genes": "white", "TEs": {"line": "white"}}})
+    with pytest.raises(ValueError, match="white or nearly so"):
+        browser_colors_spec({"browser_colors": {"TEs": {"line": "white", "fill": "ivory"}}})
+
+
+@pytest.mark.parametrize("value,match", [
+    (["white", "#fff"], "nearly so"), (["white", "ivory"], "nearly so"),
+    (["white", "lightyellow"], "nearly so")])
+def test_invisible_heatmap_list_refused(value, match):
+    from config_validation import plot_theme_spec
+    with pytest.raises(ValueError, match=match):
+        plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"ChIP": value}}})
+
+
+def test_visibility_threshold():
+    from config_validation import is_visible
+    assert is_visible("#d8e219") and is_visible("navy") and is_visible("nonesuch")
+    assert not is_visible("#fde725") and not is_visible("ivory")
+
+
+def test_default_palette():
+    from plot_colours import BROWSER_PALETTES
+    spec = browser_colors_spec({"browser_colors": {"default": "tab10"}})
+    assert spec == {"default": BROWSER_PALETTES["tab10"]}
+    assert browser_colors_spec({"browser_colors": {"default": ["red", "#00f"]}}) == {
+        "default": ["#ff0000", "#0000ff"]}
+    pal = browser_track_palette(["a", "b", "c"], ["#000001", "#000002"])
+    assert pal == {"a": "#000001", "b": "#000002", "c": "#000001"}
+    for bad, match in (("nope", "unknown palette"), ([], "palette name"), (["nope"], "no colour R knows"),
+                       ({"line": "red"}, "palette name"), (["navy", "ivory"], "nearly so")):
+        with pytest.raises(ValueError, match=match):
+            browser_colors_spec({"browser_colors": {"default": bad}})
+
+
+def test_named_palette_skips_colours_too_light_and_says_so():
+    from config_validation import palette_skipped
+    from plot_colours import BROWSER_PALETTES
+    cfg = {"browser_colors": {"default": "Set1"}}
+    assert browser_colors_spec(cfg)["default"] == [c for c in BROWSER_PALETTES["Set1"] if c != "#ffff33"]
+    assert palette_skipped(cfg) == ["#ffff33"]
+    assert palette_skipped({"browser_colors": {"default": "Set2_Dark2"}}) == []
+    assert palette_skipped({"browser_colors": {"default": ["navy"]}}) == []
+    assert palette_skipped({}) == [] and palette_skipped({"browser_colors": None}) == []
+    # The default palette has no colour too light.
+    assert palette_skipped({"browser_colors": {"default": "Set2_Dark2"}}) == []
+
+
+def test_snakefile_warns_about_skipped_palette_colours():
+    text = (REPO / "workflow" / "Snakefile").read_text()
+    assert "_skipped = palette_skipped(config)" in text
+    assert "too light to see on white, so the marks skip them" in text
+
+
+def test_palettes_file_matches_matplotlib_names():
+    data = json.loads((REPO / "workflow" / "scripts" / "browser_palettes.json").read_text())["palettes"]
+    assert data["Set2_Dark2"] == data["Set2"] + data["Dark2"]
+    assert data["Set2_Dark2"] == BROWSER_TRACK_PALETTE
+
+
+def test_data_type_entry_reaches_marks_without_their_own():
+    spec = browser_colors_spec({"browser_colors": {
+        "ChIP": "darkred", "H3K9me2": {"fill": "pink"}, "mC": "darkorange", "RNAseq": "navy",
+        "RAMPAGE": "darkgreen"}})
+    assert browser_entry(spec, "ChIP", "H3K27me3") == {"line": "#8b0000"}
+    # A mark's entry replaces its type's whole: no line inherited.
+    assert browser_entry(spec, "ChIP", "H3K9me2") == {"fill": "#ffc0cb"}
+    assert browser_entry(spec, "mCHG", "mCHG") == {"line": "#ff8c00"}
+    assert browser_entry(spec, "RNA", "RNAseq") == {"line": "#000080"}
+    assert browser_entry(spec, "RAMPAGE", "RAMPAGE") == {"line": "#006400"}
+    assert browser_entry({"RNA": {"line": "#000080"}}, "RAMPAGE", "RAMPAGE") == {}   # RNA isn't RAMPAGE
+    assert browser_entry(spec, "ATAC", "ATAC") == {}
 
 
 def test_one_colour_is_a_line_or_an_annotation_fill():
@@ -135,7 +217,8 @@ def test_unquoted_hex_in_yaml_is_named():
 
 
 def test_unmatched_keys():
-    spec = {"H3K9me2": {}, "genes": {}, "TEs": {}, "atac": {}, "mCHH": {}}
+    spec = {"H3K9me2": {}, "genes": {}, "TEs": {}, "atac": {}, "mCHH": {}, "ChIP": {}, "mC": {},
+            "default": []}
     assert unmatched_browser_colors(spec, {"H3K9me2", "ATAC", "mCG"}) == [
         "browser_colors.atac", "browser_colors.mCHH"]
 
@@ -260,6 +343,14 @@ def test_display_takes_the_entries():
     for m in marks:
         if m not in (chip, "ATAC"):
             assert got[m] == before[m], m
+    # A ChIP entry reaches every ChIP mark but the one with its own.
+    spec = browser_colors_spec({"browser_colors": {"ChIP": "navy", chip: "darkred"}})
+    got = _by_mark(_browser_rows(spec, "most"))
+    for m in marks:
+        if m == chip:
+            assert got[m] == {("#8b0000", lighter("#8b0000", 1.1), lighter("#8b0000", 1.4))}
+        elif not m.startswith(("ATAC", "RNA", "RAMPAGE", "sRNA")):
+            assert got[m] == {("#000080", lighter("#000080", 1.1), lighter("#000080", 1.4))}, m
 
 
 # --- the rule and the R script ------------------------------------------------------------
@@ -277,7 +368,7 @@ def test_rule_passes_the_annotation_colours_last():
     assert '"{input.extras}" {params.annotation_colours}\n' in block
     # Only the browser rule takes them: a change redraws browsers only.
     assert SMK.read_text().count("BROWSER_ANNOTATION_COLOURS") == 2
-    assert SMK.read_text().count("BROWSER_COLORS") == 2   # annotation + track colours
+    assert SMK.read_text().count("BROWSER_COLORS") == 3   # annotation, track colours, palette
 
 
 def test_r_script_reads_arguments_9_to_12():
@@ -316,6 +407,9 @@ def test_flag_refuses_malformed_values(bad):
 def test_flag_spellings_and_default():
     assert _parse().browser_colors is None
     assert _parse("--browser-colours", "ATAC=red").browser_colors == {"ATAC": {"line": "red"}}
+    # default= is the palette: a name, or colours joined by ':'.
+    assert _parse("--browser-colors", "default=tab10").browser_colors == {"default": "tab10"}
+    assert _parse("--browser-colors", "default=red:navy").browser_colors == {"default": ["red", "navy"]}
 
 
 def test_flag_merges_field_by_field(tmp_path, monkeypatch):
@@ -334,6 +428,19 @@ def test_flag_merges_field_by_field(tmp_path, monkeypatch):
         "ATAC": {"line": "red"}, "RNAseq": {"line": "blue", "fill": "lightblue"},
         "TEs": {"line": "white", "fill": "forestgreen"},
         "H3K9me2": {"line": "darkred", "fill": "grey70"}, "genes": {"fill": "grey80"}}
+    browser_colors_spec(merged)
+
+
+def test_flag_default_palette_kept_whole(tmp_path, monkeypatch):
+    opts = tmp_path / "opts.yaml"
+    opts.write_text(yaml.safe_dump({"browser_colors": {"default": "Set1", "ATAC": "red"}}))
+    monkeypatch.chdir(tmp_path)
+    args = _parse("--browser-colors", "default=tab10,genes=grey80")
+    args.options = str(opts)
+    args.te_file = None
+    merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
+    assert merged["browser_colors"] == {"default": "tab10", "ATAC": {"line": "red"},
+                                        "genes": {"fill": "grey80"}}
     browser_colors_spec(merged)
 
 

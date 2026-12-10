@@ -130,16 +130,27 @@ BROWSER_ANNOTATION_DEFAULTS = {"genes": {"line": "black", "fill": "grey60"},
 # Default line colours of the browser's data tracks, one per mark of the
 # genome: Set2 (the colours the browser always drew), then Dark2, its hues
 # darker, so up to 16 marks get colours of their own before any repeats.
-BROWSER_TRACK_PALETTE = [
-    "#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f", "#e5c494", "#b3b3b3",
-    "#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666",
-]
+# The palettes a browser_colors `default` entry may name
+# (browser_palettes.json, from dev/gen_browser_palettes.py).
+def _browser_palettes():
+    import json
+    import os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser_palettes.json")
+    with open(path) as fh:
+        return json.load(fh)["palettes"]
 
 
-def browser_track_palette(marks):
+BROWSER_PALETTES = _browser_palettes()
+BROWSER_DEFAULT_PALETTE = "Set2_Dark2"
+BROWSER_TRACK_PALETTE = BROWSER_PALETTES[BROWSER_DEFAULT_PALETTE]
+
+
+def browser_track_palette(marks, palette=None):
     """{mark: hex} over `marks`, the genome's marks in the browser's order:
-    BROWSER_TRACK_PALETTE in turn, repeating past its 16 colours."""
-    return {m: BROWSER_TRACK_PALETTE[i % len(BROWSER_TRACK_PALETTE)] for i, m in enumerate(marks)}
+    `palette` (a list of hex, the browser_colors `default` entry) or
+    BROWSER_TRACK_PALETTE in turn, repeating past its end."""
+    pal = palette or BROWSER_TRACK_PALETTE
+    return {m: pal[i % len(pal)] for i, m in enumerate(marks)}
 
 
 def lighter(colour, factor):

@@ -124,6 +124,9 @@ class TestBuilderSource:
     def test_browser_colours_export_round_trip_and_refuse_bad_ones(self, html):
         assert "if (Object.keys(bc.map).length) cfg.browser_colors = bc.map;" in html
         assert "configState.browser_colors = browserColorsFromConfig(cfg.browser_colors);" in html
+        # The palette goes out and comes back as browser_colors.default.
+        assert 'bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);' in html
+        assert "configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);" in html
         assert '"browser_scales","browser_colors",' in html   # a known key on import
         body = html[html.index("function exportYAML() {"):]
         body = body[:body.index("\n}\n")]
@@ -139,13 +142,19 @@ class TestBuilderSource:
         assert "refreshBrowserColorRows();" in check[:check.index("\n  }\n")]
         body = html[html.index("function refreshBrowserColorRows() {"):]
         body = body[:body.index("\n}\n")]
-        # One row per mark (no data type rows: each mark keeps a colour of its
-        # own), genes and TEs first, an add box outside the row ids
-        # (cfg-bc-<key>-<field>) that refuses data types.
+        # The palette, genes and TEs, then collapsed (details) the data types
+        # under their warning and a row per mark of the sheet; an add box
+        # outside the row ids (cfg-bc-<key>-<field>) that refuses default and
+        # the renamed types; a drawing of the track in each row, no swatches.
         assert "heatmapThemeTypes" not in body
-        assert body.index('addRow("genes"') < body.index("browserColorMarks(")
+        assert body.index('id: "cfg-bc-palette"') < body.index('addRow(host, "genes"')
+        assert body.index('addRow(host, "genes"') < body.index('el("details"')
+        assert body.index('el("details"') < body.index("Warning: a data type's colors apply")
+        assert body.index("BROWSER_DATA_TYPES.forEach") < body.index("marks.forEach(function(m) { markRow(body, m); })")
         assert 'id: "cfg-bcnew"' in body
         assert "browserKeyError(m)" in body
+        assert "browserTrackSvg(browserTrackColors(" in body
+        assert "color-swatch" not in html
 
 
 class TestBuilderWording:

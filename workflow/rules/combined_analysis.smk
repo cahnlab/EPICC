@@ -257,7 +257,7 @@ def define_upset_script(wildcards):
     return script
 
 import shlex
-from scripts.config_validation import range_for
+from scripts.config_validation import browser_entry, range_for
 from scripts.plot_colours import (annotation_colours, browser_track_palette,
                                   replicate_shades, track_colours)
 # Genes and TEs tracks of the browsers: browser_colors over the defaults.
@@ -396,13 +396,14 @@ def _plot_columns(wildcards):
         # The display table's type: picks a heatmap column's colours and
         # interpolation (theme, looked up type, then family before '_', then
         # default) and, under heatmaps_scales: default, the columns that share a
-        # colour range. The env, the context for mC, and RNA_RAMPAGE for
-        # RAMPAGE: TSS-capture counts sit far below RNA-seq coverage, so a
-        # shared range would flatten them; the theme still finds it under RNA.
+        # colour range. The env, the context for mC, and for RNA the assay,
+        # RNAseq or RAMPAGE, each named as its mark, like ATAC: TSS-capture
+        # counts sit far below RNA-seq coverage, so a shared range would
+        # flatten them.
         if row.env == "mC":
             return mark
-        if row.Assay == "RAMPAGE":
-            return "RNA_RAMPAGE"
+        if row.env == "RNA":
+            return row.Assay
         return row.env
 
     # Replicate position of each Sample_ID of the row being added, for the
@@ -575,8 +576,9 @@ def _plot_columns(wildcards):
 
     back_palette = assign_colors(types, "tab20", ordered=True)
     # Browser line colours, one per mark of the genome (not of this plot), so
-    # a mark keeps its colour in every browser of the run.
-    track_palette = browser_track_palette(browser_marks(ref_genome))
+    # a mark keeps its colour in every browser of the run: the palette of the
+    # browser_colors `default` entry, Set2 then Dark2 without one.
+    track_palette = browser_track_palette(browser_marks(ref_genome), BROWSER_COLORS.get("default"))
 
     backcolors = [back_palette[e["type"]] for e in entries]
     # All-replicates plots: one tab10 hue per sample and a shade per replicate
@@ -606,11 +608,11 @@ def _plot_columns(wildcards):
         rs = [range_for(PLOT_RANGES[kind], e["dtype"], e["mark"]) for e in entries]
         plot_ranges[f"{kind}_min"] = ["" if r is None else repr(r[0]) for r in rs]
         plot_ranges[f"{kind}_max"] = ["" if r is None else repr(r[1]) for r in rs]
-    # Browser line and fills: the mark's browser_colors entry, its fields left
-    # out derived from the line as the default palette's are
-    # (plot_colours.track_colours; RNA and sRNA fill below the baseline, their
-    # minus strand, as above it).
-    browser = [track_colours(BROWSER_COLORS.get(e["mark"], {}),
+    # Browser line and fills: the browser_colors entry of the mark, else of its
+    # data type (browser_entry), its fields left out derived from the line as
+    # the default palette's are (plot_colours.track_colours; RNA and sRNA fill
+    # below the baseline, their minus strand, as above it).
+    browser = [track_colours(browser_entry(BROWSER_COLORS, e["dtype"], e["mark"]),
                              track_palette[e["mark"]],
                              e["mark"] in unique_rna or e["mark"] in unique_srna)
                for e in entries]

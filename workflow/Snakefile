@@ -19,6 +19,7 @@ from scripts.config_validation import (
     unmatched_theme_entries,
     unmatched_plot_ranges,
     unmatched_browser_colors,
+    palette_skipped,
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
@@ -485,8 +486,13 @@ if workflow.is_main_process and not analysis_samples.empty:
                       | ({f"m{c}" for c in config.get("methylation_contexts") or ("CG", "CHG", "CHH")}
                          if "mC" in _envs else set()))
     for _entry in unmatched_browser_colors(BROWSER_COLORS, _browser_marks):
-        print(f"WARNING: {_entry} names no mark or annotation track of this run, so it "
-              "colours nothing (keys are case-sensitive).", file=sys.stderr)
+        print(f"WARNING: {_entry} names no data type, mark or annotation track of this "
+              "run, so it colours nothing (keys are case-sensitive).", file=sys.stderr)
+    _skipped = palette_skipped(config)
+    if _skipped:
+        print(f"WARNING: browser_colors.default: {config['browser_colors']['default']}'s "
+              f"{', '.join(_skipped)} are too light to see on white, so the marks skip them.",
+              file=sys.stderr)
     _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
     for _warning in plot_order_warnings(PLOT_ORDER, _factors):
         print(f"WARNING: {_warning}.", file=sys.stderr)
