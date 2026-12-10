@@ -59,9 +59,11 @@ defaults (``config/epicc-options.yaml``, ``results``, ``genomes``).
 Per-rule ``set-resources:`` and ``set-threads:`` entries in the profile you use
 are merged over the shipped per-rule defaults (``profiles/default``), key by
 key. A profile that sets only ``runtime: "4d"`` for one rule keeps that rule's
-default memory and threads. An entry for a rule that no longer exists is
-reported: when a rule was renamed, the warning names the new rule; for the old
-per-replicate track rules, the run stops and names the rules that replaced them.
+default memory and threads. An entry under the old name of a renamed rule gets
+a warning that names the new rule; for the old per-replicate track rules
+(``make_coverage_chip``, ``make_mc_bigwig_files``, ...), the run stops and names
+the rules that replaced them. Any other name that matches no rule, such as a
+typo, is ignored without a message, so check rule names against the workflow.
 
 When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses
 ``profiles/slurm`` if ``sbatch`` is available and otherwise runs locally on half
@@ -124,6 +126,13 @@ of the available cores.
 Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or
 rule-level graph (format from the file extension; ``png``/``svg``/``pdf``
 need Graphviz ``dot``).
+
+A Snakemake lock left by an earlier run does not stop ``epicc validate``, but
+``epicc run`` would refuse to start. When the directory is locked, validate says
+so after "Validation passed" and tells you how to clear it. ``epicc validate``
+accepts ``--auto-unlock``, so a run's command line can be reused unchanged, but
+it never removes the lock, since a run may still be active; ``epicc run
+--auto-unlock`` or ``epicc unlock`` does.
 
 7. Other subcommands:
 
@@ -188,10 +197,13 @@ of each step. For example, for a ChIP-seq sample::
    sample_cache/s7k2m9qhx/                    downloads (temporary), raw-read FastQC
    sample_cache/s7k2m9qhx/txpty6je0/          trimmed reads, fastp report, FastQC
    sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
+   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/w4c8n2r7k/   coverage.bw (replicate track)
 
 The files with sample names under ``results/<env>/`` (for example
 ``mapped/final__…bam``, the trimming and alignment reports, FastQC reports,
-bigwig tracks and methylation reports) are relative links into this tree. This
+bigwig tracks of each replicate and methylation reports) are relative links
+into this tree. Merged-replicate tracks and ChIP fold-change tracks are made in
+``results/<env>/tracks/``. This
 has three consequences:
 
 - Renaming a sample, changing its levels or regrouping samples reruns nothing
@@ -208,14 +220,13 @@ use it, and the settings behind each sub-directory. It removes nothing.
 deletes the alignments that ``results/`` links to. When you copy or archive a
 results directory, keep ``sample_cache/`` and ``.epicc/`` (which holds the
 registration manifest) with it, or follow the links (``rsync -L``, ``cp -L``,
-``tar -h``). Cached reports keep the sample name of the run that made them in
-their command-line text (fastp reports, BAM ``@PG`` lines); the data itself
-carries no name.
+``tar -h``). Cached reports may show the sample name of the run that made them.
 
 With ``keep_final_bams: false`` (set it under ``keep_intermediates: custom``, or
 use ``none``), the ``final__`` links in ``results/`` are removed once peaks,
 bigwigs and merging are done. At the end of a successful run, the BAMs behind
-them are deleted from the cache, so a renamed sample realigns. A BAM is kept
+them are deleted from the cache. A renamed sample still gets its tracks from
+the cache, but a step that reads its BAM again (peak calling, merging) realigns it. A BAM is kept
 while any ``final__`` link under ``results/`` still points at it, and a BAM from
 a run that failed before linking it is kept for the next run. A failed run
 deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX
@@ -410,9 +421,10 @@ whose first column is gene IDs matching the reference GFF with
      --background data/expressed_genes.txt
 
 Output includes two PDF treemaps under ``results/RNA/plots/``:
-``topGO_<label>_BP_treemap.pdf`` (biological process) and
-``topGO_<label>_MF_treemap.pdf`` (molecular function), plus corresponding
-enrichment tables under ``results/RNA/GO/``.
+``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological
+process) and ``topGO__<analysis_name>__<ref_genome>__<label>__MF_treemap.pdf``
+(molecular function), plus corresponding enrichment tables under
+``results/RNA/GO/``.
 
 See :ref:`Example output <ref-go-analysis>`.
 
@@ -564,8 +576,9 @@ but a key only once. A key that names no data type or mark of the run gets a
 warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the
 y axis of the profiles above the columns; the two are separate because a colour
 scale and a mean profile rarely share a range. Both apply to one
-``epicc output`` plot at a time: ``epicc run`` and ``validate`` refuse an options
-file that sets ``plot_ranges``.
+``epicc output`` plot at a time and are given only as flags: ``epicc run``,
+``validate`` and ``output`` all refuse an options file that sets
+``plot_ranges``.
 
 By default, regions are sorted by mean signal (``heatmaps_sort_options: "mean"``).
 Change to ``"median"`` or ``"no"`` to preserve the BED file order.
@@ -790,8 +803,15 @@ and ``col7=50,200`` produces a blue box at ``chr1:3000-3050`` and a red box at
 Use ``--env all`` to include all samples, ``most`` for all data types except mC,
 or any single environment (``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``).
 
-By default, no TE file is used. To add TE annotations, supply a BED file via
-``browser_TE_file`` in the options file, or pass ``--te-file``.
+By default (``browser_TE_file: true``), the genome's TE annotation
+(``genomes.<GENOME>.te_file``) is drawn as a track below the genes; set it to
+``false`` to leave it out. ``--te-file PATH`` draws another TE file for one run
+and turns the TE track on.
+
+The gene track shows every transcript when there is room. In a region with
+many genes or isoforms, it falls back to one collapsed model per gene (labelled
+by gene ID), and then to a dense track without labels, so the plot is always
+drawn. A region that needs the fallback takes longer to plot.
 
 Extra BED tracks (peaks, DMRs, ...) can be drawn as annotation rows with
 ``--extra-tracks a.bed,b.bed``, and ``--extra-tracks-labels`` and

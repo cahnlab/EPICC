@@ -39,7 +39,6 @@ Output Structure
 		│	└── reports/	# Analysis reports
 		└── <env>/		# Data type specific directories (ChIP, ATAC, RNA, sRNA, mC)
 			├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-			├── fastq/	# Processed FASTQ files
 			├── logs/	# Log files
 			├── mapped/	# Mapped reads (BAM)
 			├── plots/	# Data type specific plots
@@ -56,12 +55,14 @@ share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN``
 or ``CUT_TAG`` all route here. In analysis-level file and sample names the
 assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
 
-Per-replicate files up to and including trimming are named with the bare
-``<Sample_ID>``. From alignment onward the reference genome is part of the name,
-so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g.
-``final__WT_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped
-to several genomes without collisions. Where a path below shows ``<Sample_ID>``
-for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
+Downloads and trimmed reads are kept in the per-sample cache (see
+:ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From
+alignment onward the reference genome is part of the name, so per-replicate
+files use ``<Sample_ID>__<ref_genome>`` (e.g.
+``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be
+mapped to several genomes without collisions. Where a path below shows
+``<Sample_ID>`` for a post-alignment file, read it as
+``<Sample_ID>__<ref_genome>``.
 
 
 Output tree
@@ -71,7 +72,6 @@ Output tree
 
 	ChIP/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
 	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates)
@@ -233,7 +233,6 @@ Output tree
 	RNA/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── DEG/	# Differential expression analysis results: count tables, DEG lists for all pairwise comparisons, expression tables, and RData object for expression plotting
-	├── fastq/	# Processed FASTQ files
 	├── GO/		# Gene Ontology analysis results (optional): GO terms enriched in DEGs uniquely UP- or DOWN-regulated in each sample, and in additional GO analyses
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM) and STAR output files
@@ -364,21 +363,21 @@ Performed with rrvgo and TopGO.
 
 - List of Gene Ontology (GO) terms and corresponding Gene IDs (GIDs) enriched in the DEGs uniquely UP- and DOWN-regulated in each sample::
 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample 
-	results/RNA/GO/topGO_UP_in_<levels_label>_MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample 
 	
 - Corresponding plots::
 
-	results/RNA/plots/topGO_DOWN_in_<levels_label>_BP_treemap.pdf # Treemap of simplified BP terms in DOWN-regulated genes in this sample
-	results/RNA/plots/topGO_DOWN_in_<levels_label>_MF_treemap.pdf # Treemap of simplified MF terms in DOWN-regulated genes in this sample
-	results/RNA/plots/topGO_UP_in_<levels_label>_BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
-	results/RNA/plots/topGO_UP_in_<levels_label>_MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in DOWN-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in DOWN-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
 
 If not enough terms are enriched, these plots might not be created.
 
@@ -406,7 +405,6 @@ Output tree
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── clusters/	# Counts and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
 	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
-	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
 	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
 	├── reports/	# QC reports (fastp/Cutadapt) and size statistics
@@ -543,7 +541,6 @@ Output tree
 	mC/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── DMRs/	# Differentially methylated regions: DMR lists per context for pairwise comparisons and summary tables
-	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
 	├── methylcall/	# CX report (Bismark-compatible) of methylation calls per cytosine
@@ -677,16 +674,13 @@ are drawn in R (ComplexHeatmap and ggplot2).
   examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the
   three a full run draws.
 - The ``all`` figures hold every data type. DNA methylation columns are drawn as
-  blocks (``nearest`` interpolation) and the others smoothed (``bilinear``).
-  The ``all`` matrix is built by joining the matrix of the other data types
-  (``most``) and the mC matrix, because the two are computed with different
-  options.
+  blocks and the others smoothed.
 
 - Matrices and sorted region files::
 
 	results/combined/matrix/final_matrix_regions__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for all samples except mC on all genes
 	results/combined/matrix/final_matrix_regions__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for mC samples on all genes
-	results/combined/matrix/final_matrix_regions__all__<analysis_name>__<ref_genome>__all_genes.gz # the two joined, for all samples
+	results/combined/matrix/final_matrix_regions__all__<analysis_name>__<ref_genome>__all_genes.gz # matrix for all samples
 	results/combined/matrix/Heatmap__regions__all__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # regions in the order drawn
 
 	# the same for tss and tes (final_matrix_tss__..., final_matrix_tes__...)

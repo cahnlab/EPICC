@@ -35,8 +35,11 @@ row and 10 columns; each row defines one sample. Pass it to the pipeline via
 The four trailing columns (``IP_target``, ``Control``, ``Peak_type``,
 ``Comments``) may be left blank or omitted from the right-hand end of a row; a
 WGBS row can stop after ``Read_layout``. Lines starting with ``#`` are skipped,
-so rows can be parked without deleting them. Trailing whitespace on any field is
-stripped.
+so rows can be parked without deleting them. The builder keeps such commented
+rows: it shows them greyed out, leaves them out of its checks, and writes them
+back as they were. Its **Comment Selected** button comments or uncomments rows.
+An active row whose ``Control`` is a commented sample is an error. Trailing
+whitespace on any field is stripped.
 
 - **Sample_ID** (derived, not a column): EPICC builds each sample's ID from the
   other columns. It names the sample's files and is what the ``Control`` column
@@ -92,8 +95,11 @@ stripped.
   must not appear in more than one sample.
 
   Download servers sometimes refuse connections or cut long transfers. EPICC
-  retries a refused, cut or stalled download up to ten times, 10 seconds apart,
-  before it fails. A wrong URL therefore takes about two minutes to report.
+  retries a refused, cut or stalled URL download up to ten times, 10 seconds
+  apart, before it fails, so a wrong URL takes about two minutes to report. An
+  SRA accession is fetched from ENA, which is retried for about two minutes
+  and resumed if a transfer is cut; if ENA still fails, EPICC falls back to
+  ``fasterq-dump``.
   Inputs are also registered at startup, which stops the run on an unreachable
   URL or an unknown accession (see :ref:`Sample registration
   <ref-sample-registration>`).
@@ -601,7 +607,8 @@ Default parameters
   (``te_analysis: false``). When ``true``, additional combined-analysis
   heatmaps and metaplots are generated over the configured ``te_file``
   annotation in addition to the standard gene-centered plots. Requires
-  ``te_file`` to be set for the corresponding genome. Also
+  ``te_file`` to be set for the corresponding genome (or ``--te-file``); with
+  no TE annotation for a genome, the run stops at startup. Also
   ``--te-analysis`` / ``--no-te-analysis``.
 
 - **For ChIP-seq and ATAC-seq**:
@@ -676,6 +683,10 @@ Default parameters
   21 and 24 when absent) set the Dicer size range of every ShortStack run, and
   the size classes of the sRNA UpSet plots.
 
+  For small libraries, EPICC raises ShortStack's ``--mincov`` from
+  ``shortstack_params`` just enough that a cluster needs at least one read;
+  otherwise ShortStack would make each chromosome a single cluster.
+
   Read sizes for tracks and heatmaps are set separately. One bigwig track is
   made for each size from ``srna_min_size`` to ``srna_max_size``, and
   ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
@@ -686,9 +697,7 @@ Default parameters
   - Each heatmap size must lie within the track sizes and be listed once.
 
   The run stops at startup if any of these fails. Mapping reads shorter than
-  15 nt is not advisable: ShortStack aligns with one mismatch, so a 12-nt read
-  matches a 135 Mb plant genome at several hundred places and a 15-nt read at
-  about ten.
+  15 nt is not advisable: they align to too many places in the genome.
 
 
 Configuration Options
@@ -902,8 +911,7 @@ the per-caller parameters (``epic2_params``, ``seacr_norm``,
 the control to the target by default (``seacr_norm: "norm"``, which SEACR
 recommends unless the two are already normalised to each other, for example by
 spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
-Each peak-calling job takes only its own caller's settings, so a change to one
-caller's settings reruns only that caller's peak calls.
+Changing one caller's settings reruns only that caller's peak calls.
 
 Differential peaks
 ^^^^^^^^^^^^^^^^^^
