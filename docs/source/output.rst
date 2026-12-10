@@ -260,7 +260,7 @@ Mapping metrics
 Differential Expression analysis
 ++++++++++++++++++++++++++++++++
 
-Counts from STAR; analysis performed with EdgeR.
+Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`).
 
 - Count data for each RNAseq sample::
 
@@ -268,7 +268,7 @@ Counts from STAR; analysis performed with EdgeR.
 
 - Summary tables for all RNAseq samples used for the analysis:: 
 	
-	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by STAR
+	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by featureCounts
 	results/RNA/DEG/samples__<analysis_name>__<ref_genome>.txt # Table of samples information for edgeR analysis
 	results/RNA/DEG/genes_rpkm__<analysis_name>__<ref_genome>.txt # Table of gene expression values for all genes in all samples in Reads per Kilobase Million (RPKM)
 
@@ -293,10 +293,7 @@ Counts from STAR; analysis performed with EdgeR.
 - Global output from the differential analysis::
 
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d12.pdf # Multidimensional scaling of all the samples on the first two dimensions, with dots instead of labels
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d12_labs.pdf # Multidimensional scaling of all the samples on the first two dimensions, with labels instead of dots
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d23.pdf # Multidimensional scaling of all the samples on the first two dimensions, with dots instead of labels
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d23_labs.pdf # Multidimensional scaling of all the samples on the first two dimensions, with labels instead of dots
+	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>.pdf # Multidimensional scaling of all the samples, one page per view
 
 .. _fig-bcv-deg:
 
@@ -313,6 +310,18 @@ Counts from STAR; analysis performed with EdgeR.
    :align: center
 
    MDS plot for all RNA-seq samples
+
+  The MDS PDF has four pages: dimensions 1 and 2 with points, the same with
+  replicate labels, then dimensions 2 and 3 the same two ways. With three
+  libraries only the first two pages are drawn. With two libraries, one page
+  says that an MDS plot needs at least three.
+
+- Volcano plot for each pairwise comparison::
+
+	results/RNA/plots/Volcano__<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.pdf
+
+  The x axis is the log2 fold change shrunk with ``deg_options.prior_count``;
+  the tables keep the tested fold change.
 
 - Heatmap of all DEGs across all samples::
 	
