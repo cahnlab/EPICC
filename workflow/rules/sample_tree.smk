@@ -355,7 +355,12 @@ rule count_rna:
     # Gene counts from the final BAM, so they follow the duplicate marking
     # (STAR's own GeneCounts ran before it). Written in STAR's ReadsPerGene
     # layout, which the DEG steps read: four N_ summary rows (and N_duplicate),
-    # then per gene the unstranded, forward (-s 1) and reverse (-s 2) counts.
+    # then per gene the unstranded, forward (-s 1) and reverse (-s 2) counts,
+    # followed by the annotation featureCounts counted on (deg_inputs.py):
+    # chromosome, start (0-based, as in a BED), end and strand of the gene's
+    # exons (each distinct value once, comma-joined, when they differ) and
+    # featureCounts' Length, its exons with overlaps merged. N_ rows have "."
+    # there.
     input:
         bam = f"{RNA_ALIGN_DIR}/final.bam",
         gtf = f"{GENOMES_DIR}/{{genome}}/{{genome}}.gtf"
@@ -376,17 +381,29 @@ rule count_rna:
             featureCounts -T {threads} -a "{input.gtf}" {params.options} -s $s \
                 --tmpDir "$work" -o "$work/s$s.txt" "{input.bam}"
         done
-        # summary rows, STAR's names first, then the genes' three columns
+        # summary rows, STAR's names first, then the genes' three columns and
+        # their annotation
         summary() {{ awk -v k="$1" '$1 == k {{print $2}}' "$work/s$2.txt.summary"; }}
         {{
         for pair in N_unmapped:Unassigned_Unmapped N_multimapping:Unassigned_MultiMapping \
                     N_noFeature:Unassigned_NoFeatures N_ambiguous:Unassigned_Ambiguity \
                     N_duplicate:Unassigned_Duplicate; do
-            printf "%s\t%s\t%s\t%s\n" "${{pair%%:*}}" "$(summary "${{pair#*:}}" 0)" \
+            printf "%s\t%s\t%s\t%s\t.\t.\t.\t.\t.\n" "${{pair%%:*}}" "$(summary "${{pair#*:}}" 0)" \
                 "$(summary "${{pair#*:}}" 1)" "$(summary "${{pair#*:}}" 2)"
         done
         paste <(tail -n +3 "$work/s0.txt" | cut -f1,7) <(tail -n +3 "$work/s1.txt" | cut -f7) \
-              <(tail -n +3 "$work/s2.txt" | cut -f7)
+              <(tail -n +3 "$work/s2.txt" | cut -f7) \
+              <(tail -n +3 "$work/s0.txt" | awk -F'\t' -v OFS='\t' '{{
+                    n = split($2, c, ";"); split($3, b, ";"); split($4, e, ";"); split($5, d, ";")
+                    chr = c[1]; str = d[1]; lo = b[1] + 0; hi = e[1] + 0
+                    for (i = 2; i <= n; i++) {{
+                        if (index("," chr ",", "," c[i] ",") == 0) chr = chr "," c[i]
+                        if (index("," str ",", "," d[i] ",") == 0) str = str "," d[i]
+                        if (b[i] + 0 < lo) lo = b[i] + 0
+                        if (e[i] + 0 > hi) hi = e[i] + 0
+                    }}
+                    printf "%s\\t%.0f\\t%.0f\\t%s\\t%s\\n", chr, lo - 1, hi, str, $6
+                }}')
         }} > "$work/counts.tab"
         mv "$work/counts.tab" "{output.counts}"
         }} 2>&1 | tee -a "{log}"
