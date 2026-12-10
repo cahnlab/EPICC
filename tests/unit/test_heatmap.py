@@ -44,7 +44,7 @@ needs_deeptools = pytest.mark.skipif(not shutil.which("plotHeatmap"), reason="de
 # columns, then mC contexts; a stranded group and a nostrand group.
 ALL_KEYS = ["WT__H3K9me2", "ddm1__H3K9me2", "WT__RNAseq_plus", "WT__RNAseq_minus",
             "WT__mCG", "ddm1__mCG", "WT__mCHH"]
-TYPES = {"H3K9me2": "ChIP", "RNAseq_plus": "RNA", "RNAseq_minus": "RNA",
+TYPES = {"H3K9me2": "ChIP", "RNAseq_plus": "RNAseq", "RNAseq_minus": "RNAseq",
          "mCG": "mCG", "mCHH": "mCHH"}
 GROUPS = [("all_genes", 6), ("all_genes_nostrand", 3)]
 COLOURS = {"WT": "#1f77b4", "ddm1": "#ff7f0e"}
@@ -512,6 +512,15 @@ def test_default_targets_are_the_combined_heatmap():
     block = block[:block.index("\ndef ", 1)]
     assert "Heatmap__{mp}__all__" in block
     assert "Heatmap__regions__most__" not in block and "Heatmap__regions__mC__" not in block
+
+
+def test_default_profiles_are_the_all_env_too():
+    # As the heatmaps: one set of profiles with every data type, no most/mC sets.
+    text = SMK.read_text()
+    block = text[text.index("def define_final_combined_output"):]
+    block = block[:block.index("\ndef ", 1)]
+    assert "Profile__{mp}__all__" in block
+    assert "profile_envs" not in block and "Profile__{mp}__{env}__" not in block
 
 
 def test_plots_env_has_complexheatmap():

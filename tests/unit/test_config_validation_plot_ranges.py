@@ -19,8 +19,8 @@ def test_empty():
 
 def test_values():
     got = plot_ranges_spec({"plot_ranges": {"heatmap": {"ATAC": [0, 1]},
-                                            "profile": {"RNA": [-5, 50.5]}}})
-    assert got == {"heatmap": {"ATAC": (0.0, 1.0)}, "profile": {"RNA": (-5.0, 50.5)},
+                                            "profile": {"RNAseq": [-5, 50.5]}}})
+    assert got == {"heatmap": {"ATAC": (0.0, 1.0)}, "profile": {"RNAseq": (-5.0, 50.5)},
                    "browser": {}}
 
 
@@ -41,11 +41,12 @@ def test_bad_shape(bad):
     ("ChIP", "H3K9me2", (0, 3)),       # mark wins
     ("ChIP", "H3K4me3", (0, 1)),       # type
     ("mCHG", "mCHG", (0, 50)),         # family mC
-    ("RNA_RAMPAGE", "RAMPAGE", (0, 9)),  # family before '_'
+    ("RAMPAGE", "RAMPAGE", None),      # RNA doesn't reach RAMPAGE
+    ("RNAseq", "RNAseq", (0, 9)),      # type and mark alike
     ("ATAC", "ATAC", None),
 ])
 def test_range_for(dtype, mark, want):
-    ranges = {"H3K9me2": (0, 3), "ChIP": (0, 1), "mC": (0, 50), "RNA": (0, 9)}
+    ranges = {"H3K9me2": (0, 3), "ChIP": (0, 1), "mC": (0, 50), "RNAseq": (0, 9)}
     assert range_for(ranges, dtype, mark) == want
 
 

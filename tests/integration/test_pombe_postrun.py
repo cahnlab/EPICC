@@ -398,7 +398,7 @@ class TestCombinedOutputs:
     def test_profile_pdfs(self, results_exist):
         """Profile PDFs for tss/tes/regions exist."""
         for region_type in ["tss", "tes", "regions"]:
-            pdf = RESULTS / "combined" / "plots" / f"Profile__{region_type}__most__{RUN}__all_genes.pdf"
+            pdf = RESULTS / "combined" / "plots" / f"Profile__{region_type}__all__{RUN}__all_genes.pdf"
             assert _file_exists_nonempty(pdf), f"Missing or empty: {pdf}"
 
     def test_browser_track_pdf(self, results_exist):
