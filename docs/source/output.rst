@@ -722,6 +722,10 @@ are drawn in R (ComplexHeatmap and ggplot2).
 	# the same for tss and tes
 	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
 
+  A full analysis draws the metaplots for ``all`` (every data type), as the
+  heatmaps; ``Profile*__<kind>__most__…`` and ``__mC__…`` can be made on demand
+  with ``epicc output --plot-type metaplot --env most`` or ``--env mC``.
+
   Metaplots show the mean across regions (``profiles_scale``), as lines by
   default.
 

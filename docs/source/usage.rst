@@ -108,7 +108,7 @@ of the available cores.
    - ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` — edgeR calls for RNA-seq genes; ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters (also accepted by ``epicc output``)
    - ``--heatmaps KINDS``, ``--profiles KINDS`` — which heatmaps and metaplots a full run draws: ``all``, ``none`` or a comma list of ``regions,tss,tes``
    - ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2``, ``--[no-]jaspar-pin-release`` — JASPAR database used for motif comparison (also accepted by ``epicc output``; see :ref:`Finding motifs <ref-motifs-usage>`)
-   - Plot looks, all accepted by ``epicc output`` too: ``--heatmap-colors KEY=MAP,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER`` and ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`)
+   - Plot looks, all accepted by ``epicc output`` too: ``--heatmap-colors KEY=MAP,...``, ``--browser-colors KEY=VALUE,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER`` and ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`)
 
    See :ref:`Configuration <ref-named-overrides>` for what each setting does.
 
@@ -543,7 +543,7 @@ are drawn as blocks, with uncovered cytosines in grey. The rows are sorted on
 the non-mC columns, so methylation is read against the other marks. To sort on
 methylation itself, make the mC-only heatmap with ``--env mC``. A full analysis
 makes ``Heatmap__{regions,tss,tes}__all__…`` on all genes (and on TEs when
-``te_analysis`` is true). The ``heatmap_sort_mc_after_others`` option and the
+``te_analysis`` is true), and the metaplots the same way, for ``all``. The ``heatmap_sort_mc_after_others`` option and the
 ``Heatmap_sorted__`` plots no longer exist; an options file that sets the
 option stops the run.
 
@@ -551,15 +551,15 @@ Each column has the average profile of its region groups drawn above it. Turn
 this off with ``--no-heatmap-profile``.
 
 By default, heatmaps are scaled by data type (``heatmaps_scales: "type"``:
-each ChIP mark, ATAC, RNA, RAMPAGE, each sRNA size and each mC context on its
+each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size and each mC context on its
 own scale). Change it to ``"default"`` for automatic limits per data type,
 ``"shared"`` for one range over every column, or ``"sample"`` for per-sample
 scaling. ``--heatmaps-scales`` sets it for one run.
 
 To fix the colour scale, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is
-a data type (``ChIP``, ``ATAC``, ``RNA``, ``RNA_RAMPAGE``, ``sRNA``, ``mCG``, ...)
-or one mark (an IP target, ``RAMPAGE``, ``sRNA_24nt``), which wins over its type.
-Example: ``--heatmap-plot-range ATAC=0:1,RNA=-5:50``. The flag can be repeated,
+a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...)
+or one mark (an IP target, ``sRNA_24nt``), which wins over its type.
+Example: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The flag can be repeated,
 but a key only once. A key that names no data type or mark of the run gets a
 warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the
 y axis of the profiles above the columns; the two are separate because a colour
@@ -606,7 +606,9 @@ deeptools matrix as the heatmap. Uses the same ``heatmap_target_file`` /
 Use ``--env all`` to include all samples including mC. Several BED files
 (``--input-file a.bed,b.bed``) are region groups, as for the heatmap.
 
-Output is three PDF files:
+Output is three PDF files. A full analysis draws them with every data type
+(``--env all``), on all genes and on TEs when ``te_analysis`` is true; profiles of
+one data type, or of all but mC (``--env most``), come from ``epicc output``.
 
 - ``Profile__``: one panel per sample, with a line per region group, told apart
   by dash pattern. Panels are in rows, one row per mark (or per sample with
@@ -652,19 +654,65 @@ included) and ``Oranges`` for mC. Continuous tracks are smoothed
 type, or per mark, with ``plot_theme_overrides`` in the options file
 (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A
 mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins
-over its data type's. RAMPAGE has an entry of its own (``RNA_RAMPAGE``), so
-changing ``RNA`` leaves it as it is. For one run:
+over its data type's. RNA-seq and RAMPAGE are data types of their own, named as
+their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the
+other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the
+new ones. A list whose colours are all white or nearly so is refused. For one run:
 
 .. code-block:: bash
 
    epicc output --plot-type heatmap ... \
-     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNA=white:darkgreen
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNAseq=white:darkgreen
 
 An entry is a matplotlib colour-map name or colours joined by ``:``. An entry
 that names no data type or mark of the run gets a warning at startup. The
 ``plot_theme`` option picks a built-in look (``default`` or ``presentation``,
 which has larger text and heavier lines); ``plot_theme_overrides`` replaces
 single keys, and an unknown key is an error.
+
+**Browser colours.** Each mark gets its own line colour, taken in turn from a
+palette (``Set2_Dark2``: Set2, then Dark2, 16 colours), and keeps that colour in
+every browser of the run. The fills are lighter shades of the line. Genes are grey
+with a black outline, TEs light green, and the track titles keep the sample
+colours. To change them, set ``browser_colors`` in the options file:
+
+.. code-block:: yaml
+
+   browser_colors:
+     default: tab10                    # another palette (tab10, Set1, Paired, ...) or a list of colours
+     H3K9me2: darkred                  # one colour: the line; the fills are made lighter from it
+     RNAseq: {fill: steelblue}         # only the fill; the line keeps its palette colour
+     mCHH: {line: "#d95f02", fill_below: grey80}   # quote a hex colour
+     ChIP: navy                        # a data type: every ChIP mark without its own entry, all drawn alike
+     genes: {line: black, fill: grey80}
+     TEs: darkolivegreen3              # one colour for genes or TEs: the fill
+
+A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``,
+``RAMPAGE``, ``sRNA_24nt``, ``mCG``, ...), a data type (``ChIP``, ``sRNA``,
+``mC``), ``genes``, ``TEs`` or ``default``; a mark's entry replaces its data
+type's. A data track takes ``line``, ``fill`` (above the baseline) and
+``fill_below`` (fold-change dips, the minus strand of RNA and sRNA); genes and TEs
+take ``line`` and ``fill``. Colours are hex or R colour names (``darkgreen``,
+``grey60``). A misspelt colour, or a track too light to see on white (a near-white
+line with no fill that shows), stops the run at startup. The palettes are
+matplotlib's qualitative ones; their colours too light to see on white (Set1's
+yellow, some of Set3, Paired, Accent, Pastel1 and Pastel2) are skipped, with a
+warning at startup, and a list of colours with one is refused. Only the browsers
+are redrawn when colours change. For one run, ``--browser-colors`` sets the same
+entries, fields given by position as ``LINE:FILL:FILL_BELOW`` (an empty one left
+as it is); the fields it gives replace those of the options file:
+
+.. code-block:: bash
+
+   epicc output --plot-type browser ... \
+     --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
+
+In the builder, the Plotting Options have a Browser colors block: the palette,
+genes and TEs, then, folded, a row per data type and per mark of the sample sheet,
+each with a drawing of the track. Two buttons push colours between the heatmap
+and browser blocks: a heatmap's top colour (or the first one below it that shows)
+becomes a browser line, and a browser line (or its fill) a ``white:<colour>``
+heatmap ramp.
 
 **Column order.** By default, heatmap and profile columns and browser tracks are
 grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC),
@@ -754,7 +802,8 @@ chromosome whatever the chromosome naming of the genome (``Chr1``, ``I``,
 
 ``--browser-plot-range KEY=MIN:MAX,...`` fixes the y axis of the tracks of a
 data type or mark, in place of the range ``browser_scales`` works out (keys as
-for the heatmap).
+for the heatmap). For track colours, see :ref:`Plot appearance
+<ref-plot-appearance>`.
 
 See :ref:`Example output <fig-browser-plot>`.
 

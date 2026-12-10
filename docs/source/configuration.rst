@@ -709,7 +709,7 @@ Main output options
   sample is represented by its merged replicates track.
 
 - ``plot_theme``, ``plot_theme_overrides``, ``plot_order``,
-  ``heatmaps_scales``, ``heatmap_target_labels``: the look and column order of
+  ``heatmaps_scales``, ``heatmap_target_labels``, ``browser_colors``: the look and column order of
   heatmaps, metaplots and browsers. See :ref:`Plot appearance
   <ref-plot-appearance>`.
 
