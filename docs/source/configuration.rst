@@ -86,6 +86,13 @@ stripped.
   Local paths must exist before the run starts, and the same file or accession
   must not appear in more than one sample.
 
+  Download servers sometimes refuse connections or cut long transfers. EPICC
+  retries a refused, cut or stalled download up to ten times, 10 seconds apart,
+  before it fails. A wrong URL therefore takes about two minutes to report.
+  Inputs are also registered at startup, which stops the run on an unreachable
+  URL or an unknown accession (see :ref:`Sample registration
+  <ref-sample-registration>`).
+
 - **Read_layout**: ``PE`` for paired-end data or ``SE`` for single-end data. For SRA
   accessions this must match the run's real layout: the download rule checks what
   ``fasterq-dump`` produced and stops with the accession name if the two disagree,

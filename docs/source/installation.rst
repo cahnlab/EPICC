@@ -23,12 +23,16 @@ Then enter the directory:
 
 .. code-block:: bash
 
-   conda create -n epicc -y --file config/epicc-env.txt
+   conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt
    conda activate epicc
 
 If you do not have conda yet, follow the directions `on the conda website linked here`_.
 
 .. _on the conda website linked here: https://docs.conda.io/projects/conda/en/stable/user-guide/install/
+
+Name both channels: Snakemake and its executor plugins come from bioconda, and a
+Miniforge install searches only conda-forge, so the command fails without
+``-c bioconda``.
 
 ``config/epicc-env.txt`` installs Snakemake (9.0 or later) and the SLURM and
 generic-cluster executor plugins (the latter is used by the UGE profile). The

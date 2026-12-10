@@ -9,8 +9,8 @@ Running the pipeline
 The main entry point is the ``epicc`` CLI wrapper at the repository root. It
 is a thin argparse wrapper around Snakemake that handles configuration
 validation, placeholder detection, and TMPDIR routing automatically. The
-subcommands are ``run``, ``validate``, ``output``, ``unlock``, ``perf``,
-``clean`` and ``init-profile``; run ``epicc --help`` or
+subcommands are ``run``, ``validate``, ``output``, ``unlock``, ``register``,
+``cache``, ``perf``, ``clean`` and ``init-profile``; run ``epicc --help`` or
 ``epicc <subcommand> --help`` for the full option list. Raw ``snakemake ...``
 invocations still work but bypass these checks.
 
@@ -47,6 +47,22 @@ template to ``~/.config/snakemake/NAME/config.yaml``, after which
 copies and for sharing a profile across projects. Use ``--force`` to overwrite
 an existing profile.
 
+Paths given on the command line (``--options``, ``--samples``,
+``--output-dir``, ``--genome-dir``, ``--te-file``, ``--extra-tracks``, and
+``epicc output``'s ``--input-file`` and ``--background``) are relative to the
+directory you type the command in, whether ``epicc`` runs from a clone or an
+install. Paths written inside the options file (``sample_file``, ``output_dir``,
+the genome ``*_file`` fields) stay relative to the repository root, as do the
+defaults (``config/epicc-options.yaml``, ``results``, ``genomes``).
+``--profile`` is passed on as given, since it can be a profile name.
+
+Per-rule ``set-resources:`` and ``set-threads:`` entries in the profile you use
+are merged over the shipped per-rule defaults (``profiles/default``), key by
+key. A profile that sets only ``runtime: "4d"`` for one rule keeps that rule's
+default memory and threads. An entry for a rule that no longer exists is
+reported: when a rule was renamed, the warning names the new rule; for the old
+per-replicate track rules, the run stops and names the rules that replaced them.
+
 When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses
 ``profiles/slurm`` if ``sbatch`` is available and otherwise runs locally on half
 of the available cores.
@@ -60,7 +76,11 @@ of the available cores.
    - ``--workflow-profile DIR`` — workflow profile with per-rule resources and threads (default: ``profiles/default``)
    - ``--output-dir DIR`` — results directory prefix (default: ``results``)
    - ``--genome-dir DIR`` — genome directory prefix (default: ``genomes``)
-   - ``--keep-intermediates TIER`` — intermediate file retention: ``none``, ``standard`` (default), ``custom``, ``all``
+   - ``--analysis-name NAME`` — override ``analysis_name`` (also accepted by ``epicc validate`` and ``epicc output``). It names the run's combined outputs, so it must not contain ``__``, ``/``, whitespace or shell-special characters, or start or end with ``_``
+   - ``--keep-intermediates TIER`` — intermediate file retention: ``none``, ``standard`` (default), ``custom``, ``all``. Every tier except ``all`` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned. If you may add a reference genome or change alignment settings in a later run, use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``; otherwise that run downloads, trims and realigns every sample again
+   - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample sheet are skipped and need no entry in the options file
+   - ``--te-file PATH`` — TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, local or URL) used instead of ``genomes.<GENOME>.te_file`` for this run. It applies to ``--ref-genome``, or to the sheet's genome when there is only one. Its outputs carry a tag taken from the file name, so the options-file TE file and its results are left alone and nothing reruns when you switch back. Combine with ``--te-analysis``
+   - ``--registration {on,offline,off}`` — sample registration mode (see :ref:`Sample registration <ref-sample-registration>`)
    - ``--use-node-tmpdir`` — skip the workflow's TMPDIR override and inherit the cluster's default (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
    - ``--target TARGET`` — named target (default: ``all``), e.g. ``map_only``
    - ``--until RULE`` — stop after this rule completes
@@ -78,13 +98,17 @@ of the available cores.
    - ``--full-analysis`` / ``--no-full-analysis``
    - ``--te-analysis`` / ``--no-te-analysis``
    - ``--go`` / ``--no-go``
-   - ``--rna-deduplicate`` / ``--no-rna-deduplicate``
+   - ``--rna-deduplicate {none,pe,all}`` (bare flag = ``pe``) / ``--no-rna-deduplicate``
    - ``--methylation-contexts CONTEXTS`` — comma-separated, e.g. ``CG`` (default ``CG,CHG,CHH``)
    - ``--dmr-caller {metilene,dmrcaller}``
    - ``--dmr-min-diff SPEC`` — ``auto``, a single float for all contexts (e.g. ``0.2``), or ``CG=0.3,CHG=0.2,CHH=0.1``
    - ``--dmr-min-cytosines N``, ``--dmr-q-value Q``, ``--dmr-sigma-n N``
    - ``--chip-callpeaks-params STR`` — MACS2 parameters for ChIP peak calling
    - ``--cut-broad-caller {epic2,seacr,macs2}``, ``--cut-narrow-caller {seacr,macs2}``
+   - ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` — edgeR calls for RNA-seq genes; ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters (also accepted by ``epicc output``)
+   - ``--heatmaps KINDS``, ``--profiles KINDS`` — which heatmaps and metaplots a full run draws: ``all``, ``none`` or a comma list of ``regions,tss,tes``
+   - ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2``, ``--[no-]jaspar-pin-release`` — JASPAR database used for motif comparison (also accepted by ``epicc output``; see :ref:`Finding motifs <ref-motifs-usage>`)
+   - Plot looks, all accepted by ``epicc output`` too: ``--heatmap-colors KEY=MAP,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER`` and ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`)
 
    See :ref:`Configuration <ref-named-overrides>` for what each setting does.
 
@@ -103,13 +127,100 @@ need Graphviz ``dot``).
 
 7. Other subcommands:
 
+   - ``epicc register`` — register the samples' inputs without running anything (see :ref:`Sample registration <ref-sample-registration>`).
+   - ``epicc cache status`` — list the per-sample cache (see :ref:`The per-sample cache <ref-sample-cache>`).
+
    - ``epicc unlock`` — remove Snakemake's directory lock after a failed or interrupted run (equivalent to ``snakemake --unlock``).
    - ``epicc perf [LOGFILE]`` — timing report (per-rule timing, slowest jobs, parallelism) from Snakemake logs. By default all logs from the most recent resumed run are aggregated; pass a ``.snakemake.log`` file or a run's results directory, ``--single`` for the newest log only, or ``--html FILE`` for an HTML report with a Gantt timeline.
-   - ``epicc clean`` — remove pipeline artifacts: ``--intermediates`` (checkpoint files, forcing reanalysis on the next run), ``--conda-envs`` (unused conda environments), ``--logs`` (old Snakemake logs, keeping the most recent), ``--tmp`` (see :ref:`TMPDIR routing <ref-tmpdir-routing>`), or ``--all``.
-   - ``epicc output`` — generate a single targeted output (see `Additional Output Options`_).
+   - ``epicc clean`` — remove pipeline artifacts: ``--intermediates`` (checkpoint files, forcing reanalysis on the next run), ``--conda-envs`` (unused conda environments), ``--logs`` (old Snakemake logs, keeping the most recent), ``--tmp`` (see :ref:`TMPDIR routing <ref-tmpdir-routing>`), or ``--all``. They work in the run's output directory: ``--output-dir``, else ``output_dir`` from the options file, else ``results/``.
+   - ``epicc output`` — generate a single targeted output (see `Additional Output Options`_). A ``-- --config key=value`` passed after the ``--`` is merged with the options ``epicc output`` sets itself.
 
 For full Snakemake documentation: https://snakemake.readthedocs.io/en/stable/
 
+
+.. _ref-sample-registration:
+
+Sample registration
+===================
+
+At startup, ``epicc run``, ``validate`` and ``output`` register each sample's
+inputs. An SRA run is looked up at ENA (with NCBI as a fallback), a URL or
+public S3 object is asked for its size and ETag, and a local file is checked
+with ``stat``. Nothing is downloaded. Each sample gets a short ID (a UID such
+as ``s7k2m9qhx``) derived from its input data, never from its name. The results
+go to ``<output_dir>/.epicc/manifest.json``. An input is probed once, so a rerun
+or a dry-run of an already registered sheet makes no network request.
+
+An unreachable URL, or an accession that neither ENA nor NCBI knows, stops the
+run before any job starts and lists every failing input. If compute nodes have
+no outbound network, register from a node that has it, then run without the
+network:
+
+.. code-block:: bash
+
+   epicc register --samples your_samples.tsv
+   epicc run --samples your_samples.tsv --registration offline
+
+The modes (``--registration`` or ``sample_registration`` in the options file):
+
+- ``on`` (default): probe new inputs, and stop on an unreachable or missing one.
+- ``offline``: use no network. Every remote input must already be registered.
+- ``off``: use no network. An SRA run or a local file gets the same UID as under
+  ``on``. A URL or S3 object that is not registered yet is keyed on its string
+  alone, so its UID differs from the one ``on`` gives. A later run under ``on``
+  probes it.
+
+A local input that was registered and has since been deleted keeps its
+registered record, so removing raw FASTQs after a run does not stop later runs.
+``uid_prefix_length`` (default 8) sets the UID length. Raise it only if
+registration reports two samples sharing a UID.
+
+.. _ref-sample-cache:
+
+The per-sample cache
+====================
+
+Per-sample work (download, trimming, alignment, methylation calling, per-replicate
+tracks) runs under ``<output_dir>/sample_cache/``. Each sample has a directory
+named by its UID, with sub-directories for the settings that change the output
+of each step. For example, for a ChIP-seq sample::
+
+   sample_cache/s7k2m9qhx/                    downloads (temporary), raw-read FastQC
+   sample_cache/s7k2m9qhx/txpty6je0/          trimmed reads, fastp report, FastQC
+   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
+
+The files with sample names under ``results/<env>/`` (for example
+``mapped/final__…bam``, the trimming and alignment reports, FastQC reports,
+bigwig tracks and methylation reports) are relative links into this tree. This
+has three consequences:
+
+- Renaming a sample, changing its levels or regrouping samples reruns nothing
+  per sample. The new names link to the same data.
+- Changing a trimming, alignment or other per-sample setting makes a new
+  sub-directory, and only the steps it affects rerun.
+- Adding a genome later aligns only for that genome, as long as the reads are
+  still available (see ``keep_trimmed_fastqs``).
+
+``epicc cache status`` lists the tree: the size of each UID, the samples that
+use it, and the settings behind each sub-directory. It removes nothing.
+
+**The cache holds the data.** Deleting ``sample_cache/`` or one UID in it
+deletes the alignments that ``results/`` links to. When you copy or archive a
+results directory, keep ``sample_cache/`` and ``.epicc/`` (which holds the
+registration manifest) with it, or follow the links (``rsync -L``, ``cp -L``,
+``tar -h``). Cached reports keep the sample name of the run that made them in
+their command-line text (fastp reports, BAM ``@PG`` lines); the data itself
+carries no name.
+
+With ``keep_final_bams: false`` (set it under ``keep_intermediates: custom``, or
+use ``none``), the ``final__`` links in ``results/`` are removed once peaks,
+bigwigs and merging are done. At the end of a successful run, the BAMs behind
+them are deleted from the cache, so a renamed sample realigns. A BAM is kept
+while any ``final__`` link under ``results/`` still points at it, and a BAM from
+a run that failed before linking it is kept for the next run. A failed run
+deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX
+reports, and dmC aligned BAMs are removed unless ``keep_dmc_intermediates`` is
+set.
 
 Conda environment maintenance
 ==============================
@@ -157,7 +268,7 @@ TMPDIR routing
 By default, every pipeline job sets ``TMPDIR`` to a per-job subdirectory under
 ``{output_dir}/.tmp/`` (e.g. ``results/.tmp/<SLURM_JOB_ID>.<PID>``). Tools that
 spill large temporary data through ``TMPDIR`` — such as ``samtools sort``,
-STAR, ``fasterq-dump``, and deeptools — therefore write to the project
+``fasterq-dump``, and deeptools — therefore write to the project
 filesystem rather than the cluster's ``/tmp``. This avoids ``ENOSPC`` errors
 on sites where ``/tmp`` is a tmpfs sized to the job's RAM allocation (e.g.
 SLURM ``JobContainerType=job_container/tmpfs``).
@@ -181,9 +292,9 @@ jobs inherit one from the environment, in this order of precedence:
 So directing temporary files at node-local scratch, or at a filesystem under
 less metadata pressure, is just ``export TMPDIR=...`` before the run.
 
-Two rules opt out in either mode: ``STAR_map_pe``/``STAR_map_se`` keep temporary
-files in the ``genomes/`` and ``results/`` trees, and Bismark uses its own
-``--temp_dir`` under ``results/mC/mapped/<sample>/``. The routing therefore
+Some steps opt out in either mode: STAR (index building and RNA-seq alignment)
+keeps its temporary files in the ``genomes/`` tree and the sample cache, and
+Bismark keeps its temporary files in the sample cache. The routing therefore
 trades cluster ``/tmp`` pressure for metadata load on the project filesystem
 (one directory created and removed per job). If your filesystem administrators
 report metadata contention, ``use_node_tmpdir: true`` and a lower ``jobs:``
