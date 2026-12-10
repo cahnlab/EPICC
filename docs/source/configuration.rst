@@ -701,6 +701,23 @@ Main output options
   heatmaps, metaplots, and browser shots. When ``false`` (default), each
   sample is represented by its merged replicates track.
 
+- ``plot_theme``, ``plot_theme_overrides``, ``plot_order``,
+  ``heatmaps_scales``, ``heatmap_target_labels``: the look and column order of
+  heatmaps, metaplots and browsers. See :ref:`Plot appearance
+  <ref-plot-appearance>`.
+
+- ``upset_allreps`` (default ``false``): in the peak and TSS UpSet plots, one set
+  per replicate (``true``) or per sample from merged-replicate peaks (``false``).
+
+- ``srna_upset_allreps`` (default ``true``): in the sRNA cluster UpSet plot, one
+  set per library (``true``) or per sample with its replicates pooled
+  (``false``). With ``false``, ``srna_upset_require_all_reps`` (default
+  ``false``) asks for a cluster to be found as that size class in every
+  replicate.
+
+- ``upset_n_intersections`` (default 30, 1 to 500): intersections drawn on each
+  UpSet page.
+
 - ``plot_heatmaps`` / ``plot_profiles``: Which heatmaps and metaplots a full
   run draws, by matrix kind: ``regions`` (scaled gene or TE bodies), ``tss`` and
   ``tes``. The default is all three; ``[]`` turns a family off. They are drawn

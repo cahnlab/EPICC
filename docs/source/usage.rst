@@ -468,7 +468,8 @@ See :ref:`Example output <ref-cluster-diff-expression>`.
 Plotting heatmap on target regions
 ----------------------------------
 
-Given a BED file, plots a heatmap using deeptools. Edit ``heatmap_target_file``
+Given a BED file, plots a heatmap. The matrix is computed with deeptools
+``computeMatrix`` and the heatmap is drawn in R. Edit ``heatmap_target_file``
 and ``heatmap_target_file_label`` in the options file, or pass them via the
 ``--input-file`` and ``--plot-label`` flags.
 
@@ -479,23 +480,57 @@ and ``heatmap_target_file_label`` in the options file, or pass them via the
      --plot-label interesting_genes \
      --ref-genome ColCEN \
      --matrix regions \
-     --env most
+     --env all
 
 - ``--matrix`` can be ``regions`` (scaled features), ``tss`` (reference point
   on TSS), or ``tes`` (reference point on TES).
-- ``--env`` selects the data types: ``most`` includes all data types except mC;
-  use ``mC``, ``mCG``, ``mCHG``, or ``mCHH`` for methylation-specific heatmaps;
-  other choices are ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
+- ``--env`` selects the data types: ``all`` puts every data type in one figure
+  (this is the heatmap a full analysis makes); ``most`` includes all data types
+  except mC; ``mC``, ``mCG``, ``mCHG`` or ``mCHH`` make methylation-only
+  heatmaps; other choices are ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
+- Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``)
+  are drawn as region groups of one heatmap, in the order given (the first on
+  top). Each group is sorted on its own. A group is named after its file, without
+  the BED extension, and the plot label defaults to the names joined by ``_``.
+  ``--region-labels "Up genes,Down genes"`` names the groups instead, one per
+  file in the same order. Two groups with one name, and a name with a comma, are
+  refused. In the options file, ``heatmap_target_file`` takes the same list and
+  ``heatmap_target_labels`` the names.
+- Comment lines in a target BED (``#``, and UCSC ``track`` and ``browser`` lines)
+  are skipped, and a first line that is not a BED row is read as a header. A
+  browser regions file must not hold ``track`` or ``browser`` lines. A file where
+  every region has 12 columns (BED12) keeps them, so ``--metagene`` in
+  ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
 
-Since mC requires different deeptools parameters, it is handled independently.
-To produce a mC heatmap sorted by the same region order as the other samples,
-use the ``Heatmap_sorted__`` Snakemake target directly.
+With ``--env all``, every sample column sits in one figure with one row order.
+ChIP, ATAC, RNA and sRNA columns are smoothed in their colour ramp. mC columns
+are drawn as blocks, with uncovered cytosines in grey. The rows are sorted on
+the non-mC columns, so methylation is read against the other marks. To sort on
+methylation itself, make the mC-only heatmap with ``--env mC``. A full analysis
+makes ``Heatmap__{regions,tss,tes}__all__…`` on all genes (and on TEs when
+``te_analysis`` is true). The ``heatmap_sort_mc_after_others`` option and the
+``Heatmap_sorted__`` plots no longer exist; an options file that sets the
+option stops the run.
 
-Output is a PDF file, or two if a sorted mC heatmap was generated.
+Each column has the average profile of its region groups drawn above it. Turn
+this off with ``--no-heatmap-profile``.
 
-By default, heatmaps are scaled by data type (``heatmaps_scales: "type"``
-in the options file). Change to ``"default"`` for a single scale or
-``"sample"`` for per-sample scaling.
+By default, heatmaps are scaled by data type (``heatmaps_scales: "type"``:
+each ChIP mark, ATAC, RNA, RAMPAGE, each sRNA size and each mC context on its
+own scale). Change it to ``"default"`` for automatic limits per data type,
+``"shared"`` for one range over every column, or ``"sample"`` for per-sample
+scaling. ``--heatmaps-scales`` sets it for one run.
+
+To fix the colour scale, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is
+a data type (``ChIP``, ``ATAC``, ``RNA``, ``RNA_RAMPAGE``, ``sRNA``, ``mCG``, ...)
+or one mark (an IP target, ``RAMPAGE``, ``sRNA_24nt``), which wins over its type.
+Example: ``--heatmap-plot-range ATAC=0:1,RNA=-5:50``. The flag can be repeated,
+but a key only once. A key that names no data type or mark of the run gets a
+warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the
+y axis of the profiles above the columns; the two are separate because a colour
+scale and a mean profile rarely share a range. Both apply to one
+``epicc output`` plot at a time: ``epicc run`` and ``validate`` refuse an options
+file that sets ``plot_ranges``.
 
 By default, regions are sorted by mean signal (``heatmaps_sort_options: "mean"``).
 Change to ``"median"`` or ``"no"`` to preserve the BED file order.
@@ -504,16 +539,14 @@ If the BED file is stranded, heatmaps use the sense-strand track for properly
 stranded data types (RNAseq, sRNA), so each region contributes one column per
 sample rather than separate plus and minus columns. Regions whose strand column
 is neither ``+`` nor ``-`` (GFF3 ``?``, or ``.``) have no sense strand and are
-plotted as their own region group; a TE annotation with a handful of these is
-still treated as stranded. Disable with ``stranded_heatmaps: false`` in the
-options file.
-
-Color scheme defaults: ``seismic`` for all non-mC samples, ``Oranges`` for mC.
-Change via ``heatmaps_plot_params`` in the options file.
+plotted as their own region group (named ``<label>_nostrand``); a TE annotation
+with a handful of these is still treated as stranded. Disable with
+``stranded_heatmaps: false`` in the options file.
 
 Window sizes (``before``, ``after``, scaled-region ``middle``) and bin size
 (``binsize``) are configurable in ``heatmaps`` per matrix type in the options
-file.
+file. See :ref:`Plot appearance <ref-plot-appearance>` for colours and column
+order.
 
 See :ref:`Example output <fig-heatmap-deeptools>`.
 
@@ -521,9 +554,9 @@ See :ref:`Example output <fig-heatmap-deeptools>`.
 Plotting metaplot profiles on target regions
 --------------------------------------------
 
-Given a BED file, plots a metaplot profile using deeptools. Uses the same
-``heatmap_target_file`` / ``heatmap_target_file_label`` options file entries as
-the heatmap above.
+Given a BED file, plots metaplot profiles. They are drawn in R from the same
+deeptools matrix as the heatmap. Uses the same ``heatmap_target_file`` /
+``heatmap_target_file_label`` options file entries as the heatmap above.
 
 .. code-block:: bash
 
@@ -535,20 +568,108 @@ the heatmap above.
      --env all
 
 ``--matrix`` and ``--env`` options are identical to the heatmap command above.
-Use ``--env all`` to include all samples including mC.
+Use ``--env all`` to include all samples including mC. Several BED files
+(``--input-file a.bed,b.bed``) are region groups, as for the heatmap.
 
-Output is two PDF files where the samples are grouped by regions or not.
+Output is three PDF files:
+
+- ``Profile__``: one panel per sample, with a line per region group, told apart
+  by dash pattern. Panels are in rows, one row per mark (or per sample with
+  ``plot_order: {group_by: sample}``), wrapped at 6 panels per row.
+- ``Profile_pergroup__``: one panel per region group, with a line per sample and
+  mark. The colour names the sample and the dash pattern the mark. For mC and
+  ``all``, there is one panel per mark (CG, CHG, CHH, each ChIP mark, ...) in
+  each region-group row, each on its own y axis, so marks are never overlaid.
+- ``Profile_permark__``: one panel per mark (with ``--env all``, every mark on
+  its own, each mC context included), with a line per sample in its colour and
+  region groups told apart by dash pattern.
+
+``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of the panels of a
+data type or mark. A panel with several columns spans the ranges given, widened
+to the range of its other columns, and a curve beyond the range runs along the
+panel's edge.
 
 By default, profiles are scaled by data type (``heatmaps_scales: "type"``).
 By default, profiles represent the mean across all regions
-(``profiles_scale: "mean"``; change to ``"median"``).
-Plot type defaults to ``"lines"``; see deeptools documentation for other
-options and edit ``profiles_plot_params`` in the options file.
+(``profiles_scale: "mean"``; change to ``"median"``), and the y-axis limits use
+the same average. The style defaults to lines; set
+``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) for another.
+The old ``profiles_plot_params`` option no longer exists; an options file that
+sets it stops the run.
 
 Window sizes and bin size are configured in ``heatmaps`` per matrix type in
 the options file (same settings as heatmap).
 
 See :ref:`Example output <fig-metaplot-deeptools>`.
+
+
+.. _ref-plot-appearance:
+
+Plot appearance
+---------------
+
+These settings apply to heatmaps, metaplots and browsers, in a full run and in
+``epicc output``. They change only the plots: nothing is recomputed.
+
+**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE
+included) and ``Oranges`` for mC. Continuous tracks are smoothed
+(``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data
+type, or per mark, with ``plot_theme_overrides`` in the options file
+(``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A
+mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins
+over its data type's. RAMPAGE has an entry of its own (``RNA_RAMPAGE``), so
+changing ``RNA`` leaves it as it is. For one run:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap ... \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNA=white:darkgreen
+
+An entry is a matplotlib colour-map name or colours joined by ``:``. An entry
+that names no data type or mark of the run gets a warning at startup. The
+``plot_theme`` option picks a built-in look (``default`` or ``presentation``,
+which has larger text and heavier lines); ``plot_theme_overrides`` replaces
+single keys, and an unknown key is an error.
+
+**Column order.** By default, heatmap and profile columns and browser tracks are
+grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC),
+with samples in alphabetical order. ``plot_order`` in the options file changes
+that:
+
+.. code-block:: yaml
+
+   plot_order:
+     group_by: "sample"      # mark (default) | sample
+     samples: {genotype: [WT, met1, ddm1], tissue: [leaf, root]}
+     marks: [H3K9me2, ATAC, RNAseq, mC]
+
+- ``group_by: sample`` puts every mark of one sample (its Levels) side by side.
+- ``samples`` is ``alphabetical`` (default), ``sheet`` (the order of the sample
+  sheet), or a list of levels per factor, first factor first. Levels you leave
+  out come last, alphabetically.
+- ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``,
+  ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order,
+  and marks no sample has are ignored.
+
+For one run: ``--plot-group-by sample --sample-order genotype=WT:met1
+--mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or
+booleans (``"01"``, ``"yes"``).
+
+**Colours of samples.** A sample keeps one colour in every plot of a run (up to
+20 levels per genome; past that, each plot is coloured on its own). With
+``plot_allreps: true``, a genome of up to 10 samples gives each sample its own
+hue and each replicate a shade of it. Otherwise replicates share their sample's
+colour and are told apart by dash pattern.
+
+**Labels.** Sample labels on combined plots show only what tells the samples of
+that plot apart: each Levels value, the mark, the assay and, when replicates are
+plotted separately, the replicate. A part that is the same for every plotted
+sample is left off. Two samples that still match get their Sample_ID appended.
+A plot of one sample is labelled by its full Levels. Changing labels reruns only
+the plots.
+
+The builder has the same settings in its plotting section, including a preview
+of the column order.
 
 
 Plotting browser screenshots on target regions
@@ -587,7 +708,18 @@ Use ``--env all`` to include all samples, ``most`` for all data types except mC,
 or any single environment (``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``).
 
 By default, no TE file is used. To add TE annotations, supply a BED file via
-``browser_TE_file`` in the options file.
+``browser_TE_file`` in the options file, or pass ``--te-file``.
+
+Extra BED tracks (peaks, DMRs, ...) can be drawn as annotation rows with
+``--extra-tracks a.bed,b.bed``, and ``--extra-tracks-labels`` and
+``--extra-tracks-colors`` name and colour them. They replace
+``browser_extra_tracks`` for that run. Extra tracks are drawn on the plotted
+chromosome whatever the chromosome naming of the genome (``Chr1``, ``I``,
+``scaffold_1``).
+
+``--browser-plot-range KEY=MIN:MAX,...`` fixes the y axis of the tracks of a
+data type or mark, in place of the range ``browser_scales`` works out (keys as
+for the heatmap).
 
 See :ref:`Example output <fig-browser-plot>`.
 

@@ -630,60 +630,79 @@ Perfomed with ComplexUpset.
 
    Upset plot of peaks in all histone and TF ChIP-seq samples
 
+The peak and TSS UpSet plots draw only the largest intersections
+(``upset_n_intersections``, default 30, at most 500). They have a title with the
+number of regions and intersections shown, sets grouped by mark, one band per
+sample (its replicates together), and a page sized to the rows drawn. By default
+each sample is one set built from its merged-replicate peaks; with
+``upset_allreps: true`` each replicate is its own set. The "distance to closest
+gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
+
+
+PCA
++++
+
+- Plots with 3 replicates or more::
+
+	results/combined/plots/PCA__<ChIP|ATAC|all_chip|mCG|mCHG|mCHH>__<analysis_name>__<ref_genome>.pdf
+
+  Each replicate is one point, controls included. ChIP and ATAC use the replicate
+  coverage tracks, averaged over ``pca_bs``-bp bins every ``pca_step`` bp and
+  log2-transformed, so a deep library (often an Input) does not stand apart for
+  its depth alone. mC uses the methylation level of each context as it is.
+  ``PCA__all_chip__`` (ChIP and ATAC together) is made only when the genome has
+  both.
+
 
 Heatmaps and metaplots
 ++++++++++++++++++++++
 
-Performed with Deeptools.
+Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots
+are drawn in R (ComplexHeatmap and ggplot2).
 
-- Each sample is labelled with its Levels and mark (e.g. ``Col0_seedling_mCG``).
-  When two assays profile the same mark from the same Levels (e.g. WGBS and PBAT,
-  or ChIP and CUT_TAG), the colliding labels get the assay appended (e.g.
-  ``Col0_seedling_mCG_PBAT``). Colours stay keyed on Levels, so such samples
-  share a colour but not a name.
+- Each sample is labelled with what tells it apart from the other samples of the
+  plot: its Levels values, the mark (e.g. ``mCG``), and, where they differ, the
+  assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same
+  for every sample in the plot is left off. Colours stay keyed on Levels, so
+  samples that differ only in assay share a colour but not a name.
 
-- Heatmaps and metaplots will be performed on all genes in the reference genome, and on all TEs in the TE file provided if optional TE analysis is selected.
-- Three sets of heatmaps and metaplots will be generated with a corresponding prefix, aligning all regions on their Transcription Start Sites (*tss*), Transcription End sites (*tes*) and scaling all regions to the same lenght (*regions*) (used for examples below).
-- DNA methylation samples are treated separately for these outputs due to different interpolation method requirement for vizualization ('nearest' instead of 'bilinear' for the other data types).
+- Heatmaps and metaplots are made on all genes in the reference genome, and on
+  all TEs in the TE file if the optional TE analysis is selected.
+- By default, three sets are made with a corresponding prefix, aligning all
+  regions on their Transcription Start Sites (*tss*), Transcription End sites
+  (*tes*) and scaling all regions to the same length (*regions*) (used for
+  examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the
+  three a full run draws.
+- The ``all`` figures hold every data type. DNA methylation columns are drawn as
+  blocks (``nearest`` interpolation) and the others smoothed (``bilinear``).
+  The ``all`` matrix is built by joining the matrix of the other data types
+  (``most``) and the mC matrix, because the two are computed with different
+  options.
 
-- Deeptool matrices and sorted region files::
+- Matrices and sorted region files::
 
 	results/combined/matrix/final_matrix_regions__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for all samples except mC on all genes
 	results/combined/matrix/final_matrix_regions__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_regions__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__regions__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions of all genes in sorted order of all samples except mC
+	results/combined/matrix/final_matrix_regions__all__<analysis_name>__<ref_genome>__all_genes.gz # the two joined, for all samples
+	results/combined/matrix/Heatmap__regions__all__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # regions in the order drawn
 
-	results/combined/matrix/final_matrix_tss__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for all samples except mC on all genes
-	results/combined/matrix/final_matrix_tss__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_tss__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__tss__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions aligned on TSS of all genes in sorted order of all samples except mC
-
-	results/combined/matrix/final_matrix_tes__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for all samples except mC on all genes
-	results/combined/matrix/final_matrix_tes__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_tes__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__tes__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions aligned on TES of all genes in sorted order of all samples except mC
-
+	# the same for tss and tes (final_matrix_tss__..., final_matrix_tes__...)
 	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
 
 - Heatmaps::
 
-	results/combined/plots/Heatmap__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of all samples except mC, sorted by mean (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of mC samples, sorted by mean (default, can be changed in configuration if `heatmap_sort_mc_after_others` is set to `false`)
+	results/combined/plots/Heatmap__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # every data type, scaled by regions, sorted by mean on the non-mC columns (default, can be changed in configuration)
+	results/combined/plots/Heatmap__tss__all__<analysis_name>__<ref_genome>__all_genes.pdf # regions aligned on TSS
+	results/combined/plots/Heatmap__tes__all__<analysis_name>__<ref_genome>__all_genes.pdf # regions aligned on TES
 
-	results/combined/plots/Heatmap__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of all samples except mC, sorted by mean (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, sorted by mean (default, can be changed in configuration if `heatmap_sort_mc_after_others` is set to `false`)
-
-	results/combined/plots/Heatmap__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of all samples except mC, sorted by mean of all these samples (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, sorted by mean of all these mC samples (if `heatmap_sort_mc_after_others` is set to `false`)
-
-	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
+  ``Heatmap__<kind>__most__…`` (all data types except mC) and
+  ``Heatmap__<kind>__mC__…`` (mC sorted on itself) can be made on demand with
+  ``epicc output --plot-type heatmap --env most`` or ``--env mC``.
 
 .. _fig-heatmap-deeptools:
 
-- Examples:
+- Example (the figure was drawn by an earlier version; the layout is similar
+  but not identical):
 
 .. figure:: images/Heatmap__regions__most__epicc__ColCEN__all_genes.png
    :alt: Heatmap__regions__most__epicc__ColCEN__all_genes
@@ -691,34 +710,22 @@ Performed with Deeptools.
 
    Heatmap of scaled regions for all samples but mC at all genes
 
-.. figure:: images/Heatmap_sorted__regions__mC__epicc__ColCEN__all_genes.png
-   :alt: Heatmap_sorted__regions__mC__epicc__ColCEN__all_genes
-   :align: center
-
-   Heatmap of scaled regions for mC samples at all genes in the same sorted order than above
-
 - Metaplots::
 
-	results/combined/plots/Profile__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of mC samples on all genes (all samples on the same plot, can get messy).
+	results/combined/plots/Profile__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per sample, a line per region group; one row of panels per mark
+	results/combined/plots/Profile_pergroup__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per region group (and per mark for mC and all), a line per sample
+	results/combined/plots/Profile_permark__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per mark, a line per sample, region groups by dash pattern
 
-	results/combined/plots/Profile__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of mC samples on all genes (all samples on the same plot, can get messy).
-
-	results/combined/plots/Profile__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of mC samples on all genes (all samples on the same plot, can get messy).
-
+	# the same for tss and tes
 	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
+
+  Metaplots show the mean across regions (``profiles_scale``), as lines by
+  default.
 
 .. _fig-metaplot-deeptools:
 
-- Examples:
+- Examples (drawn by an earlier version; the layout is similar but not
+  identical):
 
 .. figure:: images/Profile__tss__mC__epicc__ColCEN__all_genes.png
    :alt: Profile__tss__mC__epicc__ColCEN__all_genes
