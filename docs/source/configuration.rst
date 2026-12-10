@@ -627,27 +627,61 @@ Default parameters
 - **For sRNA-seq**:
   The default is not NextFlex v3 library preparation. If your data was made
   with this kit, an additional deduplication and trimming step is required.
-  Set ``nextflex_v3_deduplication: true`` in the options file. This setting
-  applies to all samples, so if you have a mix of library preparations, run the
-  pipeline with each kind separately and then rerun with all the samples you
-  want to analyze together.
+  Set ``nextflex_v3_deduplication: true`` in the options file. The step removes
+  PCR copies, cuts the 4 random nucleotides from each end of a read, and keeps
+  inserts of at least ``min_read_length`` (sRNA, default 15 nt). That length is
+  the shortest read mapped, with or without NextFlex. With
+  ``trimmed_fastqs: true`` the reads go straight to mapping as given, and the
+  deduplication does not run (a warning says so). The setting applies to all
+  samples, so if you have a mix of library preparations, run the pipeline with
+  each kind separately and then rerun with all the samples you want to analyze
+  together.
 
-  The default (``structural_rna_depletion: true``) is to filter structural RNAs
-  (rRNAs, tRNAs, snoRNAs) before ShortStack analysis, which is recommended for
-  microRNA and small interfering RNA analysis. When ``structural_rna_fafile``
-  is not set for the genome, the FASTA file is derived automatically with
-  Infernal and Rfam (``infernal_threshold``: ``"ga"``, the Rfam gathering
-  threshold, by default, or a numeric E-value such as ``1e-5`` for more
-  aggressive filtering). To supply your own file, see
-  :ref:`Help RFAM <ref-help-structural-rna>`. A pre-built file for Maize is
-  available in the ``data/`` folder. Set ``structural_rna_depletion: false``
-  to skip the step.
+  Structural RNAs are filtered out before ShortStack analysis, which is
+  recommended for microRNA and small interfering RNA analysis. The FASTA file is
+  derived automatically with Infernal and Rfam (``infernal_threshold``:
+  ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such
+  as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in
+  ``structural_rna_classes.filter`` are depleted. The default is
+  ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA
+  and other Rfam families are kept. Classes in ``structural_rna_classes.keep``
+  are exempt from ``filter``, and ``keep`` wins when a class is in both. Set
+  ``filter: []`` to turn depletion off; this replaces the old
+  ``structural_rna_depletion: false``, which still works with a deprecation
+  warning. To supply your own file, see :ref:`Help RFAM
+  <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is
+  available in the ``data/`` folder.
+
+  .. code-block:: yaml
+
+     structural_rna_classes:
+       filter: ["rRNA", "tRNA", "snRNA"]
+       keep: []
 
   The default is to only perform *de novo* microRNA identification
   (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs,
   download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter
   it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>``
-  to the ``srna_mapping_params`` entry in the options file.
+  to the ``shortstack_params`` entry in the options file (it replaces
+  ``srna_mapping_params``; the old key stops the run and names the new one).
+
+  The ``--dicermin`` and ``--dicermax`` in ``shortstack_params`` (ShortStack's
+  21 and 24 when absent) set the Dicer size range of every ShortStack run, and
+  the size classes of the sRNA UpSet plots.
+
+  Read sizes for tracks and heatmaps are set separately. One bigwig track is
+  made for each size from ``srna_min_size`` to ``srna_max_size``, and
+  ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
+
+  - ``srna_max_size`` must be at least ``srna_min_size``.
+  - ``srna_min_size`` must be at least the sRNA ``min_read_length`` (unless
+    ``trimmed_fastqs`` is true, when it can go down to 1 nt).
+  - Each heatmap size must lie within the track sizes and be listed once.
+
+  The run stops at startup if any of these fails. Mapping reads shorter than
+  15 nt is not advisable: ShortStack aligns with one mismatch, so a 12-nt read
+  matches a 135 Mb plant genome at several hundred places and a 15-nt read at
+  about ten.
 
 
 Configuration Options

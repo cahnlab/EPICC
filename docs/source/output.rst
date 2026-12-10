@@ -401,10 +401,11 @@ Output tree
 
 	sRNA/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-	├── clusters/	# Clusters and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
+	├── clusters/	# Counts and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
+	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
 	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
-	├── mapped/	# ShortStack output subfolders for each replicate
+	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
 	├── reports/	# QC reports (fastp/Cutadapt) and size statistics
 	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
 
@@ -442,29 +443,44 @@ Counts from ShortStack; analysis performed with EdgeR.
 
 - ShortStack analysis on each replicate::
 
-	results/sRNA/mapped/<Sample_ID>/       # ShortStack output folder with cluster results and alignment files
-	results/sRNA/mapped/<Sample_ID>/clusters.bed  # simplified BED file of clusters for downstream analyses
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clean__<Sample_ID>__<ref_genome>_condensed.bam   # alignment (with its index)
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/Results.txt    # clusters found in this library
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/shortstack/    # the rest of ShortStack's output (MIRNAs/, Results.gff3, strucVis plots)
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clusters.bed   # simplified BED file of clusters for downstream analyses
 
-- For all samples in the analysis, two runs will be performed by default (three with the optional TE analysis), which will create the same output
-- The full ShortStack output will be located in these folders::
-	
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/ # Identifying small RNA clusters, normalizing accross all samples
-	results/clusters/<analysis_name>__<ref_genome>__on_all_genes/ # Limiting mapping to all genes, normalizing accross all samples
-	results/clusters/<analysis_name>__<ref_genome>__on_all_TEs/ # Limiting mapping to all TEs, normalizing accross all samples (optional)
+  These are links into the sample cache, so the files in ``shortstack/`` are
+  named after the sample's cache ID rather than its name.
 
-- Each folder (e.g. on new clusters) will also contain the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+- For all samples in the analysis, ShortStack runs once per target over all the libraries of the genome: on new (*de novo*) clusters, on all genes, and, with the optional TE analysis, on all TEs. The full ShortStack output is in::
 
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/FC_<levels_label_1>_vs_<levels_label_2>.txt # log Fold Change between each pairs of samples at all clusters
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
+	results/sRNA/shortstack/<ref_genome>__on_new_clusters__<key>/   # identifying small RNA clusters, normalizing across all samples
+	results/sRNA/shortstack/<ref_genome>__on_all_genes__<key>/      # limiting mapping to all genes, normalizing across all samples
+	results/sRNA/shortstack/<ref_genome>__on_all_TEs__<key>/        # limiting mapping to all TEs, normalizing across all samples (optional)
+
+  ``<key>`` is a short code for the set of libraries. A new ``analysis_name``
+  over the same samples reuses these runs. ShortStack reruns only when the
+  libraries, the target loci file or the Dicer range change.
+
+- The counts and the edgeR analysis are in these folders, with the same files in each::
+
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_genes/
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_TEs/   # optional
+
+- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/FC_<levels_label_1>_vs_<levels_label_2>.txt # log Fold Change between each pairs of samples at all clusters
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
 - For each differential analysis (e.g. on new clusters), similar output than for RNAseq DEGs will be generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters`` pattern. It includes::
 	
 	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<refgenome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_<d12|d12_labs|d23|d23_labs>.pdf # Multidimensional scaling, all four versions
+	results/combined/plots/MDS_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Multidimensional scaling, one PDF with several pages (as for RNA-seq)
+	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
 	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values accross all differentially regulated clusters by count per million and zscore
 
 (See :ref:`RNAseq <fig-bcv-deg>` for examples)
@@ -494,6 +510,22 @@ Perfomed with ComplexUpset.
    :align: center
 
    Upset plot of small RNA clusters
+
+The sRNA plot is a multi-page PDF:
+
+- one page with every size class together;
+- one page per size class (21, 22, 23 and 24 nt by default, from the Dicer range
+  in ``shortstack_params``), with the clusters found only as that class;
+- one page with the clusters found as several size classes, with dots coloured
+  by class.
+
+A cluster's size class always comes from every library. By default every library
+is its own set (``srna_upset_allreps: true``). With ``srna_upset_allreps: false``
+the replicates of a sample are pooled into one set, and
+``srna_upset_require_all_reps: true`` then asks for a cluster to be found as that
+class in every replicate. A sample whose replicates disagree is drawn as a
+``Not consistent`` set on the mixed-size page. ``upset_n_intersections``
+(default 30, at most 500) sets how many intersections each page draws.
 
 
 DNA methylation
