@@ -571,9 +571,12 @@ Default parameters
   Change ``full_analysis`` in the options file, or pass
   ``--full-analysis`` / ``--no-full-analysis``.
 
-- **Limited QC output**:
-  ``QC_option`` controls FastQC reporting. ``"none"`` (default) skips FastQC
-  entirely; ``"all"`` runs FastQC on all raw and trimmed FASTQ files.
+- **FastQC**:
+  Every sample's raw and trimmed reads (and, for sRNA, the deduplicated and
+  structural-RNA-depleted reads) get a FastQC report in
+  ``results/<env>/reports/``. There is no option to turn it off. The reads are
+  temporary files, so a report requested after the run would remake them and
+  rerun the alignment.
 
 - **No Gene Ontology analysis**:
   GO analysis is OFF by default (``GO: false``) because it requires manually
@@ -606,11 +609,20 @@ Default parameters
   ``chip_mapping_strategy`` (see `ChIP Mapping Parameters`_ below).
 
 - **For RNA-seq**:
-  Duplicate reads are not removed from mRNA-seq (``rna_deduplicate: false``):
-  without UMIs, PCR and optical duplicates cannot be told apart from genuine
-  high-expression reads, so deduplicating biases quantification. UMI-aware
-  deduplication is not implemented. RAMPAGE is always deduplicated.
-  Toggle with ``--rna-deduplicate`` / ``--no-rna-deduplicate``.
+  Duplicate reads are not marked in mRNA-seq by default
+  (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot
+  be told apart from genuine high-expression reads, so marking them biases
+  quantification. UMI-aware deduplication is not implemented. ``pe`` marks
+  duplicates of paired-end samples only, and ``all`` also marks single-end
+  samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is
+  ``pe``; ``--no-rna-deduplicate`` is ``none``). The old ``false`` and ``true``
+  are read as ``none`` and ``pe`` with a warning. Marked reads are left out of
+  the coverage tracks and the gene counts, and multi-mapping reads are never
+  marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this
+  setting.
+
+  Gene counts come from featureCounts, run on the final BAM after duplicate
+  marking, so ``rna_deduplicate`` changes the counts that edgeR sees.
 
 - **For sRNA-seq**:
   The default is not NextFlex v3 library preparation. If your data was made
@@ -651,15 +663,25 @@ Main output options
   over the ``te_file`` annotation. The feature name (4th column of BED, or
   ``ID=`` attribute for GFF3) must be unique. Default is ``false``.
 
-- ``QC_option``: Controls FastQC reporting. ``"none"`` (default) skips FastQC;
-  ``"all"`` runs FastQC on raw and trimmed FASTQs.
-
 - ``plot_allreps``: When ``true``, all individual replicates are shown on
   heatmaps, metaplots, and browser shots. When ``false`` (default), each
   sample is represented by its merged replicates track.
 
+- ``plot_heatmaps`` / ``plot_profiles``: Which heatmaps and metaplots a full
+  run draws, by matrix kind: ``regions`` (scaled gene or TE bodies), ``tss`` and
+  ``tes``. The default is all three; ``[]`` turns a family off. They are drawn
+  on all genes, and on TEs when ``te_analysis`` is true. On large genomes the
+  matrices behind the plots are the slow part, and only the matrices for plots
+  you ask for are computed. Any single plot can still be made later with
+  ``epicc output``. On the command line: ``--heatmaps`` and ``--profiles`` with
+  ``all``, ``none`` or a comma list (``--heatmaps none --profiles tss``).
+
 - ``keep_intermediates``: Intermediate file retention after downstream rules
-  finish (also ``epicc run --keep-intermediates TIER``):
+  finish (also ``epicc run --keep-intermediates TIER``). Every tier except
+  ``all`` deletes the processed reads once they are aligned, so a later run that
+  adds a genome or changes alignment settings downloads and trims the reads
+  again. Use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``, if you
+  expect to do that.
 
   - ``standard`` (default): keeps per-replicate final BAMs; removes trimmed
     FASTQs, merged BAMs, and shifted BAMs.
@@ -668,8 +690,17 @@ Main output options
   - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``,
     ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC
     Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation
-    reports; keep them if you pass per-replicate data to DMRcaller), and
-    ``keep_dmc_intermediates`` (dmC aligned modBAMs and bedMethyl pileups).
+    reports; default ``true``; ``false`` removes them from the sample cache at
+    the end of a successful run, so a renamed sample extracts again), and
+    ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl
+    pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned
+    modBAM after a successful run, and the pileup stays cached).
+    ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted
+    reads.
+  - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
+
+- ``sample_registration``, ``uid_prefix_length``: see
+  :ref:`Sample registration <ref-sample-registration>`.
 
 - ``use_node_tmpdir``: Default ``false``. See
   :ref:`TMPDIR routing <ref-tmpdir-routing>`.
@@ -805,6 +836,38 @@ the per-caller parameters (``epic2_params``, ``seacr_norm``,
 ``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``); set
 ``seacr_norm`` to ``"non"`` when an IgG control is supplied.
 
+Differential expression
+^^^^^^^^^^^^^^^^^^^^^^^
+
+``deg_options`` sets how edgeR calls differentially expressed genes between
+every pair of sample groups:
+
+.. code-block:: yaml
+
+   deg_options:
+     test: "qlf"        # qlf | treat | exact
+     fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
+     min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
+     prior_count: 2     # shrinkage for the fold change on volcano plots
+
+- ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
+- ``treat``: tests against the fold-change cutoff itself, so the FDR already
+  accounts for it. It gives fewer, firmer DEGs.
+- ``exact``: the classic ``exactTest``, the method EPICC used before.
+
+A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold
+change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its
+x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the
+tested fold change. Every test needs replicates: at least one sample group must
+have two libraries, since edgeR estimates its dispersions from them, and the run
+stops otherwise.
+
+``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key
+it leaves out follows ``deg_options``. On the command line (``epicc run``,
+``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``,
+``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``,
+``--srna-deg-min-log2fc``.
+
 In-line customization
 ^^^^^^^^^^^^^^^^^^^^^
 
@@ -814,10 +877,12 @@ Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that
 override the options file: ``--chip-aligner``, ``--atac-aligner``,
 ``--chip-mapping-strategy``, ``--atac-mapping-strategy``,
 ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``,
-``--[no-]rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``,
+``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``,
 ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``,
-``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller`` and
-``--cut-narrow-caller``. Nested settings (``dmr_thresholds.*``,
+``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``,
+``--cut-narrow-caller``, ``--analysis-name``, ``--ref-genome``, ``--te-file``,
+``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*``
+equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``,
 ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary
 merged config file, so sibling keys not given on the command line keep the
 values from the options file.
