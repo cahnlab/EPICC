@@ -15,8 +15,11 @@ from scripts.config_validation import (
     format_quoted_params_error,
     plot_theme_spec,
     plot_ranges_spec,
+    browser_colors_spec,
     unmatched_theme_entries,
     unmatched_plot_ranges,
+    unmatched_browser_colors,
+    palette_skipped,
     plot_matrix_kinds,
     rna_dedup_mode,
     shortstack_settings,
@@ -204,6 +207,9 @@ try:
     # --heatmap-plot-range, --profile-plot-range, --browser-plot-range), joined
     # onto the plot rules' display tables only.
     PLOT_RANGES = plot_ranges_spec(config)
+    # Browser line, fill and annotation-track colours (browser_colors), as
+    # hex; joined onto the browser rule's display table and params only.
+    BROWSER_COLORS = browser_colors_spec(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -473,6 +479,24 @@ if workflow.is_main_process and not analysis_samples.empty:
     for _entry in unmatched_plot_ranges(PLOT_RANGES, _theme_marks | {"ATAC", "sRNA"}):
         print(f"WARNING: {_entry} names no data type or mark of this run, so "
               "it sets no range (keys are case-sensitive).", file=sys.stderr)
+    # browser_colors keys: one per mark the browsers draw (ATAC and the mC
+    # contexts too), genes and TEs the annotation tracks.
+    _envs = set(analysis_samples["env"])
+    _browser_marks = (_theme_marks | ({"ATAC"} if "ATAC" in _envs else set())
+                      | ({f"m{c}" for c in config.get("methylation_contexts") or ("CG", "CHG", "CHH")}
+                         if "mC" in _envs else set()))
+    # Their data types, as browser_entry names them.
+    _browser_types = (({"ChIP"} if "ChIP" in _envs else set())
+                      | (_envs & {"ATAC", "sRNA", "mC"})
+                      | set(analysis_samples.loc[analysis_samples["env"] == "RNA", "data_type"]))
+    for _entry in unmatched_browser_colors(BROWSER_COLORS, _browser_marks, _browser_types):
+        print(f"WARNING: {_entry} names no mark, data type or annotation track of this "
+              "run, so it colours nothing (keys are case-sensitive).", file=sys.stderr)
+    _skipped = palette_skipped(config)
+    if _skipped:
+        print(f"WARNING: browser_colors.default: {config['browser_colors']['default']}'s "
+              f"{', '.join(_skipped)} are too light to see on white, so the marks skip them.",
+              file=sys.stderr)
     _factors = sorted({f for lv in samples["Levels"] for f in levels_to_factors(lv)})
     for _warning in plot_order_warnings(PLOT_ORDER, _factors):
         print(f"WARNING: {_warning}.", file=sys.stderr)

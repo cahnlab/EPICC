@@ -385,6 +385,13 @@
   .cfg-row .cfg-error { font-size: 12px; color: var(--err); flex-basis: 100%; }
   .cfg-row .cfg-error:empty { display: none; }
   .cfg-subhead { font-size: 12px; font-weight: 600; color: var(--text-dim); margin: 10px 0 6px; }
+  .browser-color-boxes { display: inline-flex; flex: 1; align-items: center; gap: 6px; min-width: 0; }
+  .cfg-row .browser-color-boxes input[type="text"] { flex: 0 1 140px; min-width: 70px; }
+  .palette-strip { display: inline-flex; border: 1px solid var(--border); border-radius: 3px; overflow: hidden; }
+  .palette-strip span { display: inline-block; width: 12px; height: 14px; }
+  .color-preview { display: inline-block; vertical-align: middle; margin-left: 4px; flex-shrink: 0;
+    border: 1px solid var(--border); border-radius: 3px; background: #fff; }
+  .color-preview.heat { width: 90px; height: 14px; }
   .order-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 200px; }
   .order-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px;
     background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; cursor: grab; }
@@ -3475,6 +3482,12 @@ var configState = {
   // Heatmap color maps by data type or mark: key -> "name" or "c1:c2:..."
   // (exported as plot_theme_overrides.heatmap_colors). Blank = theme default.
   heatmap_colors: {},
+  // Browser track colors by data type, mark, genes or TEs:
+  // key -> {line, fill, fill_below} as typed (exported as browser_colors).
+  browser_colors: {},
+  // The palette the marks take in turn (browser_colors.default): a name, a
+  // list of colors, or null for Set2_Dark2.
+  browser_palette: null,
   // plot_theme and the other plot_theme_overrides keys of an imported YAML,
   // exported unchanged.
   plot_theme: "",
@@ -3760,6 +3773,7 @@ function refreshHeatmapColorRows() {
   if (!host) return;
   while (host.firstChild) host.removeChild(host.firstChild);
   var names = heatmapColormapNames();
+  var stops = heatmapColormapStops(), painters = [];
   var colors = configState.heatmap_colors = configState.heatmap_colors || {};
   var types = heatmapThemeTypes();
   var typeKeys = types.map(function(t) { return t[0]; });
@@ -3771,16 +3785,27 @@ function refreshHeatmapColorRows() {
     var err = el("div", { className: "cfg-error" });
     var inp = el("input", { type: "text", id: "cfg-hc-" + key, list: "heatmap-colormap-names",
       placeholder: deflt, value: colors[key] || "" });
+    var preview = el("span", { className: "color-preview heat" });
     function check() {
       var r = parseHeatmapColorSpec(inp.value, names);
       err.textContent = r.error || "";
     }
+    // The ramp the column gets: its entry, else what it falls back to.
+    function paint() {
+      var cols = heatmapSpecColors(heatmapEffectiveSpec(key, colors), stops);
+      preview.style.background = cols.length ? "linear-gradient(to right," + cols.join(",") + ")" : "transparent";
+      preview.title = cols.length ? "" : "no preview";
+    }
+    painters.push(paint);
     inp.addEventListener("input", function() {
       if (this.value.trim() === "") delete colors[key]; else colors[key] = this.value;
       check();
+      painters.forEach(function(f) { f(); });
     });
     check();
+    paint();
     row.appendChild(inp);
+    row.appendChild(preview);
     row.appendChild(err);
     host.appendChild(row);
   }
@@ -3821,12 +3846,16 @@ function refreshHeatmapColorRows() {
   var newErr = el("div", { className: "cfg-error" });
   function addMark() {
     var m = heatmapMarkName(newInp.value);
-    if (m === "RAMPAGE") m = "RNA_RAMPAGE";   // its type's row, shown as RAMPAGE
     if (m === null) {
       newErr.textContent = newInp.value.trim() === "" ? ""
         : "a mark name has no spaces, ':', ',' or '='";
       return;
     }
+    if (RENAMED_TYPE_KEYS[m]) {
+      newErr.textContent = "the " + m + " data type is now " + RENAMED_TYPE_KEYS[m];
+      return;
+    }
+    newErr.textContent = "";
     if (listed.indexOf(m) === -1 && heatmapExtraMarks.indexOf(m) === -1) heatmapExtraMarks.push(m);
     refreshHeatmapColorRows();
     var target = document.getElementById("cfg-hc-" + m);
@@ -3837,6 +3866,237 @@ function refreshHeatmapColorRows() {
   addRowEl.appendChild(el("button", { type: "button", textContent: "Add", onclick: addMark }));
   addRowEl.appendChild(newErr);
   host.appendChild(addRowEl);
+}
+
+// Marks typed into the browser colors ("Add a mark") that have no color yet.
+var browserExtraMarks = [];
+
+// A palette given as a list of colors by an imported file, kept as the
+// "custom" choice for the session.
+var browserCustomPalette = null;
+
+// Whether the per-type and per-mark browser rows are shown (collapsed by
+// default; kept across rebuilds, open when an imported file sets one).
+var browserOverridesOpen = null;
+
+// The browser color block: the palette the marks take in turn, the genes and
+// TEs rows, then, collapsed, a row per data type and per mark (the sheet's,
+// browserColorMarks, and any other) to override the palette. Each row has a
+// box per field (blank keeps the default its placeholder names) and a small
+// drawing of the track. Rebuilt with the heatmap color rows.
+function refreshBrowserColorRows() {
+  var host = document.getElementById("browser-color-rows");
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  var rtable = rColorTable();
+  var colors = configState.browser_colors = configState.browser_colors || {};
+  var palettes = browserPalettes();
+  var annotationDefaults = { genes: ["black", "grey60"], TEs: ["darkgray", "lightgreen"] };
+  var trackPainters = [];
+  var marks = browserColorMarks(table.getData(), plotOrderContexts(), srnaFormHeatmapSizes());
+  function palette() { return browserPaletteColors(configState.browser_palette, palettes, rtable); }
+  function addRow(parent, key, label, placeholders) {
+    var fields = browserColorFields(key);
+    var row = el("div", { className: "cfg-row" });
+    var preview = el("span", { className: "color-preview" });
+    row.appendChild(el("label", { htmlFor: "cfg-bc-" + key + "-" + fields[0], textContent: (label || key) + ":" }));
+    var err = el("div", { className: "cfg-error" });
+    var boxes = el("span", { className: "browser-color-boxes" });
+    function check() {
+      var one = {}; one[key] = colors[key] || {};
+      err.textContent = browserColorsToConfig(one, rtable).errors[key] || "";
+    }
+    fields.forEach(function(f, i) {
+      var entry = colors[key] || {};
+      var inp = el("input", { type: "text", id: "cfg-bc-" + key + "-" + f, list: "r-color-names",
+        placeholder: f.replace("_", " ") + ": " + placeholders[i], value: entry[f] || "" });
+      inp.addEventListener("input", function() {
+        var e = colors[key] = colors[key] || {};
+        if (this.value.trim() === "") delete e[f]; else e[f] = this.value;
+        if (!Object.keys(e).length) delete colors[key];
+        check();
+        trackPainters.forEach(function(p) { p(); });
+      });
+      boxes.appendChild(inp);
+    });
+    check();
+    // The track as drawn: the key's entry, else (a mark) its type's, over the
+    // mark's palette line; genes and TEs as their line and fill.
+    function paintTrack() {
+      var hex = function(e) {
+        var o = {};
+        Object.keys(e || {}).forEach(function(f) { var h = rColorHex(e[f], rtable); if (h) o[f] = h; });
+        return o;
+      };
+      if (fields.length === 2) {
+        var a = hex(colors[key]), d = annotationDefaults[key].map(function(c) { return rColorHex(c, rtable); });
+        preview.innerHTML = '<svg width="64" height="18"><rect x="4" y="4" width="56" height="10" fill="'
+          + (a.fill || d[1]) + '" stroke="' + (a.line || d[0]) + '"/></svg>';
+        return;
+      }
+      var isType = BROWSER_DATA_TYPES.indexOf(key) !== -1;
+      var own = colors[key] && Object.keys(colors[key]).length ? colors[key] : null;
+      var entry = hex(own || (isType ? {} : colors[browserMarkType(key)]));
+      var t = isType ? key : browserMarkType(key);
+      var idx = marks.indexOf(key), pal = palette();
+      var dline = idx !== -1 ? pal[idx % pal.length] : null;
+      if (!entry.line && !entry.fill && !dline) {
+        preview.innerHTML = ""; preview.title = "palette color, by mark"; return;
+      }
+      preview.title = "";
+      preview.innerHTML = browserTrackSvg(browserTrackColors(entry, dline || "#999999",
+        ["RNAseq", "RAMPAGE", "sRNA"].indexOf(t) !== -1));
+    }
+    trackPainters.push(paintTrack);
+    paintTrack();
+    boxes.appendChild(preview);
+    row.appendChild(boxes);
+    row.appendChild(err);
+    parent.appendChild(row);
+  }
+  function stranded(k) { return ["RNAseq", "RAMPAGE", "sRNA"].indexOf(browserMarkType(k)) !== -1; }
+  function markRow(parent, m) {
+    var t = browserMarkType(m);
+    // A mark that is its own type (ATAC, RNAseq, RAMPAGE) has its row with the types.
+    if (BROWSER_DATA_TYPES.indexOf(m) !== -1) return;
+    addRow(parent, m, m, colors[t] ? ["as " + t, "as " + t, "as " + t]
+      : ["palette, by mark", "from line", stranded(m) ? "as fill" : "from line"]);
+  }
+
+  // The palette. A list of colors from an imported file stays a choice
+  // ("custom") for the session; an unknown imported name shows as such and
+  // is refused on export.
+  var prow = el("div", { className: "cfg-row" });
+  prow.appendChild(el("label", { htmlFor: "cfg-bc-palette", textContent: "Default palette:" }));
+  var sel = el("select", { id: "cfg-bc-palette" });
+  var current = configState.browser_palette;
+  if (Array.isArray(current)) browserCustomPalette = current;
+  var names = Object.keys(palettes);
+  names.forEach(function(n) {
+    sel.appendChild(el("option", { value: n, textContent: n === "Set2_Dark2" ? "Set2_Dark2 (default)" : n }));
+  });
+  if (browserCustomPalette) {
+    sel.appendChild(el("option", { value: "custom", textContent: "custom (" + browserCustomPalette.join(":") + ")" }));
+  }
+  var unknown = typeof current === "string" && names.indexOf(current) === -1 ? current : null;
+  if (unknown) sel.appendChild(el("option", { value: "unknown", textContent: unknown + " (unknown)" }));
+  sel.value = Array.isArray(current) ? "custom" : unknown ? "unknown" : (current || "Set2_Dark2");
+  var strip = el("span", { className: "palette-strip" });
+  var perr = el("div", { className: "cfg-error" });
+  function paintStrip() {
+    strip.innerHTML = palette().map(function(c) {
+      return '<span style="background:' + c + '"></span>';
+    }).join("");
+    var skipped = browserPaletteSkipped(configState.browser_palette, palettes);
+    perr.textContent = browserPaletteError(configState.browser_palette, palettes, rtable)
+      || (skipped.length ? "Warning: " + skipped.join(", ") + " too light to see on white, skipped." : "");
+  }
+  sel.addEventListener("change", function() {
+    if (this.value === "custom") configState.browser_palette = browserCustomPalette;
+    else if (this.value === "unknown") configState.browser_palette = unknown;
+    else configState.browser_palette = this.value === "Set2_Dark2" ? null : this.value;
+    paintStrip();
+    trackPainters.forEach(function(p) { p(); });
+  });
+  paintStrip();
+  prow.appendChild(sel);
+  prow.appendChild(strip);
+  prow.appendChild(el("div", { className: "cfg-help", textContent:
+    "By default, marks are colored with this palette, in the order the browsers list them "
+    + "(ChIP marks, ATAC, RNA, sRNA sizes, mC contexts); the fills are lighter shades of each line." }));
+  prow.appendChild(perr);
+  host.appendChild(prow);
+
+  host.appendChild(el("div", { className: "cfg-subhead", textContent: "Annotation tracks" }));
+  addRow(host, "genes", "Genes", annotationDefaults.genes);
+  addRow(host, "TEs", "TEs", annotationDefaults.TEs);
+
+  // Per data type and per mark, collapsed.
+  var det = el("details", { className: "cfg-details" });
+  if (browserOverridesOpen === null) {
+    browserOverridesOpen = Object.keys(colors).some(function(k) { return k !== "genes" && k !== "TEs"; });
+  }
+  det.open = browserOverridesOpen;
+  det.addEventListener("toggle", function() { browserOverridesOpen = det.open; });
+  det.appendChild(el("summary", { textContent: "Colors per data type or single mark (override the palette)" }));
+  var body = el("div", { className: "cfg-details-body" });
+  det.appendChild(body);
+  host.appendChild(det);
+  body.appendChild(el("div", { className: "cfg-subhead", textContent: "Data types" }));
+  body.appendChild(el("div", { className: "cfg-help", textContent:
+    "Warning: a data type's colors apply to all its marks without colors of their own (ChIP: "
+    + "every IP_target, sRNA: every size, mC: every context), so they are drawn alike." }));
+  BROWSER_DATA_TYPES.forEach(function(t) {
+    addRow(body, t, t, ["palette, by mark", "from line", stranded(t) ? "as fill" : "from line"]);
+  });
+  body.appendChild(el("div", { className: "cfg-subhead", textContent:
+    marks.length ? "Marks in the sample sheet" : "Marks in the sample sheet (none yet)" }));
+  marks.forEach(function(m) { markRow(body, m); });
+  var listed = ["genes", "TEs"].concat(BROWSER_DATA_TYPES, marks);
+  var other = Object.keys(colors).concat(browserExtraMarks).filter(function(k, i, all) {
+    return listed.indexOf(k) === -1 && all.indexOf(k) === i;
+  });
+  if (other.length) {
+    body.appendChild(el("div", { className: "cfg-subhead", textContent:
+      "Other marks (not in the sample sheet; kept in the export once given a color)" }));
+    other.forEach(function(m) { markRow(body, m); });
+  }
+  var addRowEl = el("div", { className: "cfg-row" });
+  addRowEl.appendChild(el("label", { htmlFor: "cfg-bcnew", textContent: "Add a mark:" }));
+  var newInp = el("input", { type: "text", id: "cfg-bcnew", placeholder: "e.g. H3K4me3, sRNA_23nt or mCHG" });
+  var newErr = el("div", { className: "cfg-error" });
+  function addMark() {
+    var m = heatmapMarkName(newInp.value);
+    if (m === null) {
+      newErr.textContent = newInp.value.trim() === "" ? ""
+        : "a mark name has no spaces, ':', ',' or '='";
+      return;
+    }
+    var bad = browserKeyError(m);
+    if (bad) { newErr.textContent = bad; return; }
+    if (BROWSER_DATA_TYPES.indexOf(m) !== -1) { newErr.textContent = m + " is listed under Data types"; return; }
+    newErr.textContent = "";
+    if (listed.indexOf(m) === -1 && browserExtraMarks.indexOf(m) === -1) browserExtraMarks.push(m);
+    refreshBrowserColorRows();
+    var target = document.getElementById("cfg-bc-" + m + "-" + browserColorFields(m)[0]);
+    if (target) target.focus();
+  }
+  newInp.addEventListener("keydown", function(e) { if (e.key === "Enter") { e.preventDefault(); addMark(); } });
+  addRowEl.appendChild(newInp);
+  addRowEl.appendChild(el("button", { type: "button", textContent: "Add", onclick: addMark }));
+  addRowEl.appendChild(newErr);
+  body.appendChild(addRowEl);
+}
+
+// A button copying the heatmap colors to the browser colors ("heatmap") or
+// back ("browser"). Marks added on one side ("Add a mark") are listed on the
+// other too. The palette and genes / TEs are not pushed.
+function buildColorPushRow(from) {
+  var row = el("div", { className: "cfg-row" });
+  function push() {
+    var r, added;
+    if (from === "heatmap") {
+      r = heatmapToBrowserColors(configState.heatmap_colors, configState.browser_colors,
+                                 heatmapColormapStops());
+      configState.browser_colors = r.colors;
+      if (Object.keys(r.set).length) browserOverridesOpen = true;
+      added = heatmapExtraMarks.filter(function(m) {
+        return !browserKeyError(m) && BROWSER_DATA_TYPES.indexOf(m) === -1;
+      });
+      added.forEach(function(m) { if (browserExtraMarks.indexOf(m) === -1) browserExtraMarks.push(m); });
+    } else {
+      r = browserToHeatmapColors(configState.browser_colors, configState.heatmap_colors);
+      configState.heatmap_colors = r.colors;
+      browserExtraMarks.forEach(function(m) {
+        if (heatmapExtraMarks.indexOf(m) === -1) heatmapExtraMarks.push(m);
+      });
+    }
+    refreshHeatmapColorRows();
+    refreshBrowserColorRows();
+  }
+  row.appendChild(el("button", { type: "button",
+    textContent: from === "heatmap" ? "Push to browser colors" : "Push to heatmap colors", onclick: push }));
+  return row;
 }
 
 // The sheet's rows as the plot-order helpers take them: active rows only,
@@ -4480,8 +4740,9 @@ function buildConfigForm() {
    buildToggleRow("Analyze CHH context", "mc_context_CHH",
      "CHH analysis enabled (plants — the diffuse asymmetric context).",
      "CHH analysis disabled — skip for animal genomes.")].forEach(function(row) {
-    // The heatmap color list shows a row per analyzed context.
+    // The heatmap and browser color lists show a row per analyzed context.
     row.querySelector("input").addEventListener("change", refreshHeatmapColorRows);
+    row.querySelector("input").addEventListener("change", refreshBrowserColorRows);
     mcBody.appendChild(row);
   });
   mcBody.appendChild(buildToggleRow("Custom DMR calling script", "custom_script_dmrs",
@@ -4562,6 +4823,7 @@ function buildConfigForm() {
     srnaTrackErr.textContent = srnaTrackSizesError(b);
     srnaSizesErr.textContent = srnaHeatmapSizesError(configState.srna_heatmap_sizes, b.min, b.max);
     refreshHeatmapColorRows();
+    refreshBrowserColorRows();
   }
   [srnaMinLenRow, srnaMinTrackRow, srnaMaxTrackRow, srnaSizesRow].forEach(function(row) {
     row.querySelector("input").addEventListener("input", checkSrnaSizes);
@@ -4669,6 +4931,19 @@ function buildConfigForm() {
   heatmapColormapNames().forEach(function(n) { hcDl.appendChild(el("option", { value: n })); });
   plotBody.appendChild(hcDl);
   plotBody.appendChild(el("div", { id: "heatmap-color-rows" }));
+  plotBody.appendChild(buildColorPushRow("heatmap"));
+  plotBody.appendChild(el("h3", { textContent: "Browser colors" }));
+  plotBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "The line and fill colors of the browser tracks, and of the genes and TEs tracks. A data "
+    + "track has a line, a fill above the baseline and a fill below it (fold-change dips, the "
+    + "minus strand of RNA and sRNA). Colors are hex (#1b9e77, #c00) or R color names "
+    + "(darkgreen, grey60, steelblue); a track too light to see on white is refused. The "
+    + "track title backgrounds keep the sample colors." }));
+  var bcDl = el("datalist", { id: "r-color-names" });
+  Object.keys(rColorTable()).forEach(function(n) { bcDl.appendChild(el("option", { value: n })); });
+  plotBody.appendChild(bcDl);
+  plotBody.appendChild(el("div", { id: "browser-color-rows" }));
+  plotBody.appendChild(buildColorPushRow("browser"));
   plotBody.appendChild(el("h3", { textContent: "Plot order" }));
   plotBody.appendChild(el("div", { className: "cfg-help", textContent:
     "The order of the columns of heatmaps and profiles and of the browser tracks. "
@@ -4740,6 +5015,7 @@ function buildConfigForm() {
   ]));
   _configFormBuilt = true;
   refreshHeatmapColorRows();
+  refreshBrowserColorRows();
   refreshPlotOrderRows();
   // The plot-order preview depends on the sRNA heatmap sizes and the mC
   // contexts, set in other sections: redraw it when a setting outside the
@@ -4801,6 +5077,7 @@ function updateConfigDynamicSections() {
   }
   refreshMotifGenomeOptions();
   refreshHeatmapColorRows();
+  refreshBrowserColorRows();
   refreshPlotOrderRows();
 }
 
@@ -4978,7 +5255,7 @@ function heatmapColormapNames() {
 function heatmapThemeTypes() {
   return [
     ["default", "seismic"], ["ChIP", "seismic"], ["ATAC", "seismic"],
-    ["RNA", "seismic"], ["RNA_RAMPAGE", "seismic", "RAMPAGE"], ["sRNA", "seismic"], ["mC", "Oranges"],
+    ["RNAseq", "seismic"], ["RAMPAGE", "seismic"], ["sRNA", "seismic"], ["mC", "Oranges"],
     ["mCG", "as mC"], ["mCHG", "as mC"], ["mCHH", "as mC"]
   ];
 }
@@ -4992,14 +5269,31 @@ function heatmapShownTypes(types, contexts) {
   });
 }
 
+// The heatmap_colors entry a key's columns are drawn with: its own, else its
+// type's (heatmapMarkType for a mark), else mC's for a context, else the
+// theme default of the type (heatmapThemeTypes), else default's.
+function heatmapEffectiveSpec(key, colors) {
+  var types = heatmapThemeTypes(), deflt = {};
+  types.forEach(function(t) { if (!/^as /.test(t[1])) deflt[t[0]] = t[1]; });
+  var isType = types.some(function(t) { return t[0] === key; });
+  var chain = [key];
+  if (!isType) chain.push(heatmapMarkType(key));
+  var last = chain[chain.length - 1];
+  if (/^mC(G|HG|HH)$/.test(last)) chain.push("mC");
+  for (var i = 0; i < chain.length; i++) {
+    if (String(colors[chain[i]] || "").trim()) return colors[chain[i]];
+  }
+  for (var j = chain.length - 1; j >= 0; j--) if (deflt[chain[j]]) return deflt[chain[j]];
+  return colors["default"] || deflt["default"];
+}
+
 // The theme type a mark's heatmap columns belong to, the one whose colors
 // it takes without an entry of its own: RNAseq is RNA-seq, RAMPAGE has a type
 // of its own, sRNA_<n>nt is an sRNA size, and any other mark is the
 // IP_target of a ChIP / CUT&RUN / CUT&Tag sample.
 function heatmapMarkType(mark) {
   var m = String(mark || "").trim();
-  if (m === "RNAseq") return "RNA";
-  if (m === "RAMPAGE") return "RNA_RAMPAGE";
+  if (m === "RNAseq" || m === "RAMPAGE") return m;
   if (/^sRNA_\d+nt$/.test(m)) return "sRNA";
   return "ChIP";
 }
@@ -5022,6 +5316,9 @@ function parseHeatmapColorSpec(spec, names) {
     if (parts.length < 2 || parts.some(function(x) { return x === ""; })) {
       return { value: null, error: "give two or more colors separated by ':' (e.g. white:darkgreen)" };
     }
+    if (!parts.some(isVisibleColor)) {
+      return { value: null, error: "every color is white or nearly so, so the heatmap would be blank; end on a darker color (white:darkgreen)" };
+    }
     return { value: parts, error: null };
   }
   if (names.indexOf(s.replace(/_r$/, "")) === -1) {
@@ -5034,6 +5331,10 @@ function parseHeatmapColorSpec(spec, names) {
 function heatmapColorsToConfig(colors, names) {
   var map = {}, errors = {};
   Object.keys(colors || {}).forEach(function(key) {
+    if (RENAMED_TYPE_KEYS[key]) {
+      errors[key] = "the " + key + " data type is now " + RENAMED_TYPE_KEYS[key];
+      return;
+    }
     var r = parseHeatmapColorSpec(colors[key], names);
     if (r.error) errors[key] = r.error;
     else if (r.value !== null) map[key] = r.value;
@@ -5041,11 +5342,16 @@ function heatmapColorsToConfig(colors, names) {
   return { map: map, errors: errors };
 }
 
+// Data-type keys renamed (config_validation.RENAMED_TYPE_KEYS), read under
+// their new name on import.
+var RENAMED_TYPE_KEYS = { RNA_RAMPAGE: "RAMPAGE", RNA: "RNAseq" };
+
 function heatmapColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(key) {
     var v = map[key];
-    out[key] = Array.isArray(v) ? v.join(":") : String(v);
+    // RNA_RAMPAGE is now RAMPAGE, RNA RNAseq (the pipeline refuses the old keys).
+    out[RENAMED_TYPE_KEYS[key] || key] = Array.isArray(v) ? v.join(":") : String(v);
   });
   return out;
 }
@@ -5068,6 +5374,637 @@ function heatmapColorMarks(rows) {
     if (a === "RNAseq" || a === "RAMPAGE") add(a);
   });
   return marks;
+}
+
+// R's color names and their hex (workflow/scripts/r_colors.json, from
+// dev/gen_r_colors.py), which browser_colors entries may name.
+function rColorTable() {
+  return {
+    "white":"#ffffff","aliceblue":"#f0f8ff","antiquewhite":"#faebd7","antiquewhite1":"#ffefdb",
+    "antiquewhite2":"#eedfcc","antiquewhite3":"#cdc0b0","antiquewhite4":"#8b8378","aquamarine":"#7fffd4",
+    "aquamarine1":"#7fffd4","aquamarine2":"#76eec6","aquamarine3":"#66cdaa","aquamarine4":"#458b74",
+    "azure":"#f0ffff","azure1":"#f0ffff","azure2":"#e0eeee","azure3":"#c1cdcd","azure4":"#838b8b",
+    "beige":"#f5f5dc","bisque":"#ffe4c4","bisque1":"#ffe4c4","bisque2":"#eed5b7","bisque3":"#cdb79e",
+    "bisque4":"#8b7d6b","black":"#000000","blanchedalmond":"#ffebcd","blue":"#0000ff","blue1":"#0000ff",
+    "blue2":"#0000ee","blue3":"#0000cd","blue4":"#00008b","blueviolet":"#8a2be2","brown":"#a52a2a",
+    "brown1":"#ff4040","brown2":"#ee3b3b","brown3":"#cd3333","brown4":"#8b2323","burlywood":"#deb887",
+    "burlywood1":"#ffd39b","burlywood2":"#eec591","burlywood3":"#cdaa7d","burlywood4":"#8b7355",
+    "cadetblue":"#5f9ea0","cadetblue1":"#98f5ff","cadetblue2":"#8ee5ee","cadetblue3":"#7ac5cd",
+    "cadetblue4":"#53868b","chartreuse":"#7fff00","chartreuse1":"#7fff00","chartreuse2":"#76ee00",
+    "chartreuse3":"#66cd00","chartreuse4":"#458b00","chocolate":"#d2691e","chocolate1":"#ff7f24",
+    "chocolate2":"#ee7621","chocolate3":"#cd661d","chocolate4":"#8b4513","coral":"#ff7f50",
+    "coral1":"#ff7256","coral2":"#ee6a50","coral3":"#cd5b45","coral4":"#8b3e2f",
+    "cornflowerblue":"#6495ed","cornsilk":"#fff8dc","cornsilk1":"#fff8dc","cornsilk2":"#eee8cd",
+    "cornsilk3":"#cdc8b1","cornsilk4":"#8b8878","cyan":"#00ffff","cyan1":"#00ffff","cyan2":"#00eeee",
+    "cyan3":"#00cdcd","cyan4":"#008b8b","darkblue":"#00008b","darkcyan":"#008b8b",
+    "darkgoldenrod":"#b8860b","darkgoldenrod1":"#ffb90f","darkgoldenrod2":"#eead0e",
+    "darkgoldenrod3":"#cd950c","darkgoldenrod4":"#8b6508","darkgray":"#a9a9a9","darkgreen":"#006400",
+    "darkgrey":"#a9a9a9","darkkhaki":"#bdb76b","darkmagenta":"#8b008b","darkolivegreen":"#556b2f",
+    "darkolivegreen1":"#caff70","darkolivegreen2":"#bcee68","darkolivegreen3":"#a2cd5a",
+    "darkolivegreen4":"#6e8b3d","darkorange":"#ff8c00","darkorange1":"#ff7f00","darkorange2":"#ee7600",
+    "darkorange3":"#cd6600","darkorange4":"#8b4500","darkorchid":"#9932cc","darkorchid1":"#bf3eff",
+    "darkorchid2":"#b23aee","darkorchid3":"#9a32cd","darkorchid4":"#68228b","darkred":"#8b0000",
+    "darksalmon":"#e9967a","darkseagreen":"#8fbc8f","darkseagreen1":"#c1ffc1","darkseagreen2":"#b4eeb4",
+    "darkseagreen3":"#9bcd9b","darkseagreen4":"#698b69","darkslateblue":"#483d8b",
+    "darkslategray":"#2f4f4f","darkslategray1":"#97ffff","darkslategray2":"#8deeee",
+    "darkslategray3":"#79cdcd","darkslategray4":"#528b8b","darkslategrey":"#2f4f4f",
+    "darkturquoise":"#00ced1","darkviolet":"#9400d3","deeppink":"#ff1493","deeppink1":"#ff1493",
+    "deeppink2":"#ee1289","deeppink3":"#cd1076","deeppink4":"#8b0a50","deepskyblue":"#00bfff",
+    "deepskyblue1":"#00bfff","deepskyblue2":"#00b2ee","deepskyblue3":"#009acd","deepskyblue4":"#00688b",
+    "dimgray":"#696969","dimgrey":"#696969","dodgerblue":"#1e90ff","dodgerblue1":"#1e90ff",
+    "dodgerblue2":"#1c86ee","dodgerblue3":"#1874cd","dodgerblue4":"#104e8b","firebrick":"#b22222",
+    "firebrick1":"#ff3030","firebrick2":"#ee2c2c","firebrick3":"#cd2626","firebrick4":"#8b1a1a",
+    "floralwhite":"#fffaf0","forestgreen":"#228b22","gainsboro":"#dcdcdc","ghostwhite":"#f8f8ff",
+    "gold":"#ffd700","gold1":"#ffd700","gold2":"#eec900","gold3":"#cdad00","gold4":"#8b7500",
+    "goldenrod":"#daa520","goldenrod1":"#ffc125","goldenrod2":"#eeb422","goldenrod3":"#cd9b1d",
+    "goldenrod4":"#8b6914","gray":"#bebebe","gray0":"#000000","gray1":"#030303","gray2":"#050505",
+    "gray3":"#080808","gray4":"#0a0a0a","gray5":"#0d0d0d","gray6":"#0f0f0f","gray7":"#121212",
+    "gray8":"#141414","gray9":"#171717","gray10":"#1a1a1a","gray11":"#1c1c1c","gray12":"#1f1f1f",
+    "gray13":"#212121","gray14":"#242424","gray15":"#262626","gray16":"#292929","gray17":"#2b2b2b",
+    "gray18":"#2e2e2e","gray19":"#303030","gray20":"#333333","gray21":"#363636","gray22":"#383838",
+    "gray23":"#3b3b3b","gray24":"#3d3d3d","gray25":"#404040","gray26":"#424242","gray27":"#454545",
+    "gray28":"#474747","gray29":"#4a4a4a","gray30":"#4d4d4d","gray31":"#4f4f4f","gray32":"#525252",
+    "gray33":"#545454","gray34":"#575757","gray35":"#595959","gray36":"#5c5c5c","gray37":"#5e5e5e",
+    "gray38":"#616161","gray39":"#636363","gray40":"#666666","gray41":"#696969","gray42":"#6b6b6b",
+    "gray43":"#6e6e6e","gray44":"#707070","gray45":"#737373","gray46":"#757575","gray47":"#787878",
+    "gray48":"#7a7a7a","gray49":"#7d7d7d","gray50":"#7f7f7f","gray51":"#828282","gray52":"#858585",
+    "gray53":"#878787","gray54":"#8a8a8a","gray55":"#8c8c8c","gray56":"#8f8f8f","gray57":"#919191",
+    "gray58":"#949494","gray59":"#969696","gray60":"#999999","gray61":"#9c9c9c","gray62":"#9e9e9e",
+    "gray63":"#a1a1a1","gray64":"#a3a3a3","gray65":"#a6a6a6","gray66":"#a8a8a8","gray67":"#ababab",
+    "gray68":"#adadad","gray69":"#b0b0b0","gray70":"#b3b3b3","gray71":"#b5b5b5","gray72":"#b8b8b8",
+    "gray73":"#bababa","gray74":"#bdbdbd","gray75":"#bfbfbf","gray76":"#c2c2c2","gray77":"#c4c4c4",
+    "gray78":"#c7c7c7","gray79":"#c9c9c9","gray80":"#cccccc","gray81":"#cfcfcf","gray82":"#d1d1d1",
+    "gray83":"#d4d4d4","gray84":"#d6d6d6","gray85":"#d9d9d9","gray86":"#dbdbdb","gray87":"#dedede",
+    "gray88":"#e0e0e0","gray89":"#e3e3e3","gray90":"#e5e5e5","gray91":"#e8e8e8","gray92":"#ebebeb",
+    "gray93":"#ededed","gray94":"#f0f0f0","gray95":"#f2f2f2","gray96":"#f5f5f5","gray97":"#f7f7f7",
+    "gray98":"#fafafa","gray99":"#fcfcfc","gray100":"#ffffff","green":"#00ff00","green1":"#00ff00",
+    "green2":"#00ee00","green3":"#00cd00","green4":"#008b00","greenyellow":"#adff2f","grey":"#bebebe",
+    "grey0":"#000000","grey1":"#030303","grey2":"#050505","grey3":"#080808","grey4":"#0a0a0a",
+    "grey5":"#0d0d0d","grey6":"#0f0f0f","grey7":"#121212","grey8":"#141414","grey9":"#171717",
+    "grey10":"#1a1a1a","grey11":"#1c1c1c","grey12":"#1f1f1f","grey13":"#212121","grey14":"#242424",
+    "grey15":"#262626","grey16":"#292929","grey17":"#2b2b2b","grey18":"#2e2e2e","grey19":"#303030",
+    "grey20":"#333333","grey21":"#363636","grey22":"#383838","grey23":"#3b3b3b","grey24":"#3d3d3d",
+    "grey25":"#404040","grey26":"#424242","grey27":"#454545","grey28":"#474747","grey29":"#4a4a4a",
+    "grey30":"#4d4d4d","grey31":"#4f4f4f","grey32":"#525252","grey33":"#545454","grey34":"#575757",
+    "grey35":"#595959","grey36":"#5c5c5c","grey37":"#5e5e5e","grey38":"#616161","grey39":"#636363",
+    "grey40":"#666666","grey41":"#696969","grey42":"#6b6b6b","grey43":"#6e6e6e","grey44":"#707070",
+    "grey45":"#737373","grey46":"#757575","grey47":"#787878","grey48":"#7a7a7a","grey49":"#7d7d7d",
+    "grey50":"#7f7f7f","grey51":"#828282","grey52":"#858585","grey53":"#878787","grey54":"#8a8a8a",
+    "grey55":"#8c8c8c","grey56":"#8f8f8f","grey57":"#919191","grey58":"#949494","grey59":"#969696",
+    "grey60":"#999999","grey61":"#9c9c9c","grey62":"#9e9e9e","grey63":"#a1a1a1","grey64":"#a3a3a3",
+    "grey65":"#a6a6a6","grey66":"#a8a8a8","grey67":"#ababab","grey68":"#adadad","grey69":"#b0b0b0",
+    "grey70":"#b3b3b3","grey71":"#b5b5b5","grey72":"#b8b8b8","grey73":"#bababa","grey74":"#bdbdbd",
+    "grey75":"#bfbfbf","grey76":"#c2c2c2","grey77":"#c4c4c4","grey78":"#c7c7c7","grey79":"#c9c9c9",
+    "grey80":"#cccccc","grey81":"#cfcfcf","grey82":"#d1d1d1","grey83":"#d4d4d4","grey84":"#d6d6d6",
+    "grey85":"#d9d9d9","grey86":"#dbdbdb","grey87":"#dedede","grey88":"#e0e0e0","grey89":"#e3e3e3",
+    "grey90":"#e5e5e5","grey91":"#e8e8e8","grey92":"#ebebeb","grey93":"#ededed","grey94":"#f0f0f0",
+    "grey95":"#f2f2f2","grey96":"#f5f5f5","grey97":"#f7f7f7","grey98":"#fafafa","grey99":"#fcfcfc",
+    "grey100":"#ffffff","honeydew":"#f0fff0","honeydew1":"#f0fff0","honeydew2":"#e0eee0",
+    "honeydew3":"#c1cdc1","honeydew4":"#838b83","hotpink":"#ff69b4","hotpink1":"#ff6eb4",
+    "hotpink2":"#ee6aa7","hotpink3":"#cd6090","hotpink4":"#8b3a62","indianred":"#cd5c5c",
+    "indianred1":"#ff6a6a","indianred2":"#ee6363","indianred3":"#cd5555","indianred4":"#8b3a3a",
+    "ivory":"#fffff0","ivory1":"#fffff0","ivory2":"#eeeee0","ivory3":"#cdcdc1","ivory4":"#8b8b83",
+    "khaki":"#f0e68c","khaki1":"#fff68f","khaki2":"#eee685","khaki3":"#cdc673","khaki4":"#8b864e",
+    "lavender":"#e6e6fa","lavenderblush":"#fff0f5","lavenderblush1":"#fff0f5","lavenderblush2":"#eee0e5",
+    "lavenderblush3":"#cdc1c5","lavenderblush4":"#8b8386","lawngreen":"#7cfc00","lemonchiffon":"#fffacd",
+    "lemonchiffon1":"#fffacd","lemonchiffon2":"#eee9bf","lemonchiffon3":"#cdc9a5",
+    "lemonchiffon4":"#8b8970","lightblue":"#add8e6","lightblue1":"#bfefff","lightblue2":"#b2dfee",
+    "lightblue3":"#9ac0cd","lightblue4":"#68838b","lightcoral":"#f08080","lightcyan":"#e0ffff",
+    "lightcyan1":"#e0ffff","lightcyan2":"#d1eeee","lightcyan3":"#b4cdcd","lightcyan4":"#7a8b8b",
+    "lightgoldenrod":"#eedd82","lightgoldenrod1":"#ffec8b","lightgoldenrod2":"#eedc82",
+    "lightgoldenrod3":"#cdbe70","lightgoldenrod4":"#8b814c","lightgoldenrodyellow":"#fafad2",
+    "lightgray":"#d3d3d3","lightgreen":"#90ee90","lightgrey":"#d3d3d3","lightpink":"#ffb6c1",
+    "lightpink1":"#ffaeb9","lightpink2":"#eea2ad","lightpink3":"#cd8c95","lightpink4":"#8b5f65",
+    "lightsalmon":"#ffa07a","lightsalmon1":"#ffa07a","lightsalmon2":"#ee9572","lightsalmon3":"#cd8162",
+    "lightsalmon4":"#8b5742","lightseagreen":"#20b2aa","lightskyblue":"#87cefa",
+    "lightskyblue1":"#b0e2ff","lightskyblue2":"#a4d3ee","lightskyblue3":"#8db6cd",
+    "lightskyblue4":"#607b8b","lightslateblue":"#8470ff","lightslategray":"#778899",
+    "lightslategrey":"#778899","lightsteelblue":"#b0c4de","lightsteelblue1":"#cae1ff",
+    "lightsteelblue2":"#bcd2ee","lightsteelblue3":"#a2b5cd","lightsteelblue4":"#6e7b8b",
+    "lightyellow":"#ffffe0","lightyellow1":"#ffffe0","lightyellow2":"#eeeed1","lightyellow3":"#cdcdb4",
+    "lightyellow4":"#8b8b7a","limegreen":"#32cd32","linen":"#faf0e6","magenta":"#ff00ff",
+    "magenta1":"#ff00ff","magenta2":"#ee00ee","magenta3":"#cd00cd","magenta4":"#8b008b",
+    "maroon":"#b03060","maroon1":"#ff34b3","maroon2":"#ee30a7","maroon3":"#cd2990","maroon4":"#8b1c62",
+    "mediumaquamarine":"#66cdaa","mediumblue":"#0000cd","mediumorchid":"#ba55d3",
+    "mediumorchid1":"#e066ff","mediumorchid2":"#d15fee","mediumorchid3":"#b452cd",
+    "mediumorchid4":"#7a378b","mediumpurple":"#9370db","mediumpurple1":"#ab82ff",
+    "mediumpurple2":"#9f79ee","mediumpurple3":"#8968cd","mediumpurple4":"#5d478b",
+    "mediumseagreen":"#3cb371","mediumslateblue":"#7b68ee","mediumspringgreen":"#00fa9a",
+    "mediumturquoise":"#48d1cc","mediumvioletred":"#c71585","midnightblue":"#191970",
+    "mintcream":"#f5fffa","mistyrose":"#ffe4e1","mistyrose1":"#ffe4e1","mistyrose2":"#eed5d2",
+    "mistyrose3":"#cdb7b5","mistyrose4":"#8b7d7b","moccasin":"#ffe4b5","navajowhite":"#ffdead",
+    "navajowhite1":"#ffdead","navajowhite2":"#eecfa1","navajowhite3":"#cdb38b","navajowhite4":"#8b795e",
+    "navy":"#000080","navyblue":"#000080","oldlace":"#fdf5e6","olivedrab":"#6b8e23",
+    "olivedrab1":"#c0ff3e","olivedrab2":"#b3ee3a","olivedrab3":"#9acd32","olivedrab4":"#698b22",
+    "orange":"#ffa500","orange1":"#ffa500","orange2":"#ee9a00","orange3":"#cd8500","orange4":"#8b5a00",
+    "orangered":"#ff4500","orangered1":"#ff4500","orangered2":"#ee4000","orangered3":"#cd3700",
+    "orangered4":"#8b2500","orchid":"#da70d6","orchid1":"#ff83fa","orchid2":"#ee7ae9",
+    "orchid3":"#cd69c9","orchid4":"#8b4789","palegoldenrod":"#eee8aa","palegreen":"#98fb98",
+    "palegreen1":"#9aff9a","palegreen2":"#90ee90","palegreen3":"#7ccd7c","palegreen4":"#548b54",
+    "paleturquoise":"#afeeee","paleturquoise1":"#bbffff","paleturquoise2":"#aeeeee",
+    "paleturquoise3":"#96cdcd","paleturquoise4":"#668b8b","palevioletred":"#db7093",
+    "palevioletred1":"#ff82ab","palevioletred2":"#ee799f","palevioletred3":"#cd6889",
+    "palevioletred4":"#8b475d","papayawhip":"#ffefd5","peachpuff":"#ffdab9","peachpuff1":"#ffdab9",
+    "peachpuff2":"#eecbad","peachpuff3":"#cdaf95","peachpuff4":"#8b7765","peru":"#cd853f",
+    "pink":"#ffc0cb","pink1":"#ffb5c5","pink2":"#eea9b8","pink3":"#cd919e","pink4":"#8b636c",
+    "plum":"#dda0dd","plum1":"#ffbbff","plum2":"#eeaeee","plum3":"#cd96cd","plum4":"#8b668b",
+    "powderblue":"#b0e0e6","purple":"#a020f0","purple1":"#9b30ff","purple2":"#912cee",
+    "purple3":"#7d26cd","purple4":"#551a8b","red":"#ff0000","red1":"#ff0000","red2":"#ee0000",
+    "red3":"#cd0000","red4":"#8b0000","rosybrown":"#bc8f8f","rosybrown1":"#ffc1c1",
+    "rosybrown2":"#eeb4b4","rosybrown3":"#cd9b9b","rosybrown4":"#8b6969","royalblue":"#4169e1",
+    "royalblue1":"#4876ff","royalblue2":"#436eee","royalblue3":"#3a5fcd","royalblue4":"#27408b",
+    "saddlebrown":"#8b4513","salmon":"#fa8072","salmon1":"#ff8c69","salmon2":"#ee8262",
+    "salmon3":"#cd7054","salmon4":"#8b4c39","sandybrown":"#f4a460","seagreen":"#2e8b57",
+    "seagreen1":"#54ff9f","seagreen2":"#4eee94","seagreen3":"#43cd80","seagreen4":"#2e8b57",
+    "seashell":"#fff5ee","seashell1":"#fff5ee","seashell2":"#eee5de","seashell3":"#cdc5bf",
+    "seashell4":"#8b8682","sienna":"#a0522d","sienna1":"#ff8247","sienna2":"#ee7942","sienna3":"#cd6839",
+    "sienna4":"#8b4726","skyblue":"#87ceeb","skyblue1":"#87ceff","skyblue2":"#7ec0ee",
+    "skyblue3":"#6ca6cd","skyblue4":"#4a708b","slateblue":"#6a5acd","slateblue1":"#836fff",
+    "slateblue2":"#7a67ee","slateblue3":"#6959cd","slateblue4":"#473c8b","slategray":"#708090",
+    "slategray1":"#c6e2ff","slategray2":"#b9d3ee","slategray3":"#9fb6cd","slategray4":"#6c7b8b",
+    "slategrey":"#708090","snow":"#fffafa","snow1":"#fffafa","snow2":"#eee9e9","snow3":"#cdc9c9",
+    "snow4":"#8b8989","springgreen":"#00ff7f","springgreen1":"#00ff7f","springgreen2":"#00ee76",
+    "springgreen3":"#00cd66","springgreen4":"#008b45","steelblue":"#4682b4","steelblue1":"#63b8ff",
+    "steelblue2":"#5cacee","steelblue3":"#4f94cd","steelblue4":"#36648b","tan":"#d2b48c",
+    "tan1":"#ffa54f","tan2":"#ee9a49","tan3":"#cd853f","tan4":"#8b5a2b","thistle":"#d8bfd8",
+    "thistle1":"#ffe1ff","thistle2":"#eed2ee","thistle3":"#cdb5cd","thistle4":"#8b7b8b",
+    "tomato":"#ff6347","tomato1":"#ff6347","tomato2":"#ee5c42","tomato3":"#cd4f39","tomato4":"#8b3626",
+    "turquoise":"#40e0d0","turquoise1":"#00f5ff","turquoise2":"#00e5ee","turquoise3":"#00c5cd",
+    "turquoise4":"#00868b","violet":"#ee82ee","violetred":"#d02090","violetred1":"#ff3e96",
+    "violetred2":"#ee3a8c","violetred3":"#cd3278","violetred4":"#8b2252","wheat":"#f5deb3",
+    "wheat1":"#ffe7ba","wheat2":"#eed8ae","wheat3":"#cdba96","wheat4":"#8b7e66","whitesmoke":"#f5f5f5",
+    "yellow":"#ffff00","yellow1":"#ffff00","yellow2":"#eeee00","yellow3":"#cdcd00","yellow4":"#8b8b00",
+    "yellowgreen":"#9acd32"
+  };
+}
+
+// A color as R reads it, in lowercase hex, or null (as config_validation.py
+// reads it): #RRGGBB, #RRGGBBAA, an R color name (case and
+// spaces ignored, as R does) or transparent.
+function rColorHex(value, table) {
+  var s = String(value == null ? "" : value).trim();
+  if (s.charAt(0) === "#") {
+    if (!/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(s)) return null;
+    var h = s.slice(1).toLowerCase();
+    if (h.length < 6) h = h.split("").map(function(c) { return c + c; }).join("");
+    return "#" + h;
+  }
+  var name = s.replace(/ /g, "").toLowerCase();
+  if (name === "transparent") return "#ffffff00";
+  return Object.prototype.hasOwnProperty.call(table, name) ? table[name] : null;
+}
+
+// The stops of each heatmap color map (workflow/scripts/plot_colormaps.json;
+// a test keeps them equal), for the previews and the push to the browser.
+function heatmapColormapStops() {
+  return {
+    "Accent": ["#7fc97f","#7fc97f","#beaed4","#beaed4","#fdc086","#fdc086","#ffff99","#ffff99","#386cb0","#386cb0","#f0027f","#f0027f","#bf5b17","#bf5b17","#666666","#666666","#666666"],
+    "Blues": ["#f7fbff","#eaf3fb","#deebf7","#d2e3f3","#c6dbef","#b2d2e8","#9dcae1","#84bcdb","#6aaed6","#56a0ce","#4191c6","#3181bd","#2070b4","#1460a8","#08509b","#084082","#08306b"],
+    "BrBG": ["#543005","#774508","#995d13","#b97b29","#cfa256","#e2c787","#f1dfb3","#f6edd7","#f4f5f5","#d7eeeb","#b4e2db","#87d0c5","#58b0a7","#2d8f87","#0c7169","#01554b","#003c30"],
+    "BuGn": ["#f7fcfd","#eef8fb","#e5f5f9","#d8f0ef","#ccece6","#b2e2d7","#98d8c9","#7fcdb6","#65c2a3","#53b88c","#40ad75","#319c5c","#228a44","#117b38","#006c2c","#005723","#00441b"],
+    "BuPu": ["#f7fcfd","#ebf4f8","#e0ecf4","#cfdfed","#bfd3e6","#aec7e0","#9ebcda","#95a8d0","#8c95c6","#8c80bb","#8c6ab1","#8a55a7","#88409c","#84278c","#800f7b","#650762","#4d004b"],
+    "CMRmap": ["#000000","#131340","#262680","#3a26a0","#4d26bf","#732d9f","#9a337e","#cd3a52","#ff4126","#f26112","#e68100","#e6a10d","#e6c01c","#e6d34f","#e6e683","#f3f3c3","#ffffff"],
+    "Dark2": ["#1b9e77","#1b9e77","#d95f02","#d95f02","#7570b3","#7570b3","#e7298a","#e7298a","#66a61e","#66a61e","#e6ab02","#e6ab02","#a6761d","#a6761d","#666666","#666666","#666666"],
+    "GnBu": ["#f7fcf0","#ebf7e5","#e0f3db","#d6efd0","#ccebc5","#bae4bd","#a7ddb5","#91d4bd","#7accc4","#64bfcc","#4db2d3","#3c9fc8","#2a8bbe","#1979b5","#0867ab","#085395","#084081"],
+    "Grays": ["#ffffff","#f7f7f7","#f0f0f0","#e4e4e4","#d9d9d9","#cbcbcb","#bdbdbd","#a9a9a9","#959595","#848484","#727272","#626262","#515151","#3a3a3a","#242424","#111111","#000000"],
+    "Greens": ["#f7fcf5","#eef8ea","#e5f5e0","#d6efd0","#c7e9c0","#b4e1ad","#a0d99b","#8ace88","#73c476","#5ab769","#40aa5d","#319a50","#228a44","#117b38","#006c2c","#005723","#00441b"],
+    "Greys": ["#ffffff","#f7f7f7","#f0f0f0","#e4e4e4","#d9d9d9","#cbcbcb","#bdbdbd","#a9a9a9","#959595","#848484","#727272","#626262","#515151","#3a3a3a","#242424","#111111","#000000"],
+    "OrRd": ["#fff7ec","#feefda","#fee8c8","#fddeb3","#fdd49e","#fdc791","#fdba83","#fca36e","#fc8c59","#f57850","#ef6447","#e24933","#d62f1e","#c4170f","#b20000","#970000","#7f0000"],
+    "Oranges": ["#fff5eb","#feeddc","#fee6ce","#fddbb8","#fdd0a2","#fdbf86","#fdae6a","#fd9d53","#fd8c3b","#f77a27","#f16813","#e4580a","#d84801","#be3f02","#a53603","#912e04","#7f2704"],
+    "PRGn": ["#40004b","#621a6e","#7f3c8d","#9568a6","#ae8bbd","#c7abd2","#dec9e2","#ede2ee","#f6f7f6","#e4f2e0","#cbeac5","#abdda5","#7ec37f","#50a65a","#298440","#10632b","#00441b"],
+    "Paired": ["#a6cee3","#a6cee3","#1f78b4","#b2df8a","#33a02c","#33a02c","#fb9a99","#e31a1c","#fdbf6f","#fdbf6f","#ff7f00","#cab2d6","#6a3d9a","#6a3d9a","#ffff99","#b15928","#b15928"],
+    "Pastel1": ["#fbb4ae","#fbb4ae","#b3cde3","#b3cde3","#ccebc5","#ccebc5","#decbe4","#decbe4","#fed9a6","#ffffcc","#ffffcc","#e5d8bd","#e5d8bd","#fddaec","#fddaec","#f2f2f2","#f2f2f2"],
+    "Pastel2": ["#b3e2cd","#b3e2cd","#fdcdac","#fdcdac","#cbd5e8","#cbd5e8","#f4cae4","#f4cae4","#e6f5c9","#e6f5c9","#fff2ae","#fff2ae","#f1e2cc","#f1e2cc","#cccccc","#cccccc","#cccccc"],
+    "PiYG": ["#8e0152","#b1116d","#cb3289","#db6ca8","#e897c4","#f3bcdd","#fad6ea","#fbe9f2","#f7f7f6","#ecf6de","#d9f0bc","#bde38d","#9acd61","#77b53c","#589b28","#3d7f1e","#276419"],
+    "PuBu": ["#fff7fb","#f5eff6","#ece7f2","#dedcec","#d0d1e6","#bbc7e0","#a5bddb","#8cb3d5","#73a9cf","#549cc7","#358fc0","#1c7fb8","#056faf","#04649e","#04598c","#034871","#023858"],
+    "PuBuGn": ["#fff7fb","#f5ecf5","#ece2f0","#ded9eb","#d0d1e6","#bbc7e0","#a5bddb","#86b3d5","#66a9cf","#4e9cc7","#3590bf","#1b88a4","#028189","#017670","#016b58","#015846","#014636"],
+    "PuOr": ["#7f3b08","#a04d07","#be630a","#db7d12","#ef9e3c","#fdbd6e","#fed7a2","#fbe9cf","#f6f6f7","#e3e4ef","#cecde4","#b6b0d4","#988dbe","#7967a6","#5d3790","#44176f","#2d004b"],
+    "PuRd": ["#f7f4f9","#efeaf4","#e7e1ef","#ddcde4","#d4b9da","#cea6d0","#c993c7","#d47cbb","#df64af","#e3469c","#e72989","#da1d6f","#cd1256","#b2094c","#970042","#7e0030","#67001f"],
+    "Purples": ["#fcfbfd","#f5f4f9","#efedf5","#e4e3f0","#dadaeb","#cbcbe3","#bcbddc","#adabd2","#9e9ac8","#8e8bc1","#807cba","#7566ae","#6950a3","#5e3b98","#53268f","#491285","#3f007d"],
+    "RdBu": ["#67001f","#960f27","#bb2a34","#d25849","#e58368","#f5ac8b","#fbceb7","#fbe6da","#f6f7f7","#deebf2","#c0dceb","#98c8e0","#68abd0","#3e8cbf","#2870b1","#15508d","#053061"],
+    "RdGy": ["#67001f","#960f27","#bb2a34","#d25849","#e58368","#f5ac8b","#fbceb7","#fee9dd","#fefefe","#ebebeb","#d6d6d6","#bebebe","#9f9f9f","#7e7e7e","#5a5a5a","#383838","#1a1a1a"],
+    "RdPu": ["#fff7f3","#feebe8","#fde0dd","#fcd2ce","#fcc5c0","#fbb2ba","#fa9eb5","#f883ab","#f767a1","#ea4d9c","#dc3397","#c4198a","#ad017e","#93017a","#790177","#600070","#49006a"],
+    "RdYlBu": ["#a50026","#c41e27","#de402e","#f16640","#f98e52","#fdb567","#fed485","#feeca2","#feffc0","#ebf7e4","#d1ecf4","#b0dcea","#8ec2dc","#6da4cc","#4f81ba","#3d5ba7","#313695"],
+    "RdYlGn": ["#a50026","#c41e27","#de402e","#f16640","#f98e52","#fdb567","#fed481","#feec9f","#feffbe","#e6f59d","#cbe982","#abdb6d","#84ca66","#5ab760","#2aa054","#0f8446","#006837"],
+    "Reds": ["#fff5f0","#feeae1","#fee0d2","#fdcdb9","#fcbba1","#fca689","#fc9272","#fb7d5d","#fb694a","#f5523a","#ee3a2c","#dc2924","#ca181d","#b71319","#a30f15","#840711","#67000d"],
+    "Set1": ["#e41a1c","#e41a1c","#377eb8","#377eb8","#4daf4a","#4daf4a","#984ea3","#984ea3","#ff7f00","#ffff33","#ffff33","#a65628","#a65628","#f781bf","#f781bf","#999999","#999999"],
+    "Set2": ["#66c2a5","#66c2a5","#fc8d62","#fc8d62","#8da0cb","#8da0cb","#e78ac3","#e78ac3","#a6d854","#a6d854","#ffd92f","#ffd92f","#e5c494","#e5c494","#b3b3b3","#b3b3b3","#b3b3b3"],
+    "Set3": ["#8dd3c7","#8dd3c7","#ffffb3","#bebada","#fb8072","#fb8072","#80b1d3","#fdb462","#b3de69","#b3de69","#fccde5","#d9d9d9","#bc80bd","#bc80bd","#ccebc5","#ffed6f","#ffed6f"],
+    "Spectral": ["#9e0142","#c1274a","#dd4a4c","#f06744","#f98e52","#fdb567","#fed481","#feec9f","#ffffbe","#eff9a6","#d6ee9b","#b1dfa3","#86cfa5","#5eb9a9","#3d95b8","#4471b2","#5e4fa2"],
+    "Wistia": ["#e4ff7a","#ebf962","#f2f34a","#f8ee32","#ffe81a","#ffdd13","#ffd20d","#ffc706","#ffbd00","#ffb500","#ffae00","#ffa700","#ffa000","#fe9700","#fd8f00","#fd8700","#fc7f00"],
+    "YlGn": ["#ffffe5","#fbfdcf","#f7fcb9","#e8f6ae","#d9f0a3","#c3e698","#acdd8e","#92d183","#77c679","#5cb86b","#40aa5c","#31974f","#228343","#11753d","#006737","#005530","#004529"],
+    "YlGnBu": ["#ffffd9","#f6fbc5","#edf8b1","#daf0b3","#c6e9b4","#a2dbb8","#7ecdbb","#5fc1c0","#40b5c4","#2ea3c2","#1d90c0","#2076b3","#225da8","#24489d","#243392","#162874","#081d58"],
+    "YlOrBr": ["#ffffe5","#fffbd0","#fff7bc","#feeda6","#fee390","#fed36f","#fec34f","#feae3b","#fe9829","#f5841e","#eb6f14","#db5d0b","#cb4b02","#b13f03","#983404","#7e2c05","#662506"],
+    "YlOrRd": ["#ffffcc","#fff6b6","#ffeda0","#fee38b","#fed976","#fec561","#feb24c","#fd9f44","#fd8c3c","#fc6c33","#fc4d2a","#ef3323","#e2191c","#cf0c21","#bb0026","#9d0026","#800026"],
+    "afmhot": ["#000000","#200000","#400000","#600000","#800000","#a02000","#c04000","#e06000","#ff8001","#ffa021","#ffc041","#ffe061","#ffff81","#ffffa1","#ffffc1","#ffffe1","#ffffff"],
+    "autumn": ["#ff0000","#ff1000","#ff2000","#ff3000","#ff4000","#ff5000","#ff6000","#ff7000","#ff8000","#ff9000","#ffa000","#ffb000","#ffc000","#ffd000","#ffe000","#fff000","#ffff00"],
+    "berlin": ["#9eb0ff","#79abed","#519fd3","#3685ad","#286886","#1d4b61","#14303e","#111a20","#190c09","#2b0e01","#411201","#5b1d08","#7d341e","#9e513f","#be6f63","#df8f89","#ffadad"],
+    "binary": ["#ffffff","#efefef","#dfdfdf","#cfcfcf","#bfbfbf","#afafaf","#9f9f9f","#8f8f8f","#7f7f7f","#6f6f6f","#5f5f5f","#4f4f4f","#3f3f3f","#2f2f2f","#1f1f1f","#0f0f0f","#000000"],
+    "bone": ["#000000","#0e0e13","#1c1c27","#2a2a3a","#38384e","#464661","#545574","#626882","#707b90","#7e8f9e","#8ca2ac","#9ab5ba","#a9c8c8","#bfd6d6","#d5e4e4","#eaf2f2","#ffffff"],
+    "brg": ["#0000ff","#2000df","#4000bf","#60009f","#80007f","#a0005f","#c0003f","#e0001f","#fe0100","#de2100","#be4100","#9e6100","#7e8100","#5ea100","#3ec100","#1ee100","#00ff00"],
+    "bwr": ["#0000ff","#2020ff","#4040ff","#6060ff","#8080ff","#a0a0ff","#c0c0ff","#e0e0ff","#fffefe","#ffdede","#ffbebe","#ff9e9e","#ff7e7e","#ff5e5e","#ff3e3e","#ff1e1e","#ff0000"],
+    "cividis": ["#00224e","#002e6a","#1a386f","#32436d","#434e6c","#535a6d","#61656f","#6f7073","#7d7c78","#8c8878","#9b9476","#aba072","#bcae6c","#cdbb63","#dec958","#f0d846","#fee838"],
+    "cool": ["#00ffff","#10efff","#20dfff","#30cfff","#40bfff","#50afff","#609fff","#708fff","#807fff","#906fff","#a05fff","#b04fff","#c03fff","#d02fff","#e01fff","#f00fff","#ff00ff"],
+    "coolwarm": ["#3b4cc0","#4e68d8","#6282ea","#779af7","#8db0fe","#a3c2fe","#b9d0f9","#ccd9ed","#dddcdc","#ecd3c5","#f5c4ac","#f7b093","#f4987a","#eb7d62","#dd5f4b","#ca3b37","#b40426"],
+    "copper": ["#000000","#140c08","#281910","#3b2518","#4f3220","#633e28","#774b30","#8a5738","#9e6440","#b27048","#c67d50","#d98958","#ed9660","#ffa267","#ffaf6f","#ffbb77","#ffc77f"],
+    "cubehelix": ["#000000","#150b1d","#1b1e3b","#17374d","#16534c","#236a3e","#447731","#727b32","#a1794a","#c57a76","#d484a9","#d198d4","#c6b4ee","#c1d1f3","#cbe8f0","#e3f6f0","#ffffff"],
+    "flag": ["#ff0000","#fc0000","#f10000","#e60000","#d90000","#cd0000","#c00000","#b20000","#a40000","#960000","#880000","#7a0000","#6c0000","#5e0000","#500000","#430000","#000000"],
+    "gist_earth": ["#000000","#0b1575","#153978","#20597b","#2b737e","#348576","#3b8e62","#43974f","#5ea04b","#7fa853","#99af58","#b4b65d","#bdab62","#c8a779","#dab7a0","#ecd3ce","#fdfbfb"],
+    "gist_gray": ["#000000","#101010","#202020","#303030","#404040","#505050","#606060","#707070","#808080","#909090","#a0a0a0","#b0b0b0","#c0c0c0","#d0d0d0","#e0e0e0","#f0f0f0","#ffffff"],
+    "gist_grey": ["#000000","#101010","#202020","#303030","#404040","#505050","#606060","#707070","#808080","#909090","#a0a0a0","#b0b0b0","#c0c0c0","#d0d0d0","#e0e0e0","#f0f0f0","#ffffff"],
+    "gist_heat": ["#000000","#180000","#300000","#480000","#600000","#780000","#900000","#a80000","#c00100","#d82100","#f04100","#ff6100","#ff8103","#ffa143","#ffc183","#ffe1c3","#ffffff"],
+    "gist_ncar": ["#000080","#004b37","#0047ff","#00e0ff","#00fbb0","#06ff15","#68d500","#92ff18","#dbff20","#ffe400","#ffbc0d","#ff4300","#ff0047","#d615ff","#ce62f4","#f3b3f5","#fef8fe"],
+    "gist_rainbow": ["#ff0029","#ff2d00","#ff8400","#ffda00","#cdff00","#77ff00","#20ff00","#00ff36","#00ff8c","#00ffe2","#00c6ff","#006fff","#0018ff","#3f00ff","#9600ff","#ed00ff","#ff00bf"],
+    "gist_stern": ["#000000","#f51020","#a52040","#553060","#404080","#5050a0","#6060c0","#7070e0","#8080fd","#9090b9","#a0a075","#b0b031","#c0c011","#d0d04e","#e0e08a","#f0f0c6","#ffffff"],
+    "gist_yarg": ["#ffffff","#efefef","#dfdfdf","#cfcfcf","#bfbfbf","#afafaf","#9f9f9f","#8f8f8f","#7f7f7f","#6f6f6f","#5f5f5f","#4f4f4f","#3f3f3f","#2f2f2f","#1f1f1f","#0f0f0f","#000000"],
+    "gist_yerg": ["#ffffff","#efefef","#dfdfdf","#cfcfcf","#bfbfbf","#afafaf","#9f9f9f","#8f8f8f","#7f7f7f","#6f6f6f","#5f5f5f","#4f4f4f","#3f3f3f","#2f2f2f","#1f1f1f","#0f0f0f","#000000"],
+    "gnuplot": ["#000000","#400062","#5a01b5","#6f02ec","#8004ff","#8f08eb","#9c0eb3","#a9165f","#b52000","#c02e00","#ca3f00","#d45400","#dd6d00","#e68a00","#efad00","#f7d500","#ffff00"],
+    "gnuplot2": ["#000000","#000040","#000080","#0000c0","#0100ff","#3300ff","#6500ff","#970af5","#c92ad5","#fb4ab5","#ff6a95","#ff8a75","#ffaa55","#ffca35","#ffea15","#ffff43","#ffffff"],
+    "gray": ["#000000","#101010","#202020","#303030","#404040","#505050","#606060","#707070","#808080","#909090","#a0a0a0","#b0b0b0","#c0c0c0","#d0d0d0","#e0e0e0","#f0f0f0","#ffffff"],
+    "grey": ["#000000","#101010","#202020","#303030","#404040","#505050","#606060","#707070","#808080","#909090","#a0a0a0","#b0b0b0","#c0c0c0","#d0d0d0","#e0e0e0","#f0f0f0","#ffffff"],
+    "hot": ["#0b0000","#350000","#5f0000","#890000","#b30000","#dd0000","#ff0800","#ff3200","#ff5c00","#ff8600","#ffb000","#ffda00","#ffff07","#ffff46","#ffff85","#ffffc4","#ffffff"],
+    "hsv": ["#ff0000","#ff5f00","#ffbd00","#e2ff00","#84ff00","#25ff00","#00ff39","#00ff97","#00fff6","#00aaff","#004bff","#1300ff","#7200ff","#d000ff","#ff00cf","#ff0071","#ff0018"],
+    "inferno": ["#000004","#0b0724","#210c4a","#3d0965","#57106e","#71196e","#8a226a","#a32c61","#bc3754","#d24644","#e45a31","#f1731d","#f98e09","#fcac11","#f9cb35","#f2ea69","#fcffa4"],
+    "jet": ["#000080","#0000c8","#0000ff","#0040ff","#0080ff","#00c0ff","#16ffe1","#49ffad","#7dff7a","#b1ff46","#e4ff13","#ffd000","#ff9400","#ff5900","#ff1e00","#c40000","#800000"],
+    "magma": ["#000004","#0a0822","#1d1147","#36106b","#51127c","#6a1c81","#832681","#9c2e7f","#b73779","#d0416f","#e75263","#f56b5c","#fc8961","#fea772","#fec488","#fde2a3","#fcfdbf"],
+    "managua": ["#ffcf67","#ebb05d","#d89353","#c5794a","#b16243","#9a4c3d","#813939","#692b3c","#572949","#4e3362","#4c4781","#505e9d","#5877b5","#6190c8","#6bacdb","#76c9ed","#81e7ff"],
+    "nipy_spectral": ["#000000","#7b008c","#4300a2","#0000d1","#0078dd","#009ecf","#00aa98","#009d1d","#00bc00","#00e700","#67ff00","#e4f100","#ffc900","#ff6900","#ec0000","#cf0000","#cccccc"],
+    "ocean": ["#008000","#006810","#005020","#003830","#002040","#000850","#001060","#002870","#004080","#005890","#0070a0","#1288b0","#42a0c0","#72b9d0","#a2d0e0","#d2e8f0","#ffffff"],
+    "okabe_ito": ["#000000","#000000","#e69f00","#e69f00","#56b4e9","#56b4e9","#009e73","#009e73","#f0e442","#f0e442","#0072b2","#0072b2","#d55e00","#d55e00","#cc79a7","#cc79a7","#cc79a7"],
+    "pink": ["#1e0000","#553434","#744a4a","#8d5a5a","#a16868","#b47575","#c38280","#ca988a","#d0ac94","#d7bd9c","#ddcda5","#e3dcad","#e9e9b6","#efefcb","#f4f4de","#fafaf0","#ffffff"],
+    "plasma": ["#0d0887","#310597","#4c02a1","#6600a7","#7e03a8","#9511a1","#aa2395","#bc3587","#cc4778","#da5a6a","#e66c5c","#f0804e","#f89540","#fdac33","#fdc527","#f8df25","#f0f921"],
+    "prism": ["#ff0000","#0030e9","#f5ff00","#ff003a","#0057c4","#fff100","#f00071","#007e96","#ffd700","#ca00a3","#00a462","#ffb800","#a300cf","#11c62a","#ff9400","#7c00f1","#54ff00"],
+    "rainbow": ["#8000ff","#6032fe","#4062fa","#208ef4","#00b5eb","#20d5e1","#40ecd4","#60fac5","#80ffb4","#a0faa1","#c0eb8d","#e0d377","#ffb360","#ff8c49","#ff5f30","#ff2f18","#ff0000"],
+    "seismic": ["#00004c","#000079","#0000a6","#0000d3","#0101ff","#4141ff","#8181ff","#c1c1ff","#fffdfd","#ffbdbd","#ff7d7d","#ff3d3d","#fe0000","#de0000","#be0000","#9e0000","#800000"],
+    "spring": ["#ff00ff","#ff10ef","#ff20df","#ff30cf","#ff40bf","#ff50af","#ff609f","#ff708f","#ff807f","#ff906f","#ffa05f","#ffb04f","#ffc03f","#ffd02f","#ffe01f","#fff00f","#ffff00"],
+    "summer": ["#008066","#108866","#209066","#309866","#40a066","#50a866","#60b066","#70b866","#80c066","#90c866","#a0d066","#b0d866","#c0e066","#d0e866","#e0f066","#f0f866","#ffff66"],
+    "tab10": ["#1f77b4","#1f77b4","#ff7f0e","#ff7f0e","#2ca02c","#d62728","#d62728","#9467bd","#8c564b","#8c564b","#e377c2","#e377c2","#7f7f7f","#bcbd22","#bcbd22","#17becf","#17becf"],
+    "tab20": ["#1f77b4","#aec7e8","#ff7f0e","#ffbb78","#98df8a","#d62728","#ff9896","#9467bd","#8c564b","#c49c94","#e377c2","#f7b6d2","#c7c7c7","#bcbd22","#dbdb8d","#17becf","#9edae5"],
+    "tab20b": ["#393b79","#5254a3","#6b6ecf","#9c9ede","#8ca252","#b5cf6b","#cedb9c","#8c6d31","#e7ba52","#e7cb94","#843c39","#ad494a","#e7969c","#7b4173","#a55194","#ce6dbd","#de9ed6"],
+    "tab20c": ["#3182bd","#6baed6","#9ecae1","#c6dbef","#fd8d3c","#fdae6b","#fdd0a2","#31a354","#a1d99b","#c7e9c0","#756bb1","#9e9ac8","#dadaeb","#636363","#969696","#bdbdbd","#d9d9d9"],
+    "terrain": ["#333399","#1e5ec4","#0888ee","#00acc4","#01cc66","#41d973","#81e680","#c1f38d","#fefe98","#ded587","#beac76","#9e8365","#815e56","#a18781","#c1b0ac","#e1d9d7","#ffffff"],
+    "turbo": ["#30123b","#4040a2","#466be3","#4294ff","#28bceb","#18ddc2","#32f298","#6dfe62","#a4fc3c","#cdec34","#eecf3a","#fdac34","#fb7e21","#eb500e","#d02f05","#a91601","#7a0403"],
+    "twilight": ["#e2d9e2","#c4ced4","#95b5c7","#7297c1","#6276ba","#5e51ad","#592a8f","#45135c","#2f1436","#4a1342","#741e4f","#983550","#b25652","#c27c63","#cca389","#d8c7be","#e2d9e2"],
+    "twilight_shifted": ["#301437","#45135c","#592a8f","#5e51ad","#6276ba","#7297c1","#95b5c7","#c4ced4","#e2d9e2","#d8c7be","#cca389","#c27c63","#b25652","#983550","#741e4f","#4a1342","#2f1436"],
+    "vanimo": ["#ffcdfd","#e6a0dc","#cd78bd","#b2589f","#923e80","#692a5b","#401b37","#24141e","#1a1513","#1c2011","#2a3716","#3d551d","#527227","#678e32","#7fae47","#9ed56e","#befda5"],
+    "viridis": ["#440154","#48186a","#472d7b","#424086","#3b528b","#33638d","#2c728e","#26828e","#21918c","#1fa088","#28ae80","#3fbc73","#5ec962","#84d44b","#addc30","#d8e219","#fde725"],
+    "winter": ["#0000ff","#0010f7","#0020ef","#0030e7","#0040df","#0050d7","#0060cf","#0070c7","#0080bf","#0090b7","#00a0af","#00b0a7","#00c09f","#00d097","#00e08f","#00f087","#00ff80"]
+  };
+}
+
+// A heatmap_colors entry's colors, lowest to highest, as hex where known: a
+// map's stops (reversed for "_r"), or the colors joined by ':' (R names
+// turned into hex; an unknown one kept as typed). [] for blank or unknown.
+function heatmapSpecColors(spec, stops) {
+  var s = String(spec == null ? "" : spec).trim();
+  if (s === "") return [];
+  if (s.indexOf(":") !== -1) {
+    var t = rColorTable();
+    return s.split(":").map(function(x) { return x.trim(); }).filter(Boolean)
+      .map(function(c) { return rColorHex(c, t) || c; });
+  }
+  var rev = /_r$/.test(s), name = rev ? s.slice(0, -2) : s;
+  if (!Object.prototype.hasOwnProperty.call(stops, name)) return [];
+  var out = stops[name].slice();
+  return rev ? out.reverse() : out;
+}
+
+// WCAG relative luminance of a #rrggbb or #rrggbbaa color as drawn on the
+// white page (0 black, 1 white): an alpha is blended with white first
+// (the pipeline's luminance check, config_validation).
+function colorLuminance(hex) {
+  var a = hex.length === 9 ? parseInt(hex.slice(7, 9), 16) / 255 : 1;
+  var c = [1, 3, 5].map(function(i) {
+    var v = a * parseInt(hex.slice(i, i + 2), 16) / 255 + (1 - a);
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+// The lightest color that shows on the white page: luminance 0.75
+// (config_validation.VISIBLE_LUMINANCE). viridis' push stays yellow
+// (#d8e219, 0.69); magma's top (#fcfdbf) is lighter, so its push takes the
+// next stop down that shows.
+var VISIBLE_LUMINANCE = 0.75;
+
+// The color a heatmap_colors entry pushes to the browser: its top color, or
+// the first one down from the top that stays visible on white
+// (VISIBLE_LUMINANCE). null for a blank entry, an unknown map or one with
+// no visible color.
+function heatmapTopColor(spec, stops) {
+  var cols = heatmapSpecColors(spec, stops), s = String(spec == null ? "" : spec);
+  // Colors listed are pushed as typed (darkred stays darkred).
+  var typed = s.indexOf(":") !== -1
+    ? s.split(":").map(function(x) { return x.trim(); }).filter(Boolean) : cols;
+  for (var i = cols.length - 1; i >= 0; i--) {
+    var h = /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(cols[i]) ? cols[i] : null;
+    if (h && colorLuminance(h) <= VISIBLE_LUMINANCE) return typed[i];
+  }
+  return null;
+}
+
+// The data types a browser_colors entry may name (BROWSER_DATA_TYPES in
+// config_validation.py): each colors every mark of the type that has no
+// entry of its own.
+var BROWSER_DATA_TYPES = ["ChIP", "ATAC", "RNAseq", "RAMPAGE", "sRNA", "mC"];
+
+// The data type of a browser mark: ATAC, RNAseq and RAMPAGE their own,
+// sRNA_<n>nt sRNA, mCG / mCHG / mCHH mC, any other an IP_target (ChIP).
+function browserMarkType(mark) {
+  var m = String(mark || "");
+  if (m === "RAMPAGE" || m === "ATAC" || m === "RNAseq") return m;
+  if (/^sRNA_\d+nt$/.test(m)) return "sRNA";
+  if (/^mC(G|HG|HH)$/.test(m)) return "mC";
+  return "ChIP";
+}
+
+// Whether a color shows on the white page (luminance at most
+// VISIBLE_LUMINANCE, config_validation.is_visible). An unknown color counts
+// as visible: the R color check reports it.
+function isVisibleColor(c) {
+  var h = rColorHex(c, rColorTable());
+  return h === null || colorLuminance(h) <= VISIBLE_LUMINANCE;
+}
+
+// After a push of data-type entries (types), the target's entries of marks
+// of those types that the source colors through the type (no entry of their
+// own there) are removed, so each mark follows the type as on the source.
+function clearTypeMarks(out, types, source, cleared) {
+  Object.keys(out).forEach(function(k) {
+    if (k === "genes" || k === "TEs" || BROWSER_DATA_TYPES.indexOf(k) !== -1 || k === "default") return;
+    if (types.indexOf(browserMarkType(k)) !== -1 && !Object.prototype.hasOwnProperty.call(source, k)) {
+      delete out[k];
+      cleared.push(k);
+    }
+  });
+}
+
+// Heatmap colors -> browser colors: each heatmap entry, of a data type or a
+// mark, sets the same browser key's line to the entry's top color
+// (heatmapTopColor: the top, or the first color down from it visible on
+// white), its fills derived from it. A data type reaches all its marks:
+// browser entries of its marks with no heatmap entry of their own are
+// removed. default (the browser has none), unknown maps and entries with no
+// visible color are skipped. Returns the new browser state, the keys set
+// {key: color}, the keys skipped and the marks cleared.
+function heatmapToBrowserColors(heatmap, browser, stops) {
+  var out = JSON.parse(JSON.stringify(browser || {})), set = {}, skipped = [], cleared = [];
+  var src = {};
+  Object.keys(heatmap || {}).forEach(function(key) {
+    if (String(heatmap[key] == null ? "" : heatmap[key]).trim() === "") return;
+    src[key] = true;
+    if (key === "default") { skipped.push(key); return; }
+    var top = heatmapTopColor(heatmap[key], stops);
+    if (top === null) { skipped.push(key); return; }
+    set[key] = top;
+  });
+  Object.keys(set).forEach(function(k) { out[k] = { line: set[k] }; });
+  clearTypeMarks(out, Object.keys(set).filter(function(k) { return BROWSER_DATA_TYPES.indexOf(k) !== -1; }),
+                 src, cleared);
+  return { colors: out, set: set, skipped: skipped, cleared: cleared };
+}
+
+// Browser colors -> heatmap colors: each entry, of a data type or a mark,
+// gets the heatmap entry white:<line> under the same key, or white:<fill>
+// (then <fill_below>) when it sets no line or one too light to see. A data type reaches all its marks: heatmap entries
+// of its marks with no browser entry of their own are removed. genes and
+// TEs (not pushed yet), entries with neither and a white color are skipped. Returns the new heatmap state, the entries set,
+// the keys skipped and the marks cleared.
+function browserToHeatmapColors(browser, heatmap) {
+  var out = JSON.parse(JSON.stringify(heatmap || {})), set = {}, skipped = [], cleared = [];
+  Object.keys(browser || {}).forEach(function(key) {
+    var e = browser[key] || {};
+    // The line if it shows on white, else the fill, else the fill below.
+    var c = ["line", "fill", "fill_below"].map(function(f) { return String(e[f] || "").trim(); })
+      .filter(function(x) { return x !== "" && isVisibleColor(x); })[0];
+    if (key === "genes" || key === "TEs" || !c) { skipped.push(key); return; }
+    set[key] = "white:" + c;
+  });
+  Object.keys(set).forEach(function(k) { out[k] = set[k]; });
+  clearTypeMarks(out, Object.keys(set).filter(function(k) { return BROWSER_DATA_TYPES.indexOf(k) !== -1; }),
+                 browser || {}, cleared);
+  return { colors: out, set: set, skipped: skipped, cleared: cleared };
+}
+
+// The palettes a browser_colors default entry may name (the pipeline's
+// browser_palettes.json; a test keeps them equal). Set2_Dark2, Set2 then
+// Dark2, is the default.
+function browserPalettes() {
+  return {
+    "Set2_Dark2": ["#66c2a5","#fc8d62","#8da0cb","#e78ac3","#a6d854","#ffd92f","#e5c494","#b3b3b3","#1b9e77","#d95f02","#7570b3","#e7298a","#66a61e","#e6ab02","#a6761d","#666666"],
+    "tab10": ["#1f77b4","#ff7f0e","#2ca02c","#d62728","#9467bd","#8c564b","#e377c2","#7f7f7f","#bcbd22","#17becf"],
+    "tab20": ["#1f77b4","#aec7e8","#ff7f0e","#ffbb78","#2ca02c","#98df8a","#d62728","#ff9896","#9467bd","#c5b0d5","#8c564b","#c49c94","#e377c2","#f7b6d2","#7f7f7f","#c7c7c7","#bcbd22","#dbdb8d","#17becf","#9edae5"],
+    "tab20b": ["#393b79","#5254a3","#6b6ecf","#9c9ede","#637939","#8ca252","#b5cf6b","#cedb9c","#8c6d31","#bd9e39","#e7ba52","#e7cb94","#843c39","#ad494a","#d6616b","#e7969c","#7b4173","#a55194","#ce6dbd","#de9ed6"],
+    "tab20c": ["#3182bd","#6baed6","#9ecae1","#c6dbef","#e6550d","#fd8d3c","#fdae6b","#fdd0a2","#31a354","#74c476","#a1d99b","#c7e9c0","#756bb1","#9e9ac8","#bcbddc","#dadaeb","#636363","#969696","#bdbdbd","#d9d9d9"],
+    "Set1": ["#e41a1c","#377eb8","#4daf4a","#984ea3","#ff7f00","#ffff33","#a65628","#f781bf","#999999"],
+    "Set2": ["#66c2a5","#fc8d62","#8da0cb","#e78ac3","#a6d854","#ffd92f","#e5c494","#b3b3b3"],
+    "Set3": ["#8dd3c7","#ffffb3","#bebada","#fb8072","#80b1d3","#fdb462","#b3de69","#fccde5","#d9d9d9","#bc80bd","#ccebc5","#ffed6f"],
+    "Dark2": ["#1b9e77","#d95f02","#7570b3","#e7298a","#66a61e","#e6ab02","#a6761d","#666666"],
+    "Paired": ["#a6cee3","#1f78b4","#b2df8a","#33a02c","#fb9a99","#e31a1c","#fdbf6f","#ff7f00","#cab2d6","#6a3d9a","#ffff99","#b15928"],
+    "Accent": ["#7fc97f","#beaed4","#fdc086","#ffff99","#386cb0","#f0027f","#bf5b17","#666666"],
+    "Pastel1": ["#fbb4ae","#b3cde3","#ccebc5","#decbe4","#fed9a6","#ffffcc","#e5d8bd","#fddaec","#f2f2f2"],
+    "Pastel2": ["#b3e2cd","#fdcdac","#cbd5e8","#f4cae4","#e6f5c9","#fff2ae","#f1e2cc","#cccccc"]
+  };
+}
+
+// The colors the marks take in turn: a list of colors as given, or a
+// palette's colors that show on white (browserPaletteSkipped lists the
+// others, which the pipeline skips too); Set2_Dark2 when unset or unknown.
+function browserPaletteColors(choice, palettes, table) {
+  if (Array.isArray(choice) && choice.length) {
+    return choice.map(function(c) { return rColorHex(c, table) || "#999999"; });
+  }
+  return (palettes[choice] || palettes["Set2_Dark2"]).filter(isVisibleColor);
+}
+
+// The colors of a named palette too light to see on white, which the marks
+// skip (config_validation.palette_skipped); [] for a list of colors.
+function browserPaletteSkipped(choice, palettes) {
+  if (typeof choice !== "string" || !palettes[choice]) return [];
+  return palettes[choice].filter(function(c) { return !isVisibleColor(c); });
+}
+
+// Why the pipeline would refuse a palette choice (_browser_palette): an
+// unknown name, or a color of a list R doesn't know or too light to see on
+// white. null when fine (null is Set2_Dark2).
+function browserPaletteError(choice, palettes, table) {
+  if (choice == null) return null;
+  if (typeof choice === "string") {
+    if (palettes[choice]) return null;
+    return rColorHex(choice, table) !== null
+      ? "'" + choice + "' is a color, not a palette: choose a palette (a list of colors such as ["
+        + choice + "] colors every mark alike)"
+      : "unknown palette '" + choice + "': choose one of the list";
+  }
+  for (var i = 0; i < choice.length; i++) {
+    if (rColorHex(choice[i], table) === null) return "'" + choice[i] + "' is no R color";
+    if (!isVisibleColor(choice[i])) return "'" + choice[i] + "' is white or nearly so: give darker colors";
+  }
+  return null;
+}
+
+// The pipeline's lighter(): a hex color with its HLS lightness times factor,
+// capped at 0.9 but never below its own (Python's colorsys, same rounding).
+function lighterColor(hex, factor) {
+  var r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255,
+      b = parseInt(hex.slice(5, 7), 16) / 255;
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, h = 0, s = 0;
+  if (mx !== mn) {
+    var d = mx - mn;
+    s = l <= 0.5 ? d / (mx + mn) : d / (2 - mx - mn);
+    var rc = (mx - r) / d, gc = (mx - g) / d, bc = (mx - b) / d;
+    h = r === mx ? bc - gc : g === mx ? 2 + rc - bc : 4 + gc - rc;
+    h = ((h / 6) % 1 + 1) % 1;
+  }
+  var L = Math.max(l, Math.min(0.9, l * factor));
+  function v(m1, m2, hue) {
+    hue = ((hue % 1) + 1) % 1;
+    if (hue < 1 / 6) return m1 + (m2 - m1) * hue * 6;
+    if (hue < 0.5) return m2;
+    if (hue < 2 / 3) return m1 + (m2 - m1) * (2 / 3 - hue) * 6;
+    return m1;
+  }
+  var rgb;
+  if (s === 0) rgb = [L, L, L];
+  else {
+    var m2 = L <= 0.5 ? L * (1 + s) : L + s - L * s, m1 = 2 * L - m2;
+    rgb = [v(m1, m2, h + 1 / 3), v(m1, m2, h), v(m1, m2, h - 1 / 3)];
+  }
+  return "#" + rgb.map(function(x) { return ("0" + Math.floor(x * 255 + 0.5).toString(16)).slice(-2); }).join("")
+    + hex.slice(7, 9);
+}
+
+// The pipeline's track colors: [line, fill, fill below] of a data track from
+// its entry ({field: hex}) over the default line; sameBelow for RNA and sRNA.
+function browserTrackColors(entry, defaultLine, sameBelow) {
+  var line = entry.line || defaultLine;
+  var fill = entry.fill || lighterColor(line, 1.1);
+  var below = entry.fill_below ? entry.fill_below
+    : (entry.fill || sameBelow) ? fill : lighterColor(line, 1.4);
+  return [line, fill, below];
+}
+
+// A small drawing of a browser data track in [line, fill, fill below].
+function browserTrackSvg(cols) {
+  var W = 64, H = 18, Y = 11, up = [], dn = [], ln = [];
+  for (var x = 0; x <= W; x += 4) {
+    var v = Math.sin(x / 6) * 0.6 + Math.sin(x / 2.9 + 1) * 0.4;
+    var y = (Y - (v > 0 ? v * 9 : v * 6)).toFixed(1);
+    ln.push((x ? "L" : "M") + x + "," + y);
+    up.push("L" + x + "," + Math.min(y, Y));
+    dn.push("L" + x + "," + Math.max(y, Y));
+  }
+  return '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H + '">'
+    + '<path d="M0,' + Y + " " + up.join(" ") + " L" + W + "," + Y + 'Z" fill="' + cols[1] + '"/>'
+    + '<path d="M0,' + Y + " " + dn.join(" ") + " L" + W + "," + Y + 'Z" fill="' + cols[2] + '"/>'
+    + '<path d="' + ln.join(" ") + '" fill="none" stroke="' + cols[0] + '" stroke-width="1.2"/></svg>';
+}
+
+// The browser's annotation tracks (BROWSER_ANNOTATION_KEYS) and the fields an
+// entry sets: line, fill and fill below the baseline for a data track; line
+// and fill for genes and TEs, whose single color is the fill.
+function browserColorFields(key) {
+  return key === "genes" || key === "TEs" ? ["line", "fill"] : ["line", "fill", "fill_below"];
+}
+
+// Marks the browsers of a sample sheet draw, each a browser_colors key, in
+// the browser's order (browser_marks in combined_analysis.smk): the IP_target
+// of each peak-called pulldown row, ATAC, the RNA assays (RNAseq, RAMPAGE),
+// the sRNA heatmap sizes (sRNA_<n>nt) and the analyzed mC contexts (mCG,
+// mCHG, mCHH), each group alphabetical.
+function browserColorMarks(rows, contexts, sizes) {
+  var active = (rows || []).filter(function(r) { return !r._commented && !r._example; });
+  var assays = {}, chip = {}, rna = {};
+  active.forEach(function(r) {
+    var a = String(r.Assay || "").trim();
+    assays[a] = true;
+    if (["ChIP", "CUT_RUN", "CUT_TAG"].indexOf(a) !== -1 && String(r.Control || "").trim()) {
+      var t = String(r.IP_target || "").trim();
+      if (t) chip[t] = true;
+    }
+    if (a === "RNAseq" || a === "RAMPAGE") rna[a] = true;
+  });
+  var has = function(list) { return list.some(function(a) { return assays[a]; }); };
+  var out = Object.keys(chip).sort();
+  if (assays.ATAC) out.push("ATAC");
+  out = out.concat(Object.keys(rna).sort());
+  if (assays.sRNA) out = out.concat((sizes || []).map(function(n) { return "sRNA_" + n + "nt"; }).sort());
+  if (has(["WGBS", "WGBS_nd", "PBAT", "EMseq", "dmC"])) {
+    out = out.concat((contexts || []).map(function(c) { return "m" + c; }).sort());
+  }
+  return out;
+}
+
+// Keys the browser rows refuse: default (the palette, set apart), and the
+// renamed data types (RNA_RAMPAGE is RAMPAGE, RNA is RNAseq). The error for
+// one, or null.
+function browserKeyError(key) {
+  if (key === "default") return "the default is the palette, chosen above";
+  if (key === "RNA_RAMPAGE") return "the RNA_RAMPAGE data type is now RAMPAGE";
+  if (key === "RNA") return "the RNA data type is now RNAseq";
+  return null;
+}
+
+// browser_colors as typed ({key: {field: text}}) -> the exported map: an
+// entry setting only its main field (a data track's line, an annotation
+// track's fill) as one color, else a mapping of the fields given; blank
+// fields dropped, colors R doesn't know reported by key.
+function browserColorsToConfig(colors, table) {
+  var map = {}, errors = {};
+  Object.keys(colors || {}).forEach(function(key) {
+    var keyError = browserKeyError(key);
+    if (keyError) { errors[key] = keyError; return; }
+    var fields = browserColorFields(key), entry = {}, bad = [];
+    fields.forEach(function(f) {
+      var v = String((colors[key] || {})[f] == null ? "" : colors[key][f]).trim();
+      if (v === "") return;
+      if (rColorHex(v, table) === null) bad.push(f.replace("_", " ") + " '" + v + "'");
+      else entry[f] = v;
+    });
+    if (bad.length) {
+      errors[key] = "no R color: " + bad.join(", ") + " (use #RRGGBB, #RGB or an R name such as darkgreen, grey60)";
+      return;
+    }
+    var set = Object.keys(entry);
+    if (!set.length) return;
+    var hidden = function(f) { return entry[f] !== undefined && !isVisibleColor(entry[f]); };
+    var shows = function(f) { return entry[f] !== undefined && isVisibleColor(entry[f]); };
+    var invisible = fields.length === 2 ? hidden("line") && hidden("fill")
+      : hidden("line") && !shows("fill") && !shows("fill_below");
+    if (invisible) {
+      errors[key] = "the track's colors are white or nearly so, so it would not show: give it a darker line or a fill";
+      return;
+    }
+    var main = fields.length === 2 ? "fill" : "line";
+    map[key] = set.length === 1 && set[0] === main ? entry[main] : entry;
+  });
+  return { map: map, errors: errors };
+}
+
+// An imported browser_colors map -> {key: {field: text}}: one color is the
+// entry's main field (a data track's line, an annotation track's fill).
+function browserColorsFromConfig(map) {
+  var out = {};
+  Object.keys(map || {}).forEach(function(k) {
+    if (k === "default") return;   // the palette: browserPaletteFromConfig
+    var key = RENAMED_TYPE_KEYS[k] || k;
+    var v = map[k], fields = browserColorFields(key), entry = {};
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      fields.forEach(function(f) { if (v[f] != null) entry[f] = String(v[f]); });
+    } else if (v != null) {
+      entry[fields.length === 2 ? "fill" : "line"] = String(v);
+    }
+    out[key] = entry;
+  });
+  return out;
+}
+
+// An imported browser_colors default entry -> the palette state: a palette
+// name, a list of colors, or null (Set2_Dark2).
+function browserPaletteFromConfig(map) {
+  var v = (map || {})["default"];
+  if (Array.isArray(v) && v.length) return v.map(String);
+  return typeof v === "string" && v !== "Set2_Dark2" ? v : null;
 }
 
 // The smallest sRNA read: the sRNA min read length, which fastp and the
@@ -5597,6 +6534,9 @@ function configStateToYAML() {
   cfg.profiles_scale = configState.profiles_scale;
   cfg.browser_TE_file = configState.browser_TE_file;
   cfg.browser_scales = configState.browser_scales;
+  var bc = browserColorsToConfig(configState.browser_colors, rColorTable());
+  if (configState.browser_palette) bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);
+  if (Object.keys(bc.map).length) cfg.browser_colors = bc.map;
   if (configState.plot_theme) cfg.plot_theme = configState.plot_theme;
   var themeOv = {};
   var extraOv = configState.plot_theme_overrides_extra || {};
@@ -5630,6 +6570,15 @@ function exportYAML() {
   if (bad.length) {
     alert("Fix these heatmap colors (Plotting Options) before exporting:\n"
       + bad.map(function(k) { return "  " + k + ": " + hcErr[k]; }).join("\n"));
+    return;
+  }
+  var bcErr = browserColorsToConfig(configState.browser_colors, rColorTable()).errors;
+  var palErr = browserPaletteError(configState.browser_palette, browserPalettes(), rColorTable());
+  if (palErr) bcErr["default palette"] = palErr;
+  var badBc = Object.keys(bcErr);
+  if (badBc.length) {
+    alert("Fix these browser colors (Plotting Options) before exporting:\n"
+      + badBc.map(function(k) { return "  " + k + ": " + bcErr[k]; }).join("\n"));
     return;
   }
   // As the pipeline (srna_size_settings, on every run): refused with or
@@ -5756,6 +6705,12 @@ function handleYAMLImport(text) {
   if (cfg.profiles_scale != null) configState.profiles_scale = cfg.profiles_scale;
   if (cfg.browser_TE_file != null) configState.browser_TE_file = !!cfg.browser_TE_file;
   if (cfg.browser_scales != null) configState.browser_scales = cfg.browser_scales;
+  if (cfg.browser_colors && typeof cfg.browser_colors === "object") {
+    configState.browser_colors = browserColorsFromConfig(cfg.browser_colors);
+    configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);
+    browserCustomPalette = Array.isArray(configState.browser_palette) ? configState.browser_palette : null;
+    browserOverridesOpen = null;
+  }
   if (cfg.plot_theme != null) configState.plot_theme = String(cfg.plot_theme);
   if (cfg.plot_theme_overrides && typeof cfg.plot_theme_overrides === "object") {
     configState.plot_theme_overrides_extra = {};
@@ -5870,7 +6825,7 @@ function handleYAMLImport(text) {
       "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
       "stranded_heatmaps","heatmaps_sort_options","heatmap_sort_mc_after_others",
       "profiles_scale","profiles_plot_params","heatmaps_plot_params","heatmaps",
-      "heat_mcg","heat_mchg","heat_mchh","browser_TE_file","browser_scales",
+      "heat_mcg","heat_mchg","heat_mchh","browser_TE_file","browser_scales","browser_colors",
       "chromosome_bs","fixed_mc_scales","fixed_mcg","fixed_mchg","fixed_mchh",
       "motif_target_file_label","motif_target_file","motif_ref_genome",
       "rnaseq_target_file_label","rnaseq_target_file","rnaseq_background_file",

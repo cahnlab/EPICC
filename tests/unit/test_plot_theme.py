@@ -58,10 +58,10 @@ class TestPlotThemeSpec:
     def test_passes_name_and_overrides(self):
         cfg = {"plot_theme": "presentation",
                "plot_theme_overrides": {"base_size": 12,
-                                        "heatmap_colors": {"RNA": ["white", "darkgreen"]}}}
+                                        "heatmap_colors": {"RNAseq": ["white", "darkgreen"]}}}
         assert spec_json(cfg) == {
             "theme": "presentation",
-            "overrides": {"base_size": 12, "heatmap_colors": {"RNA": ["white", "darkgreen"]}}}
+            "overrides": {"base_size": 12, "heatmap_colors": {"RNAseq": ["white", "darkgreen"]}}}
 
     def test_null_overrides_block_is_empty(self):
         # A YAML key with every child commented out parses as None.
@@ -112,24 +112,24 @@ class TestRemovedPlotOptions:
 class TestTypeMapEntries:
     def test_colour_maps_lists_and_marks_pass(self):
         cfg = {"plot_theme_overrides": {
-            "heatmap_colors": {"RNA": "viridis", "H3K9me2": "Reds_r",
+            "heatmap_colors": {"RNAseq": "viridis", "H3K9me2": "Reds_r",
                                "sRNA_24nt": ["white", "#00ff00"]},
             "heatmap_interpolation": {"ChIP": "nearest"}}}
         assert spec_json(cfg)["overrides"] == cfg["plot_theme_overrides"]
 
     def test_unknown_colour_map(self):
-        with pytest.raises(ValueError, match="heatmap_colors.RNA: unknown colour map 'nonesuch'"):
-            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNA": "nonesuch"}}})
+        with pytest.raises(ValueError, match="heatmap_colors.RNAseq: unknown colour map 'nonesuch'"):
+            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": "nonesuch"}}})
 
     @pytest.mark.parametrize("value", [["red"], 3, [1, 2]])
     def test_a_colour_list_needs_two_colours(self, value):
         with pytest.raises(ValueError, match="at least two colours"):
-            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNA": value}}})
+            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": value}}})
 
     @pytest.mark.parametrize("method", ["bicubic", "none", "lanczos"])
     def test_only_bilinear_and_nearest(self, method):
         with pytest.raises(ValueError, match="bilinear, nearest"):
-            plot_theme_spec({"plot_theme_overrides": {"heatmap_interpolation": {"RNA": method}}})
+            plot_theme_spec({"plot_theme_overrides": {"heatmap_interpolation": {"RNAseq": method}}})
 
     def test_a_map_must_be_a_mapping(self):
         with pytest.raises(ValueError, match="heatmap_colors must map"):
@@ -137,7 +137,7 @@ class TestTypeMapEntries:
 
     def test_unmatched_entries(self):
         cfg = {"plot_theme_overrides": {
-            "heatmap_colors": {"RNA": "viridis", "H3K9me2": "Reds", "H3K9me": "Blues",
+            "heatmap_colors": {"RNAseq": "viridis", "H3K9me2": "Reds", "H3K9me": "Blues",
                                "RAMPAGE": "PuOr", "mCHG": "Greens"},
             "heatmap_interpolation": {"sRNA_25nt": "nearest", "sRNA_24nt": "nearest"}}}
         marks = {"H3K9me2", "RAMPAGE", "sRNA_24nt"}
@@ -248,29 +248,38 @@ class TestTheme:
                                        "white", "blue", "|", "nearest", "bilinear"]
 
     def test_rampage_is_seismic_with_an_entry_of_its_own(self, tmp_path):
-        # Seismic by default, like RNA-seq, but an RNA entry leaves it alone.
-        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RNA_RAMPAGE', 'RAMPAGE'), "
-                  "epicc_heatmap_colors(th, 'RNA')))")
+        # Seismic by default, like RNA-seq, but an RNAseq entry leaves it alone.
+        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RAMPAGE', 'RAMPAGE'), "
+                  "epicc_heatmap_colors(th, 'RNAseq')))")
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.split() == ["TRUE"]
-        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RNA": "Reds"}}}
-        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RNA_RAMPAGE', 'RAMPAGE'), "
-                  "epicc_heatmap_colors(th, 'ChIP')), identical(epicc_heatmap_colors(th, 'RNA'), "
+        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RNAseq": "Reds"}}}
+        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RAMPAGE', 'RAMPAGE'), "
+                  "epicc_heatmap_colors(th, 'ChIP')), identical(epicc_heatmap_colors(th, 'RNAseq'), "
                   "epicc_colormap('Reds')))", spec, tmp_path)
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.split() == ["TRUE", "TRUE"]
+        # Its own entry, by type or mark key alike (RAMPAGE is both), is used.
+        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RAMPAGE": "Greens"},
+                                                  "heatmap_interpolation": {"RAMPAGE": "nearest"}}}
+        proc = _r("cat(identical(epicc_heatmap_colors(th, 'RAMPAGE', 'RAMPAGE'), "
+                  "epicc_colormap('Greens')), identical(epicc_heatmap_colors(th, 'RNAseq'), "
+                  "epicc_heatmap_colors(th, 'ChIP')), "
+                  "epicc_heatmap_interpolation(th, 'RAMPAGE', 'RAMPAGE'))", spec, tmp_path)
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.split() == ["TRUE", "TRUE", "nearest"]
 
     def test_heatmap_colour_single_name_must_be_a_colour_map(self, tmp_path):
         # One string is a colour-map name; a single colour is not a ramp.
-        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RNA": "red"}}}
+        spec = {"theme": "default", "overrides": {"heatmap_colors": {"RNAseq": "red"}}}
         proc = _r("", spec, tmp_path)
         assert proc.returncode != 0
         assert "Unknown colour map 'red'" in proc.stderr
 
     def test_heatmap_colour_by_map_name(self, tmp_path):
         spec = {"theme": "default",
-                "overrides": {"heatmap_colors": {"RNA": "viridis", "sRNA": "viridis_r"}}}
-        proc = _r("r <- epicc_heatmap_colors(th, 'RNA'); s <- epicc_heatmap_colors(th, 'sRNA'); "
+                "overrides": {"heatmap_colors": {"RNAseq": "viridis", "sRNA": "viridis_r"}}}
+        proc = _r("r <- epicc_heatmap_colors(th, 'RNAseq'); s <- epicc_heatmap_colors(th, 'sRNA'); "
                   "cat(length(r), r[1], r[17], identical(rev(r), s))", spec, tmp_path)
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.split() == ["17", "#440154", "#fde725", "TRUE"]
@@ -283,7 +292,7 @@ class TestTheme:
         assert proc.stdout.split() == ["#00004C", "#0101FF", "#FE0000", "#800000"]
 
     @pytest.mark.parametrize("dtype,mode", [
-        ("ChIP", "bilinear"), ("RNA", "bilinear"), ("mC", "nearest"),
+        ("ChIP", "bilinear"), ("RNAseq", "bilinear"), ("mC", "nearest"),
         ("mCHH", "nearest"),        # context -> mC
         ("ChIP_narrow", "bilinear"),
         ("H3K9me2", "bilinear"),    # unknown -> default
@@ -303,10 +312,10 @@ class TestTheme:
         assert proc.stdout.split() == ["bilinear", "nearest", "bilinear", "nearest"]
 
     def test_heatmap_interpolation_values(self, tmp_path):
-        bad = _r("", {"theme": "default", "overrides": {"heatmap_interpolation": {"RNA": "bicubic"}}},
+        bad = _r("", {"theme": "default", "overrides": {"heatmap_interpolation": {"RNAseq": "bicubic"}}},
                  tmp_path)
         assert bad.returncode != 0
-        assert "heatmap_interpolation.RNA must be one of bilinear, nearest" in bad.stderr
+        assert "heatmap_interpolation.RNAseq must be one of bilinear, nearest" in bad.stderr
 
     def test_heatmap_raster_dpi(self, tmp_path):
         ok = _r("cat(th$heatmap_raster_dpi)",
@@ -349,3 +358,20 @@ class TestTheme:
                   "inherits(g$panel.grid.minor, 'element_blank'))")
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.split() == ["TRUE", "TRUE"]
+
+
+def test_rna_rampage_key_refused_with_its_new_name():
+    import pytest as _pt
+    from config_validation import plot_theme_spec, plot_ranges_spec
+    with _pt.raises(ValueError, match="now RAMPAGE"):
+        plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNA_RAMPAGE": "Reds"}}})
+    with _pt.raises(ValueError, match="now RAMPAGE"):
+        plot_ranges_spec({"plot_ranges": {"heatmap": {"RNA_RAMPAGE": [0, 1]}}})
+
+
+def test_all_white_heatmap_list_refused():
+    import pytest as _pt
+    from config_validation import plot_theme_spec
+    with _pt.raises(ValueError, match="every colour is white"):
+        plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"ChIP": ["white", "#FFF"]}}})
+    plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"ChIP": ["white", "navy"]}}})
