@@ -4516,7 +4516,7 @@ function buildConfigForm() {
     + "automatically; leave blank unless a run says it can't find EPICC's own files."));
   var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
     "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
-    + "on each node). Worth it when that is a large, fast local disk.",
+    + "on each node), each in a folder of its own. Worth it when that is a large, fast local disk.",
     "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
     + "fill a small /tmp and stop a job with \"no space left on device\".");
   tmpRow.appendChild(el("div", { className: "cfg-help", textContent:

@@ -126,13 +126,13 @@ keep_dmc_intermediates: false # links dmC aligned modBAMs and bedMethyl pileups 
 # TMPDIR is pointed there, so sort/samtools/STAR/fasterq-dump/deeptools
 # spill onto the project filesystem rather than the cluster's /tmp. Avoids
 # ENOSPC on sites where /tmp is a tmpfs sized off the job's RAM allocation
-# (e.g. SLURM JobContainerType=job_container/tmpfs). Set true to skip the
-# override, so jobs inherit TMPDIR from the environment instead.
+# (e.g. SLURM JobContainerType=job_container/tmpfs). Set true to make each
+# job's folder under the TMPDIR it inherits instead (<TMPDIR>/epicc.XXXXXX).
+# Either way no two jobs share a folder: rules write fixed names there.
 #
-# True does NOT mean "use /tmp" -- it means "don't override". Precedence is
-# then: TMPDIR exported in the launching shell (it reaches jobs via
-# `sbatch --export=ALL`), else one set by a site prolog or the profile's
-# precommand, else each tool's own default, which is usually /tmp. So
+# True does NOT mean "use /tmp". The inherited TMPDIR is the one exported in
+# the launching shell (it reaches jobs via `sbatch --export=ALL`), else one
+# set by a site prolog or the profile's precommand, else /tmp. So
 # pointing temp work at node-local scratch, or at a filesystem that isn't
 # under metadata pressure, is just `export TMPDIR=...` before the run.
 #

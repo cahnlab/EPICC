@@ -15,21 +15,29 @@ success` is the control that keeps the other assertions honest -- it shows
 the same rule body exiting 0 once strict mode is removed, so a pass here
 cannot come from strict mode arriving by some other route.
 
-The prefix under test is read out of workflow/Snakefile via its AST, so it
-cannot drift from what actually ships.
+The prefix under test is the one workflow/Snakefile registers
+(`workflow/scripts/tmpdir_prefix.py`), in both of its forms: under the output
+directory (default) and under the inherited TMPDIR (`use_node_tmpdir: true`).
+Either way each job must get a scratch folder no other job shares, since rules
+write fixed names there.
 """
 
-import ast
 import os
 import re
 import shutil
 import subprocess
+import sys
 import textwrap
 
 import pytest
 
 _REPO_ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _SNAKEFILE = os.path.join(_REPO_ROOT, "workflow", "Snakefile")
+sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
+
+from scripts.tmpdir_prefix import shell_prefix  # noqa: E402
+
+MODES = pytest.mark.parametrize("node", [False, True], ids=["output_dir", "node"])
 
 # Bash brace groups are doubled because Snakemake .format()s the shell string;
 # `{output}` is the one real field. The trailing marker must never be reached:
@@ -85,68 +93,9 @@ rule all:
 '''
 
 
-def _snakefile_source():
-    with open(_SNAKEFILE) as fh:
-        return fh.read()
-
-
-def _prefix_call_source():
-    """The shell.prefix(...) call as written, located by balancing parens.
-
-    The call's arguments hold no parentheses today. If that changes the slice
-    stops parsing and the AST walk below fails loudly rather than silently
-    testing the wrong string.
-    """
-    src = _snakefile_source()
-    starts = [m.start() for m in re.finditer(r"\bshell\.prefix\s*\(", src)]
-    assert len(starts) == 1, (
-        f"expected exactly one shell.prefix(...) in {_SNAKEFILE}, "
-        f"found {len(starts)}")
-    start = starts[0]
-    depth = 0
-    for i in range(src.index("(", start), len(src)):
-        if src[i] == "(":
-            depth += 1
-        elif src[i] == ")":
-            depth -= 1
-            if depth == 0:
-                return src[start:i + 1]
-    raise AssertionError("unbalanced shell.prefix(...) call")
-
-
-def _shipped_prefix(tmpdir_base):
-    """The prefix string as Snakemake will receive it.
-
-    A Snakefile is not valid Python (rule/configfile/include are DSL), so only
-    the extracted call is parsed, and no eval happens: the argument is a
-    literal whose one interpolation is `_tmpdir_base`, substituted here.
-    """
-    tree = ast.parse(_prefix_call_source())
-    call = next(
-        node for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "prefix"
-    )
-    out = []
-
-    def emit(node):
-        if isinstance(node, ast.Constant):
-            out.append(node.value)
-        elif isinstance(node, ast.JoinedStr):
-            for part in node.values:
-                emit(part)
-        elif isinstance(node, ast.FormattedValue):
-            expr = ast.unparse(node.value)
-            assert expr == "_tmpdir_base", (
-                f"unexpected interpolation {expr!r} in the prefix; this test "
-                "only knows how to substitute _tmpdir_base")
-            out.append(str(tmpdir_base))
-        else:  # pragma: no cover - guards against a non-literal argument
-            raise AssertionError(f"prefix is not a literal: {ast.dump(node)}")
-
-    emit(call.args[0])
-    return "".join(out)
+def _shipped_prefix(tmpdir_base, node=False):
+    """The prefix string as Snakemake will receive it."""
+    return shell_prefix(str(tmpdir_base), node)
 
 
 def _without_strict_mode(prefix):
@@ -161,17 +110,25 @@ def _without_strict_mode(prefix):
 
 
 class TestPrefixSource:
-    def test_reasserts_strict_mode(self):
-        assert "set -euo pipefail" in _prefix_call_source(), (
+    def test_snakefile_registers_it(self):
+        with open(_SNAKEFILE) as fh:
+            src = fh.read()
+        calls = re.findall(r"\bshell\.prefix\s*\(", src)
+        assert len(calls) == 1, f"expected one shell.prefix(...) in {_SNAKEFILE}"
+        assert re.search(r"shell\.prefix\(_tmpdir_shell_prefix\(RESULTS_DIR, "
+                         r".*use_node_tmpdir", src), (
+            "the Snakefile must register tmpdir_prefix.shell_prefix, with "
+            "use_node_tmpdir, for every run")
+
+    @MODES
+    def test_reasserts_strict_mode(self, node):
+        assert "set -euo pipefail" in _shipped_prefix("/x", node), (
             "the prefix must re-assert strict mode; registering any prefix "
             "disables Snakemake's own")
 
-    def test_strict_mode_is_not_disabled_afterwards(self):
-        source = _prefix_call_source()
-        if "set -euo pipefail" not in source:
-            pytest.skip("no strict mode to re-disable; see "
-                        "test_reasserts_strict_mode")
-        tail = source.rsplit("set -euo pipefail", 1)[1]
+    @MODES
+    def test_strict_mode_is_not_disabled_afterwards(self, node):
+        tail = _shipped_prefix("/x", node).rsplit("set -euo pipefail", 1)[1]
         assert not re.search(r"set \+(?:[eux]|o\s+(?:errexit|nounset|pipefail))",
                              tail), (
             f"strict mode is turned back off later in the prefix: {tail!r}")
@@ -180,20 +137,21 @@ class TestPrefixSource:
 @pytest.mark.skipif(shutil.which("snakemake") is None,
                     reason="Snakemake not installed")
 class TestPrefixBehaviour:
-    def _run(self, tmp_path, rule_text, prefix=None):
+    def _run(self, tmp_path, rule_text, prefix=None, node=False, env=None, jobs=1,
+             extra=()):
         if prefix is None:
-            prefix = _shipped_prefix(tmp_path / "results")
+            prefix = _shipped_prefix(tmp_path / "results", node)
         snakefile = tmp_path / "Snakefile"
         # %r keeps the doubled braces intact: Snakemake .format()s the prefix
         # itself, exactly as it does the one in workflow/Snakefile.
         snakefile.write_text("shell.prefix(%r)\n" % prefix
                              + textwrap.dedent(rule_text))
         return subprocess.run(
-            ["snakemake", "-j1", "--nolock", "-s", str(snakefile),
-             "-d", str(tmp_path)],
+            ["snakemake", f"-j{jobs}", "--nolock", "-s", str(snakefile),
+             "-d", str(tmp_path), *extra],
             # cwd is the temp dir so the repo's profiles/default is not picked up.
             cwd=str(tmp_path),
-            capture_output=True, text=True, timeout=300,
+            capture_output=True, text=True, timeout=300, env=env,
         )
 
     def _assert_body_stopped(self, tmp_path, result):
@@ -206,28 +164,32 @@ class TestPrefixBehaviour:
             assert "REACHED_END" not in log.read_text(), \
                 "the body ran past the failing command"
 
-    def test_pipeline_failure_fails_the_job(self, tmp_path):
+    @MODES
+    def test_pipeline_failure_fails_the_job(self, tmp_path, node):
         """pipefail: the failing command is the head of a pipe."""
         self._assert_body_stopped(
-            tmp_path, self._run(tmp_path, _PIPELINE_FAILURE))
+            tmp_path, self._run(tmp_path, _PIPELINE_FAILURE, node=node))
 
-    def test_plain_failure_fails_the_job(self, tmp_path):
+    @MODES
+    def test_plain_failure_fails_the_job(self, tmp_path, node):
         """errexit on its own, with no pipeline involved."""
         self._assert_body_stopped(
-            tmp_path, self._run(tmp_path, _PLAIN_FAILURE))
+            tmp_path, self._run(tmp_path, _PLAIN_FAILURE, node=node))
 
-    def test_unset_variable_fails_the_job(self, tmp_path):
+    @MODES
+    def test_unset_variable_fails_the_job(self, tmp_path, node):
         """nounset."""
         self._assert_body_stopped(
-            tmp_path, self._run(tmp_path, _UNSET_VARIABLE))
+            tmp_path, self._run(tmp_path, _UNSET_VARIABLE, node=node))
 
-    def test_stripping_strict_mode_reintroduces_silent_success(self, tmp_path):
+    @MODES
+    def test_stripping_strict_mode_reintroduces_silent_success(self, tmp_path, node):
         """Control: without strict mode the same body exits 0 and ships junk.
 
         If this ever starts failing, the assertions above have stopped
         measuring the prefix and are passing for some other reason.
         """
-        prefix = _without_strict_mode(_shipped_prefix(tmp_path / "results"))
+        prefix = _without_strict_mode(_shipped_prefix(tmp_path / "results", node))
         result = self._run(tmp_path, _PIPELINE_FAILURE, prefix=prefix)
         assert result.returncode == 0, (
             "expected the known silent-success failure mode without strict "
@@ -251,3 +213,75 @@ class TestPrefixBehaviour:
         # expanded by bash, not left as a literal.
         assert "{" not in tmpdir and "}" not in tmpdir, \
             f"brace escaping leaked into TMPDIR: {tmpdir!r}"
+
+    def test_node_tmpdir_is_a_folder_of_its_own(self, tmp_path):
+        """use_node_tmpdir: under the inherited TMPDIR, one folder per job."""
+        node_tmp = tmp_path / "node_tmp"
+        node_tmp.mkdir()
+        result = self._run(tmp_path, _HEALTHY, node=True,
+                           env={**os.environ, "TMPDIR": str(node_tmp)})
+        assert result.returncode == 0, result.stdout + result.stderr
+        tmpdir = (tmp_path / "out.txt").read_text().splitlines()[0].strip()
+        assert os.path.dirname(tmpdir) == str(node_tmp), \
+            f"TMPDIR should be a new folder in the node's TMPDIR: {tmpdir!r}"
+        assert os.path.basename(tmpdir).startswith("epicc."), tmpdir
+        assert not os.path.exists(tmpdir), "the EXIT trap should remove it"
+        assert not (tmp_path / "results").exists(), \
+            "nothing should be written under the output directory"
+
+    @MODES
+    def test_concurrent_jobs_get_different_folders(self, tmp_path, node):
+        """Rules write fixed names in TMPDIR: two jobs must never share one."""
+        rules = textwrap.dedent('''
+            rule all:
+                input: expand("out{i}.txt", i=range(4))
+            rule one:
+                output: "out{i}.txt"
+                shell:
+                    """
+                    printf "%s\\n" "$TMPDIR" > {output}
+                    sleep 2
+                    """
+        ''')
+        node_tmp = tmp_path / "node_tmp"
+        node_tmp.mkdir()
+        result = self._run(tmp_path, rules, node=node, jobs=4,
+                           env={**os.environ, "TMPDIR": str(node_tmp)})
+        assert result.returncode == 0, result.stdout + result.stderr
+        dirs = {(tmp_path / f"out{i}.txt").read_text().strip() for i in range(4)}
+        assert len(dirs) == 4, f"jobs shared a TMPDIR: {sorted(dirs)}"
+
+    def test_scratch_folder_failure_stops_the_job(self, tmp_path):
+        """A folder that can't be made stops the job before the rule body.
+
+        Chained into the body with '&&', a failed mktemp skipped only the
+        body's first command (errexit ignores a failure before the last '&&'
+        of a list) and ran the rest: a stats table lost its header line and
+        the job exited 0. Snakemake replaces a TMPDIR it can't use with /tmp
+        and creates a tmpdir resource folder that doesn't exist, so the case
+        here is a resource folder the job can't write to.
+        """
+        rules = textwrap.dedent('''
+            rule all:
+                output: "out.txt"
+                shell:
+                    """
+                    printf "header\\\\n" > {output}
+                    printf "row\\\\n" >> {output}
+                    """
+        ''')
+        if os.geteuid() == 0:
+            pytest.skip("root writes to a read-only folder")
+        locked = tmp_path / "locked"
+        locked.mkdir()
+        locked.chmod(0o555)
+        try:
+            result = self._run(tmp_path, rules, node=True,
+                               extra=("--default-resources", f"tmpdir='{locked}'"))
+        finally:
+            locked.chmod(0o755)
+        assert result.returncode != 0, (
+            "the job must fail when its scratch folder can't be made:\n"
+            + result.stdout + result.stderr)
+        assert not (tmp_path / "out.txt").exists(), \
+            "no command of the rule body may run"

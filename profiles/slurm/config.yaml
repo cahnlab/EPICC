@@ -53,7 +53,8 @@ default-resources:
 # shell.prefix pointing TMPDIR at {output_dir}/.tmp/<job>.<pid> for every rule.
 # That runs *after* precommand and wins, so setting TMPDIR here does nothing
 # unless you also set use_node_tmpdir: true in the options file (or pass
-# --use-node-tmpdir). Only then is precommand the place to wire local scratch:
+# --use-node-tmpdir). Only then is precommand the place to wire local scratch
+# (each job still gets a folder of its own inside it):
 #
 #   precommand: 'test -n "\$SLURM_JOB_ID" && export TMPDIR=/path/to/scratch/\$USER/\$SLURM_JOB_ID && mkdir -p \$TMPDIR || true'
 #

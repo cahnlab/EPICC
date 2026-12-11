@@ -2494,8 +2494,10 @@ def add_common_options(parser):
     )
     parser.add_argument(
         "--use-node-tmpdir", action="store_true",
-        help="Skip the workflow-level TMPDIR override so jobs inherit TMPDIR "
-             "from the environment. This does NOT force /tmp: an exported "
+        help="Make each job's temporary folder under the TMPDIR jobs inherit "
+             "from the environment instead of under <output_dir>/.tmp/ (a "
+             "folder of its own per job, removed when it ends). This does NOT "
+             "force /tmp: an exported "
              "TMPDIR reaches jobs (sbatch --export=ALL), as does one set by a "
              "site prolog or the profile's precommand; /tmp is only the "
              "fallback when nothing sets it. By default, every job gets its "
