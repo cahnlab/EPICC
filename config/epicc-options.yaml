@@ -37,6 +37,10 @@ genomes:
     #jaspar_db: "auto"  # JASPAR motif database for tomtom (motifs: true). auto (default): the JASPAR group of the
                         # genome's taxonomy (plants, fungi, insects, nematodes, urochordates, vertebrates; all taxa
                         # otherwise). Or one of those groups, "all", a URL or a local MEME file.
+    #conversion_control_chroms: [Pt, ChrC, chrC]  # chromosomes with unmethylated cytosines (plastid,
+                        # lambda or pUC spike-in), named as in the FASTA: their methylation is the
+                        # False_positive_rate of the mC mapping stats. Default (absent): Pt, ChrC, chrC;
+                        # [] for none. dmC samples get the rate only when the genome sets this.
 
   # ── Additional genome examples (commented out) ────────────────────────
   # The blocks below are starting templates for popular references.

@@ -8,8 +8,6 @@
 
 * [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
-* [ ] Conversion-control chromosomes, left from the full code review: hard-coded to the plastid names `Pt`/`ChrC`/`chrC` in `mC.smk` (the stats awk of `MC_STATS_SHELL`, used by `make_mc_stats_pe`/`_se`, under the `Non_conversion_rate(Pt/Lambda)` header; the same header again in `make_mc_stats_dmc`), so lambda/pUC spike-ins are not supported. Make them a config key. (Jon)
-
 * [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon)
       
 ### Testing
@@ -201,6 +199,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
    - **Phase 2 done**: `min_diff: "auto"` triggers a `calibrate_dmr_min_diff` rule that estimates `threshold = max(0.05, sigma_n × σ)` per-(pair, context), where σ = SD of per-position between-group methylation differences (noise-floor dominated; naturally scales CG > CHG > CHH with organism methylation levels). Writes a JSON consumed by `call_DMRs_for_pair_context`. Not the default — opt-in. `sigma_n` (default 3.0) is tunable.
 
 * [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
+
+* [x] Conversion-control chromosomes, left from the full code review: hard-coded to `Pt`/`ChrC`/`chrC` in `mC.smk`, so lambda/pUC spike-ins were not supported. **Done** (#170): `genomes.<GENOME>.conversion_control_chroms` (default `[Pt, ChrC, chrC]`, `[]` for none), matched exactly in `workflow/scripts/mc_stats.awk`, which both stats rules now run; columns `False_positive_rate` and `False_positive_source` (`<method> from <names>`, or `not applicable`), gathered into the combined mC table, with a warning in the kept `mC/logs/mapping_stats_*` log when listed controls have no call; dmC computes it when the genome sets the key; a field per genome in the builder.
 
 #### CUT&RUN / CUT&Tag support
 

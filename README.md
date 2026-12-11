@@ -299,6 +299,7 @@ genomes:
     #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
     #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
     #jaspar_db: "auto"                       # optional; JASPAR motif database for tomtom (see Finding motifs)
+    #conversion_control_chroms: [Pt, ChrC, chrC]  # optional; unmethylated chromosomes for the mC false positive rate
 ```
 Several fields are auto-derived at runtime and do not need to be specified in most cases: `gtf_file` (generated from GFF via gffread), `genomesize` (total non-N bases in FASTA), `star_index` parameters, `structural_rna_fafile` (fetched from Rfam via Infernal), and `ncbi_taxid` (looked up from NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
 
@@ -377,6 +378,7 @@ CUT_TAG	hg38	genotype:WT,tissue:leaf	rep1	SRR12346	SE	IgG		narrow
   - `EMseq` — enzymatic methyl-seq (NEB EM-seq kit)
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
+- **Conversion control**: the `False_positive_rate` column of each sample's mapping stats (`mC/reports/summary_mC_{PE,SE}_mapping_stats_<sample>.txt`) is the percentage of methylated calls on the genome's conversion-control chromosomes, whose cytosines are unmethylated: the chloroplast of a plant, or a lambda or pUC19 spike-in added to the library. Name them per genome as they are in the FASTA, `genomes.<GENOME>.conversion_control_chroms: [ChrC, Lambda]`; without the key, `Pt`, `ChrC` and `chrC` are used, and `[]` means none. Names are matched exactly, and may not hold a quote. The next column, `False_positive_source`, says how the rate was measured and from which chromosomes: `bisulfite non-conversion rate from ChrC` (`enzymatic non-conversion rate` for EM-seq). When none of the chromosomes has a call, the rate is `NA` and the source `not applicable`. If chromosomes were listed (none of them in the reference, or none covered), the stats job's log, `mC/logs/mapping_stats_{PE,SE}__<sample>.log`, also warns that no conversion control was found. That includes the default names on a genome without a plastid: set `conversion_control_chroms: []` for a genome with no control, and the rate is `NA` without a warning. Both columns are also in the run's combined mC table, `combined/reports/summary_mapping_stats_<analysis>_mC.txt`. For a spike-in, add its sequence to the reference FASTA. The key is read only for genomes with mC samples, and a change of it reruns only the stats jobs.
 
 ### Direct Methylation (Long-Read Sequencing)
 
@@ -388,6 +390,7 @@ CUT_TAG	hg38	genotype:WT,tissue:leaf	rep1	SRR12346	SE	IgG		narrow
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
 - Note: The pipeline automatically detects modBAM vs bedMethyl format. modBAM files are aligned and processed through modkit pileup. Both formats are converted to Bismark-compatible CX_report format for downstream analysis.
+- The mapping stats' `False_positive_rate` (see Whole Genome Bisulfite Sequencing) is computed for dmC only when the genome sets `conversion_control_chroms`: the methylated calls on those unmethylated chromosomes, with `False_positive_source` `estimated from ChrC`. Without the key it is `NA` (`not applicable`), without a warning; with the key set but no call on those chromosomes, `mC/logs/mapping_stats_dmC__<sample>.log` warns.
 
 ## Configuration Options
 
