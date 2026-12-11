@@ -166,7 +166,10 @@ class TestValidateChecksOnlyMotifGenomes:
 
     def test_check_is_gated(self):
         src = _EPICC_SRC.read_text()
-        assert 'if config.get("motifs") or config.get("motifs_allreps"):' in src
+        # the switch as the Snakefile reads it (motif_switches); motifs_allreps
+        # does nothing without motifs
+        assert '.motif_switches(switches)[0]' in src
+        assert '    if motifs_on:\n        atac_cfg' in src
         assert 'if gname in motif_genomes and (is_url(jdb)' in src
 
 

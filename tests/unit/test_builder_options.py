@@ -128,6 +128,41 @@ class TestBuilderSource:
         assert "heatmapColorsToConfig(configState.heatmap_colors" in body
         assert body.index("alert(") < body.index("configStateToYAML()")
 
+    def test_browser_colours_export_round_trip_and_refuse_bad_ones(self, html):
+        assert "if (Object.keys(bc.map).length) cfg.browser_colors = bc.map;" in html
+        assert "configState.browser_colors = browserColorsFromConfig(cfg.browser_colors);" in html
+        # The palette goes out and comes back as browser_colors.default.
+        assert 'bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);' in html
+        assert "configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);" in html
+        assert '"browser_scales","browser_colors",' in html   # a known key on import
+        body = html[html.index("function exportYAML() {"):]
+        body = body[:body.index("\n}\n")]
+        assert "browserColorsToConfig(configState.browser_colors, rColorTable()).errors" in body
+        assert body.index("Fix these browser colors") < body.index("configStateToYAML()")
+
+    def test_browser_colour_rows_rebuild_with_the_heatmap_rows(self, html):
+        # Wherever the heatmap rows rebuild (sRNA sizes, mC contexts, the form,
+        # each Options-tab visit), the browser rows do too.
+        assert html.count("refreshBrowserColorRows();") >= 4
+        assert 'row.querySelector("input").addEventListener("change", refreshBrowserColorRows);' in html
+        check = html[html.index("  function checkSrnaSizes() {"):]
+        assert "refreshBrowserColorRows();" in check[:check.index("\n  }\n")]
+        body = html[html.index("function refreshBrowserColorRows() {"):]
+        body = body[:body.index("\n}\n")]
+        # The palette, genes and TEs, then collapsed (details) the data types
+        # under their warning and a row per mark of the sheet; an add box
+        # outside the row ids (cfg-bc-<key>-<field>) that refuses default and
+        # the renamed types; a drawing of the track in each row, no swatches.
+        assert "heatmapThemeTypes" not in body
+        assert body.index('id: "cfg-bc-palette"') < body.index('addRow(host, "genes"')
+        assert body.index('addRow(host, "genes"') < body.index('el("details"')
+        assert body.index('el("details"') < body.index("Warning: a data type's colors apply")
+        assert body.index("BROWSER_DATA_TYPES.forEach") < body.index("marks.forEach(function(m) { markRow(body, m); })")
+        assert 'id: "cfg-bcnew"' in body
+        assert "browserKeyError(m)" in body
+        assert "browserTrackSvg(browserTrackColors(" in body
+        assert "color-swatch" not in html
+
 
 class TestBuilderWording:
     """Beginner-facing wording of the options form (issue #128, 12-01 comment)."""
@@ -325,9 +360,30 @@ def test_upset_options_wiring():
     html = BUILDER.read_text()
     imp = html[html.index("function handleYAMLImport"):]
     imp = imp[:imp.index("\n}\n")]
-    assert '["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps"]' in imp
+    assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
+            '   "motifs", "motifs_allreps"]') in imp
     assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
     assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
+    assert "!!cfg.motifs" not in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")
+
+
+def test_motifs_allreps_follows_motifs():
+    """motifs_allreps only adds to motifs (config_validation.motif_switches):
+    its row sits right under the motifs toggle, shows only while motifs is
+    on, and is exported only then."""
+    html = BUILDER.read_text()
+    form = html[html.index("function buildConfigForm"):]
+    form = form[:form.index("\n}\n")]
+    assert ("  outSec.appendChild(motifsRow);\n"
+            "  outSec.appendChild(motifsAllrepsRow);") in form
+    assert 'motifsAllrepsRow.style.display = configState.motifs ? "" : "none";' in form
+    assert 'motifsRow.querySelector("input").addEventListener("change", syncMotifsAllrepsRow);' in form
+    assert form.count('"motifs_allreps"') == 1
+    exp = html[html.index("function configStateToYAML"):]
+    exp = exp[:exp.index("\n}\n")]
+    assert "  if (configState.motifs) cfg.motifs_allreps = configState.motifs_allreps;" in exp
+    assert exp.count("cfg.motifs_allreps") == 1
+

@@ -145,7 +145,7 @@ Out of scope.
 `strip_fill` grey92, `strip_face` bold, `legend_position` right,
 `legend_key_width` 2.2, `legend_max_rows` 25, `legend_row_height` 0.22,
 `legend_char_width` 0.09, `palette` (tab20), `heatmap_colors` {default, ChIP,
-ATAC, RNA, RNA_RAMPAGE, sRNA → seismic; mC → Oranges; an entry may also be one matplotlib map name}, `heatmap_missing_color` grey90,
+ATAC, RNAseq, RAMPAGE, sRNA → seismic; mC → Oranges; an entry may also be one matplotlib map name}, `heatmap_missing_color` grey90,
 `panel_width`/`panel_height` 3.2 in, `heatmap_column_width` 1.6 in,
 `heatmap_height` 9 in, `profile_strip_height` 1.2 in. The last three are for
 phase 3 and unused so far. Phase 3 adds `heatmap_interpolation` (per data

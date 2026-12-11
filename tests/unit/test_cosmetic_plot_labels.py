@@ -137,8 +137,8 @@ def test_data_types_of_the_display_table():
     wc = SimpleNamespace(ref_genome=genome, env="all", strand="unstranded")
     fn = ns["define_key_for_plots"]
     types = dict(zip(fn(wc, "tracks"), fn(wc, "dtypes")))
-    assert types["RAMPAGE_plus"] == types["RAMPAGE_minus"] == "RNA_RAMPAGE"
-    assert types["RNAseq_plus"] == "RNA"
+    assert types["RAMPAGE_plus"] == types["RAMPAGE_minus"] == "RAMPAGE"
+    assert types["RNAseq_plus"] == "RNAseq"
     assert types["CTCF"] == "ChIP"
     assert types["mCG"] == "mCG"
 
