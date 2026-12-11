@@ -213,26 +213,28 @@ class TestAnalysisControlGroup:
         ])
         assert get_replicate_sample_ids("ChIP__WT__Input__B73", df) == [
             "WT_ChIP_Input_rep1__B73", "WT_ChIP_Input_rep2__B73"]
-        name = analysis_control_group("ChIP_broad__WT__H3K9me2__B73", df)
-        assert name == "ChIP_broad__WT__H3K9me2__B73__controls"
-        assert get_replicate_sample_ids(name, df) == ["WT_ChIP_Input_rep1__B73"]
+        # one control replicate: its own final BAM, no merged copy
+        assert analysis_control_group("ChIP_broad__WT__H3K9me2__B73", df) == \
+            "WT_ChIP_Input_rep1__B73"
 
     def test_samples_naming_the_same_controls_share_one_merged_control(self, tmp_path):
-        # H3K9me2 and H3K27me3 both name Input rep1 only; H3K4me3 names rep2.
-        # Their merged control is one file, named after the first of them.
+        # H3K9me2 and H3K27me3 both name Input rep1 and rep2; H3K4me3 names
+        # rep3. Their merged control is one file, named after the first.
         df = self._df(tmp_path, [
             "ChIP\tB73\tgenotype:WT\trep1\tSRR1\tSE\tH3K9me2\tWT_ChIP_Input_rep1\tbroad",
-            "ChIP\tB73\tgenotype:WT\trep2\tSRR2\tSE\tH3K9me2\tWT_ChIP_Input_rep1\tbroad",
+            "ChIP\tB73\tgenotype:WT\trep2\tSRR2\tSE\tH3K9me2\tWT_ChIP_Input_rep2\tbroad",
             "ChIP\tB73\tgenotype:WT\trep1\tSRR6\tSE\tH3K27me3\tWT_ChIP_Input_rep1\tbroad",
-            "ChIP\tB73\tgenotype:WT\trep2\tSRR7\tSE\tH3K27me3\tWT_ChIP_Input_rep1\tbroad",
-            "ChIP\tB73\tgenotype:WT\trep1\tSRR5\tSE\tH3K4me3\tWT_ChIP_Input_rep2\tnarrow",
+            "ChIP\tB73\tgenotype:WT\trep2\tSRR7\tSE\tH3K27me3\tWT_ChIP_Input_rep2\tbroad",
+            "ChIP\tB73\tgenotype:WT\trep1\tSRR5\tSE\tH3K4me3\tWT_ChIP_Input_rep3\tnarrow",
             "ChIP\tB73\tgenotype:WT\trep1\tSRR3\tSE\tInput\t\t",
             "ChIP\tB73\tgenotype:WT\trep2\tSRR4\tSE\tInput\t\t",
+            "ChIP\tB73\tgenotype:WT\trep3\tSRR8\tSE\tInput\t\t",
         ])
         shared = "ChIP_broad__WT__H3K27me3__B73__controls"
         assert analysis_control_group("ChIP_broad__WT__H3K9me2__B73", df) == shared
         assert analysis_control_group("ChIP_broad__WT__H3K27me3__B73", df) == shared
-        assert get_replicate_sample_ids(shared, df) == ["WT_ChIP_Input_rep1__B73"]
+        assert get_replicate_sample_ids(shared, df) == [
+            "WT_ChIP_Input_rep1__B73", "WT_ChIP_Input_rep2__B73"]
 
     def test_a_control_that_is_no_pulldown_row_is_named_as_such(self, tmp_path):
         df = self._df(tmp_path, [
@@ -265,7 +267,7 @@ class TestAnalysisControlGroup:
             "ChIP\tB73,W22\tgenotype:WT\trep2\tSRR2\tSE\tH3K9me2\tWT_ChIP_Input_rep1\tbroad",
             "ChIP\tB73\tgenotype:WT\trep1\tSRR3\tSE\tInput\t\t",
         ])
-        assert analysis_control_group("ChIP_broad__WT__H3K9me2__B73", df) == "ChIP__WT__Input__B73"
+        assert analysis_control_group("ChIP_broad__WT__H3K9me2__B73", df) == "WT_ChIP_Input_rep1__B73"
         with pytest.raises(ValueError, match="has no row in the sample sheet for that genome"):
             analysis_control_group("ChIP_broad__WT__H3K9me2__W22", df)
 

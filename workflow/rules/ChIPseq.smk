@@ -186,10 +186,11 @@ def assign_chip_input(wildcards):
     A replicate (its final call, and the pseudo-replicates of a
     single-replicate sample) is compared with the control its row names. A
     merged sample (an analysis name: its merged call, merged track and
-    pseudo-replicates) is compared with the merged control of exactly the
-    controls its replicates name (``analysis_control_group``): their merge
-    group's (``ChIP__WT__WCE__Spombe``) when they are the whole group, else
-    ``<analysis name>__controls``; never named after one replicate.
+    pseudo-replicates) is compared with exactly the controls its replicates
+    name (``analysis_control_group``): one control replicate as it is, or
+    the merged control of several, their merge group's
+    (``ChIP__Col0_leaf__Input__ColCEN``) when they are the whole group, else
+    ``<owner>__controls``; never a merged file named after one replicate.
     """
     sname = wildcards.sample_name
     if sname not in REPLICATE_MAPPED_NAMES:
@@ -209,11 +210,21 @@ def _parent_file_type(sample_name):
     return "final" if sample_name in REPLICATE_MAPPED_NAMES else "merged"
 
 
+def _call_control_bam(env, ctrl):
+    """The BAM of the control ``assign_chip_input`` named: ``final__`` for a
+    replicate (a replicate's call, or a merged sample whose replicates name
+    one control replicate, which needs no merge), ``merged__`` for a merged
+    control of several replicates."""
+    return f"{RESULTS_DIR}/{env}/mapped/{_parent_file_type(ctrl)}__{ctrl}.bam"
+
+
 def chip_control_bam(wildcards):
     """The control BAM a ChIP/CUT&x call or fold-change track reads.
 
     final and merged files read the control of the sample's call
-    (``assign_chip_input``): ``final__<control>`` or ``merged__<group>``.
+    (``assign_chip_input``, ``_call_control_bam``): ``final__<control>``, or
+    ``merged__<group>`` when a merged sample's controls hold several
+    replicates.
     A pseudo-replicate is checked against its parent call, so its control
     derives from the parent call's control, by ``pseudorep_control``:
     full, that whole control (ENCODE); halves, its pseudo-replicate of the
@@ -224,10 +235,8 @@ def chip_control_bam(wildcards):
     mapped = f"{RESULTS_DIR}/{wildcards.env}/mapped"
     ctrl = assign_chip_input(wildcards)
     file_type = wildcards.file_type
-    if file_type in ("final", "merged"):
-        return f"{mapped}/{file_type}__{ctrl}.bam"
-    if PSEUDOREP_CONTROL == "full":
-        return f"{mapped}/{_parent_file_type(wildcards.sample_name)}__{ctrl}.bam"
+    if file_type in ("final", "merged") or PSEUDOREP_CONTROL == "full":
+        return _call_control_bam(wildcards.env, ctrl)
     if PSEUDOREP_CONTROL == "halves":
         return f"{mapped}/{file_type}__{ctrl}.bam"
     return f"{mapped}/matchedctrl_{file_type}__{wildcards.sample_name}.bam"
@@ -1231,10 +1240,11 @@ rule making_pseudo_replicates:
 rule matching_pseudo_replicate_control:
     """pseudorep_control: matched. A random sample of the parent call's
     control (chip_control_bam) with as many reads as the IP
-    pseudo-replicate, or all of it when it has fewer."""
+    pseudo-replicate, a read pair counting once (match_control_depth.sh), or
+    all of it when it has fewer."""
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
-        control = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/{_parent_file_type(wildcards.sample_name)}__{assign_chip_input(wildcards)}.bam"
+        control = lambda wildcards: _call_control_bam(wildcards.env, assign_chip_input(wildcards))
     output:
         bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/matchedctrl_{{file_type}}__{{sample_name}}.bam")
     wildcard_constraints:

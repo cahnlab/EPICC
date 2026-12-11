@@ -370,24 +370,25 @@ def plan(snakemake_available, repo_root, test_options):
 
 class TestCutControlsStayApart:
     """A CUT&RUN IgG and a CUT&Tag IgG of the same Levels are two experiments:
-    each merged CUT&x call, and its pseudo-replicates, use the merged control
-    of its own assay (build_control_merge_key keeps the assay)."""
+    each merged CUT&x call, and its pseudo-replicates, use its own assay's
+    IgG (build_control_merge_key keeps the assay). In the fixture each IgG
+    has one replicate, used as it is; with two replicates per assay, each
+    assay's IgG is merged on its own."""
 
     G = "test_genome"
 
-    def test_each_assay_merges_its_own_igg(self, plan):
+    def test_one_replicate_iggs_are_not_merged(self, plan):
+        # Each assay's IgG has one replicate: its final BAM is the control.
         merges = plan[0]
-        assert merges[f"merged__CUT_RUN__WT__IgG__{self.G}.bam"] == [
-            f"final__WT_CR_IgG_rep1__{self.G}.bam"]
-        assert merges[f"merged__CUT_TAG__WT__IgG__{self.G}.bam"] == [
-            f"final__WT_CT_IgG_rep1__{self.G}.bam"]
+        assert not [k for k in merges if "IgG" in k]
 
     @pytest.mark.parametrize("file_type", ["merged", "pseudo1", "pseudo2"])
     @pytest.mark.parametrize("assay", ["CUT_RUN", "CUT_TAG"])
     def test_merged_calls_use_their_assays_control(self, plan, assay, file_type):
         _, _, calls, matched = plan
         ip = f"{file_type}__{assay}_broad__WT__H3K27me3__{self.G}.bam"
-        merged_ctrl = f"merged__{assay}__WT__IgG__{self.G}.bam"
+        tag = {"CUT_RUN": "CR", "CUT_TAG": "CT"}[assay]
+        merged_ctrl = f"final__WT_{tag}_IgG_rep1__{self.G}.bam"
         if file_type == "merged":
             assert (ip, merged_ctrl) in calls
         else:
@@ -395,3 +396,47 @@ class TestCutControlsStayApart:
             ctrl = f"matchedctrl_{file_type}__{assay}_broad__WT__H3K27me3__{self.G}.bam"
             assert (ip, ctrl) in calls
             assert matched[ctrl] == (ip, merged_ctrl)
+
+
+class TestCutIggsOfTwoReplicates:
+    """Two IgG replicates per assay, each IP replicate naming its own: each
+    assay's IgG replicates merge together, never with the other assay's."""
+
+    def test_each_assay_merges_its_own_iggs(self, snakemake_available, repo_root,
+                                            test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        src = repo_root / "tests" / "integration" / "data" / "test_samples_CUT.tsv"
+        lines = src.read_text().splitlines()
+        out = []
+        for line in lines:
+            f = line.split("\t")
+            if len(f) > 7 and f[6] == "IgG":
+                out.append(line)
+                f[3] = "rep2"
+                # a second IgG replicate, with read files of its own (empty
+                # stubs: a dry-run reads none)
+                files = []
+                for path in f[4].split(","):
+                    stub = tmp_path / ("rep2_" + Path(path).name)
+                    stub.touch()
+                    files.append(str(stub))
+                f[4] = ",".join(files)
+                out.append("\t".join(f))
+                continue
+            if len(f) > 7 and f[3] == "rep2" and f[7].endswith("_IgG_rep1"):
+                f[7] = f[7][:-len("rep1")] + "rep2"
+                line = "\t".join(f)
+            out.append(line)
+        sheet = tmp_path / "two_iggs.tsv"
+        sheet.write_text("\n".join(out) + "\n")
+        result = run_snakemake_dryrun(repo_root, test_options, None, [
+            "--printshellcmds", "--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr[-2000:]}"
+        merges, _, calls, _ = control_plan(result.stdout + result.stderr)
+        g = "test_genome"
+        for assay, tag in (("CUT_RUN", "CR"), ("CUT_TAG", "CT")):
+            group = f"merged__{assay}__WT__IgG__{g}.bam"
+            assert merges[group] == [f"final__WT_{tag}_IgG_rep1__{g}.bam",
+                                     f"final__WT_{tag}_IgG_rep2__{g}.bam"]
+            assert (f"merged__{assay}_broad__WT__H3K27me3__{g}.bam", group) in calls

@@ -1,7 +1,8 @@
 """pseudorep_control: the option, epicc's flag, and match_control_depth.sh.
 
-The script samples a control BAM to the IP's read count (mates kept
-together), and uses the control whole when it has no more reads than the IP.
+The script samples a control BAM to the IP's fragment count (single-end
+reads and first mates, as MACS2 counts tags; mates kept together), and uses
+the control whole when it has no more fragments than the IP.
 """
 
 import importlib.util
@@ -89,13 +90,14 @@ needs_samtools = pytest.mark.skipif(SAMTOOLS is None, reason="samtools not found
 HEADER = "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000000\n"
 
 
-def _bam(path, n, paired=False, prefix="r"):
-    """A coordinate-sorted BAM of n reads (n pairs when paired), plus one
-    unmapped and one secondary record, which the counts must skip."""
+def _bam(path, n, paired=False, prefix="r", n_pairs=0):
+    """A coordinate-sorted BAM of n reads (n pairs when paired), plus n_pairs
+    more pairs (a mixed-layout merged BAM), and one unmapped and one secondary
+    record, which the counts must skip."""
     lines = []
-    for i in range(n):
+    for i in range(n + n_pairs):
         pos = 1 + (i * 37) % 900000
-        if paired:
+        if paired or i >= n:
             lines.append(f"{prefix}{i}\t99\tchr1\t{pos}\t60\t50M\t=\t{pos + 100}\t150\t{'A' * 50}\t{'I' * 50}")
             lines.append(f"{prefix}{i}\t147\tchr1\t{pos + 100}\t60\t50M\t=\t{pos}\t-150\t{'A' * 50}\t{'I' * 50}")
         else:
@@ -109,7 +111,7 @@ def _bam(path, n, paired=False, prefix="r"):
 
 
 def _count(path):
-    out = subprocess.run([SAMTOOLS, "view", "-c", "-F", "0x904", str(path)],
+    out = subprocess.run([SAMTOOLS, "view", "-c", "-F", "0x984", str(path)],
                          check=True, capture_output=True, text=True).stdout
     return int(out)
 
@@ -130,6 +132,24 @@ def test_control_is_sampled_to_the_ip_depth(tmp_path):
     # a binomial sample of 8000 at p = 0.25: sd ~39
     assert 1800 < n < 2200, n
     assert "Sampling a fraction 0.2500000000" in r.stdout
+
+
+@needs_samtools
+def test_mixed_layouts_are_matched_by_fragments(tmp_path):
+    # A merged sample of a PE and an SE replicate, against a control whose PE
+    # share differs (Evan's stomach CTCF case on PR 174): IP 600 pairs + 400
+    # SE reads = 1000 fragments; control 300 pairs + 2700 SE reads = 3000.
+    # Counting every mate gave 1600 / 3300 = 0.485 and a control half again
+    # too deep; MACS2 keeps one tag per fragment, so the fraction is 1/3.
+    ip = _bam(tmp_path / "ip.bam", 400, prefix="ip", n_pairs=600)
+    ctrl = _bam(tmp_path / "ctrl.bam", 2700, prefix="c", n_pairs=300)
+    assert _count(ip) == 1000 and _count(ctrl) == 3000
+    out = tmp_path / "out.bam"
+    r = _run(ip, ctrl, out)
+    assert r.returncode == 0, r.stderr
+    assert "Sampling a fraction 0.3333333333" in r.stdout
+    # binomial, 3000 fragments at p = 1/3: sd ~26
+    assert 880 < _count(out) < 1120, _count(out)
 
 
 @needs_samtools
@@ -182,7 +202,7 @@ def test_an_ip_without_reads_stops(tmp_path):
     ip = _bam(tmp_path / "ip.bam", 0, prefix="ip")
     ctrl = _bam(tmp_path / "ctrl.bam", 100, prefix="c")
     r = _run(ip, ctrl, tmp_path / "out.bam")
-    assert r.returncode == 1 and "has no mapped reads" in r.stderr
+    assert r.returncode == 1 and "has no mapped fragments" in r.stderr
 
 
 def test_usage_error_without_arguments():

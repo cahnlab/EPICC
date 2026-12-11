@@ -4414,7 +4414,8 @@ function buildConfigForm() {
     "Peaks are kept when the sample's two pseudo-replicates (random halves of its reads) "
     + "also find them. This sets the control each half is called against; a sample with "
     + "replicates uses the merged control of its replicates' controls. \"matched\" (default) "
-    + "takes a random sample of the control with as many reads as the half, or all of it "
+    + "takes a random sample of the control with as many reads as the half (a read pair "
+    + "counts once), or all of it "
     + "when it has fewer; \"halves\" splits the control in two as the sample is; "
     + "\"full\" uses the whole control, as the ENCODE pipeline does."));
   chipDet.appendChild(chipBody);

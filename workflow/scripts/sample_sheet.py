@@ -618,7 +618,7 @@ def build_control_merge_key(row):
 def build_control_group_name(row):
     """Name of the merge group a control row belongs to.
 
-    The merge key joined with '__' (``ChIP__WT__WCE__Spombe``): the assay has
+    The merge key joined with '__' (``ChIP__Col0_leaf__Input__ColCEN``): the assay has
     no peak type, so it never equals the analysis name of a peak-called
     pulldown sample (``ChIP_broad__...``), and it names no replicate, so a
     merged control is never called after one of its replicates.
@@ -699,7 +699,9 @@ def analysis_control_group(analysis_name, df):
     """Name of the merged control of the merged sample ``analysis_name``.
 
     The merged control holds exactly the controls its replicates name, and
-    no other. When those are one whole merge group, it is that group's
+    no other. When they name one control replicate, it is that replicate's
+    mapped name: its final BAM is the control, with no merge job or copy.
+    When those are one whole merge group, it is that group's
     merged control (``control_group_name``), shared with every sample that
     names the same controls; otherwise (some replicates of a group, or
     controls of several groups) it is ``<owner>__controls``, owner being the
@@ -712,6 +714,9 @@ def analysis_control_group(analysis_name, df):
     named = _named_controls(analysis_name, df)
     if not named:
         raise ValueError(f"No control found for {analysis_name}")
+    if len(named) == 1:
+        # One control replicate: that replicate itself, no merged copy of it
+        return named[0]
     group = build_control_group_name(
         match_sample_rows(_pulldown_control_rows(df), named[0]).iloc[0])
     if set(get_replicate_sample_ids(group, df)) == set(named):

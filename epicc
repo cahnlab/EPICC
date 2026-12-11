@@ -3022,7 +3022,8 @@ def add_analysis_options(parser):
         choices=["matched", "halves", "full"], metavar="{matched,halves,full}",
         help="Control of the ChIP/CUT&RUN/CUT&Tag pseudo-replicate peak calls "
              "(overrides pseudorep_control; default: matched): matched samples "
-             "the control to the IP pseudo-replicate's read count (all of it "
+             "the control to the IP pseudo-replicate's read count, a pair "
+             "counting once (all of it "
              "when it has fewer), halves splits it in two as the IP is, full "
              "uses it whole (ENCODE).",
     )

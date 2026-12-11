@@ -425,6 +425,7 @@ class TestPseudoReplicateControls:
     NARROW = f"ChIP_narrow__WT__H3K4me3__{G}"
     WCE = f"ChIP__WT__WCE__{G}"
     INPUT = f"ChIP__WT__Input__{G}"
+    INPUT_REP = f"WT_ChIP_Input_rep1__{G}"
 
     def test_two_replicate_control_is_merged_under_its_group_name(self, plan_for):
         merges = plan_for()[0]
@@ -432,10 +433,14 @@ class TestPseudoReplicateControls:
             f"final__WT_ChIP_WCE_rep1__{self.G}.bam",
             f"final__WT_ChIP_WCE_rep2__{self.G}.bam"]
 
-    def test_one_replicate_control_is_merged_too(self, plan_for):
-        merges = plan_for()[0]
-        assert merges[f"merged__{self.INPUT}.bam"] == [
-            f"final__WT_ChIP_Input_rep1__{self.G}.bam"]
+    @pytest.mark.parametrize("mode", [None, "halves", "full"])
+    def test_one_replicate_control_is_not_merged(self, plan_for, mode):
+        # The H3K4me3 IPs name Input rep1 only: its own final BAM is the
+        # control, with no merge job copying it.
+        merges = plan_for(mode)[0]
+        assert f"merged__{self.INPUT}.bam" not in merges
+        assert not [m for m in merges.values()
+                    if m == [f"final__WT_ChIP_Input_rep1__{self.G}.bam"]]
 
     @pytest.mark.parametrize("mode", [None, "halves", "full"])
     def test_no_merged_file_is_named_after_a_replicate(self, plan_for, mode):
@@ -448,14 +453,15 @@ class TestPseudoReplicateControls:
     def test_merged_calls_use_the_merged_control(self, plan_for, mode):
         calls = plan_for(mode)[2]
         assert (f"merged__{self.BROAD}.bam", f"merged__{self.WCE}.bam") in calls
-        assert (f"merged__{self.NARROW}.bam", f"merged__{self.INPUT}.bam") in calls
+        assert (f"merged__{self.NARROW}.bam", f"final__{self.INPUT_REP}.bam") in calls
 
     @pytest.mark.parametrize("ft", ["pseudo1", "pseudo2"])
     def test_matched_is_the_default(self, plan_for, ft):
         _, splits, calls, matched = plan_for()
-        for ip, ctrl in ((self.BROAD, self.WCE), (self.NARROW, self.INPUT)):
+        for ip, ctrl in ((self.BROAD, f"merged__{self.WCE}"),
+                         (self.NARROW, f"final__{self.INPUT_REP}")):
             out = f"matchedctrl_{ft}__{ip}.bam"
-            assert matched[out] == (f"{ft}__{ip}.bam", f"merged__{ctrl}.bam")
+            assert matched[out] == (f"{ft}__{ip}.bam", f"{ctrl}.bam")
             assert (f"{ft}__{ip}.bam", out) in calls
         # no control is split into halves
         assert not [k for k in splits if "WCE" in k or "Input" in k]
@@ -465,9 +471,15 @@ class TestPseudoReplicateControls:
         _, splits, calls, matched = plan_for("halves")
         assert not matched
         assert splits[f"pseudo1__{self.WCE}"] == f"merged__{self.WCE}.bam"
-        assert splits[f"pseudo1__{self.INPUT}"] == f"merged__{self.INPUT}.bam"
+        # a one-replicate control is split from its final BAM
+        assert splits[f"pseudo1__{self.INPUT_REP}"] == f"final__{self.INPUT_REP}.bam"
         assert (f"{ft}__{self.BROAD}.bam", f"{ft}__{self.WCE}.bam") in calls
-        assert not [k for k in splits if "WCE_rep" in k or "Input_rep" in k]
+        assert (f"{ft}__{self.NARROW}.bam", f"{ft}__{self.INPUT_REP}.bam") in calls
+        # WT WCE has two replicates: no replicate of it is split on its own
+        assert not [k for k in splits if "WT_ChIP_WCE_rep" in k]
+        # mutant WCE has one: split from its final BAM, as Input rep1 is
+        assert splits[f"pseudo1__mutant_ChIP_WCE_rep1__{self.G}"] == \
+            f"final__mutant_ChIP_WCE_rep1__{self.G}.bam"
 
     @pytest.mark.parametrize("ft", ["pseudo1", "pseudo2"])
     def test_full_uses_the_whole_merged_control(self, plan_for, ft):
@@ -546,7 +558,7 @@ class TestNamedControlsPooled:
         assert not [m for m in merges.values()
                     if "final__WT_ChIP_WCE_rep2__test_genome.bam" in m]
         assert ("merged__ChIP_narrow__WT__H3K4me3__test_genome.bam",
-                "merged__ChIP__WT__Input__test_genome.bam") in calls
+                "final__WT_ChIP_Input_rep1__test_genome.bam") in calls
 
 
 class TestDualRoleControlMergedOnce:

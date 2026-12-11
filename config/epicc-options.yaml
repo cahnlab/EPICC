@@ -282,7 +282,8 @@ cut_callpeaks:
 # (the two random halves of a sample's reads that check its peaks; a merged
 # sample's control is the merged control of its replicates' controls):
 #   matched (default): a random sample of that control with as many reads as
-#                      the IP pseudo-replicate, or all of it when it has fewer
+#                      the IP pseudo-replicate (a read pair counts once), or
+#                      all of it when it has fewer
 #   halves:            the control split in two as the IP is
 #   full:              the whole control, as the ENCODE pipeline does
 pseudorep_control: "matched"
