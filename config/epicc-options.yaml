@@ -283,6 +283,16 @@ cut_callpeaks:
   # Drosophila for CUT&Tag) and CUT&RUN fragment-size splitting
   # (TF <120bp / histone >150bp).
 
+# Control of the pseudo-replicate peak calls of ChIP-seq, CUT&RUN and CUT&Tag
+# (the two random halves of a sample's reads that check its peaks; a merged
+# sample's control is the merged control of its replicates' controls):
+#   matched (default): a random sample of that control with as many reads as
+#                      the IP pseudo-replicate (a read pair counts once), or
+#                      all of it when it has fewer
+#   halves:            the control split in two as the IP is
+#   full:              the whole control, as the ENCODE pipeline does
+pseudorep_control: "matched"
+
 atac_callpeaks:
   peaktype: "narrow"
   params: "--keep-dup all --nomodel --shift 75 --extsize 150"

@@ -105,6 +105,13 @@ class TestBuilderSource:
             assert f"{key}: configState.cut_{key}" in html
             assert f"cfg.cut_callpeaks.{key} != null" in html
 
+    def test_pseudorep_control_round_trips(self, html):
+        assert 'buildSelectRow("Pseudo-replicate control:", "pseudorep_control"' in html
+        assert '[["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]]' in html
+        assert "cfg.pseudorep_control = configState.pseudorep_control;" in html
+        assert "if (cfg.pseudorep_control != null) configState.pseudorep_control" in html
+        assert '"pseudorep_control"' in html  # a known key, not kept as unknown
+
     def test_structural_rna_classes_are_checkboxes(self, html):
         assert 'buildClassChecklist("Remove:", "structural_rna_filter")' in html
         assert 'buildClassChecklist("Exempt:", "structural_rna_keep")' in html

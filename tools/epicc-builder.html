@@ -3394,6 +3394,7 @@ var configState = {
   cut_seacr_threshold: "stringent",
   cut_macs2_params_pe: "--keep-dup all --nomodel",
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
+  pseudorep_control: "matched",
   // CUT&RUN / CUT&Tag trimming: "" = same as ChIP-seq (no entry exported, so
   // the pipeline falls back to the ChIP value).
   quality_threshold_CUT_RUN: "", min_read_length_CUT_RUN: "", trim_front_CUT_RUN: "",
@@ -4690,6 +4691,17 @@ function buildConfigForm() {
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
   chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se",
     "--keep-dup all --nomodel --shift -75 --extsize 150"));
+
+  chipBody.appendChild(el("h3", { textContent: "Pseudo-replicates: ChIP-seq, CUT&RUN and CUT&Tag" }));
+  chipBody.appendChild(buildSelectRow("Pseudo-replicate control:", "pseudorep_control",
+    [["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]],
+    "Peaks are kept when the sample's two pseudo-replicates (random halves of its reads) "
+    + "also find them. This sets the control each half is called against; a sample with "
+    + "replicates uses the merged control of its replicates' controls. \"matched\" (default) "
+    + "takes a random sample of the control with as many reads as the half (a read pair "
+    + "counts once), or all of it "
+    + "when it has fewer; \"halves\" splits the control in two as the sample is; "
+    + "\"full\" uses the whole control, as the ENCODE pipeline does."));
   chipDet.appendChild(chipBody);
   container.appendChild(chipDet);
 
@@ -6534,6 +6546,7 @@ function configStateToYAML() {
     macs2_params_pe: configState.cut_macs2_params_pe,
     macs2_params_se: configState.cut_macs2_params_se
   };
+  cfg.pseudorep_control = configState.pseudorep_control;
   cfg.upset_allreps = configState.upset_allreps;
   cfg.srna_upset_allreps = configState.srna_upset_allreps;
   if (!configState.srna_upset_allreps) cfg.srna_upset_require_all_reps = configState.srna_upset_require_all_reps;
@@ -6837,6 +6850,7 @@ function handleYAMLImport(text) {
     if (cfg.cut_callpeaks.macs2_params_pe != null) configState.cut_macs2_params_pe = String(cfg.cut_callpeaks.macs2_params_pe);
     if (cfg.cut_callpeaks.macs2_params_se != null) configState.cut_macs2_params_se = String(cfg.cut_callpeaks.macs2_params_se);
   }
+  if (cfg.pseudorep_control != null) configState.pseudorep_control = String(cfg.pseudorep_control);
 
   // RNA
   if (cfg.rna_tracks && cfg.rna_tracks.RNAseq) {
@@ -6893,7 +6907,7 @@ function handleYAMLImport(text) {
       "chip_fingerprint_plots","fingerprint_samples",
       "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
       "chip_mapping_option","atac_mapping_option",
-      "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
+      "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","pseudorep_control","atac_callpeaks",
       "rampage_calltss","diffpeaks_params","upset_allreps","srna_upset_allreps","srna_upset_require_all_reps","upset_n_intersections","rna_tracks","methylation_contexts","pca_bs",
       "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
       "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",

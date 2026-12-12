@@ -21,7 +21,7 @@ import pytest
 from pathlib import Path
 
 from tests.integration.conftest import (
-    load_output_dir, run_snakemake_dryrun, run_snakemake_dag,
+    control_plan, load_output_dir, run_snakemake_dryrun, run_snakemake_dag,
 )
 
 
@@ -701,3 +701,36 @@ class TestRegionGroupTargets:
         bad = self._options(tmp_path, test_options, [a, b], ["only one"])
         result = run_snakemake_dryrun(repo_root, bad, None)
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+
+
+class TestSingleReplicatePseudoControls:
+    """A single-replicate IP's pseudo-replicates derive their control from
+    the control its row names (its final call's), not from a merged control:
+    dcr1 H3K9me2 has one replicate, against WT WCE rep1."""
+
+    IP = "dcr1_ChIP_H3K9me2_rep1__Spombe"
+    CTRL = "WT_ChIP_WCE_rep1__Spombe"
+
+    def _plan(self, repo_root, mode=None):
+        options = str(repo_root / "tests" / "integration" / "data" / "test_options_pombe.yaml")
+        extra = ["--printshellcmds"] + (["--config", f"pseudorep_control={mode}"] if mode else [])
+        result = run_snakemake_dryrun(repo_root, options, None, extra, timeout=300)
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr[-2000:]}"
+        return control_plan(result.stdout + result.stderr)
+
+    def test_matched_samples_its_own_control(self, snakemake_available, repo_root):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        _, _, calls, matched = self._plan(repo_root)
+        for ft in ("pseudo1", "pseudo2"):
+            out = f"matchedctrl_{ft}__{self.IP}.bam"
+            assert matched[out] == (f"{ft}__{self.IP}.bam", f"final__{self.CTRL}.bam")
+            assert (f"{ft}__{self.IP}.bam", out) in calls
+        assert (f"final__{self.IP}.bam", f"final__{self.CTRL}.bam") in calls
+
+    def test_halves_split_its_own_control(self, snakemake_available, repo_root):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        _, splits, calls, _ = self._plan(repo_root, "halves")
+        assert splits[f"pseudo1__{self.CTRL}"] == f"final__{self.CTRL}.bam"
+        assert (f"pseudo2__{self.IP}.bam", f"pseudo2__{self.CTRL}.bam") in calls
