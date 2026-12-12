@@ -264,7 +264,10 @@ def get_replicate_pairs(wildcards):
 
 def _motif_input(env, peak_file):
     """(region file, genome) of a motif analysis, or None for an unknown name."""
-    tarname = config['motif_target_file_label']
+    # The label first: epicc output names it after the input file, which may
+    # well start like a pipeline peak file (peaks_H3K4me3.bed).
+    if peak_file == config['motif_target_file_label']:
+        return config['motif_target_file'], config['motif_ref_genome']
     parts = peak_file.split("__")
     file_type = parts[0]
     if file_type in ("selected_peaks", "idr_peaks"):
@@ -275,24 +278,39 @@ def _motif_input(env, peak_file):
             ref_genome = get_sample_info_from_name(spname, analysis_samples, 'ref_genome')
             return f"{RESULTS_DIR}/{env}/peaks/{file_type}__{spname}.{ext}", ref_genome
     elif file_type.startswith("peaks_"):
-        # Format: peaks_{pe|se|atac}__{file_cat}__{sample_name}_peaks
-        # parts[0] = "peaks_pe" (or se/atac), parts[1] = file_cat (final/merged/pseudo),
-        # rest = sample_name + "_peaks" suffix
-        file_cat = parts[1]
-        # Rejoin remaining parts and strip "_peaks" suffix
+        # Format: peaks_{pe|se|atac}__{file_cat}__{name}_peaks, file_cat being
+        # final/merged/pseudo1/pseudo2. The peak calls name a replicate by its
+        # mapped_name ('{Sample_ID}__{Genome}'; the motifs_allreps targets) and
+        # merged or pseudo-replicate calls by the analysis name. The prefix and
+        # env are checked against the sample as the peak-calling targets set
+        # them (_peak_prefix_for_sample, input_peak_files_for_best_peaks), so a
+        # name no rule makes is unknown here rather than a missing input later.
         rest = "__".join(parts[2:])
-        if rest.endswith("_peaks"):
-            sname = rest[:-len("_peaks")]
+        if len(parts) < 3 or not rest.endswith("_peaks"):
+            return None
+        file_cat = parts[1]
+        sname = rest[:-len("_peaks")]
+        # a replicate is called as final (and pseudo1/2 when it is an analysis's
+        # only replicate) if it can be (a control or an IP with no Control
+        # can't), an analysis as merged and pseudo1/2
+        rows = samples.loc[samples['mapped_name'] == sname]
+        if not rows.empty:
+            rows = peak_callable_rows(rows)
+            cats = ("final", "pseudo1", "pseudo2")
         else:
-            sname = rest
-        if any(samples['sample_name'] == sname) or any(analysis_samples['sample_name'] == sname):
-            assay = _resolve_assay(sname)
-            peaktype = get_peaktype_for_env(assay, env)
-            ref_genome = parse_sample_name(sname)['ref_genome']
+            rows = analysis_samples.loc[analysis_samples['sample_name'] == sname]
+            cats = ("merged", "pseudo1", "pseudo2")
+        if rows.empty or file_cat not in cats or rows.iloc[0]['env'] != env:
+            return None
+        row = rows.iloc[0]
+        if env == "ATAC":
+            prefix = "peaks_atac"
+        else:
+            prefix = "peaks_pe" if row['paired'] == "PE" else "peaks_se"
+        if file_type == prefix:
+            peaktype = get_peaktype_for_env(row['Assay'], env)
             return (f"{RESULTS_DIR}/{env}/peaks/{file_type}__{file_cat}__{sname}_peaks.{peaktype}Peak",
-                    ref_genome)
-    elif peak_file == tarname:
-        return config['motif_target_file'], config['motif_ref_genome']
+                    row['ref_genome'])
     return None
 
 def define_chipseq_target_file(wildcards):
@@ -554,6 +572,7 @@ def define_final_chip_output(ref_genome):
     if motifs:
         results += motif_files
 
+    # off whenever motifs is (motif_switches)
     if motifs_allreps:
         results += allrep_files
 

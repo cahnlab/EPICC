@@ -8,7 +8,7 @@
 # Snakemake hands the choice to a script as a small JSON file:
 #
 #   {"theme": "default", "overrides": {"base_size": 12,
-#                                       "heatmap_colors": {"RNA": ["white", "darkgreen"]}}}
+#                                       "heatmap_colors": {"RNAseq": ["white", "darkgreen"]}}}
 #
 # Loading, from a script under workflow/scripts/:
 #
@@ -82,10 +82,10 @@ suppressPackageStartupMessages({
     default = .EPICC_SEISMIC,
     ChIP = .EPICC_SEISMIC,
     ATAC = .EPICC_SEISMIC,
-    RNA = .EPICC_SEISMIC,
+    RNAseq = .EPICC_SEISMIC,
     # TSS-capture counts, on a range of their own. Seismic like the rest, but
-    # an entry of its own, so an RNA entry doesn't recolour RAMPAGE.
-    RNA_RAMPAGE = .EPICC_SEISMIC,
+    # an entry of its own, so an RNAseq entry doesn't recolour RAMPAGE.
+    RAMPAGE = .EPICC_SEISMIC,
     sRNA = .EPICC_SEISMIC,
     mC = .EPICC_ORANGES
   ),
@@ -99,7 +99,7 @@ suppressPackageStartupMessages({
     default = "bilinear",
     ChIP = "bilinear",
     ATAC = "bilinear",
-    RNA = "bilinear",
+    RNAseq = "bilinear",
     sRNA = "bilinear",
     mC = "nearest"
   ),
@@ -300,7 +300,7 @@ epicc_dash_map <- function(th, values, what = "marks") {
 
 # Colour ramp (hex stops) for a heatmap column of one data type and mark: the
 # mark's own entry (an IP_target such as H3K9me2, RAMPAGE, sRNA_24nt), else
-# the type's, else its family's (mCG/mCHG/mCHH -> mC, RNA_RAMPAGE -> RNA),
+# the type's, else its family's (mCG/mCHG/mCHH -> mC; RAMPAGE is a type of its own),
 # else 'default'. A colour-map name is expanded to its stops.
 epicc_heatmap_colors <- function(th, type, mark = NULL) {
   v <- .epicc_type_entry(th$heatmap_colors, type, mark)
@@ -314,7 +314,7 @@ epicc_heatmap_interpolation <- function(th, type, mark = NULL) {
 }
 
 # A per-type map's entry: the mark's own, else the type's, else its family
-# (mCG/mCHG/mCHH -> mC, RNA_RAMPAGE -> RNA), else 'default'.
+# (mCG/mCHG/mCHH -> mC), else 'default'.
 .epicc_type_entry <- function(maps, type, mark = NULL) {
   family <- sub("_.*$", "", type)
   if (length(mark) == 1 && !is.na(mark) && nzchar(mark) && !is.null(maps[[mark]])) maps[[mark]]

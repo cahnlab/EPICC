@@ -673,7 +673,8 @@ rule check_alt_te_file:
 import json
 from scripts import jaspar as _jaspar
 
-_motifs_on = bool(config.get("motifs") or config.get("motifs_allreps"))
+# a boolean (motif_switches in the Snakefile); motifs_allreps only adds to it
+_motifs_on = config["motifs"]
 try:
     JASPAR_DBS, _jaspar_warnings = _jaspar.genome_settings(config, strict=_motifs_on)
     JASPAR_RELEASE, _jaspar_release_warnings = _jaspar.release_settings(

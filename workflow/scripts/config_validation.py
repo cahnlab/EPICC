@@ -56,7 +56,7 @@ HEATMAP_INTERPOLATIONS = ("bilinear", "nearest")
 # Data types the theme's per-type maps name (plot_theme.R's heatmap_colors /
 # heatmap_interpolation, kept in step by a test), plus the mC contexts the
 # display table uses as types. A map entry may also name a single mark.
-THEME_TYPES = ("default", "ChIP", "ATAC", "RNA", "RNA_RAMPAGE", "sRNA", "mC",
+THEME_TYPES = ("default", "ChIP", "ATAC", "RNAseq", "RAMPAGE", "sRNA", "mC",
                "mCG", "mCHG", "mCHH")
 
 # Options of the deeptools-drawn plots, removed once heatmaps and profiles
@@ -99,6 +99,7 @@ def _check_type_maps(overrides):
             raise ValueError(f"plot_theme_overrides.{key} must map data types or marks to values")
         for entry, v in value.items():
             at = f"plot_theme_overrides.{key}.{entry}"
+            _refuse_renamed_key(at, entry)
             if key == "heatmap_interpolation":
                 if v not in HEATMAP_INTERPOLATIONS:
                     raise ValueError(f"{at} must be one of {', '.join(HEATMAP_INTERPOLATIONS)}, got {v!r}")
@@ -110,6 +111,45 @@ def _check_type_maps(overrides):
                         f"Known maps: {', '.join(sorted(names))}")
             elif not (isinstance(v, list) and len(v) >= 2 and all(isinstance(c, str) for c in v)):
                 raise ValueError(f"{at} must be a colour-map name or a list of at least two colours")
+            elif not any(is_visible(c) for c in v):
+                raise ValueError(f"{at}: every colour is white or nearly so, so the heatmap "
+                                 "would be blank; end the list on a darker colour (white:darkgreen)")
+
+
+# Data-type keys renamed, refused with their new name (no compatibility layer).
+RENAMED_TYPE_KEYS = {"RNA_RAMPAGE": "RAMPAGE", "RNA": "RNAseq"}
+
+
+def _refuse_renamed_key(at, key):
+    if key in RENAMED_TYPE_KEYS:
+        raise ValueError(f"{at}: the {key} data type is now {RENAMED_TYPE_KEYS[key]}; "
+                         "rename the key")
+
+
+# The lightest colour that still shows on a white page: WCAG relative
+# luminance 0.75 (viridis' yellow #d8e219 is 0.69; ivory, lightyellow and
+# magma's top #fcfdbf are above). The builder uses the same value.
+VISIBLE_LUMINANCE = 0.75
+
+
+def colour_luminance(hex_colour):
+    """WCAG relative luminance of a #rrggbb or #rrggbbaa colour as drawn on a
+    white page (0 black, 1 white): an alpha is blended with white first, so
+    black at 6 % opacity counts as the near-white it looks like."""
+    alpha = int(hex_colour[7:9], 16) / 255 if len(hex_colour) == 9 else 1.0
+
+    def lin(v):
+        v = alpha * int(v, 16) / 255 + (1 - alpha)
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(hex_colour[i:i + 2]) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def is_visible(colour):
+    """Whether `colour` shows on white (luminance at most VISIBLE_LUMINANCE).
+    An unknown colour counts as visible: R, not this check, refuses it."""
+    h = r_colour_hex(colour)
+    return h is None or colour_luminance(h) <= VISIBLE_LUMINANCE
 
 
 def plot_theme_spec(config):
@@ -192,6 +232,7 @@ def plot_ranges_spec(config):
                              f"got {ranges!r}")
         for key, rng in ranges.items():
             at = f"plot_ranges.{kind}.{key}"
+            _refuse_renamed_key(at, key)
             if not isinstance(key, str) or not key:
                 raise ValueError(f"plot_ranges.{kind} keys must be data types or marks, got {key!r}")
             if (not isinstance(rng, (list, tuple)) or len(rng) != 2
@@ -220,10 +261,9 @@ def unmatched_plot_ranges(ranges, marks):
 
 def range_for(ranges, dtype, mark):
     """The range of a plotted column: its mark's entry (an IP_target, ATAC,
-    RAMPAGE, sRNA_24nt, mCG), else its data type's (ChIP, RNA, RNA_RAMPAGE,
-    sRNA, mCG), else its family's (mC for a context, the type before '_':
-    RNA_RAMPAGE -> RNA), as plot_theme.R looks up heatmap_colors. None when no
-    entry applies."""
+    RAMPAGE, sRNA_24nt, mCG), else its data type's (ChIP, RNAseq, RAMPAGE,
+    sRNA, mCG), else its family's (mC for a context), as plot_theme.R looks
+    up heatmap_colors. None when no entry applies."""
     if not ranges:
         return None
     for k in (mark, dtype, "mC" if str(dtype).startswith("mC") else None,
@@ -231,6 +271,203 @@ def range_for(ranges, dtype, mark):
         if k and k in ranges:
             return ranges[k]
     return None
+
+
+# --- browser track colours (browser_colors) -----------------------------------
+
+# The browser's annotation tracks, which take a browser_colors entry of their
+# own; every other key is a mark, as the browser names its tracks (an
+# IP_target, ATAC, RNAseq, RAMPAGE, sRNA_<size>nt, mCG / mCHG / mCHH), or a
+# data type, whose entry colours each of its marks without one of its own.
+BROWSER_ANNOTATION_KEYS = ("genes", "TEs")
+# What an entry may set: a data track's outline, its fill above the baseline
+# and its fill below it (fold-change dips, a minus strand drawn negative); an
+# annotation track's outline and fill.
+BROWSER_TRACK_FIELDS = ("line", "fill", "fill_below")
+BROWSER_ANNOTATION_FIELDS = ("line", "fill")
+# Data types a browser_colors entry may name (THEME_TYPES but default and the
+# mC contexts, which are marks): ChIP for every IP_target, ATAC, RNAseq,
+# RAMPAGE, sRNA for every size, mC for every context.
+BROWSER_DATA_TYPES = ("ChIP", "ATAC", "RNAseq", "RAMPAGE", "sRNA", "mC")
+
+_R_COLOURS = None
+
+
+def _r_colours():
+    """{name: hex} of R's colours() (r_colors.json, dev/gen_r_colors.py)."""
+    global _R_COLOURS
+    if _R_COLOURS is None:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "r_colors.json")
+        with open(path) as fh:
+            _R_COLOURS = json.load(fh)["colors"]
+    return _R_COLOURS
+
+
+def r_colour_hex(value):
+    """A colour as R reads it, in lowercase hex (#rrggbb, or #rrggbbaa with an
+    alpha): #RGB, #RGBA, #RRGGBB, #RRGGBBAA (a short form's digits doubled, as
+    R reads them), an R colour name (case and spaces ignored, as R does: "Dark
+    Green" is darkgreen) or transparent. None when R would not know it."""
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if s.startswith("#"):
+        h = s[1:]
+        if len(h) in (3, 4, 6, 8) and all(c in "0123456789abcdefABCDEF" for c in h):
+            if len(h) < 6:
+                h = "".join(c * 2 for c in h)
+            return "#" + h.lower()
+        return None
+    name = s.replace(" ", "").lower()
+    if name == "transparent":
+        return "#ffffff00"
+    return _r_colours().get(name)
+
+
+def browser_colors_spec(config):
+    """`browser_colors` as {key: {field: hex}}: the colours of the browser's
+    data tracks, per mark (an IP_target, ATAC, RNAseq, RAMPAGE, sRNA_<size>nt,
+    mCG / mCHG / mCHH) or per data type (BROWSER_DATA_TYPES; each of its marks
+    without an entry of its own, `browser_entry`), and of the `genes` and
+    `TEs` annotation tracks.
+
+    An entry is one colour or a mapping of fields to colours. One colour is a
+    data track's line, its fills derived from it as from the default palette
+    (plot_colours.track_colours), and an annotation track's fill. A mapping
+    sets any of `line`, `fill`, `fill_below` (data tracks) or `line`, `fill`
+    (annotation tracks); a field it leaves out keeps its default, the fills
+    derived from the line. Colours are resolved to hex here, so a bad one
+    stops the run at startup rather than when the first browser is drawn.
+    An entry whose track would not show on white (a line too light,
+    `is_visible`, and no fill that shows) is refused. `default` names the
+    palette the marks without an entry take in turn (`_browser_palette`;
+    spec["default"] is then a list of hex). Missing, null or {}: {}. Raises
+    ValueError."""
+    value = config.get("browser_colors")
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("browser_colors must map marks, data types, genes or TEs to colours, "
+                         f"got {value!r}")
+    out = {}
+    for key, entry in value.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError(f"browser_colors keys must be marks, data types, genes or TEs, got {key!r}")
+        at = f"browser_colors.{key}"
+        _refuse_renamed_key(at, key)
+        if key == "default":
+            out[key] = _browser_palette(at, entry)
+            continue
+        if entry is None:
+            raise ValueError(f"{at} is empty; quote a hex colour ('#1b9e77'): unquoted, "
+                             "YAML reads # as the start of a comment")
+        annotation = key in BROWSER_ANNOTATION_KEYS
+        fields = BROWSER_ANNOTATION_FIELDS if annotation else BROWSER_TRACK_FIELDS
+        if isinstance(entry, str):
+            entry = {"fill" if annotation else "line": entry}
+        elif not isinstance(entry, dict) or not entry:
+            raise ValueError(f"{at} must be a colour or a mapping of {', '.join(fields)} "
+                             f"to colours, got {entry!r}")
+        unknown = [f for f in entry if f not in fields]
+        if unknown:
+            raise ValueError(f"{at}: unknown field(s) {', '.join(map(repr, unknown))}; "
+                             f"{'an annotation track' if annotation else 'a data track'} "
+                             f"takes {', '.join(fields)}")
+        resolved = {}
+        for field, colour in entry.items():
+            if colour is None:
+                raise ValueError(f"{at}.{field} is empty; quote a hex colour ('#1b9e77'): "
+                                 "unquoted, YAML reads # as the start of a comment")
+            h = r_colour_hex(colour)
+            if h is None:
+                raise ValueError(f"{at}.{field}: {colour!r} is no colour R knows: give "
+                                 "#RRGGBB, #RRGGBBAA, #RGB or an R colour name "
+                                 "(darkgreen, grey60)")
+            resolved[field] = h
+        hidden = lambda f: f in resolved and not is_visible(resolved[f])
+        if annotation:
+            invisible = hidden("line") and hidden("fill")
+        else:
+            # A line too light to see needs a fill that shows (fills derived
+            # from a white line are white).
+            invisible = hidden("line") and not any(
+                f in resolved and is_visible(resolved[f]) for f in ("fill", "fill_below"))
+        if invisible:
+            raise ValueError(f"{at}: the track's colours are white or nearly so, so it would "
+                             "not show; give it a darker line or a fill")
+        out[key] = resolved
+    return out
+
+
+def _browser_palettes():
+    try:   # as the Snakefile imports it, or with workflow/scripts on the path
+        from scripts.plot_colours import BROWSER_PALETTES
+    except ImportError:
+        from plot_colours import BROWSER_PALETTES
+    return BROWSER_PALETTES
+
+
+def _browser_palette(at, entry):
+    """A browser_colors `default` entry as a list of hex: a palette name
+    (plot_colours.BROWSER_PALETTES: Set2_Dark2, the default, tab10, Set1, ...),
+    its colours too light to see on white skipped (`palette_skipped`), or a
+    list of colours, each of which must show on white; given to the marks in
+    the browsers' order."""
+    palettes = _browser_palettes()
+    if isinstance(entry, str):
+        if entry in palettes:
+            return [c for c in palettes[entry] if is_visible(c)]
+        if r_colour_hex(entry) is not None:
+            raise ValueError(f"{at}: {entry!r} is a colour, not a palette: name a palette "
+                             f"({', '.join(palettes)}) or give a list of colours "
+                             f"([{entry}] colours every mark alike)")
+        raise ValueError(f"{at}: unknown palette {entry!r}; choose from "
+                         f"{', '.join(palettes)}, or give a list of colours")
+    if not isinstance(entry, list) or not entry:
+        raise ValueError(f"{at} must be a palette name ({', '.join(palettes)}) "
+                         f"or a list of colours, got {entry!r}")
+    out = []
+    for colour in entry:
+        h = r_colour_hex(colour) if isinstance(colour, str) else None
+        if h is None:
+            raise ValueError(f"{at}: {colour!r} is no colour R knows")
+        if not is_visible(h):
+            raise ValueError(f"{at}: {colour!r} is white or nearly so, so its marks would "
+                             "not show; give darker colours")
+        out.append(h)
+    return out
+
+
+def palette_skipped(config):
+    """The colours of the named palette browser_colors `default` picks that
+    are too light to see on white, which the marks skip ([] for a list of
+    colours, no default or a palette without any)."""
+    name = (config.get("browser_colors") or {}).get("default") \
+        if isinstance(config.get("browser_colors"), dict) else None
+    if not isinstance(name, str):
+        return []
+    return [c for c in _browser_palettes().get(name, []) if not is_visible(c)]
+
+
+def browser_entry(spec, dtype, mark):
+    """The browser_colors entry of a plotted column, {field: hex}: its mark's
+    own (an IP_target, ATAC, RNAseq, RAMPAGE, sRNA_24nt, mCG), else its data
+    type's (ChIP, ATAC, RNAseq, RAMPAGE, sRNA, mC for a context), whole: a
+    mark's entry replaces its type's rather than merging with it. {} when neither."""
+    if mark in spec:
+        return spec[mark]
+    return spec.get("mC" if str(dtype).startswith("mC") else dtype, {})
+
+
+def unmatched_browser_colors(spec, marks, types):
+    """browser_colors keys that name no annotation track and none of `marks`
+    or `types`, the marks this run plots and their data types: never looked
+    up -- a typo, most likely (keys are case-sensitive), a mark of another
+    sample sheet, or a data type the run has no sample of."""
+    known = set(BROWSER_ANNOTATION_KEYS) | {"default"} | set(marks) | set(types)
+    return [f"browser_colors.{key}" for key in spec if key not in known]
 
 
 # --- which heatmaps and profiles a full run draws (#130) ----------------------
@@ -457,6 +694,22 @@ def upset_settings(config):
     }
 
 
+def motif_switches(config):
+    """(motifs, motifs_allreps) as booleans, read as the UpSet switches are
+    (_flag: 'false', 'no', 'off', '0' are false), and the startup warnings.
+
+    motifs_allreps adds per-replicate motifs to motifs, so with motifs off it
+    is ignored, with a warning. Raises ValueError on a value that is no switch.
+    """
+    motifs = _flag(config, "motifs", True)
+    allreps = _flag(config, "motifs_allreps", False)
+    warnings = []
+    if allreps and not motifs:
+        warnings.append("motifs_allreps is ignored: it adds per-replicate motifs to "
+                        "motifs, which is off.")
+    return motifs, motifs and allreps, warnings
+
+
 def nextflex_dedup(config):
     """Whether NEXTflex deduplication runs, and a warning when it is set but
     skipped: (on, warnings).
@@ -536,3 +789,75 @@ def srna_size_settings(config, min_read_length):
             "bigwig track. Widen srna_min_size/srna_max_size, or drop the size from "
             "srna_heatmap_sizes.")
     return list(range(lo, hi + 1)), heatmaps
+
+
+# Conversion-control chromosomes of a genome without the key: the plastid
+# names plant references use. A genome that has none of them gets NA.
+CONVERSION_CONTROL_DEFAULT = ("Pt", "ChrC", "chrC")
+
+# How the mC stats files name their False_positive_rate, by Assay: bisulfite
+# leaves an unmethylated C unconverted, EM-seq's enzymes leave it undeaminated,
+# and a direct call (dmC) reads it as methylated.
+FALSE_POSITIVE_METHODS = {
+    "WGBS": "bisulfite non-conversion rate from",
+    "WGBS_nd": "bisulfite non-conversion rate from",
+    "PBAT": "bisulfite non-conversion rate from",
+    "EMseq": "enzymatic non-conversion rate from",
+}
+FALSE_POSITIVE_DIRECT = "estimated from"
+
+
+def false_positive_method(assay):
+    """The words before the chromosome names in the False_positive_rate
+    header of an mC stats file, for an Assay."""
+    return FALSE_POSITIVE_METHODS.get(assay, FALSE_POSITIVE_DIRECT)
+
+
+def conversion_controls(config, genomes=None):
+    """genomes.<G>.conversion_control_chroms, checked: {genome: (names, set)},
+    names a tuple of strings in the given order and set whether the genome's
+    entry gives the key. Only the genomes in `genomes` (the genomes of the
+    sheet's mC rows) are checked and returned, every configured one when it
+    is None: an entry for a genome no mC sample uses, such as one left in the
+    shipped options file, never stops a run.
+
+    The chromosomes whose cytosines are taken as unmethylated (a plastid, a
+    lambda or pUC spike-in): their methylated calls are the mC stats files'
+    False_positive_rate. Absent or null: CONVERSION_CONTROL_DEFAULT. A
+    single name may be given as a string; [] means none. Names are matched
+    exactly against the CX report's first column, so each must be a
+    non-empty chromosome name without whitespace (a FASTA name ends at the
+    first space) or quote (the names go into the combined mC table, which R
+    reads with read.delim). An unquoted number (1) is read as its digits.
+    Raises ValueError naming the genome.
+    """
+    out = {}
+    for genome, gcfg in (config.get("genomes") or {}).items():
+        if genomes is not None and genome not in genomes:
+            continue
+        gcfg = gcfg if isinstance(gcfg, dict) else {}
+        value = gcfg.get("conversion_control_chroms")
+        if value is None:
+            out[genome] = (CONVERSION_CONTROL_DEFAULT, False)
+            continue
+        key = f"genomes.{genome}.conversion_control_chroms"
+        items = list(value) if isinstance(value, (list, tuple)) else [value]
+        names = []
+        for item in items:
+            if isinstance(item, bool) or not isinstance(item, (str, int)):
+                raise ValueError(f"{key}: {item!r} is not a chromosome name; give a list "
+                                 f"of names, such as [ChrC, Lambda], or [] for none")
+            name = str(item)
+            if not name.strip() or any(c.isspace() for c in name):
+                raise ValueError(f"{key}: {name!r} is not a chromosome name (empty or "
+                                 f"holding whitespace; a FASTA name ends at the first space). "
+                                 f"Give a list of names, such as [ChrC, Lambda], or [] for none")
+            if '"' in name or "'" in name:
+                # The names reach the combined mC table (False_positive_source),
+                # which R reads with read.delim, whose quote characters they are.
+                raise ValueError(f"{key}: {name!r} holds a quote, which the mapping-stats "
+                                 f"tables cannot carry; rename that sequence in the FASTA")
+            if name not in names:
+                names.append(name)
+        out[genome] = (tuple(names), True)
+    return out

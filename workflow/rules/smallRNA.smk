@@ -1,3 +1,5 @@
+from scripts.deg_inputs import edger_samples, srna_counts
+
 def return_log_smallrna(sample_name, step, size):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
 
@@ -497,36 +499,14 @@ rule prep_files_for_differential_srna_clusters:
     log:
         temp(return_log_smallrna("{ref_genome}", "{analysis_name}_prep", "{target_name}"))
     run:
-        filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == params.ref_genome) ].copy()
-        filtered_samples['Sample'] = filtered_samples['levels_label']
-        filtered_samples['Replicate'] = filtered_samples['Sample'] + "__" + filtered_samples['replicate'].astype(str)
-        
-        sRNA_samples = filtered_samples[['Replicate','Sample']].drop_duplicates()    
-        sRNA_samples = sRNA_samples.sort_values(by=['Sample', 'Replicate'],ascending=[True, True]).reset_index(drop=True)
-        sRNA_samples['Color'] = pd.factorize(sRNA_samples['Sample'])[0] + 1
-
+        # The edgeR inputs, as for RNA-seq (deg_inputs.py): ShortStack names
+        # its count columns after the merged BAMs, which
+        # define_input_for_grouped_analysis builds from mapped_name
+        # ('{Sample_ID}__{Genome}'); they are renamed to the Replicate names.
+        filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == params.ref_genome) ]
+        sRNA_samples, mapped = edger_samples(filtered_samples)
         sRNA_samples.to_csv(output.srna_samples, sep="\t", index=False)
-        
-        # ShortStack names its count columns after the input BAM basenames,
-        # which define_input_for_grouped_analysis builds from mapped_name
-        # ('{Sample_ID}__{Genome}') — not the bare Sample_ID. Using
-        # sample_name here asked for columns that never exist.
-        column_order = ['Name']
-        for _, row in sRNA_samples.iterrows():
-            ROW = filtered_samples.loc[filtered_samples["Replicate"] == row["Replicate"]].iloc[0]
-            column_order.append(ROW['mapped_name'])
-
-        temp = pd.read_csv(input.count_file, sep="\t", header=0)
-        temp = temp.rename(columns=lambda x: x[7:] if x.startswith("clean__") else x)
-        temp = temp.rename(columns=lambda x: x[:-10] if x.endswith("_condensed") else x)
-        missing = [c for c in column_order if c not in temp.columns]
-        if missing:
-            raise ValueError(
-                f"{input.count_file} has no column for: {', '.join(missing)}.\n"
-                f"Columns present: {', '.join(temp.columns)}"
-            )
-        sRNA_counts = temp[column_order]
-        sRNA_counts.to_csv(output.srna_counts, sep="\t", index=False)
+        srna_counts(input.count_file, sRNA_samples, mapped).to_csv(output.srna_counts, sep="\t", index=False)
 
 rule call_all_differential_srna_clusters:
     input:

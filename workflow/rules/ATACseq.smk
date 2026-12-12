@@ -70,6 +70,7 @@ def define_final_atac_output(ref_genome):
     if motifs:
         results += motif_files
 
+    # off whenever motifs is (motif_switches)
     if motifs_allreps:
         results += allrep_files
 

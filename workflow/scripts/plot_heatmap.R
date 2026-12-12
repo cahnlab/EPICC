@@ -100,7 +100,7 @@ apply_zranges <- function(zlim, display) {
 # heatmaps_scales: default -- the colour scale plotHeatmap chose with no
 # --zMin/--zMax (default_zlim: 1st/98th percentiles, or the full range when a
 # value is missing), from read_matrix_table's table column by column. One
-# scale per data type (the display table's type: ChIP, RNA, RNA_RAMPAGE,
+# scale per data type (the display table's type: ChIP, RNAseq, RAMPAGE,
 # sRNA, ATAC, mCG, ...), not one over the matrix: percentages, log2 ratios and
 # read counts on one range would leave all but one kind a single colour.
 # heatmaps_scales: shared (`shared = TRUE`) -- the same, over every column at
