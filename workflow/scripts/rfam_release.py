@@ -21,9 +21,14 @@ Stdlib only: imported by the Snakefile's rule files and the tests.
 import json
 import os
 import re
-import time
-import urllib.error
+import sys
 import urllib.request
+
+try:                                    # as scripts.rfam_release (Snakefile)
+    from . import release_pin as _release_pin
+except ImportError:                     # run as a script, even with python -I
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import release_pin as _release_pin
 
 PINNED_RELEASE = "15.1"
 RFAM_FTP = "https://ftp.ebi.ac.uk/pub/databases/Rfam"
@@ -55,54 +60,17 @@ def release_from_readme(text):
     return m.group(1)
 
 
-# EBI's HTTPS server refuses connections in bursts: a few tries, some
-# seconds apart, before falling back to the recorded or pinned release.
-TRIES = 4
-RETRY_DELAY = 5
-
-
-def _retried(call, tries=TRIES, delay=RETRY_DELAY, sleep=time.sleep):
-    for attempt in range(tries):
-        try:
-            return call()
-        except urllib.error.HTTPError:
-            raise  # an answer (404, ...), not a refused connection
-        except OSError:
-            if attempt == tries - 1:
-                raise
-            sleep(delay)
-
-
-def _fetch_text(url, timeout=20):
+def _fetch_text(url, timeout=10):
     def get():
         req = urllib.request.Request(url, headers={"User-Agent": "epicc"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read(1 << 16).decode("utf-8", "replace")
-    return _retried(get)
-
-
-def _url_exists(url, timeout=20):
-    def head():
-        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "epicc"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return 200 <= r.status < 300
-    try:
-        return _retried(head)
-    except Exception:
-        return False
+    return _release_pin.retried(get)
 
 
 def pin_setting(config):
     """``rfam_pin_release`` as a bool (default true)."""
-    pin = config.get("rfam_pin_release", True)
-    if pin is None:
-        return True
-    if isinstance(pin, bool):
-        return pin
-    text = str(pin).strip().lower()
-    if isinstance(pin, (str, int)) and text in ("true", "false", "yes", "no", "on", "off", "1", "0"):
-        return text in ("true", "yes", "on", "1")
-    raise ValueError(f"rfam_pin_release must be true or false; got {pin!r}")
+    return _release_pin.pin_setting(config, "rfam_pin_release")
 
 
 def _read_record(record):
@@ -157,7 +125,7 @@ def release_settings(config, record_dir, main=True, needed=True, frozen=False,
                         f"release, {fallback}.")
         return fallback, warnings
     fetch = fetch or _fetch_text
-    exists = exists or _url_exists
+    exists = exists or _release_pin.url_exists
     try:
         current = release_from_readme(fetch(f"{RFAM_FTP}/CURRENT/README"))
     except Exception as e:  # network, decoding, no Release line: fall back
@@ -166,7 +134,13 @@ def release_settings(config, record_dir, main=True, needed=True, frozen=False,
     if release_key(current) <= release_key(fallback):
         release = fallback
     else:
-        missing = [n for n in RELEASE_FILES if not exists(release_url(current, n))]
+        try:
+            missing = [n for n in RELEASE_FILES if not exists(release_url(current, n))]
+        except Exception as e:  # not an answer: the server could not be asked
+            warnings.append(
+                f"Rfam {current} is current but its files could not be checked ({e}); "
+                f"using {fallback}.")
+            return fallback, warnings
         if missing:
             warnings.append(
                 f"Rfam {current} is current but its folder lacks {', '.join(missing)}; "

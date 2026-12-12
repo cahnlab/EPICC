@@ -5204,14 +5204,18 @@ function flagFromConfig(v, dflt) {
   return dflt;
 }
 
-// A release pin (rfam_pin_release, jaspar_pin_release) as the pipeline reads it:
-// true when absent or null, a boolean or true/false/yes/no/on/off/1/0, else
-// null (a value the pipeline refuses). on/off: the pipeline's YAML 1.1 reads an
-// unquoted on/off as a boolean, which js-yaml (YAML 1.2) hands over as text.
+// A release pin (rfam_pin_release, jaspar_pin_release) as the pipeline reads it
+// (release_pin.pin_setting): true when absent or null, a boolean, the number 1
+// or 0 (js-yaml reads 1.0 as 1; the pipeline takes 1.0 too) or true/false/yes/
+// no/on/off/1/0 as text, else null (a value the pipeline refuses). on/off: the
+// pipeline's YAML 1.1 reads an unquoted on/off as a boolean, which js-yaml
+// (YAML 1.2) hands over as text.
 function releasePinFromConfig(v) {
   if (v === null || v === undefined) return true;
   if (typeof v === "boolean") return v;
-  var t = String(v).trim().toLowerCase();
+  if (typeof v === "number") return v === 1 ? true : v === 0 ? false : null;
+  if (typeof v !== "string") return null;
+  var t = v.trim().toLowerCase();
   if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
   if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
   return null;

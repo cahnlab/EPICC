@@ -360,7 +360,8 @@ test("release pins: on unless turned off, exported only when off", () => {
   assert.strictEqual(from("on"), true);
   assert.strictEqual(from("OFF"), false);
   // what rfam_release.pin_setting refuses
-  for (const v of ["maybe", "2", 2]) assert.strictEqual(from(v), null, String(v));
+  for (const v of ["maybe", "2", 2, 0.5, "1.0", [true]]) assert.strictEqual(from(v), null, String(v));
+  assert.strictEqual(from(1.0), true);  // js-yaml's 1.0; release_pin takes it too
   for (const key of ["rfam_pin_release", "jaspar_pin_release"]) {
     assert.deepStrictEqual(plain(to({}, key, true)), {});
     assert.deepStrictEqual(plain(to({}, key, false)), { [key]: false });

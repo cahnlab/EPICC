@@ -6,9 +6,12 @@ CURRENT/README names and records it for the cluster jobs. The release is in
 the download paths and the sRNA depletion digest, never CURRENT/.
 """
 
+import http.client
 import json
 import re
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -16,7 +19,7 @@ import pytest
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / "workflow"))
 
-from scripts import rfam_release  # noqa: E402
+from scripts import release_pin, rfam_release  # noqa: E402
 from scripts.rfam_release import (  # noqa: E402
     PINNED_RELEASE, RELEASE_FILES, pin_setting, release_from_readme, release_key,
     release_settings, release_url,
@@ -78,20 +81,23 @@ class TestHelpers:
 
     @pytest.mark.parametrize("value,want", [
         (None, True), (True, True), (False, False), ("true", True), ("No", False),
-        ("1", True), ("0", False), (1, True), (0, False), ("on", True), ("Off", False)])
+        ("1", True), ("0", False), (1, True), (0, False), ("on", True), ("Off", False),
+        (1.0, True), (0.0, False)])
     def test_pin_setting(self, value, want):
         assert pin_setting({"rfam_pin_release": value}) is want
 
     def test_pin_absent_is_on(self):
         assert pin_setting({}) is True
 
-    @pytest.mark.parametrize("value", ["maybe", "2", 2, [True]])
+    @pytest.mark.parametrize("value", ["maybe", "2", 2, 0.5, "1.0", [True]])
     def test_pin_setting_refuses(self, value):
         with pytest.raises(ValueError, match="rfam_pin_release"):
             pin_setting({"rfam_pin_release": value})
 
 
 class TestRetries:
+    """release_pin.retried / url_exists, shared with JASPAR's file check."""
+
     def test_refused_connection_is_retried(self):
         calls, slept = [], []
         def call():
@@ -99,26 +105,71 @@ class TestRetries:
             if len(calls) < 3:
                 raise ConnectionRefusedError("refused")
             return "ok"
-        assert rfam_release._retried(call, sleep=slept.append) == "ok"
-        assert len(calls) == 3 and slept == [rfam_release.RETRY_DELAY] * 2
+        assert release_pin.retried(call, sleep=slept.append) == "ok"
+        assert len(calls) == 3 and slept == [release_pin.RETRY_DELAY] * 2
 
     def test_gives_up_after_the_last_try(self):
         slept = []
         def call():
             raise ConnectionRefusedError("refused")
         with pytest.raises(OSError):
-            rfam_release._retried(call, tries=3, sleep=slept.append)
+            release_pin.retried(call, tries=3, sleep=slept.append)
         assert len(slept) == 2
 
-    def test_http_error_is_not_retried(self):
-        import urllib.error
+    def test_client_error_is_not_retried(self):
         calls = []
         def call():
             calls.append(1)
             raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
         with pytest.raises(urllib.error.HTTPError):
-            rfam_release._retried(call, sleep=lambda d: None)
+            release_pin.retried(call, sleep=lambda d: None)
         assert len(calls) == 1
+
+    def test_server_error_is_retried(self):
+        calls = []
+        def call():
+            calls.append(1)
+            raise urllib.error.HTTPError("u", 503, "Busy", {}, None)
+        with pytest.raises(urllib.error.HTTPError):
+            release_pin.retried(call, tries=3, sleep=lambda d: None)
+        assert len(calls) == 3
+
+    def test_delay_read_when_called(self, monkeypatch):
+        slept = []
+        monkeypatch.setattr(release_pin, "RETRY_DELAY", 0.25)
+        monkeypatch.setattr(release_pin.time, "sleep", slept.append)
+        with pytest.raises(OSError):
+            release_pin.retried(_refuse, tries=2)
+        assert slept == [0.25]
+
+    @pytest.fixture
+    def no_wait(self, monkeypatch):
+        monkeypatch.setattr(release_pin.time, "sleep", lambda d: None)
+
+    def _urlopen(self, monkeypatch, error):
+        def urlopen(req, timeout):
+            raise error(req)
+        monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+
+    def test_404_is_missing(self, monkeypatch, no_wait):
+        self._urlopen(monkeypatch, lambda r: urllib.error.HTTPError(r.full_url, 404, "x", {}, None))
+        assert release_pin.url_exists("https://x/a") is False
+
+    @pytest.mark.parametrize("error", [
+        lambda r: urllib.error.URLError(ConnectionRefusedError("refused")),
+        lambda r: urllib.error.HTTPError(r.full_url, 503, "Busy", {}, None),
+        lambda r: http.client.LineTooLong("header line"),
+    ])
+    def test_no_answer_raises(self, monkeypatch, no_wait, error):
+        """Refused, a server error or a garbled reply: not 'missing'."""
+        self._urlopen(monkeypatch, error)
+        with pytest.raises(Exception) as e:
+            release_pin.url_exists("https://x/a")
+        assert not isinstance(e.value, AssertionError)
+
+
+def _refuse():
+    raise ConnectionRefusedError("refused")
 
 
 class TestReleaseSettings:
@@ -149,6 +200,28 @@ class TestReleaseSettings:
         assert release == PINNED_RELEASE
         assert any("lacks database_files/family.txt.gz" in w for w in warnings)
         assert not (tmp_path / "rfam_release.json").exists()
+
+    def test_unreachable_file_check_is_not_reported_missing(self, tmp_path):
+        """A refused connection is no answer: the warning says the files could
+        not be checked, not that the folder lacks them (Evan, #171)."""
+        def refused(url):
+            raise ConnectionRefusedError("refused")
+        release, warnings = release_settings(_unpinned(), str(tmp_path),
+                                             fetch=_readme("15.2"), exists=refused)
+        assert release == PINNED_RELEASE
+        assert any("could not be checked" in w for w in warnings)
+        assert not any("lacks" in w for w in warnings)
+        assert not (tmp_path / "rfam_release.json").exists()
+
+    def test_garbled_file_check_falls_back(self, tmp_path):
+        """A reply that is neither an answer nor a network error (a bad
+        header) falls back with the same warning instead of stopping the run."""
+        def garbled(url):
+            raise http.client.LineTooLong("header line")
+        release, warnings = release_settings(_unpinned(), str(tmp_path),
+                                             fetch=_readme("15.2"), exists=garbled)
+        assert release == PINNED_RELEASE
+        assert any("could not be checked" in w for w in warnings)
 
     def test_never_older_than_the_pin(self, tmp_path):
         release, _ = release_settings(_unpinned(), str(tmp_path),
