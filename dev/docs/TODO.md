@@ -25,7 +25,7 @@
 
 ### Performance/Resource Usage
 
-* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan)
+* [x] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan) **Checked**: the unset case can't happen (Snakemake always gives a job a `tmpdir` resource and exports it as TMPDIR, `/tmp` when nothing sets one), but there was a worse bug: with no prefix every job shared that TMPDIR, and rules write fixed names there (`align_chip`'s `$TMPDIR/sorted.bam`, samtools `-T "$TMPDIR/merge.sort"`, the plot rules' `display.tsv`). On a node whose `/tmp` is shared, or a local `--cores N` run, two jobs could swap a sorted BAM or lose reads (two sorts given one temp prefix both exit 0 with reads missing). **Fixed**: under `use_node_tmpdir: true` each job gets its own `mktemp -d` folder under the inherited TMPDIR (`workflow/scripts/tmpdir_prefix.py`).
       
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
