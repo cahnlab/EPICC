@@ -515,10 +515,12 @@ a template with ``epicc init-profile``:
    epicc init-profile uge my-cluster      # UGE/SGE
 
 This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``.
-Edit every line marked ``EDIT:`` (SLURM account, per-rule resource overrides)
-and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing
-profile. ``epicc`` stops before submitting if an active line of the profile
-still contains an unedited ``<your-...>`` placeholder.
+The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones
+your cluster needs (the SLURM account, if your cluster requires one), adjust
+per-rule resources if needed, and run with ``--profile my-cluster``. Use
+``--force`` to overwrite an existing profile. A placeholder left in a commented
+line does nothing; ``epicc`` only stops, before submitting anything, if you
+uncomment a line without replacing its ``<your-...>`` value.
 
 The shipped SLURM profile sets:
 
