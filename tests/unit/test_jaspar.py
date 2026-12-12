@@ -307,6 +307,36 @@ class TestRelease:
         with pytest.raises(ValueError):
             release_settings({"jaspar_pin_release": "maybe"}, str(tmp_path))
 
+    @pytest.mark.parametrize("value,pinned", [("off", False), ("On", True), (0, False),
+                                              (1, True), ("no", False), (1.0, True)])
+    def test_pin_reads_as_rfam_pin_does(self, tmp_path, value, pinned):
+        """One reading for both pins (release_pin.py), as the builder imports them."""
+        def no_network(url):
+            raise OSError("offline")
+        release, warnings = release_settings({"jaspar_pin_release": value}, str(tmp_path),
+                                             fetch=no_network, exists=_all_there)
+        assert release == PINNED_RELEASE  # unpinned and offline falls back to it
+        # unpinned says so (and fails to query); pinned queries nothing
+        assert bool(warnings) is not pinned
+
+    def test_unreachable_file_check_warns_instead_of_skipping(self, tmp_path):
+        """A HEAD that can't be asked is no answer: the newest release isn't
+        skipped as lacking its files, the run falls back and says why."""
+        pages = {jaspar.RELEASES_API: {"next": None,
+                                       "results": [{"year": "2028"}, {"year": "2026"}]}}
+        def refused(url):
+            raise ConnectionRefusedError("refused")
+        release, warnings = release_settings({"jaspar_pin_release": False}, str(tmp_path),
+                                             fetch=_api(pages), exists=refused)
+        assert release == PINNED_RELEASE
+        assert any("Could not read the latest JASPAR release" in w for w in warnings)
+        assert not (tmp_path / "jaspar_release.json").exists()
+
+    @pytest.mark.parametrize("value", [2, "2", 0.5, [True]])
+    def test_pin_refuses_other_values(self, tmp_path, value):
+        with pytest.raises(ValueError, match="jaspar_pin_release"):
+            release_settings({"jaspar_pin_release": value}, str(tmp_path))
+
     def test_unpinned_records_and_warns(self, tmp_path):
         pages = {jaspar.RELEASES_API: {"next": None,
                                        "results": [{"year": "2028"}, {"year": "2026"}]}}

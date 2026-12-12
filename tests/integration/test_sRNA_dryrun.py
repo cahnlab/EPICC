@@ -183,6 +183,53 @@ class TestAutoStructuralRNAClasses:
         assert '--selection "filter:rRNA,snRNA,tRNA;keep:miRNA"' in output
         assert "structural_rnas_selected.fa" in output
 
+    def test_rfam_release_pinned(self, snakemake_available, repo_root,
+                                 test_options, tmp_path):
+        """Rfam comes from its 15.1 folder into genomes/rfam/15.1/, never CURRENT."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        opts = _auto_structural_options(test_options, tmp_path / "opts.yaml")
+        result = run_snakemake_dryrun(repo_root, opts, WT_REP1_21NT_PLUS,
+                                      ["--printshellcmds"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        output = result.stdout + result.stderr
+        assert "download_rfam" in output and "download_rfam_family_table" in output
+        assert "/pub/databases/Rfam/15.1/Rfam.cm.gz" in output
+        assert "/pub/databases/Rfam/15.1/database_files/family.txt.gz" in output
+        assert "/CURRENT/" not in output
+        assert "rfam/15.1/Rfam.cm" in output and "rfam/15.1/family.txt.gz" in output
+        # what is built from the release is kept under it
+        for f in ("infernal.tblout", "structural_rnas_selected.fa", "structural_rnas_bt2_index"):
+            assert f"structural_RNAs/{_G}/rfam_15.1/{f}" in output, f
+
+    def test_unpinned_own_fasta_queries_nothing(self, snakemake_available, repo_root,
+                                                test_options, tmp_path):
+        """A genome with its own structural RNA FASTA needs no Rfam: an
+        unpinned run neither queries Rfam nor warns, and its index sits
+        under fafile/."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        opts = tmp_path / "opts.yaml"
+        opts.write_text(Path(test_options).read_text() + "\nrfam_pin_release: false\n")
+        result = run_snakemake_dryrun(repo_root, str(opts), WT_REP1_21NT_PLUS,
+                                      ["--printshellcmds"])
+        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
+        output = result.stdout + result.stderr
+        assert "rfam_pin_release is false" not in output
+        assert "Rfam release" not in output
+        assert "download_rfam" not in output
+        assert f"structural_RNAs/{_G}/fafile/structural_rnas_bt2_index" in output
+
+    def test_refused_pin_value_stops_the_run(self, snakemake_available, repo_root,
+                                             test_options, tmp_path):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        opts = tmp_path / "opts.yaml"
+        opts.write_text(Path(test_options).read_text() + "\nrfam_pin_release: maybe\n")
+        result = run_snakemake_dryrun(repo_root, str(opts), WT_REP1_21NT_PLUS)
+        assert result.returncode != 0
+        assert "rfam_pin_release must be true or false" in result.stdout + result.stderr
+
     def test_user_fasta_skips_selection(self, snakemake_available, repo_root,
                                         test_options):
         if not snakemake_available:

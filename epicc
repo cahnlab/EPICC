@@ -764,6 +764,8 @@ def _collect_nested_overrides(args):
 
     if getattr(args, "jaspar_pin_release", None) is not None:
         nested.append((("jaspar_pin_release",), args.jaspar_pin_release))
+    if getattr(args, "rfam_pin_release", None) is not None:
+        nested.append((("rfam_pin_release",), args.rfam_pin_release))
 
     # Plot order (plot_order.*), key by key so the options file's other keys stay.
     for dest, key in (("plot_group_by", "group_by"), ("sample_order", "samples"),
@@ -2830,6 +2832,25 @@ def add_jaspar_options(parser):
     parser.set_defaults(jaspar_pin_release=None)
 
 
+def add_rfam_options(parser):
+    """Rfam release of sRNA structural-RNA depletion, for run/validate/output
+    (an output target of an sRNA run must plan with the run's release)."""
+    group = parser.add_argument_group("structural RNA database (Rfam)")
+    pin = group.add_mutually_exclusive_group()
+    pin.add_argument(
+        "--rfam-pin-release", dest="rfam_pin_release", action="store_true",
+        help="Annotate structural RNAs with Rfam 15.1 (the default; sets "
+             "rfam_pin_release).",
+    )
+    pin.add_argument(
+        "--no-rfam-pin-release", dest="rfam_pin_release", action="store_false",
+        help="Use the current Rfam release, recorded in the output directory. "
+             "A new release reruns cmscan for every genome depleted against "
+             "Rfam, then depletion and ShortStack for its sRNA samples.",
+    )
+    parser.set_defaults(rfam_pin_release=None)
+
+
 def add_plot_options(parser):
     """Heatmap, profile and browser look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap, profile and browser plots")
@@ -3128,6 +3149,7 @@ def build_parser():
     add_plot_options(p_run)
     add_deg_options(p_run)
     add_jaspar_options(p_run)
+    add_rfam_options(p_run)
 
     # --- validate ---
     p_val = subparsers.add_parser(
@@ -3142,6 +3164,7 @@ def build_parser():
     add_plot_options(p_val)
     add_deg_options(p_val)
     add_jaspar_options(p_val)
+    add_rfam_options(p_val)
     p_val.add_argument(
         "--build-envs", action="store_true",
         help="After validation passes, pre-build all rule conda envs "
@@ -3161,6 +3184,7 @@ def build_parser():
     add_plot_options(p_out)
     add_deg_options(p_out)
     add_jaspar_options(p_out)
+    add_rfam_options(p_out)
     p_out.add_argument(
         "--plot-type", required=True, choices=sorted(OUTPUT_TYPES.keys()),
         help="Output product to generate.",

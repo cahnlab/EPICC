@@ -4,8 +4,6 @@
 
 ### Analysis (Jon)
 
-* [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
-
 * [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
 * [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon)
@@ -210,6 +208,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
 
 * [x] Conversion-control chromosomes, left from the full code review: hard-coded to `Pt`/`ChrC`/`chrC` in `mC.smk`, so lambda/pUC spike-ins were not supported. **Done** (#170): `genomes.<GENOME>.conversion_control_chroms` (default `[Pt, ChrC, chrC]`, `[]` for none), matched exactly in `workflow/scripts/mc_stats.awk`, which both stats rules now run; columns `False_positive_rate` and `False_positive_source` (`<method> from <names>`, or `not applicable`), gathered into the combined mC table, with a warning in the kept `mC/logs/mapping_stats_*` log when listed controls have no call; dmC computes it when the genome sets the key; a field per genome in the builder.
+
+* [x] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR. **Done** (#171): `rfam_pin_release` (default true) pins Rfam 15.1, downloaded from its own EBI folder into `genomes/rfam/15.1/`; what is built from it (cmscan, class selection, index) goes in `genomes/structural_RNAs/<GENOME>/rfam_15.1/`. false takes the release `CURRENT/README` names, recorded in `results/.epicc/rfam_release.json` for cluster jobs. The release is in the sRNA depletion digest; `--[no-]rfam-pin-release` on run/validate/output and a builder toggle.
 
 #### CUT&RUN / CUT&Tag support
 
