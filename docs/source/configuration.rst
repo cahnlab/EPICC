@@ -9,7 +9,12 @@ For new users, it is recommended to use the local HTML builder at
 loads its Tabulator and js-yaml libraries from a CDN, so the page needs internet
 access) to build and validate your sample metadata file and choose analysis
 options. The tool exports a validated sample sheet and an
-options YAML ready to pass to ``epicc run``.
+options YAML ready to pass to ``epicc run``. The options form has two parts,
+Required and Optional, with plain-language help for the less obvious settings.
+It also sets the results folder, the EPICC folder and the temporary-folder
+toggle; edits trimming per assay, the differential expression options, the
+sRNA read sizes and the plot colours and order; and checks sRNA sizes and
+JASPAR values before export, as the pipeline does.
 
 
 Metadata sample file
@@ -20,22 +25,25 @@ Summary
 
 Prepare your sample metadata file (start from the documented template at
 ``config/example_samples.tsv``). It is a tab-separated file (TSV) with a header
-row and 11 columns; each row defines one sample. Pass it to the pipeline via
+row and 10 columns; each row defines one sample. Pass it to the pipeline via
 ``epicc run --samples your_samples.tsv``.
 
 .. code-block:: text
 
-   Sample_ID  Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
+   Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
 The four trailing columns (``IP_target``, ``Control``, ``Peak_type``,
 ``Comments``) may be left blank or omitted from the right-hand end of a row; a
 WGBS row can stop after ``Read_layout``. Lines starting with ``#`` are skipped,
-so rows can be parked without deleting them. Trailing whitespace on any field is
-stripped.
+so rows can be parked without deleting them. The builder keeps such commented
+rows: it shows them greyed out, leaves them out of its checks, and writes them
+back as they were. Its **Comment Selected** button comments or uncomments rows.
+An active row whose ``Control`` is a commented sample is an error. Trailing
+whitespace on any field is stripped.
 
-- **Sample_ID**: Unique identifier for the sample, used in output filenames and
-  as the target of the ``Control`` column. Must be filesystem-safe — no ``__``,
-  ``/``, whitespace, or shell metacharacters.
+- **Sample_ID** (derived, not a column): EPICC builds each sample's ID from the
+  other columns. It names the sample's files and is what the ``Control`` column
+  refers to. See :ref:`Derived Sample_ID <ref-derived-sample-id>` below.
 
 - **Assay**: The experimental method only. Must be one of:
   ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``,
@@ -86,6 +94,16 @@ stripped.
   Local paths must exist before the run starts, and the same file or accession
   must not appear in more than one sample.
 
+  Download servers sometimes refuse connections or cut long transfers. EPICC
+  retries a refused, cut or stalled URL download up to ten times, 10 seconds
+  apart, before it fails, so a wrong URL takes about two minutes to report. An
+  SRA accession is fetched from ENA, which is retried for about two minutes
+  and resumed if a transfer is cut; if ENA still fails, EPICC falls back to
+  ``fasterq-dump``.
+  Inputs are also registered at startup, which stops the run on an unreachable
+  URL or an unknown accession (see :ref:`Sample registration
+  <ref-sample-registration>`).
+
 - **Read_layout**: ``PE`` for paired-end data or ``SE`` for single-end data. For SRA
   accessions this must match the run's real layout: the download rule checks what
   ``fasterq-dump`` produced and stops with the accession name if the two disagree,
@@ -96,8 +114,8 @@ stripped.
   or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples.
   Leave blank for other assays.
 
-- **Control**: Sample_ID of the control sample for this IP (e.g. the Input or
-  IgG sample's Sample_ID). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows
+- **Control**: Derived Sample_ID of the control sample for this IP (e.g.
+  ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows
   for peak calling, and on ``RAMPAGE`` rows. Leave blank for plain control
   samples and other assays. Several IP samples can share one control. A
   control may itself declare a ``Control`` (a *dual-role* sample, see
@@ -117,16 +135,47 @@ stripped.
   never part of analysis names or output paths. The column may be omitted
   entirely.
 
+.. _ref-derived-sample-id:
+
+Derived Sample_ID
+-----------------
+
+There is no ``Sample_ID`` column. EPICC derives each sample's ID from its row:
+
+- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
+  ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
+  ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same
+  rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``,
+  ``WT_leaf_CR_IgG_rep1``.
+- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the
+  assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``,
+  ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example:
+  ``WT_leaf_RNA_rep1``.
+
+``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and
+``Comments`` never contribute to the ID.
+
+Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They
+must not contain whitespace, ``/`` or shell metacharacters, must not contain
+``__``, and must not start or end with ``_``. Two rows must not derive the same
+ID for the same genome: give different libraries different ``Replicate_ID``
+values (or ``IP_target`` values), and list several sequencing runs of one
+library in one row with ``+``.
+
+A sheet that still has a ``Sample_ID`` column is rejected. Remove the column
+and set each ``Control`` to the derived ID of its control row. The builder
+shows the derived IDs read-only and updates ``Control`` values when you change
+a row.
+
 .. _ref-multi-genome:
 
 Mapping one sample to several genomes
 -------------------------------------
 
 A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed
-reference. Reads are downloaded and trimmed once, using the bare ``Sample_ID``
-(e.g. ``trim__WT_H3K9me2_rep1__R1.fastq.gz``), and then aligned to each
+reference. Reads are downloaded and trimmed once, and then aligned to each
 reference. From alignment onward every file name carries the genome as
-``<Sample_ID>__<Genome>`` (e.g. ``final__WT_H3K9me2_rep1__B73.bam``), so the
+``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the
 analyses for different references never collide. Each genome needs its own
 entry under ``genomes:`` in the options file and may not appear twice in the
 list.
@@ -168,7 +217,7 @@ ChIP-seq — Histones and Transcription Factors
   of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``,
   ``WCE``, or ``IgG`` for controls).
 
-- **Control**: For IP samples, the Sample_ID of the control sample. Multiple
+- **Control**: For IP samples, the derived Sample_ID of the control sample. Multiple
   IP samples can share the same control. A control may itself declare a
   ``Control``: in this *dual-role* case a sample is both another row's
   control and an analysis target in its own right (e.g. H3 serving as
@@ -177,31 +226,31 @@ ChIP-seq — Histones and Transcription Factors
   Chaining stops there: the control's control must not declare one.
 
 To use different controls for different marks (e.g. H3 vs H4 pulldown as
-controls for different IPs), assign the appropriate control Sample_ID in the
+controls for different IPs), assign the appropriate control's derived Sample_ID in the
 Control column for each IP row.
 
 Example (histone):
 
 .. code-block:: text
 
-   WT_leaf_H3K9me2_rep1  ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12345  PE  H3K9me2  WT_leaf_Input_rep1  broad
-   WT_leaf_Input_rep1    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12346  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12345  PE  H3K9me2  WT_leaf_ChIP_Input_rep1  broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12346  PE  Input
 
 Example (transcription factor):
 
 .. code-block:: text
 
-   WT_leaf_TB1_rep1    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12347  PE  TB1    WT_leaf_Input_rep1  narrow
-   WT_leaf_Input_rep1  ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12348  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12347  PE  TB1    WT_leaf_ChIP_Input_rep1  narrow
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12348  PE  Input
 
 Example (dual-role control; H3 is normalized against Input and also serves as
 the control for H3K9me2):
 
 .. code-block:: text
 
-   Input_rep1     ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR1  PE  Input
-   H3_rep1        ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       Input_rep1  broad
-   H3K9me2_rep1   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  H3_rep1     broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR1  PE  Input
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       WT_leaf_ChIP_Input_rep1  broad
+   ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  WT_leaf_ChIP_H3_rep1     broad
 
 Differential nucleosome sensitivity (DNS-seq) can be analyzed with
 ``Assay=ChIP`` and ``Peak_type=broad``, using ``MNase`` as IP_target for the
@@ -219,7 +268,7 @@ CUT&RUN and CUT&Tag
 - **IP_target**: Required for all CUT&x samples including controls. Use the
   antibody target for IPs and ``IgG`` for controls.
 
-- **Control**: For IP samples, the Sample_ID of the IgG control. Multiple IPs
+- **Control**: For IP samples, the derived Sample_ID of the IgG control. Multiple IPs
   commonly share a single IgG (the typical CUT&RUN convention is one IgG per
   batch, not per replicate). One biological IgG can serve broad and narrow IPs,
   and CUT&RUN and CUT&Tag IPs, at once.
@@ -234,16 +283,16 @@ Example (CUT&RUN sharing one IgG across replicates):
 
 .. code-block:: text
 
-   WT_endo_H3K27me3_rep1  CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310960  PE  H3K27me3  WT_endo_IgG_rep1  broad
-   WT_endo_H3K27me3_rep2  CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep2  SRR8310958  PE  H3K27me3  WT_endo_IgG_rep1  broad
-   WT_endo_IgG_rep1       CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310961  PE  IgG
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310960  PE  H3K27me3  WT_endosperm_CR_IgG_rep1  broad
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep2  SRR8310958  PE  H3K27me3  WT_endosperm_CR_IgG_rep1  broad
+   CUT_RUN  ColCEN  genotype:WT,tissue:endosperm  rep1  SRR8310961  PE  IgG
 
 Example (CUT&Tag for a TF, single-end; SEACR is the default narrow caller):
 
 .. code-block:: text
 
-   WT_leaf_CTCF_rep1  CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12345  SE  CTCF  WT_leaf_IgG_rep1  narrow
-   WT_leaf_IgG_rep1   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12346  SE  IgG
+   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12345  SE  CTCF  WT_leaf_CT_IgG_rep1  narrow
+   CUT_TAG  hg38  genotype:WT,tissue:leaf  rep1  SRR12346  SE  IgG
 
 ATAC-seq
 ^^^^^^^^^
@@ -265,7 +314,7 @@ RAMPAGE
 
 - **Assay**: ``RAMPAGE``
 - **IP_target**: Leave blank.
-- **Control**: Sample_ID of the corresponding RNAseq sample (used for
+- **Control**: Derived Sample_ID of the corresponding RNAseq sample (used for
   normalization).
 
 small RNA-seq
@@ -303,8 +352,10 @@ Direct Methylation from Long-Read Sequencing (dmC)
   - **bedMethyl**: Pre-computed methylation calls in bedMethyl format
     (e.g. from ``modkit pileup``)
 
-  The pipeline automatically detects the format. modBAM files are aligned
-  and processed through ``modkit pileup``. Both formats are converted to
+  The pipeline automatically detects the format, from the file name and then
+  from the content. modBAM files are aligned (or used as they are, if already
+  aligned and sorted against the reference) and processed through
+  ``modkit pileup``. Both formats are converted to
   Bismark-compatible CX_report format for downstream analysis. BAM and
   bedMethyl inputs cannot be ``+``-merged.
 
@@ -464,10 +515,12 @@ a template with ``epicc init-profile``:
    epicc init-profile uge my-cluster      # UGE/SGE
 
 This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``.
-Edit every line marked ``EDIT:`` (SLURM account, per-rule resource overrides)
-and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing
-profile. ``epicc`` stops before submitting if an active line of the profile
-still contains an unedited ``<your-...>`` placeholder.
+The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones
+your cluster needs (the SLURM account, if your cluster requires one), adjust
+per-rule resources if needed, and run with ``--profile my-cluster``. Use
+``--force`` to overwrite an existing profile. A placeholder left in a commented
+line does nothing; ``epicc`` only stops, before submitting anything, if you
+uncomment a line without replacing its ``<your-...>`` value.
 
 The shipped SLURM profile sets:
 
@@ -533,9 +586,12 @@ Default parameters
   Change ``full_analysis`` in the options file, or pass
   ``--full-analysis`` / ``--no-full-analysis``.
 
-- **Limited QC output**:
-  ``QC_option`` controls FastQC reporting. ``"none"`` (default) skips FastQC
-  entirely; ``"all"`` runs FastQC on all raw and trimmed FASTQ files.
+- **FastQC**:
+  Every sample's raw and trimmed reads (and, for sRNA, the deduplicated and
+  structural-RNA-depleted reads) get a FastQC report in
+  ``results/<env>/reports/``. There is no option to turn it off. The reads are
+  temporary files, so a report requested after the run would remake them and
+  rerun the alignment.
 
 - **No Gene Ontology analysis**:
   GO analysis is OFF by default (``GO: false``) because it requires manually
@@ -553,7 +609,8 @@ Default parameters
   (``te_analysis: false``). When ``true``, additional combined-analysis
   heatmaps and metaplots are generated over the configured ``te_file``
   annotation in addition to the standard gene-centered plots. Requires
-  ``te_file`` to be set for the corresponding genome. Also
+  ``te_file`` to be set for the corresponding genome (or ``--te-file``); with
+  no TE annotation for a genome, the run stops at startup. Also
   ``--te-analysis`` / ``--no-te-analysis``.
 
 - **For ChIP-seq and ATAC-seq**:
@@ -568,36 +625,81 @@ Default parameters
   ``chip_mapping_strategy`` (see `ChIP Mapping Parameters`_ below).
 
 - **For RNA-seq**:
-  Duplicate reads are not removed from mRNA-seq (``rna_deduplicate: false``):
-  without UMIs, PCR and optical duplicates cannot be told apart from genuine
-  high-expression reads, so deduplicating biases quantification. UMI-aware
-  deduplication is not implemented. RAMPAGE is always deduplicated.
-  Toggle with ``--rna-deduplicate`` / ``--no-rna-deduplicate``.
+  Duplicate reads are not marked in mRNA-seq by default
+  (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot
+  be told apart from genuine high-expression reads, so marking them biases
+  quantification. UMI-aware deduplication is not implemented. ``pe`` marks
+  duplicates of paired-end samples only, and ``all`` also marks single-end
+  samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is
+  ``pe``; ``--no-rna-deduplicate`` is ``none``). The old ``false`` and ``true``
+  are read as ``none`` and ``pe`` with a warning. Marked reads are left out of
+  the coverage tracks and the gene counts, and multi-mapping reads are never
+  marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this
+  setting.
+
+  Gene counts come from featureCounts, run on the final BAM after duplicate
+  marking, so ``rna_deduplicate`` changes the counts that edgeR sees.
 
 - **For sRNA-seq**:
   The default is not NextFlex v3 library preparation. If your data was made
   with this kit, an additional deduplication and trimming step is required.
-  Set ``nextflex_v3_deduplication: true`` in the options file. This setting
-  applies to all samples, so if you have a mix of library preparations, run the
-  pipeline with each kind separately and then rerun with all the samples you
-  want to analyze together.
+  Set ``nextflex_v3_deduplication: true`` in the options file. The step removes
+  PCR copies, cuts the 4 random nucleotides from each end of a read, and keeps
+  inserts of at least ``min_read_length`` (sRNA, default 15 nt). That length is
+  the shortest read mapped, with or without NextFlex. With
+  ``trimmed_fastqs: true`` the reads go straight to mapping as given, and the
+  deduplication does not run (a warning says so). The setting applies to all
+  samples, so if you have a mix of library preparations, run the pipeline with
+  each kind separately and then rerun with all the samples you want to analyze
+  together.
 
-  The default (``structural_rna_depletion: true``) is to filter structural RNAs
-  (rRNAs, tRNAs, snoRNAs) before ShortStack analysis, which is recommended for
-  microRNA and small interfering RNA analysis. When ``structural_rna_fafile``
-  is not set for the genome, the FASTA file is derived automatically with
-  Infernal and Rfam (``infernal_threshold``: ``"ga"``, the Rfam gathering
-  threshold, by default, or a numeric E-value such as ``1e-5`` for more
-  aggressive filtering). To supply your own file, see
-  :ref:`Help RFAM <ref-help-structural-rna>`. A pre-built file for Maize is
-  available in the ``data/`` folder. Set ``structural_rna_depletion: false``
-  to skip the step.
+  Structural RNAs are filtered out before ShortStack analysis, which is
+  recommended for microRNA and small interfering RNA analysis. The FASTA file is
+  derived automatically with Infernal and Rfam (``infernal_threshold``:
+  ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such
+  as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in
+  ``structural_rna_classes.filter`` are depleted. The default is
+  ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA
+  and other Rfam families are kept. Classes in ``structural_rna_classes.keep``
+  are exempt from ``filter``, and ``keep`` wins when a class is in both. Set
+  ``filter: []`` to turn depletion off; this replaces the old
+  ``structural_rna_depletion: false``, which still works with a deprecation
+  warning. To supply your own file, see :ref:`Help RFAM
+  <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is
+  available in the ``data/`` folder.
+
+  .. code-block:: yaml
+
+     structural_rna_classes:
+       filter: ["rRNA", "tRNA", "snRNA"]
+       keep: []
 
   The default is to only perform *de novo* microRNA identification
   (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs,
   download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter
   it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>``
-  to the ``srna_mapping_params`` entry in the options file.
+  to the ``shortstack_params`` entry in the options file (it replaces
+  ``srna_mapping_params``; the old key stops the run and names the new one).
+
+  The ``--dicermin`` and ``--dicermax`` in ``shortstack_params`` (ShortStack's
+  21 and 24 when absent) set the Dicer size range of every ShortStack run, and
+  the size classes of the sRNA UpSet plots.
+
+  For small libraries, EPICC raises ShortStack's ``--mincov`` from
+  ``shortstack_params`` just enough that a cluster needs at least one read;
+  otherwise ShortStack would make each chromosome a single cluster.
+
+  Read sizes for tracks and heatmaps are set separately. One bigwig track is
+  made for each size from ``srna_min_size`` to ``srna_max_size``, and
+  ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
+
+  - ``srna_max_size`` must be at least ``srna_min_size``.
+  - ``srna_min_size`` must be at least the sRNA ``min_read_length`` (unless
+    ``trimmed_fastqs`` is true, when it can go down to 1 nt).
+  - Each heatmap size must lie within the track sizes and be listed once.
+
+  The run stops at startup if any of these fails. Mapping reads shorter than
+  15 nt is not advisable: they align to too many places in the genome.
 
 
 Configuration Options
@@ -613,15 +715,42 @@ Main output options
   over the ``te_file`` annotation. The feature name (4th column of BED, or
   ``ID=`` attribute for GFF3) must be unique. Default is ``false``.
 
-- ``QC_option``: Controls FastQC reporting. ``"none"`` (default) skips FastQC;
-  ``"all"`` runs FastQC on raw and trimmed FASTQs.
-
 - ``plot_allreps``: When ``true``, all individual replicates are shown on
   heatmaps, metaplots, and browser shots. When ``false`` (default), each
   sample is represented by its merged replicates track.
 
+- ``plot_theme``, ``plot_theme_overrides``, ``plot_order``,
+  ``heatmaps_scales``, ``heatmap_target_labels``, ``browser_colors``: the look and column order of
+  heatmaps, metaplots and browsers. See :ref:`Plot appearance
+  <ref-plot-appearance>`.
+
+- ``upset_allreps`` (default ``false``): in the peak and TSS UpSet plots, one set
+  per replicate (``true``) or per sample from merged-replicate peaks (``false``).
+
+- ``srna_upset_allreps`` (default ``true``): in the sRNA cluster UpSet plot, one
+  set per library (``true``) or per sample with its replicates pooled
+  (``false``). With ``false``, ``srna_upset_require_all_reps`` (default
+  ``false``) asks for a cluster to be found as that size class in every
+  replicate.
+
+- ``upset_n_intersections`` (default 30, 1 to 500): intersections drawn on each
+  UpSet page.
+
+- ``plot_heatmaps`` / ``plot_profiles``: Which heatmaps and metaplots a full
+  run draws, by matrix kind: ``regions`` (scaled gene or TE bodies), ``tss`` and
+  ``tes``. The default is all three; ``[]`` turns a family off. They are drawn
+  on all genes, and on TEs when ``te_analysis`` is true. On large genomes the
+  matrices behind the plots are the slow part, and only the matrices for plots
+  you ask for are computed. Any single plot can still be made later with
+  ``epicc output``. On the command line: ``--heatmaps`` and ``--profiles`` with
+  ``all``, ``none`` or a comma list (``--heatmaps none --profiles tss``).
+
 - ``keep_intermediates``: Intermediate file retention after downstream rules
-  finish (also ``epicc run --keep-intermediates TIER``):
+  finish (also ``epicc run --keep-intermediates TIER``). Every tier except
+  ``all`` deletes the processed reads once they are aligned, so a later run that
+  adds a genome or changes alignment settings downloads and trims the reads
+  again. Use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``, if you
+  expect to do that.
 
   - ``standard`` (default): keeps per-replicate final BAMs; removes trimmed
     FASTQs, merged BAMs, and shifted BAMs.
@@ -630,8 +759,17 @@ Main output options
   - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``,
     ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC
     Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation
-    reports; keep them if you pass per-replicate data to DMRcaller), and
-    ``keep_dmc_intermediates`` (dmC aligned modBAMs and bedMethyl pileups).
+    reports; default ``true``; ``false`` removes them from the sample cache at
+    the end of a successful run, so a renamed sample extracts again), and
+    ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl
+    pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned
+    modBAM after a successful run, and the pileup stays cached).
+    ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted
+    reads.
+  - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
+
+- ``sample_registration``, ``uid_prefix_length``: see
+  :ref:`Sample registration <ref-sample-registration>`.
 
 - ``use_node_tmpdir``: Default ``false``. See
   :ref:`TMPDIR routing <ref-tmpdir-routing>`.
@@ -701,6 +839,13 @@ dmC samples use ``dmc_dmr_method`` (default ``"dmrcaller"``; ``"modkit"`` is
 experimental and only valid for dmC versus dmC comparisons) regardless of
 ``dmr_caller``.
 
+``methylation_contexts`` covers every mC assay, dmC included. Most Oxford
+Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC
+sample with no call in a listed context stops at the bedMethyl conversion, and
+the message names the setting. Either list only the contexts the calls cover
+(``["CG"]``), or call the reads with an all-context model (Dorado's
+``5mC_5hmC``).
+
 Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for
 Arabidopsis leaves (`Catoni et al. 2018
 <https://academic.oup.com/nar/article/46/19/e114/5050634>`__); methylation
@@ -764,8 +909,87 @@ and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
 ``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or
 ``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds
 the per-caller parameters (``epic2_params``, ``seacr_norm``,
-``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``); set
-``seacr_norm`` to ``"non"`` when an IgG control is supplied.
+``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales
+the control to the target by default (``seacr_norm: "norm"``, which SEACR
+recommends unless the two are already normalised to each other, for example by
+spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
+Changing one caller's settings reruns only that caller's peak calls.
+
+Differential peaks
+^^^^^^^^^^^^^^^^^^
+
+Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and
+peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options. A
+pair where both samples are paired-end always runs with ``--pe`` (fragment
+centres). A paired-end and single-end pair is compared as single-end reads (the
+first mates of the paired-end sample). Each data type gets a summary,
+``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``,
+with the peaks higher in each sample and the unbiased peaks for every pair. A
+pair that MAnorm skipped is listed with the reason.
+
+Motifs
+^^^^^^
+
+``motifs`` (default ``true``) and ``motifs_allreps`` turn motif analysis on.
+``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see
+:ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets
+``meme-chip``:
+
+- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a
+  time, so each one adds minutes per peak file.
+- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value
+  of 0 for either count skips that finder.
+- ``min_region_size``, ``min_width``, ``max_width``.
+
+Trimming
+^^^^^^^^
+
+``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and
+``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also
+covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter
+set to ``"auto"`` is detected by fastp. Each block can also name an assay
+(``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies
+to that assay's samples, and the others keep their data type's value. For
+example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from
+ChIP-seq's:
+
+.. code-block:: yaml
+
+   adapter1:
+     ChIP: "auto"
+     CUT_TAG: "CTGTCTCTTATACACATCT"
+
+Differential expression
+^^^^^^^^^^^^^^^^^^^^^^^
+
+``deg_options`` sets how edgeR calls differentially expressed genes between
+every pair of sample groups:
+
+.. code-block:: yaml
+
+   deg_options:
+     test: "qlf"        # qlf | treat | exact
+     fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
+     min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
+     prior_count: 2     # shrinkage for the fold change on volcano plots
+
+- ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
+- ``treat``: tests against the fold-change cutoff itself, so the FDR already
+  accounts for it. It gives fewer, firmer DEGs.
+- ``exact``: the classic ``exactTest``, the method EPICC used before.
+
+A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold
+change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its
+x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the
+tested fold change. Every test needs replicates: at least one sample group must
+have two libraries, since edgeR estimates its dispersions from them, and the run
+stops otherwise.
+
+``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key
+it leaves out follows ``deg_options``. On the command line (``epicc run``,
+``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``,
+``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``,
+``--srna-deg-min-log2fc``.
 
 In-line customization
 ^^^^^^^^^^^^^^^^^^^^^
@@ -776,10 +1000,12 @@ Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that
 override the options file: ``--chip-aligner``, ``--atac-aligner``,
 ``--chip-mapping-strategy``, ``--atac-mapping-strategy``,
 ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``,
-``--[no-]rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``,
+``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``,
 ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``,
-``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller`` and
-``--cut-narrow-caller``. Nested settings (``dmr_thresholds.*``,
+``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``,
+``--cut-narrow-caller``, ``--analysis-name``, ``--ref-genome``, ``--te-file``,
+``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*``
+equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``,
 ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary
 merged config file, so sibling keys not given on the command line keep the
 values from the options file.

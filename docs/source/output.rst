@@ -24,9 +24,12 @@ Output Structure
 	│	├── scripts/		# R and Python scripts for analysis and plotting
 	│	└── Snakefile		# Main Snakefile
 	├── genomes/			# Genome directories created upon run
-	│	└── {ref_genome}/	# Reference genome directories with sequence, annotation and indexes
+	│	├── {ref_genome}/	# Reference genome directories with sequence, annotation and indexes
+	│	└── JASPAR/		# JASPAR motif databases downloaded for tomtom, shared by all genomes
 	└── results/			# Results directories created upon run
+		├── .epicc/		# Sample registration manifest (keep it with the results)
 		├── .tmp/		# Per-job TMPDIR scratch space (auto-cleaned after each job)
+		├── sample_cache/	# Per-sample downloads, trimming, alignments and tracks, by sample UID; results/<env>/ links into it
 		├── combined/		# Combined analysis results
 		│	├── bedfiles/	# Peak calling results
 		│	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
@@ -36,7 +39,6 @@ Output Structure
 		│	└── reports/	# Analysis reports
 		└── <env>/		# Data type specific directories (ChIP, ATAC, RNA, sRNA, mC)
 			├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-			├── fastq/	# Processed FASTQ files
 			├── logs/	# Log files
 			├── mapped/	# Mapped reads (BAM)
 			├── plots/	# Data type specific plots
@@ -53,12 +55,14 @@ share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN``
 or ``CUT_TAG`` all route here. In analysis-level file and sample names the
 assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
 
-Per-replicate files up to and including trimming are named with the bare
-``<Sample_ID>``. From alignment onward the reference genome is part of the name,
-so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g.
-``final__WT_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped
-to several genomes without collisions. Where a path below shows ``<Sample_ID>``
-for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
+Downloads and trimmed reads are kept in the per-sample cache (see
+:ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From
+alignment onward the reference genome is part of the name, so per-replicate
+files use ``<Sample_ID>__<ref_genome>`` (e.g.
+``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be
+mapped to several genomes without collisions. Where a path below shows
+``<Sample_ID>`` for a post-alignment file, read it as
+``<Sample_ID>__<ref_genome>``.
 
 
 Output tree
@@ -68,7 +72,6 @@ Output tree
 
 	ChIP/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
 	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates)
@@ -230,7 +233,6 @@ Output tree
 	RNA/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── DEG/	# Differential expression analysis results: count tables, DEG lists for all pairwise comparisons, expression tables, and RData object for expression plotting
-	├── fastq/	# Processed FASTQ files
 	├── GO/		# Gene Ontology analysis results (optional): GO terms enriched in DEGs uniquely UP- or DOWN-regulated in each sample, and in additional GO analyses
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM) and STAR output files
@@ -260,7 +262,7 @@ Mapping metrics
 Differential Expression analysis
 ++++++++++++++++++++++++++++++++
 
-Counts from STAR; analysis performed with EdgeR.
+Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`).
 
 - Count data for each RNAseq sample::
 
@@ -268,7 +270,7 @@ Counts from STAR; analysis performed with EdgeR.
 
 - Summary tables for all RNAseq samples used for the analysis:: 
 	
-	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by STAR
+	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by featureCounts
 	results/RNA/DEG/samples__<analysis_name>__<ref_genome>.txt # Table of samples information for edgeR analysis
 	results/RNA/DEG/genes_rpkm__<analysis_name>__<ref_genome>.txt # Table of gene expression values for all genes in all samples in Reads per Kilobase Million (RPKM)
 
@@ -293,10 +295,12 @@ Counts from STAR; analysis performed with EdgeR.
 - Global output from the differential analysis::
 
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d12.pdf # Multidimensional scaling of all the samples on the first two dimensions, with dots instead of labels
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d12_labs.pdf # Multidimensional scaling of all the samples on the first two dimensions, with labels instead of dots
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d23.pdf # Multidimensional scaling of all the samples on the first two dimensions, with dots instead of labels
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_d23_labs.pdf # Multidimensional scaling of all the samples on the first two dimensions, with labels instead of dots
+	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>.pdf # Multidimensional scaling of all the samples, one page per view
+
+  The MDS PDF has four pages: dimensions 1 and 2 with points, the same with
+  replicate labels, then dimensions 2 and 3 the same two ways. With three
+  libraries only the first two pages are drawn. With two libraries, one page
+  says that an MDS plot needs at least three.
 
 .. _fig-bcv-deg:
 
@@ -313,6 +317,13 @@ Counts from STAR; analysis performed with EdgeR.
    :align: center
 
    MDS plot for all RNA-seq samples
+
+- Volcano plot for each pairwise comparison::
+
+	results/RNA/plots/Volcano__<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.pdf
+
+  The x axis is the log2 fold change shrunk with ``deg_options.prior_count``;
+  the tables keep the tested fold change.
 
 - Heatmap of all DEGs across all samples::
 	
@@ -352,21 +363,21 @@ Performed with rrvgo and TopGO.
 
 - List of Gene Ontology (GO) terms and corresponding Gene IDs (GIDs) enriched in the DEGs uniquely UP- and DOWN-regulated in each sample::
 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
-	results/RNA/GO/topGO_DOWN_in_<levels_label>_MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample 
-	results/RNA/GO/topGO_UP_in_<levels_label>_MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
-	results/RNA/GO/topGO_UP_in_<levels_label>_MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample 
 	
 - Corresponding plots::
 
-	results/RNA/plots/topGO_DOWN_in_<levels_label>_BP_treemap.pdf # Treemap of simplified BP terms in DOWN-regulated genes in this sample
-	results/RNA/plots/topGO_DOWN_in_<levels_label>_MF_treemap.pdf # Treemap of simplified MF terms in DOWN-regulated genes in this sample
-	results/RNA/plots/topGO_UP_in_<levels_label>_BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
-	results/RNA/plots/topGO_UP_in_<levels_label>_MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in DOWN-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__DOWN_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in DOWN-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
+	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
 
 If not enough terms are enriched, these plots might not be created.
 
@@ -392,10 +403,10 @@ Output tree
 
 	sRNA/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-	├── clusters/	# Clusters and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
-	├── fastq/	# Processed FASTQ files
+	├── clusters/	# Counts and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
+	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
 	├── logs/	# Log files
-	├── mapped/	# ShortStack output subfolders for each replicate
+	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
 	├── reports/	# QC reports (fastp/Cutadapt) and size statistics
 	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
 
@@ -433,29 +444,44 @@ Counts from ShortStack; analysis performed with EdgeR.
 
 - ShortStack analysis on each replicate::
 
-	results/sRNA/mapped/<Sample_ID>/       # ShortStack output folder with cluster results and alignment files
-	results/sRNA/mapped/<Sample_ID>/clusters.bed  # simplified BED file of clusters for downstream analyses
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clean__<Sample_ID>__<ref_genome>_condensed.bam   # alignment (with its index)
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/Results.txt    # clusters found in this library
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/shortstack/    # the rest of ShortStack's output (MIRNAs/, Results.gff3, strucVis plots)
+	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clusters.bed   # simplified BED file of clusters for downstream analyses
 
-- For all samples in the analysis, two runs will be performed by default (three with the optional TE analysis), which will create the same output
-- The full ShortStack output will be located in these folders::
-	
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/ # Identifying small RNA clusters, normalizing accross all samples
-	results/clusters/<analysis_name>__<ref_genome>__on_all_genes/ # Limiting mapping to all genes, normalizing accross all samples
-	results/clusters/<analysis_name>__<ref_genome>__on_all_TEs/ # Limiting mapping to all TEs, normalizing accross all samples (optional)
+  These are links into the sample cache, so the files in ``shortstack/`` are
+  named after the sample's cache ID rather than its name.
 
-- Each folder (e.g. on new clusters) will also contain the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+- For all samples in the analysis, ShortStack runs once per target over all the libraries of the genome: on new (*de novo*) clusters, on all genes, and, with the optional TE analysis, on all TEs. The full ShortStack output is in::
 
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/FC_<levels_label_1>_vs_<levels_label_2>.txt # log Fold Change between each pairs of samples at all clusters
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
-	results/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
+	results/sRNA/shortstack/<ref_genome>__on_new_clusters__<key>/   # identifying small RNA clusters, normalizing across all samples
+	results/sRNA/shortstack/<ref_genome>__on_all_genes__<key>/      # limiting mapping to all genes, normalizing across all samples
+	results/sRNA/shortstack/<ref_genome>__on_all_TEs__<key>/        # limiting mapping to all TEs, normalizing across all samples (optional)
+
+  ``<key>`` is a short code for the set of libraries. A new ``analysis_name``
+  over the same samples reuses these runs. ShortStack reruns only when the
+  libraries, the target loci file or the Dicer range change.
+
+- The counts and the edgeR analysis are in these folders, with the same files in each::
+
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_genes/
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_TEs/   # optional
+
+- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/FC_<levels_label_1>_vs_<levels_label_2>.txt # log Fold Change between each pairs of samples at all clusters
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
+	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
 - For each differential analysis (e.g. on new clusters), similar output than for RNAseq DEGs will be generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters`` pattern. It includes::
 	
 	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<refgenome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
-	results/combined/plots/MDS_RNAseq_<analysis_name>_<ref_genome>_<d12|d12_labs|d23|d23_labs>.pdf # Multidimensional scaling, all four versions
+	results/combined/plots/MDS_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Multidimensional scaling, one PDF with several pages (as for RNA-seq)
+	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
 	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values accross all differentially regulated clusters by count per million and zscore
 
 (See :ref:`RNAseq <fig-bcv-deg>` for examples)
@@ -486,6 +512,22 @@ Perfomed with ComplexUpset.
 
    Upset plot of small RNA clusters
 
+The sRNA plot is a multi-page PDF:
+
+- one page with every size class together;
+- one page per size class (21, 22, 23 and 24 nt by default, from the Dicer range
+  in ``shortstack_params``), with the clusters found only as that class;
+- one page with the clusters found as several size classes, with dots coloured
+  by class.
+
+A cluster's size class always comes from every library. By default every library
+is its own set (``srna_upset_allreps: true``). With ``srna_upset_allreps: false``
+the replicates of a sample are pooled into one set, and
+``srna_upset_require_all_reps: true`` then asks for a cluster to be found as that
+class in every replicate. A sample whose replicates disagree is drawn as a
+``Not consistent`` set on the mixed-size page. ``upset_n_intersections``
+(default 30, at most 500) sets how many intersections each page draws.
+
 
 DNA methylation
 ===============
@@ -499,7 +541,6 @@ Output tree
 	mC/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── DMRs/	# Differentially methylated regions: DMR lists per context for pairwise comparisons and summary tables
-	├── fastq/	# Processed FASTQ files
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
 	├── methylcall/	# CX report (Bismark-compatible) of methylation calls per cytosine
@@ -589,60 +630,76 @@ Perfomed with ComplexUpset.
 
    Upset plot of peaks in all histone and TF ChIP-seq samples
 
+The peak and TSS UpSet plots draw only the largest intersections
+(``upset_n_intersections``, default 30, at most 500). They have a title with the
+number of regions and intersections shown, sets grouped by mark, one band per
+sample (its replicates together), and a page sized to the rows drawn. By default
+each sample is one set built from its merged-replicate peaks; with
+``upset_allreps: true`` each replicate is its own set. The "distance to closest
+gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
+
+
+PCA
++++
+
+- Plots with 3 replicates or more::
+
+	results/combined/plots/PCA__<ChIP|ATAC|all_chip|mCG|mCHG|mCHH>__….pdf
+
+  Each replicate is one point, controls included. ChIP and ATAC use the replicate
+  coverage tracks, averaged over ``pca_bs``-bp bins every ``pca_step`` bp and
+  log2-transformed, so a deep library (often an Input) does not stand apart for
+  its depth alone. mC uses the methylation level of each context as it is.
+  ``PCA__all_chip__`` (ChIP and ATAC together) is made only when the genome has
+  both.
+
 
 Heatmaps and metaplots
 ++++++++++++++++++++++
 
-Performed with Deeptools.
+Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots
+are drawn in R (ComplexHeatmap and ggplot2).
 
-- Each sample is labelled with its Levels and mark (e.g. ``Col0_seedling_mCG``).
-  When two assays profile the same mark from the same Levels (e.g. WGBS and PBAT,
-  or ChIP and CUT_TAG), the colliding labels get the assay appended (e.g.
-  ``Col0_seedling_mCG_PBAT``). Colours stay keyed on Levels, so such samples
-  share a colour but not a name.
+- Each sample is labelled with what tells it apart from the other samples of the
+  plot: its Levels values, the mark (e.g. ``mCG``), and, where they differ, the
+  assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same
+  for every sample in the plot is left off. Colours stay keyed on Levels, so
+  samples that differ only in assay share a colour but not a name.
 
-- Heatmaps and metaplots will be performed on all genes in the reference genome, and on all TEs in the TE file provided if optional TE analysis is selected.
-- Three sets of heatmaps and metaplots will be generated with a corresponding prefix, aligning all regions on their Transcription Start Sites (*tss*), Transcription End sites (*tes*) and scaling all regions to the same lenght (*regions*) (used for examples below).
-- DNA methylation samples are treated separately for these outputs due to different interpolation method requirement for vizualization ('nearest' instead of 'bilinear' for the other data types).
+- Heatmaps and metaplots are made on all genes in the reference genome, and on
+  all TEs in the TE file if the optional TE analysis is selected.
+- By default, three sets are made with a corresponding prefix, aligning all
+  regions on their Transcription Start Sites (*tss*), Transcription End sites
+  (*tes*) and scaling all regions to the same length (*regions*) (used for
+  examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the
+  three a full run draws.
+- The ``all`` figures hold every data type. DNA methylation columns are drawn as
+  blocks and the others smoothed.
 
-- Deeptool matrices and sorted region files::
+- Matrices and sorted region files::
 
 	results/combined/matrix/final_matrix_regions__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for all samples except mC on all genes
 	results/combined/matrix/final_matrix_regions__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_regions__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix scaled by regions for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__regions__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions of all genes in sorted order of all samples except mC
+	results/combined/matrix/final_matrix_regions__all__<analysis_name>__<ref_genome>__all_genes.gz # matrix for all samples
+	results/combined/matrix/Heatmap__regions__all__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # regions in the order drawn
 
-	results/combined/matrix/final_matrix_tss__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for all samples except mC on all genes
-	results/combined/matrix/final_matrix_tss__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_tss__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TSS for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__tss__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions aligned on TSS of all genes in sorted order of all samples except mC
-
-	results/combined/matrix/final_matrix_tes__most__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for all samples except mC on all genes
-	results/combined/matrix/final_matrix_tes__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for mC samples on all genes
-	results/combined/matrix/sorted_final_matrix_tes__mC__<analysis_name>__<ref_genome>__all_genes.gz # matrix of regions aligned on TES for mC samples on all genes sorted according to other samples (only present if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/matrix/Heatmap__tes__most__<analysis_name>__<ref_genome>__all_genes_sorted_regions.bed # bed-file of regions aligned on TES of all genes in sorted order of all samples except mC
-
+	# the same for tss and tes (final_matrix_tss__..., final_matrix_tes__...)
 	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
 
 - Heatmaps::
 
-	results/combined/plots/Heatmap__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of all samples except mC, sorted by mean (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps scaled by regions of mC samples, sorted by mean (default, can be changed in configuration if `heatmap_sort_mc_after_others` is set to `false`)
+	results/combined/plots/Heatmap__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # every data type, scaled by regions, sorted by mean on the non-mC columns (default, can be changed in configuration)
+	results/combined/plots/Heatmap__tss__all__<analysis_name>__<ref_genome>__all_genes.pdf # regions aligned on TSS
+	results/combined/plots/Heatmap__tes__all__<analysis_name>__<ref_genome>__all_genes.pdf # regions aligned on TES
 
-	results/combined/plots/Heatmap__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of all samples except mC, sorted by mean (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, sorted by mean (default, can be changed in configuration if `heatmap_sort_mc_after_others` is set to `false`)
-
-	results/combined/plots/Heatmap__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of all samples except mC, sorted by mean of all these samples (default, can be changed in configuration)
-	results/combined/plots/Heatmap_sorted__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, in the same sort order than all other samples above (if `heatmap_sort_mc_after_others` is set to `true`)
-	results/combined/plots/Heatmap__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # heatmaps of regions aligned on TSS of mC samples, sorted by mean of all these mC samples (if `heatmap_sort_mc_after_others` is set to `false`)
-
-	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
+  ``Heatmap__<kind>__most__…`` (all data types except mC) and
+  ``Heatmap__<kind>__mC__…`` (mC sorted on itself) can be made on demand with
+  ``epicc output --plot-type heatmap --env most`` or ``--env mC``.
 
 .. _fig-heatmap-deeptools:
 
-- Examples:
+- Example (the figure was drawn by an earlier version; the layout is similar
+  but not identical):
 
 .. figure:: images/Heatmap__regions__most__epicc__ColCEN__all_genes.png
    :alt: Heatmap__regions__most__epicc__ColCEN__all_genes
@@ -650,34 +707,26 @@ Performed with Deeptools.
 
    Heatmap of scaled regions for all samples but mC at all genes
 
-.. figure:: images/Heatmap_sorted__regions__mC__epicc__ColCEN__all_genes.png
-   :alt: Heatmap_sorted__regions__mC__epicc__ColCEN__all_genes
-   :align: center
-
-   Heatmap of scaled regions for mC samples at all genes in the same sorted order than above
-
 - Metaplots::
 
-	results/combined/plots/Profile__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__regions__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__regions__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) scaled by regions of mC samples on all genes (all samples on the same plot, can get messy).
+	results/combined/plots/Profile__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per sample, a line per region group; one row of panels per mark
+	results/combined/plots/Profile_pergroup__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per region group (and per mark for mC and all), a line per sample
+	results/combined/plots/Profile_permark__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per mark, a line per sample, region groups by dash pattern
 
-	results/combined/plots/Profile__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tss__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tss__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TSS of mC samples on all genes (all samples on the same plot, can get messy).
-
-	results/combined/plots/Profile__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of all samples except mC on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tes__most__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of all samples except mC on all genes (all samples on the same plot, can get messy).
-	results/combined/plots/Profile__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of mC samples on all genes (each sample on its own plot).
-	results/combined/plots/Profile_pergroup__tes__mC__<analysis_name>__<ref_genome>__all_genes.pdf # Metaplots of mean using lines (defaults, can be changed in configuration) aligned on TES of mC samples on all genes (all samples on the same plot, can get messy).
-
+	# the same for tss and tes
 	#optional: if TE analysis is set to true, the same files will be generated for all regions in the provided TE file
+
+  A full analysis draws the metaplots for ``all`` (every data type), as the
+  heatmaps; ``Profile*__<kind>__most__…`` and ``__mC__…`` can be made on demand
+  with ``epicc output --plot-type metaplot --env most`` or ``--env mC``.
+
+  Metaplots show the mean across regions (``profiles_scale``), as lines by
+  default.
 
 .. _fig-metaplot-deeptools:
 
-- Examples:
+- Examples (drawn by an earlier version; the layout is similar but not
+  identical):
 
 .. figure:: images/Profile__tss__mC__epicc__ColCEN__all_genes.png
    :alt: Profile__tss__mC__epicc__ColCEN__all_genes
