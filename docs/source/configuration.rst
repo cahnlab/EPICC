@@ -4,7 +4,13 @@
 Configuration
 =============
 
-Epicc-builder
+Two files are necessary to run EPICC: a sample file (passed with `--samples FILE.tsv`)
+and an options file (passed with --options FILE.yaml). To create these files,
+it is recommended to use the EPICC builder tool.
+
+.. _ref-epicc-builder:
+
+EPICC builder
 =============
 
 For new users, it is recommended to use the local HTML `EPICC builder`_ at
@@ -14,12 +20,15 @@ options.
 
 .. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
 
-The tool guides users with plain-language help and exports a validated sample sheet and an
+This tool guides users with plain-language help and exports a validated sample sheet and an
 options YAML ready to pass to ``epicc run``. It can also import sample sheets or options files 
 previously created to be edited for new runs. 
 
 It contains 3 pages: Reference Genomes, Samples and Options. It is recommended to fill 
 them in this order, since the input information is shared between the different pages: 
+
+Reference Genomes
+-----------------
 
 The "Reference Genomes" page records details about the files to use for the alignments. 
 Multiple genomes can be created and used in the same sample file, and the same reads can be
@@ -30,15 +39,30 @@ output files.
 To create a new reference, add its name in the text box and click on the '+Add' button.
 For each new reference, you need to provide some information, such as species name and
 where to find the sequence and annotation files. More details below: 
-:ref:`Reference Genomes <ref-reference-genomes>`
+:ref:`Reference Genomes <ref-reference-genomes>`.
 
 The Reference Genomes information will be exported with the rest of the 
 configuration in the Options page (Export YAML).
+
+Samples
+-------
 
 The "Samples" page helps you build the table containing the samples metadata. Each row
 of this table should describe a single library for the same biological samples. Several
 replicates (biological or technical) should be listed individually, while reads coming from 
 resequencing the same library can be merged into the same sample.
+You can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
+selecting the rows with the tick boxes on the left and clicking the corresponding button; and
+reorder rows by dragging them.
+
+Help to fill each column appears when hovering over the column title. Of specific importance, the 
+"Factors" allows you to customize the names of the different factors that matter for your experimental
+design. By default, the factors are "genotype" and "tissue", they canbe deleted, reordered, and others 
+can be added with the '+ Add' button.
+
+More details can also be found below:
+:ref:`Reference Genomes <ref-sample-file>`.
+
 
 Metadata sample file
 ====================
