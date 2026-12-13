@@ -79,7 +79,7 @@ A profile tells Snakemake how to submit jobs to your scheduler. EPICC ships
 templates for SLURM (``profiles/slurm/``) and for UGE/SGE (``profiles/uge/``).
 Without ``--profile``, ``epicc`` uses the SLURM profile when ``sbatch`` is
 available, and otherwise runs locally on half of the available cores (set
-another number with ``--cores``). To use the UGE profile, pass ``--profile
+another number and force local execution with ``--cores``). To use the UGE profile, pass ``--profile
 profiles/uge``.
 
 You can edit the shipped profile in place, in ``profiles/slurm/config.yaml``.
