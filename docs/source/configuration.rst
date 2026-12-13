@@ -5,17 +5,12 @@ Configuration
 =============
 
 For new users, it is recommended to use the local HTML builder at
-``tools/epicc-builder.html`` (open directly in a browser; it runs locally, and
-loads its Tabulator and js-yaml libraries from a CDN, so the page needs internet
+``tools/epicc-builder.html`` (open directly in a browser, the page needs internet
 access) to build and validate your sample metadata file and choose analysis
 options. The tool exports a validated sample sheet and an
 options YAML ready to pass to ``epicc run``. The options form has two parts,
 Required and Optional, with plain-language help for the less obvious settings.
-It also sets the results folder, the EPICC folder and the temporary-folder
-toggle; edits trimming per assay, the differential expression options, the
-sRNA read sizes and the plot colours and order; and checks sRNA sizes and
-JASPAR values before export, as the pipeline does.
-
+It can also import sample sheets or options files previously created to be edited for new runs. 
 
 Metadata sample file
 ====================
