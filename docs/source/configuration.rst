@@ -4,16 +4,46 @@
 Configuration
 =============
 
-For new users, it is recommended to use the local HTML builder at
+Epicc-builder
+=============
+
+For new users, it is recommended to use the local HTML `EPICC builder`_ at
 ``tools/epicc-builder.html`` (open directly in a browser, the page needs internet
 access) to build and validate your sample metadata file and choose analysis
-options. The tool exports a validated sample sheet and an
-options YAML ready to pass to ``epicc run``. The options form has two parts,
-Required and Optional, with plain-language help for the less obvious settings.
-It can also import sample sheets or options files previously created to be edited for new runs. 
+options.
+
+.. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
+
+The tool guides users with plain-language help and exports a validated sample sheet and an
+options YAML ready to pass to ``epicc run``. It can also import sample sheets or options files 
+previously created to be edited for new runs. 
+
+It contains 3 pages: Reference Genomes, Samples and Options. It is recommended to fill 
+them in this order, since the input information is shared between the different pages: 
+
+The "Reference Genomes" page records details about the files to use for the alignments. 
+Multiple genomes can be created and used in the same sample file, and the same reads can be
+mapped on mutltiple genomes as well. The name of the reference chosen 
+(e.g. ColCEN, B73_v4, hg38) will be directly named in the sample file and used to identify 
+output files.
+
+To create a new reference, add its name in the text box and click on the '+Add' button.
+For each new reference, you need to provide some information, such as species name and
+where to find the sequence and annotation files. More details below: 
+:ref:`Reference Genomes <ref-reference-genomes>`
+
+The Reference Genomes information will be exported with the rest of the 
+configuration in the Options page (Export YAML).
+
+The "Samples" page helps you build the table containing the samples metadata. Each row
+of this table should describe a single library for the same biological samples. Several
+replicates (biological or technical) should be listed individually, while reads coming from 
+resequencing the same library can be merged into the same sample.
 
 Metadata sample file
 ====================
+
+.. _ref-sample-file:
 
 Summary
 -------
@@ -387,6 +417,8 @@ Sample file
 The path to the sample metadata file. Either set ``sample_file:`` in the
 options file or pass ``epicc run --samples FILE`` on the command line (the CLI
 flag takes precedence).
+
+.. _ref-reference-genomes:
 
 Reference genome files
 ^^^^^^^^^^^^^^^^^^^^^^
