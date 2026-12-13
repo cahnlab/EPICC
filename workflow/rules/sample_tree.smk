@@ -176,6 +176,11 @@ def _trimmed_reads(wildcards, digest):
 def _align_fastqs(wildcards):
     return _trimmed_reads(wildcards, wildcards.adig)
 
+def _align_sort_plan(wildcards, input, resources, threads):
+    chromap = _settings(wildcards.adig, "tool") == "chromap"
+    return align_sort_plan(resources.mem_mb, threads, input.index,
+                           input.fasta if chromap else None)
+
 def _align_index(wildcards):
     g = wildcards.genome
     if _settings(wildcards.adig, "tool") == "chromap":
@@ -202,7 +207,11 @@ rule align_chip:
         bowtie2 = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("bowtie2", ""),
         chromap_extra = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("chromap_extra", ""),
         mapq = lambda wildcards: _settings(wildcards.adig, "mapq"),
-        sort_mem = lambda wildcards, resources, threads: f"{max(768, int(resources.mem_mb * 0.75 / threads))}M"
+        # The sort gets the memory the aligner leaves, over as many threads
+        # as get at least 768M each (sort_memory.py). Derived from input,
+        # threads and resources, so neither is a rerun trigger.
+        sort_threads = lambda wildcards, input, resources, threads: _align_sort_plan(wildcards, input, resources, threads)[0],
+        sort_mem = lambda wildcards, input, resources, threads: f"{_align_sort_plan(wildcards, input, resources, threads)[1]}M"
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/logs/align.log"
     conda: CONDA_ENV_CHIP
@@ -214,7 +223,7 @@ rule align_chip:
         layout="{params.layout}"
         fastqs=({input.fastqs})
         printf "\nMapping %s reads to {wildcards.genome} with $aligner and filtering with samtools\n" "$layout"
-        printf "samtools sort memory: {params.sort_mem} per thread\n"
+        printf "samtools sort: {params.sort_threads} threads, {params.sort_mem} each\n"
         samtools --version | head -1
         # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
         # samtools sort will not overwrite an existing temp chunk, yet exits 0
@@ -252,14 +261,14 @@ rule align_chip:
         # markdup works on coordinate-sorted SE input directly.
         if [[ "$layout" == PE ]]; then
             align \\
-            | samtools view -@ 2 -bh -F 256 \\
-            | samtools fixmate -@ 2 -m - - \\
-            | samtools view -@ 2 -bh -q {params.mapq} \\
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+            | samtools view -u -F 256 \\
+            | samtools fixmate -u -m - - \\
+            | samtools view -u -q {params.mapq} \\
+            | samtools sort -@ {params.sort_threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
         else
             align \\
-            | samtools view -@ 2 -bh -q {params.mapq} -F 256 \\
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+            | samtools view -u -q {params.mapq} -F 256 \\
+            | samtools sort -@ {params.sort_threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
         fi
         samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} "$sorted_bam" "{output.bam}"
         samtools index -@ {threads} "{output.bam}"
