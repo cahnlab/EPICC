@@ -114,7 +114,7 @@ your browser, checks the sample sheet and options as the pipeline does, and
 exports files ready for ``epicc run``. The same page is in your EPICC folder as
 ``epicc-builder.html``, and can be opened directly from there.
 
-.. _EPICC builder: https://cahnlab.github.io/EPICC/
+.. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
 
 You can also write or edit the files by hand, starting from the annotated
 examples in the `config folder`_: ``config/example_samples.tsv`` for the sample
