@@ -176,6 +176,16 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ---
 
+### A local run is limited to the machine's memory
+
+**Decision**: `epicc run`, `validate` and `output` without a cluster profile pass `--resources mem_mb=` to Snakemake: the SLURM allocation's memory when run inside one (`SLURM_MEM_PER_NODE`, else `SLURM_MEM_PER_CPU` times `SLURM_CPUS_ON_NODE`), else the machine's physical memory (`local_memory_mb`). A `--resources` given after `--` replaces it.
+
+**Rationale**: Without it a local Snakemake run schedules by cores alone: jobs that each ask for 32 GB start together on a 64 GB machine, and since rules size buffers from `mem_mb` (`align_chip`'s sort takes most of what its aligner leaves), each then uses it. With the limit, Snakemake starts only jobs whose `mem_mb` fit together and caps a job that asks for more than the limit, and the job sees the capped value, so its sort shrinks to fit.
+
+**Alternatives considered**: (1) Documenting `--resources` for users to pass: a local run would still overcommit by default. (2) Free rather than physical memory: it changes from run to run, and the page cache makes it look small.
+
+---
+
 ## Configuration
 
 ### "Options file" replaces "config file" for the pipeline YAML
@@ -443,6 +453,16 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Rationale**: Users think in terms of library prep method, not bismark flags. The set of bisulfite library preps is bounded (directional WGBS, non-directional WGBS, PBAT, EMseq) and unlikely to grow. Named types make the sample sheet self-documenting, eliminate the need for users to understand bismark's `--non_directional` vs `--pbat` distinction, and allow the config to provide per-type defaults for all mapping and extraction parameters. The `mC_mapping` config block already supports per-type overrides, so adding new types requires no structural changes.
 
 **Alternatives considered**: (1) A `directionality` field in the sample sheet (values: `directional`, `non_directional`, `pbat`). Rejected because it would be empty for all non-mC samples, adding column noise; it conflates a pipeline parameter with sample metadata; and it requires users to know which directionality their library prep produces. (2) A generic `WGBS` type with a per-sample `library_prep` annotation. Rejected for similar reasons — it pushes pipeline routing decisions into a secondary field rather than the primary Assay type that already determines all other routing.
+
+---
+
+### align_chip sizes its sort from what the aligner leaves, and chromap runs with --low-mem
+
+**Decision**: `align_chip` pipes the aligner into `samtools sort`, whose threads and per-thread `-m` come from the job's `mem_mb` less what runs beside the sort (`workflow/scripts/sort_memory.py`): bowtie2 at 1.5 times its index, chromap at its index plus the FASTA plus 7 GB and 200 MB per thread, and 1 GB for the samtools stages ahead of the sort, the rest divided by 1.3 for samtools' overhead and converted to MiB, which is how samtools reads `-m`. The sort takes as many of the job's threads as get 768 MiB each; when not even one does, it runs on one thread at 768 MiB and the job's log says how much `mem_mb` would be enough. chromap runs with `--low-mem`, from a folder of its own in the job's `$TMPDIR`, given absolute paths. The in-pipe `samtools view` and `fixmate` hand on uncompressed BAM.
+
+**Rationale**: The old `-@ 2` with samtools' default 768 MiB left most of a 32 GB, 8-thread job idle and spilled a temp file every 1.5 GB of reads. A fixed larger `-m` would not do: the sort fills its buffer while the aligner still holds its index, and chromap's share grows with the library. Without `--low-mem`, chromap keeps every mapping until the end, about 1.4 kB per read pair over its index (0.3.2, 8 threads: 2.4 GB at 0.1M simulated S. pombe pairs, 15.4 GB at 9.6M; hg38, whose index and FASTA are 15.8 GB, 18.5 GB at 0.2M real pairs and 25.3 GB at 4.2M), so no estimate from the index holds for a deep library. With `--low-mem` it spills mappings once its buffer fills and levels off (8.3 GB at 9.6M pombe pairs; 7.8, 8.3 and 9.5 GB at 2, 8 and 16 threads; hg38 23.0 GB at 4.2M) for up to a fifth more time (pombe 78 to 96 s; hg38 83 to 84 s), with the same BAM, markdup and flagstat reports. The spill files peak at about the size of chromap's SAM output, some 0.5 kB per read pair (4.9 GB at 9.6M pombe pairs, 2.3 GB at 4.2M hg38 pairs), so a 50M-pair library spills about 25 GB into `$TMPDIR`: the project filesystem by default, the node's scratch under `use_node_tmpdir`, where `profiles/slurm`'s commented `--tmp` request for `align_chip` applies. chromap names its spill files `chromap_output.temp<N>` in its working directory whatever `-o` says, so two jobs in the run directory would overwrite each other's; hence the folder in `$TMPDIR`, which the shell prefix gives every job.
+
+**Alternatives considered**: (1) Counting the reads and sizing chromap by them: the count needs a pass over the FASTQs before the job, and the growth still has no bound. (2) A fixed sort size per genome in the profile: every genome and aligner would need its own. (3) Dropping the sort's threads for chromap only: the job's memory then sits unused for small genomes.
 
 ---
 

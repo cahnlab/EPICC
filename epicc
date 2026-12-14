@@ -566,6 +566,56 @@ def detect_execution_mode(args):
     return None, cores
 
 
+def local_memory_mb(environ=None):
+    """The memory a local run may use, in MiB, for --resources mem_mb.
+
+    Inside a SLURM allocation (a local --cores run wrapped in sbatch) it is
+    the allocation's: SLURM_MEM_PER_NODE, else SLURM_MEM_PER_CPU times
+    SLURM_CPUS_ON_NODE, both in MiB. Otherwise the machine's physical
+    memory. None when neither can be read.
+    """
+    env = os.environ if environ is None else environ
+    try:
+        per_node = int(env.get("SLURM_MEM_PER_NODE", ""))
+        if per_node > 0:
+            return per_node
+    except ValueError:
+        pass
+    try:
+        per_cpu = int(env.get("SLURM_MEM_PER_CPU", ""))
+        cpus = int(env.get("SLURM_CPUS_ON_NODE", ""))
+        if per_cpu > 0 and cpus > 0:
+            return per_cpu * cpus
+    except ValueError:
+        pass
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _gives_resources(tokens):
+    """Whether snakemake arguments set --resources (or its --res abbreviation)."""
+    return any(t in ("--resources", "--res") or t.startswith(("--resources=", "--res="))
+               for t in tokens)
+
+
+def _local_memory_args(profile, extra_args):
+    """--resources mem_mb=<local_memory_mb()> for a run without a cluster
+    profile, unless the passthrough sets --resources itself.
+
+    A local run schedules by memory only when given --resources mem_mb:
+    without it, Snakemake neither keeps the jobs it runs at once within the
+    machine nor caps a job's mem_mb, and rules size their buffers from mem_mb
+    (align_chip's sort). With it, a job asking for more than the limit gets
+    the limit, and sees the capped value.
+    """
+    if profile or _gives_resources(extra_args):
+        return []
+    mem = local_memory_mb()
+    return ["--resources", f"mem_mb={mem}"] if mem else []
+
+
 # Mirrors _UNSAFE_CHARS in workflow/scripts/samplefile_validation.py (which
 # can't be imported here: it pulls in pandas through scripts.sample_sheet).
 # tests/unit/test_epicc_analysis_name.py keeps the two patterns identical.
@@ -1457,6 +1507,7 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # keeps its overrides self-contained.
     if filtered_extra:
         cmd += filtered_extra
+    cmd += _local_memory_args(profile, filtered_extra)
     if config_overrides:
         cmd += ["--config"] + config_overrides
 
@@ -2160,6 +2211,7 @@ def cmd_output(args, extra_args):
         cmd.append("--dry-run")
     if extra_args:
         cmd += extra_args
+    cmd += _local_memory_args(profile, extra_args)
     # --config takes every key=value token that follows it, so it goes after
     # the other flags and is closed by the -- before the target.
     if config_overrides:

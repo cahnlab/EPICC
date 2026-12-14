@@ -176,10 +176,10 @@ def _trimmed_reads(wildcards, digest):
 def _align_fastqs(wildcards):
     return _trimmed_reads(wildcards, wildcards.adig)
 
-def _align_sort_plan(wildcards, input, resources, threads):
+def _align_sort_args(wildcards, input, resources, threads):
     chromap = _settings(wildcards.adig, "tool") == "chromap"
-    return align_sort_plan(resources.mem_mb, threads, input.index,
-                           input.fasta if chromap else None)
+    return (resources.mem_mb, threads, input.index,
+            input.fasta if chromap else None)
 
 def _align_index(wildcards):
     g = wildcards.genome
@@ -208,10 +208,11 @@ rule align_chip:
         chromap_extra = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("chromap_extra", ""),
         mapq = lambda wildcards: _settings(wildcards.adig, "mapq"),
         # The sort gets the memory the aligner leaves, over as many threads
-        # as get at least 768M each (sort_memory.py). Derived from input,
-        # threads and resources, so neither is a rerun trigger.
-        sort_threads = lambda wildcards, input, resources, threads: _align_sort_plan(wildcards, input, resources, threads)[0],
-        sort_mem = lambda wildcards, input, resources, threads: f"{_align_sort_plan(wildcards, input, resources, threads)[1]}M"
+        # as get at least 768 MiB each (sort_memory.py). Derived from input,
+        # threads and resources, so none is a rerun trigger.
+        sort_threads = lambda wildcards, input, resources, threads: align_sort_plan(*_align_sort_args(wildcards, input, resources, threads))[0],
+        sort_mem = lambda wildcards, input, resources, threads: f"{align_sort_plan(*_align_sort_args(wildcards, input, resources, threads))[1]}M",
+        sort_note = lambda wildcards, input, resources, threads: sort_note(*_align_sort_args(wildcards, input, resources, threads))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/logs/align.log"
     conda: CONDA_ENV_CHIP
@@ -223,7 +224,7 @@ rule align_chip:
         layout="{params.layout}"
         fastqs=({input.fastqs})
         printf "\nMapping %s reads to {wildcards.genome} with $aligner and filtering with samtools\n" "$layout"
-        printf "samtools sort: {params.sort_threads} threads, {params.sort_mem} each\n"
+        printf "%s\n" "{params.sort_note}"
         samtools --version | head -1
         # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
         # samtools sort will not overwrite an existing temp chunk, yet exits 0
@@ -231,15 +232,24 @@ rule align_chip:
         sorted_bam="$TMPDIR/sorted.bam"
         if [[ "$aligner" == "chromap" ]]; then
             chromap --version
+            # --low-mem spills mappings to temporary files rather than
+            # holding them all (sort_memory.py). chromap names those files
+            # chromap_output.temp<N> in its working directory whatever -o
+            # says, so it runs in a folder of its own in this job's $TMPDIR,
+            # given absolute paths.
+            for i in "${{!fastqs[@]}}"; do fastqs[i]=$(realpath "${{fastqs[i]}}"); done
+            fasta=$(realpath "{input.fasta}")
+            index=$(realpath "{input.index}")
             if [[ "$layout" == PE ]]; then
                 reads=(-l 2000 -1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}")
             else
                 reads=(-1 "${{fastqs[0]}}")
             fi
+            mkdir "$TMPDIR/chromap"
             align() {{
-                chromap -t {threads} --SAM -q 0 {params.chromap_extra} \\
-                    -r "{input.fasta}" -x "{input.index}" "${{reads[@]}}" \\
-                    -o /dev/stdout 2> "{output.metrics_map}"
+                (cd "$TMPDIR/chromap" && exec chromap -t {threads} --SAM -q 0 --low-mem \\
+                    {params.chromap_extra} -r "$fasta" -x "$index" "${{reads[@]}}" \\
+                    -o /dev/stdout) 2> "{output.metrics_map}"
             }}
         else
             bowtie2 --version
