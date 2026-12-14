@@ -419,10 +419,10 @@ def define_logs_final_input(wildcards):
         rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'paired')
         log_files.append(return_log_chip(env, sid, f"final__{peaktype}peak_calling", rep_paired))
         # ATAC's replicate coverage is made in the sample cache (track_coverage),
-        # with its log there; ChIP's is the fold-change track
+        # with its log there, and ATAC has no fingerprint; ChIP's bigwig log is
+        # the fold-change track's
         if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
-        if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
 
     merged_paired = peakcall_paired if peakcall_paired is not None else paired

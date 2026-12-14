@@ -307,6 +307,31 @@ def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
     assert rampage.index("samtools sort") < rampage.index("--bamRemoveDuplicatesType")
 
 
+def test_rna_bam_is_released(tmp_path, rna_sheets):
+    """Under keep_final_bams: false an RNA cache BAM is released as a ChIP
+    one is: dispatch_rna_alignment leaves the LINKED marker, and the gene
+    counts beside the BAM stay."""
+    a, _ = rna_sheets
+    out = plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD))
+    fake_tree(tmp_path, out)
+    bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
+    tree_bam = tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
+    res = snakemake(tmp_path, a, "--", rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD),
+                    config=NOKEEP)
+    assert res.returncode == 0, res.stderr[-3000:]
+    link = tmp_path / "results" / "RNA" / "mapped" / f"final__{RNA_OLD}__Spombe.bam"
+    assert link.is_symlink() and (tree_bam.parent / "linked").exists()
+    link.unlink()
+    link.with_name(link.name + ".bai").unlink()
+
+    report = f"{tmp_path}/results/RNA/reports/star_se__{RNA_OLD}__Spombe.txt"
+    res = snakemake(tmp_path, a, "--", report, config=NOKEEP)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
+    assert not tree_bam.exists()
+    assert (tree_bam.parent / "counts.tab").exists()
+
+
 @pytest.mark.parametrize("mode, tool", [("none", "False"), ("pe", "False"),
                                         ("all", "samtools markdup")])
 def test_single_end_marking_needs_all(tmp_path, rna_sheets, mode, tool):

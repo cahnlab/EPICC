@@ -15,9 +15,8 @@
 # Merged-replicate and fold-change tracks stay in results/ (they depend on an
 # analysis or a control), made by the rules in the env files. Those rules are
 # constrained to the names they still make (MERGED_TRACK_NAME), and the links
-# match only
-# the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is included after
-# the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
+# match only the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is
+# included after the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
 # losing candidate job in the DAG and then calls the two ambiguous.)
 #
 # Like the other cache rules, these take their settings from TREE_DIGESTS only

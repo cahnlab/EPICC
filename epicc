@@ -1075,8 +1075,8 @@ RENAMED_RULES = {
 }
 # Track rules split by the per-replicate track cache: replicate tracks are
 # made in the sample cache, and the results-side rule was renamed for what it
-# still makes. A profile entry for an old name would tune neither, so it stops
-# the run, naming both.
+# still makes. A profile entry for an old name would tune none of them, so it
+# stops the run, naming the rules that took its jobs.
 REMOVED_TRACK_RULES = {
     "make_coverage_chip": (("track_coverage", "replicate coverage"),),
     "make_coverage_atac": (("track_coverage", "replicate coverage"),
