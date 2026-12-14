@@ -6,7 +6,7 @@
 
 * [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
-* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon)
+* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon) In progress: #174 (open).
       
 ### Testing
 
@@ -23,7 +23,7 @@
 
 ### Performance/Resource Usage
 
-* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan)
+* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan) In progress: #176 (open).
       
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
@@ -31,7 +31,7 @@
 
 * [ ] Small perf items, left from the full code review: (Jon)
   - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
-  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
+  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache). In progress: #177 (open);
   - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle.
 
 * [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`). This includes the builder import that should not accept previous keys. (either)
