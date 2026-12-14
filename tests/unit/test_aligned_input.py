@@ -390,6 +390,15 @@ def test_builder_checks_rows_against_aligned_bams():
     assert 'alignedRow.querySelector("input").addEventListener("change", function() { scheduleValidation(); });' in builder
 
 
+def test_builder_imports_aligned_bams_as_a_switch():
+    """The pipeline reads aligned_bams as a switch (a quoted "false" is off):
+    so does the builder's options import, which then checks the sheet again."""
+    builder = (REPO / "tools" / "epicc-builder.html").read_text()
+    assert "!!cfg.aligned_bams" not in builder
+    assert '"motifs", "motifs_allreps", "aligned_bams"].forEach' in builder
+    assert "buildConfigForm();\n  scheduleValidation();" in builder
+
+
 def test_builder_refuses_sam_as_the_pipeline_does():
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
     assert "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)" in builder
@@ -421,6 +430,32 @@ def test_first_records_stops_samtools_with_sigpipe_ignored(tmp_path):
                          capture_output=True, text=True,
                          env={"PATH": f"{Path(SAMTOOLS).parent}:/usr/bin:/bin"})
     assert res.returncode == 1 and "samtools view failed" in res.stderr
+
+
+def test_first_records_with_a_chatty_samtools(tmp_path):
+    """samtools writing far more than a pipe holds to stderr before its
+    records, and a byte that is no UTF-8 in one: read all the same (stderr
+    goes to a file; the text is decoded leniently). A failure still shows
+    samtools' message."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "samtools"
+    fake.write_text("#!/bin/bash\n"
+                    "head -c 300000 /dev/zero | tr '\\0' w >&2\n"
+                    "printf 'r1\\t0\\tchr1\\t1\\t60\\t2M\\t*\\t0\\t0\\tAC\\tII\\tCO:Z:\\xff\\n'\n"
+                    "[[ -n \"${FAIL:-}\" ]] && { echo 'broken file' >&2; exit 1; }\n"
+                    "exit 0\n")
+    fake.chmod(0o755)
+    script = (f"import sys; sys.path.insert(0, {str(REPO / 'workflow')!r}); "
+              "from scripts import aligned_input as ai; "
+              "print(ai.record_errors(ai.first_records('x.bam'), 'SE', 'coverage', 'S'))")
+    env = {"PATH": f"{bindir}:/usr/bin:/bin"}
+    res = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                         env=env, timeout=30)
+    assert res.returncode == 0 and res.stdout.strip() == "[]", res.stderr[-500:]
+    res = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                         env=dict(env, FAIL="1"), timeout=30)
+    assert res.returncode != 0 and "broken file" in res.stderr
 
 
 # --- cluster_srna_bam's shell, ShortStack stood in for ---------------------------

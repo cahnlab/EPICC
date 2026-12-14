@@ -38,6 +38,7 @@ import os
 import struct
 import subprocess
 import sys
+import tempfile
 
 # Kinds of import, by env: what the import job checks and writes.
 IMPORT_KIND = {"ChIP": "coverage", "ATAC": "coverage", "RNA": "rna",
@@ -216,23 +217,28 @@ def record_errors(lines, layout, kind, label):
 def first_records(bam, n=RECORD_SAMPLE):
     """The first `n` mapped primary records of a BAM (samtools view -F
     0x904), samtools stopped once they are read. Raises RuntimeError when
-    samtools ends on its own with an error (a corrupt file)."""
-    proc = subprocess.Popen(["samtools", "view", "-F", "0x904", bam],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    lines = []
-    for line in proc.stdout:
-        lines.append(line)
-        if len(lines) >= n:
-            break
-    stopped = len(lines) >= n and proc.poll() is None
-    if stopped:
-        proc.kill()
-    proc.stdout.close()
-    err = proc.stderr.read()
-    proc.stderr.close()
-    rc = proc.wait()
-    if not stopped and rc != 0:
-        raise RuntimeError(f"samtools view failed on {bam} (exit {rc}): {err.strip()}")
+    samtools ends on its own with an error (a corrupt file). Its stderr goes
+    to a file, never a pipe that nobody reads while samtools writes records
+    (a full pipe would stop it); the text is read leniently, since only flags
+    and tag names are looked at."""
+    with tempfile.TemporaryFile() as err:
+        proc = subprocess.Popen(["samtools", "view", "-F", "0x904", bam],
+                                stdout=subprocess.PIPE, stderr=err,
+                                text=True, errors="replace")
+        lines = []
+        for line in proc.stdout:
+            lines.append(line)
+            if len(lines) >= n:
+                break
+        stopped = len(lines) >= n and proc.poll() is None
+        if stopped:
+            proc.kill()
+        proc.stdout.close()
+        rc = proc.wait()
+        if not stopped and rc != 0:
+            err.seek(0)
+            message = err.read().decode("utf-8", "replace").strip()
+            raise RuntimeError(f"samtools view failed on {bam} (exit {rc}): {message}")
     return lines
 
 

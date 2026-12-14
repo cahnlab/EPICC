@@ -6768,7 +6768,6 @@ function handleYAMLImport(text) {
   if (cfg.GO != null) configState.GO = !!cfg.GO;
   if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
-  if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
   if (cfg.use_node_tmpdir != null) configState.use_node_tmpdir = !!cfg.use_node_tmpdir;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
@@ -6821,7 +6820,7 @@ function handleYAMLImport(text) {
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps"].forEach(function(k) {
+   "motifs", "motifs_allreps", "aligned_bams"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
   });
@@ -7019,8 +7018,9 @@ function handleYAMLImport(text) {
     }
   }
 
-  // Rebuild the form
+  // Rebuild the form; the sheet's Read_files are checked against aligned_bams
   buildConfigForm();
+  scheduleValidation();
   if (badFlags.length) {
     alert("These options are not true or false, which the pipeline refuses; the form keeps its value:\n  "
       + badFlags.join("\n  "));

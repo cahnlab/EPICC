@@ -366,10 +366,10 @@ def test_upset_options_wiring():
     imp = html[html.index("function handleYAMLImport"):]
     imp = imp[:imp.index("\n}\n")]
     assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
-            '   "motifs", "motifs_allreps"]') in imp
+            '   "motifs", "motifs_allreps", "aligned_bams"]') in imp
     assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
     assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
-    assert "!!cfg.motifs" not in imp
+    assert "!!cfg.motifs" not in imp and "!!cfg.aligned_bams" not in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")
