@@ -204,7 +204,7 @@ sheet; the dataset sections above describe the full sets they come from.
 |-------|-----------|--------|--------|------|---------|--------|
 | ChIP broad (CenH3 + Input) | Col0, rdr126 | leaf | PE | 2 | 8 | SRA (GSE132005) |
 | ChIP broad (H3K9me2 + Input) | rdr126ddm1 | leaf | SE | 2 | 4 | SRA (GSE132005) |
-| ChIP narrow (SUVH1 + Input) | Col0 | seedling | SE | 2 | 4 | SRA (SRR27821931-35; not yet described above) |
+| ChIP narrow (SUVH1 + Input) | Col0 | seedling | SE | 2 | 4 | SRA (SRR27821931, SRR27821933-35; not yet described above) |
 | CUT_RUN broad (H3K27me3 + IgG) | Col0 | endosperm | PE | 2 + 1 IgG | 3 | SRA (GSE123602) |
 | ATAC | Col0, ddm1 | leaf | PE | 2 | 4 | SRA (GSE155023) |
 | RNAseq | Col0, suvh13 | seedling | PE | 3 | 6 | SRA (SRR27821838-40, SRR27821918, SRR27821966-67; not yet described above) |

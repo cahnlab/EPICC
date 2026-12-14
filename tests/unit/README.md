@@ -33,7 +33,7 @@ skip, naming what they need, when it is not on PATH. `dev/docs/README.md`
 - `tests/data/`: mock bedMethyl and chrom.sizes files (`tests/data/README.md`).
 - `tests/unit/data/plot_scales_golden.json`: the old `computing_matrix_scales`
   output for `test_plot_scales.py` (regenerate with `dev/gen_plot_scales_golden.py`).
-- `tests/unit/js/`: the builder suites the `test_builder_*.py` files run in node.
+- `tests/unit/js/`: the builder suites that `test_builder_*.py` and `test_plot_order_builder.py` run in node.
 
 Most tests build their inputs in `tmp_path`. Tests of rule code read the shipped
 rule files (`workflow/rules/*.smk`), exec their helper functions or run their

@@ -30,7 +30,8 @@ tests/
 ├── conftest.py             # Shared pytest fixtures
 ├── data/                   # Mock bedMethyl and chrom.sizes files (tests/data/README.md)
 ├── unit/                   # Unit tests, one file per module or feature
-│   ├── js/                 #   Builder test suites run in node by the test_builder_*.py files
+│   ├── js/                 #   Builder test suites, run in node by test_builder_*.py
+│   │                       #   and test_plot_order_builder.py
 │   └── data/               #   plot_scales_golden.json (dev/gen_plot_scales_golden.py)
 └── integration/            # Snakemake dry-run, sample-cache and post-run tests
     ├── conftest.py         #   Shared fixtures (the dry-run harness, _run_planning)
