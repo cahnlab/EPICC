@@ -27,7 +27,7 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "rnaDedupFromConfig", "replacedOptionsInConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel",
@@ -41,7 +41,9 @@ const H = (name) => ctx[name];
 // BROWSER_DATA_TYPES is a top-level var of the builder.
 vm.runInContext(src.match(/var BROWSER_DATA_TYPES = [^\n]*\n/)[0]
   + src.match(/var VISIBLE_LUMINANCE = [^\n]*\n/)[0]
-  + src.match(/var RENAMED_TYPE_KEYS = [^\n]*\n/)[0], ctx);
+  + src.match(/var RENAMED_TYPE_KEYS = [^\n]*\n/)[0]
+  + src.match(/var REPLACED_OPTIONS = \{[\s\S]*?\n\};\n/)[0]
+  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0], ctx);
 
 
 let failures = 0;
@@ -240,8 +242,9 @@ test("RAMPAGE is a type of its own named RAMPAGE, seismic by default; no TF type
   const types = plain(H("heatmapThemeTypes")());
   assert.deepStrictEqual(types.find((t) => t[0] === "RAMPAGE"), ["RAMPAGE", "seismic"]);
   assert.ok(!types.some((t) => t[0] === "RNA_RAMPAGE" || t[0] === "TF"));
-  // An old options file's RNA_RAMPAGE entry is imported under RAMPAGE.
-  assert.deepStrictEqual(plain(H("heatmapColorsFromConfig")({ RNA_RAMPAGE: "Reds" })), { RAMPAGE: "Reds" });
+  // An old options file's RNA_RAMPAGE entry is not imported (it is named).
+  assert.deepStrictEqual(plain(H("heatmapColorsFromConfig")({ RNA_RAMPAGE: "Reds", RAMPAGE: "Blues" })),
+    { RAMPAGE: "Blues" });
 });
 
 test("theme defaults match plot_theme.R", () => {
@@ -323,14 +326,38 @@ test("matrix kinds: missing = all, [] = none, pipeline order", () => {
   assert.deepStrictEqual(plain(to([])), []);
 });
 
-test("rna_deduplicate: none / pe / all, old booleans map to none and pe", () => {
+test("rna_deduplicate: none / pe / all; the old booleans are refused", () => {
   const f = H("rnaDedupFromConfig");
   assert.strictEqual(f("all"), "all");
   assert.strictEqual(f("pe"), "pe");
   assert.strictEqual(f("none"), "none");
-  assert.strictEqual(f(true), "pe");
-  assert.strictEqual(f(false), "none");
-  assert.strictEqual(f("bogus"), "none");
+  assert.strictEqual(f(null), "none");
+  assert.strictEqual(f(true), null);
+  assert.strictEqual(f(false), null);
+  assert.strictEqual(f("bogus"), null);
+});
+
+test("renamed or removed options are named on import, not imported", () => {
+  const f = H("replacedOptionsInConfig");
+  assert.deepStrictEqual(plain(f({ shortstack_params: "--mmap u", genomes: { G: { ncbi_taxid: 1 } } })), []);
+  assert.deepStrictEqual(plain(f({
+    srna_mapping_params: "--mmap u", structural_rna_depletion: false, jaspar_db: "plants",
+    chip_mapping_option: "unique", rna_deduplicate: true,
+    genomes: { ColCEN: { ncbiID: 3702 } },
+    plot_theme_overrides: { heatmap_colors: { RNA: "Reds" } },
+    browser_colors: { RNA_RAMPAGE: "navy" },
+  })), [
+    "chip_mapping_option -> chip_mapping_strategy",
+    "srna_mapping_params -> shortstack_params",
+    "structural_rna_depletion -> structural_rna_classes (filter: [] turns depletion off)",
+    "jaspar_db -> genomes.<GENOME>.jaspar_db",
+    "rna_deduplicate: true -> none, pe or all",
+    "genomes.ColCEN.ncbiID -> genomes.ColCEN.ncbi_taxid",
+    "plot_theme_overrides.heatmap_colors.RNA -> RNAseq",
+    "browser_colors.RNA_RAMPAGE -> RAMPAGE",
+  ]);
+  // a genome entry at the top level, from before genomes: held them
+  assert.deepStrictEqual(plain(f({ ColCEN: { fasta_file: "a.fa" } })), ["ColCEN -> genomes.ColCEN"]);
 });
 
 test("jaspar_db: auto / group / all / custom, and back", () => {
@@ -577,9 +604,9 @@ test("browser palettes match browser_palettes.json; default Set2_Dark2", () => {
   assert.strictEqual(f({ default: "Set2_Dark2" }), null);
   assert.deepStrictEqual(plain(f({ default: ["red", "blue"] })), ["red", "blue"]);
   assert.strictEqual(f({ H3K9me2: "red" }), null);
-  // The palette isn't a browser row, and old type keys are read as renamed.
-  assert.deepStrictEqual(plain(H("browserColorsFromConfig")({ default: "Set1", RNA: "navy" })),
-    { RNAseq: { line: "navy" } });
+  // The palette isn't a browser row, and old type keys are not imported.
+  assert.deepStrictEqual(plain(H("browserColorsFromConfig")({ default: "Set1", RNA: "navy", ATAC: "red" })),
+    { ATAC: { line: "red" } });
 });
 
 test("heatmap preview: own entry, else type, else mC, else theme default", () => {

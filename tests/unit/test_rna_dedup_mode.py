@@ -1,4 +1,4 @@
-"""rna_deduplicate: none / pe / all, the old booleans, and epicc's flag."""
+"""rna_deduplicate: none / pe / all, the old booleans refused, and epicc's flag."""
 
 import importlib.util
 import os
@@ -28,21 +28,20 @@ epicc = _load_epicc()
 
 
 @pytest.mark.parametrize("value, mode", [
-    ("none", "none"), ("pe", "pe"), ("all", "all"), ("ALL", "all"),
-    (False, "none"), (None, "none"), ("false", "none"),
+    ("none", "none"), ("pe", "pe"), ("all", "all"), ("ALL", "all"), (None, "none"),
 ])
 def test_modes(value, mode):
-    assert rna_dedup_mode({"rna_deduplicate": value}) == (mode, [])
+    assert rna_dedup_mode({"rna_deduplicate": value}) == mode
 
 
 def test_default_is_none():
-    assert rna_dedup_mode({}) == ("none", [])
+    assert rna_dedup_mode({}) == "none"
 
 
-def test_true_is_pe_with_a_warning():
-    mode, warnings = rna_dedup_mode({"rna_deduplicate": True})
-    assert mode == "pe"
-    assert len(warnings) == 1 and "set it to all" in warnings[0]
+@pytest.mark.parametrize("value", [True, False, "true", "false", "no", "off"])
+def test_old_booleans_are_refused(value):
+    with pytest.raises(ValueError, match="pe for paired-end samples only"):
+        rna_dedup_mode({"rna_deduplicate": value})
 
 
 def test_unknown_value_is_an_error():

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow", "scripts"))
 sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 
 from sample_sheet import (  # noqa: E402
-    add_compat_columns,
+    add_derived_columns,
     explode_genomes,
     get_replicate_sample_ids,
     identify_control_samples,
@@ -71,7 +71,7 @@ class TestMappedName:
         f = _sheet(tmp_path, [
             "RNAseq\tB73,W22\tgenotype:WT\trep1\tSRR1\tSE\t\t",
         ])
-        df = add_compat_columns(read_sample_sheet(f))
+        df = add_derived_columns(read_sample_sheet(f))
         assert sorted(df["mapped_name"]) == ["WT_RNA_rep1__B73", "WT_RNA_rep1__W22"]
         # sample_name stays bare: it is the pre-alignment identity.
         assert set(df["sample_name"]) == {"WT_RNA_rep1"}
@@ -80,7 +80,7 @@ class TestMappedName:
         f = _sheet(tmp_path, [
             "RNAseq\tB73\tgenotype:WT\trep1\tSRR1\tSE\t\t",
         ])
-        df = add_compat_columns(read_sample_sheet(f))
+        df = add_derived_columns(read_sample_sheet(f))
         assert list(df["mapped_name"]) == ["WT_RNA_rep1__B73"]
 
 
@@ -134,7 +134,7 @@ class TestControlMergeAcceptsQualifiedNames:
     ]
 
     def _df(self, tmp_path):
-        return add_compat_columns(read_sample_sheet(_sheet(tmp_path, self.ROWS)))
+        return add_derived_columns(read_sample_sheet(_sheet(tmp_path, self.ROWS)))
 
     def test_qualified_control_name_resolves(self, tmp_path):
         df = self._df(tmp_path)
@@ -176,7 +176,7 @@ class TestEveryControlInEveryFixtureResolves:
         path = os.path.join(_REPO_ROOT, "tests", "integration", "data", sheet)
         if not os.path.exists(path):
             pytest.skip(f"{sheet} not present")
-        df = add_compat_columns(read_sample_sheet(path))
+        df = add_derived_columns(read_sample_sheet(path))
         controls = set(identify_control_samples(df))
         if not controls:
             pytest.skip(f"{sheet} declares no controls")

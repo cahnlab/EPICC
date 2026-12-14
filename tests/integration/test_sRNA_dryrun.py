@@ -272,8 +272,8 @@ _DEPLETION_RULES = ("deplete_structural_rnas", "make_bt2_indices_for_structural_
 
 
 class TestNoDepletion:
-    """filter: [] (or the deprecated structural_rna_depletion: false) skips
-    the Rfam scan and the depletion step entirely."""
+    """filter: [] skips the Rfam scan and the depletion step entirely; the
+    structural_rna_depletion toggle it replaced stops the run."""
 
     def _assert_no_depletion(self, result):
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
@@ -298,29 +298,19 @@ class TestNoDepletion:
         self._assert_no_depletion(run_snakemake_dryrun(
             repo_root, opts, WT_REP1_21NT_PLUS, ["--printshellcmds"]))
 
-    def test_deprecated_false_skips_depletion(self, snakemake_available,
-                                              repo_root, test_options, tmp_path):
-        if not snakemake_available:
-            pytest.skip("Snakemake not installed")
-        opts = _auto_structural_options(test_options, tmp_path / "opts.yaml",
-                                        "structural_rna_depletion: false\n")
-        output = self._assert_no_depletion(run_snakemake_dryrun(
-            repo_root, opts, WT_REP1_21NT_PLUS, ["--printshellcmds"]))
-        assert "structural_rna_depletion: false is deprecated" in output
-
-    def test_deprecated_true_still_depletes(self, snakemake_available,
-                                            repo_root, test_options, tmp_path):
+    @pytest.mark.parametrize("value", ["false", "true"])
+    def test_removed_toggle_stops_the_run(self, snakemake_available, repo_root,
+                                          test_options, tmp_path, value):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         opts = tmp_path / "opts.yaml"
         opts.write_text(Path(test_options).read_text()
-                        + "structural_rna_depletion: true\n")
+                        + f"structural_rna_depletion: {value}\n")
         result = run_snakemake_dryrun(repo_root, str(opts), WT_REP1_21NT_PLUS,
                                       ["--printshellcmds"])
-        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
-        output = result.stdout + result.stderr
-        assert "deplete_structural_rnas" in output
-        assert "structural_rna_depletion: true is deprecated" in output
+        assert result.returncode != 0
+        assert ("structural_rna_depletion was replaced by structural_rna_classes"
+                in result.stdout + result.stderr)
 
 
 # ===========================================================================

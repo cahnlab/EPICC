@@ -11,7 +11,7 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 - [Sample Sheet](#sample-sheet): Columns, naming and validation of the sample sheet.
 - [Pipeline Architecture](#pipeline-architecture): How the workflow is split into files, directories and rerun points.
 - [CLI Wrapper (`epicc`)](#cli-wrapper-epicc): The `epicc` command, its options and how it drives Snakemake.
-- [Configuration](#configuration): The options file and its naming.
+- [Configuration](#configuration): The options file, its naming, and options that were replaced.
 - [Conda Environment Strategy](#conda-environment-strategy): Which tools share an env, and why.
 - [Reference Genomes and Annotations](#reference-genomes-and-annotations): Genome entries, values computed from the reference, annotation files and motif databases.
 - [Data Acquisition](#data-acquisition): Getting reads and reference files.
@@ -90,7 +90,7 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 
 **Decision**: Ahead of 1.0.0, the combined assay tokens (`ChIP_broad`, `CUT_RUN_narrow`, …) are no longer accepted in a sheet's `Assay` column, the builder no longer splits them on import, and `scripts/migrate_sample_sheet.py` is removed. `Assay` takes the method only; `Peak_type` carries broad/narrow.
 
-The combined tokens remain as an **internal** representation: `add_compat_columns` folds `(Assay, Peak_type)` into one via `combine_assay_peaktype` and writes it back over the `Assay` column, and `ASSAY_TO_ENV`, `ASSAY_TO_PEAKTYPE` and the analysis-name builder all key on that form. They are listed in `_COMBINED_PEAK_ASSAYS`, not in `VALID_ASSAYS`.
+The combined tokens remain as an **internal** representation: `add_derived_columns` folds `(Assay, Peak_type)` into one via `combine_assay_peaktype` and writes it back over the `Assay` column, and `ASSAY_TO_ENV`, `ASSAY_TO_PEAKTYPE` and the analysis-name builder all key on that form. They are listed in `_COMBINED_PEAK_ASSAYS`, not in `VALID_ASSAYS`.
 
 **Rationale**: Dual-form input meant two ways to express one thing, and the validation code carried a branch whose only job was to tell users which form to switch to. A 1.0.0 release is the point to require the canonical form. Keeping the combined token internally is unrelated to back-compat — it is the key that output paths and env lookups are built from, and removing it would rename every ChIP output.
 
@@ -185,6 +185,16 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Rationale**: "Config" is overloaded in the Snakemake ecosystem — the pipeline's main YAML, the SLURM profile YAML, and Snakemake's own configuration all use `config.yaml`. Calling the pipeline's YAML the "options file" clarifies that a complete run configuration is the composite of a sample sheet and an options file, and eliminates confusion with profile configs. The `epicc-` prefix in the filename makes the file self-identifying when it appears outside the repository context.
 
 **Alternatives considered**: Renaming to `pipeline.yaml` or `settings.yaml`. Rejected because "options" better conveys user-tunable parameters, and the `epicc-` prefix ties it to the pipeline identity. Renaming the `config/` directory was considered but rejected because it would break Snakemake's default config path resolution and add unnecessary churn.
+
+---
+
+### Replaced options stop the run; the builder names them on import
+
+**Decision**: An option that was renamed or removed stops the run at startup, naming what replaces it, rather than being read under its new meaning or ignored with a warning. Most are in one table, `config_validation.REPLACED_OPTIONS` (`chip_mapping_option`, `atac_mapping_option`, `QC_option`) with `REPLACED_GENOME_OPTIONS` for a genome entry's keys (`ncbiID`), checked by `replaced_options` just after the `genomes:` check; those whose message needs the value have a check of their own (`structural_rna_depletion`, `srna_mapping_params`, a top-level `jaspar_db`, `rna_deduplicate: true`/`false`, `motif_params.n_motifs`, the old deeptools plot options, the `RNA`/`RNA_RAMPAGE` type keys). In `epicc`, a cluster profile's per-rule entry for a rule the sample cache renamed (`RENAMED_RULES`) stops the run like one for a track rule the track cache split (`REMOVED_TRACK_RULES`), in one check (`_refuse_removed_rules`). The builder's import reads none of these: it names them after the import (`replacedOptionsInConfig`, over the same table, `REPLACED_OPTIONS` in the builder; `tests/unit/test_replaced_options.py` keeps the two equal), and it no longer reads genome entries outside `genomes:` (it names them too). The sample table's copied columns that nothing read (`tissue`, `extra_info`) and the `seq_id`/`fastq_path` columns went with it: `read_source(row)` gives the download scripts' pair where it is needed, and `add_compat_columns` is `add_derived_columns`.
+
+**Rationale**: CLAUDE.md's development stage: no compatibility layer before the release, and a replaced option stops the run with its replacement named. A translation kept an old file running with a meaning its author may not have meant (`rna_deduplicate: true` became `pe`, which leaves single-end samples unmarked), and a warning scrolls past in a cluster log. An error at startup costs one edit. The builder follows the pipeline: a file it imported under the new names would export cleanly and hide that the user's own file still fails.
+
+**Alternatives considered**: (1) Keeping the warnings until the release. Rejected: the release is the point at which compatibility starts to count, so nothing would ever need them. (2) Translating in the builder only, as a migration tool. Rejected: the error names the line to write, which is as quick as importing, and a builder that translates silently diverges from the pipeline. (3) Removing every copied column of the sample table (`data_type`, `ref_genome`, `replicate`, `paired`, `sample_name`, `sample_type`, `line`). Deferred: every rule file reads them, several hundred places, and the rename brings no behaviour; only the columns nothing read went.
 
 ---
 
@@ -295,7 +305,7 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 - **Release pinned:** `jaspar_pin_release: true` (default) is JASPAR 2026, a constant in `workflow/scripts/jaspar.py`. Unpinned, the main process takes the newest release on JASPAR's API whose group files all exist and records it in `{output_dir}/.epicc/jaspar_release.json` for the cluster jobs, warning that a new release reruns tomtom. While another run holds a lock it plans with exactly what its own jobs will read, the recorded release or 2026, without querying or writing: jobs re-evaluate their inputs, so changing the record under a running run would ask them for a file it never planned, and the lock is per working directory while the record is per output directory.
 - **tomtom split from meme-chip:** `compare_motifs_to_jaspar` takes the database as an input and writes the old target (`chkpts/motifs__{peak_file}.done`); `find_motifs_in_file` now ends at `chkpts/meme_chip__{peak_file}.done`. A database change reruns only tomtom. The split changes the meme-chip rule, so existing results rerun meme-chip once.
 - **CLI:** `--jaspar-db VALUE` (every configured genome) or `GENOME=VALUE,...`, written as `genomes.<GENOME>.jaspar_db` through the merged options file; `--[no-]jaspar-pin-release`.
-- **Old options files:** a top-level `jaspar_db` stops the run, motifs on or off, with the line to write under each genome entry (no compatibility layer before the release; see CLAUDE.md, Development Stage). The builder moves it into the genome entries on import.
+- **Old options files:** a top-level `jaspar_db` stops the run, motifs on or off, with the line to write under each genome entry (no compatibility layer before the release; see CLAUDE.md, Development Stage). The builder names it on import and leaves it out (see "Replaced options stop the run").
 
 **Rationale**: The shipped file was plant-only and a release behind, so any other organism needed a manual download, and one global file could not serve a sheet with genomes of several taxa. The TaxId lookup already exists for GO, so `auto` costs one more query per genome. Group files carry the release in their names, so a pinned release keeps runs reproducible and an unpinned one reruns visibly rather than silently changing results. As a rule input (not a param string), the database can come from a download rule, and splitting tomtom keeps the slow meme-chip step out of a database change.
 
@@ -470,7 +480,7 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 - `motif_params.meme_nmotifs` sets `-meme-nmotifs` (default 3, MEME-ChIP's own default).
 - `motif_params.streme_nmotifs` sets `-streme-nmotifs` only when set. Its default, null, passes nothing, so STREME runs as meme-chip runs it on its own.
 
-There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` is ignored with a warning naming both counts.
+There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` stops the run naming both counts.
 
 **Rationale**: MEME-ChIP runs two motif finders, and one setting for both (`n_motifs`, 10) tied together two very different costs. MEME takes a fixed count and costs about 6 minutes per motif on 1,673 pombe regions; meme-chip hands it at most 100 kb of sequence (`-meme-searchsize`), so that cost does not grow with the input. Without `-streme-nmotifs`, STREME reports motifs until 3 in a row fail its hold-out p < 0.05 (meme-chip 5.5.9 passes `--nmotifs` to STREME only when the option is given), and it reads every input sequence. Timed through meme-chip with MEME off, on ColCEN protein-coding promoters (400 bp upstream of each TSS, 1 CPU):
 
@@ -484,7 +494,7 @@ So STREME's time is set by the input size, not the motif count: the cap saved 5%
 **Alternatives considered**:
 1. Renaming `n_motifs` to `streme_nmotifs` with default 10, as asked on #144. Rejected: a fixed default cap drops motifs that passed STREME's own test. The option exists, but unset by default.
 2. Keeping `n_motifs` as a shared setting next to the two counts. Rejected: three settings for two flags, with a precedence rule to learn.
-3. Making `n_motifs` an error. Rejected: an options file copied from an older default has it, and ignoring it with a warning only lifts a cap.
+3. Ignoring `n_motifs` with a warning, the first answer: an options file copied from an older default has it, and ignoring it only lifts a cap. Dropped with the other translations of replaced options (see "Replaced options stop the run"): no compatibility layer before the release.
 4. Keeping `-meme-p` for MPI builds. Rejected: EPICC's environments come from bioconda. Using an MPI build would mean editing the rule.
 
 ### Per-replicate motifs come only with motifs on, and a motif target is known only as the pipeline names it
@@ -588,7 +598,7 @@ Selection is a separate rule because `build_structural_rna_db` runs cmscan, whic
 
 ### `structural_rna_classes` replaces the depletion toggle; `keep` wins over `filter`
 
-**Decision**: `filter: []` means no structural RNA depletion. `STRUCTURAL_RNA_DEPLETION` (`depletion_enabled`) is false, so neither the Rfam scan nor the depletion step enters the DAG, the same as the old toggle. This also applies to a genome with an explicit `structural_rna_fafile`, which otherwise is used as given. The boolean `structural_rna_depletion` is removed from the options file and the rules. A user file that still sets it keeps working: `false` is read as `filter: []`, overriding any filter list (the shipped options file always merges one in), and `true` is ignored. Both print a deprecation warning. `filter` and `keep` may both be set: a family is depleted when one of its type terms is in `filter` and none is in `keep`. A class listed in both is never depleted, and a startup warning names it. Either key may be omitted; an omitted `filter` takes the default. The earlier keep-only mode (deplete everything except `keep`) is gone. That case is now written `filter: [Gene, Cis-reg, Intron]` with `keep: [miRNA]`.
+**Decision**: `filter: []` means no structural RNA depletion. `STRUCTURAL_RNA_DEPLETION` (`depletion_enabled`) is false, so neither the Rfam scan nor the depletion step enters the DAG, the same as the old toggle. This also applies to a genome with an explicit `structural_rna_fafile`, which otherwise is used as given. The boolean `structural_rna_depletion` is removed from the options file and the rules, and a user file that still sets it, to either value, stops the run with the lines to write instead (`rfam_classes.validate_structural_rna_classes`). It was first read for a while, `false` as `filter: []` and `true` ignored, each with a warning; that went with the other translations of replaced options (see "Replaced options stop the run"). `filter` and `keep` may both be set: a family is depleted when one of its type terms is in `filter` and none is in `keep`. A class listed in both is never depleted, and a startup warning names it. Either key may be omitted; an omitted `filter` takes the default. The earlier keep-only mode (deplete everything except `keep`) is gone. That case is now written `filter: [Gene, Cis-reg, Intron]` with `keep: [miRNA]`.
 
 **Rationale**: A first version made `filter: []` an error ("set structural_rna_depletion: false instead") and allowed only one of `filter`/`keep`. Review asked for `filter: []` to replace the toggle, so there is one setting for what is depleted, including "nothing". With both lists allowed, the overlap needs a rule. `keep` winning makes `keep` a precise exemption: `filter: [snRNA]` with `keep: [snoRNA]` takes the spliceosomal snRNAs only, and a family whose path has a term in each list (`Gene; snRNA; snoRNA; CD-box;` against `filter: [CD-box]`, `keep: [snRNA]`) is spared whichever term is more specific. Exemption is the safer failure: an over-broad `keep` leaves some structural RNA reads in, which shows up in the size and depletion reports, whereas an over-broad `filter` silently discards real sRNA loci. The overlap is a warning and not an error, because it has a well-defined meaning and arises naturally when a user narrows a shared options file.
 
@@ -600,7 +610,7 @@ Two other choices follow from this:
 1. `filter` wins on overlap. Rejected: then `keep` could not carve a subtree out of a broader `filter` class, which is its main use.
 2. Making the overlap an error. Rejected, see above.
 3. Keeping the boolean alongside the lists. Rejected: two settings for one thing, with an ambiguous combination (`true` plus `filter: []`).
-4. Dropping the old toggle outright. Rejected for one release: existing options files with `structural_rna_depletion: false` would silently start depleting. Reading it, with a warning, preserves their behaviour.
+4. Ignoring the old toggle once it was dropped. Rejected: an options file with `structural_rna_depletion: false` would silently start depleting. Stopping the run names the setting to write; reading it with a warning, the first answer, was a compatibility layer, which the project doesn't keep before its release.
 
 ### sRNA size bounds: one min read length, track sizes within it, heatmap sizes within the tracks
 

@@ -45,7 +45,7 @@ VALID_PEAK_TYPES = {"broad", "narrow"}
 
 # Internal combined tokens, produced from (Assay, Peak_type) by
 # combine_assay_peaktype and written back over the Assay column in
-# add_compat_columns. Downstream naming and the env/peaktype lookups below key
+# add_derived_columns. Downstream naming and the env/peaktype lookups below key
 # on these, so they are part of the internal vocabulary — they are NOT accepted
 # in a sample sheet's Assay column.
 _COMBINED_PEAK_ASSAYS = [
@@ -55,7 +55,7 @@ _COMBINED_PEAK_ASSAYS = [
 ]
 
 # Accepted in the Assay column. Validation (check_table) runs on this list
-# before add_compat_columns folds in the peak type.
+# before add_derived_columns folds in the peak type.
 VALID_ASSAYS = [
     "ChIP", "CUT_RUN", "CUT_TAG",
     "ATAC",
@@ -67,7 +67,7 @@ VALID_ASSAYS = [
 # Assays that pull down a target via antibody and call peaks against an
 # (Input/WCE/IgG) control. They share the ChIP env, peak-type machinery, and
 # IP_target/Control sample-sheet semantics. Holds the separated and combined
-# forms both: add_compat_columns overwrites Assay with the combined token, so
+# forms both: add_derived_columns overwrites Assay with the combined token, so
 # membership tests run against either form depending on the caller.
 IP_PEAK_ASSAYS = {
     "ChIP", "CUT_RUN", "CUT_TAG",
@@ -214,7 +214,7 @@ def sample_id_parts(row):
 
     assay = _get("Assay")
     # Accept the internal combined token too ('ChIP_broad' -> 'ChIP'), so the
-    # name is the same before and after add_compat_columns folds Peak_type in:
+    # name is the same before and after add_derived_columns folds Peak_type in:
     # peak type is an analysis parameter, not part of the library's name.
     for base in PEAK_TYPE_ASSAYS:
         if assay in (f"{base}_{pt}" for pt in VALID_PEAK_TYPES):
@@ -389,10 +389,10 @@ def _url_basename(url):
 
 
 def get_seq_id_and_path(read_files_str, read_layout):
-    """Bridge function: derive old-style seq_id and fastq_path from Read_files.
+    """The (seq_id, path) pair the download scripts take, from Read_files.
 
-    Returns (seq_id, fastq_path) for backward compatibility with existing
-    download rules that use these fields.
+    fetch_reads.sh (via UID_SOURCE) and the dmC fetch read the input from
+    these two values; ``read_source(row)`` gives them for a sample-sheet row.
 
     Read_files formats handled:
     - SRA accession(s): "SRR111" or "SRR111+SRR222" → seq_id="SRR111,SRR222", path="SRA"
@@ -531,7 +531,7 @@ def explode_genomes(df):
 
     ``Sample_ID`` is deliberately NOT made unique per genome: it identifies the
     library, not the alignment. Post-alignment paths are disambiguated by the
-    separate ``mapped_name`` token (see add_compat_columns).
+    separate ``mapped_name`` token (see add_derived_columns).
     """
     if not len(df):
         return df
@@ -1074,17 +1074,22 @@ def check_unique_labels(labels, where):
 
 
 # ---------------------------------------------------------------------------
-# Backward-compatibility bridge columns
+# Columns derived from the sample sheet
 # ---------------------------------------------------------------------------
 
-def add_compat_columns(df):
-    """Add backward-compatible columns derived from new-format fields.
+def read_source(row):
+    """(seq_id, path) of a sample-sheet row's input (get_seq_id_and_path)."""
+    return get_seq_id_and_path(row["Read_files"], row["Read_layout"])
 
-    These columns bridge the gap during rule migration, allowing rules
-    that still reference old column names to work with new-format data.
 
-    Adds: data_type, ref_genome, replicate, paired, line, tissue,
-          sample_type, extra_info, levels_label, env, sample_name
+def add_derived_columns(df):
+    """Fold Peak_type into Assay and add the columns the rules key on.
+
+    Assay becomes the combined token (``ChIP_broad``); adds data_type,
+    ref_genome, replicate, paired, line (the first Levels value, the Group
+    column of the stats tables), sample_type (the mark: IP_target for a
+    pulldown, else the Assay), levels_label, env, sample_name and
+    mapped_name.
     """
     df = df.copy()
 
@@ -1105,16 +1110,12 @@ def add_compat_columns(df):
     df["replicate"] = df["Replicate_ID"]
     df["paired"] = df["Read_layout"]
 
-    # Levels → line (1st factor value) and tissue (2nd factor value)
-    def _extract_level(levels_str, index):
-        parsed = parse_levels(levels_str)
-        vals = list(parsed.values())
-        if index < len(vals):
-            return vals[index]
-        return ""
+    # line: the first Levels value
+    def _first_level(levels_str):
+        vals = list(parse_levels(levels_str).values())
+        return vals[0] if vals else ""
 
-    df["line"] = df["Levels"].apply(lambda x: _extract_level(x, 0))
-    df["tissue"] = df["Levels"].apply(lambda x: _extract_level(x, 1))
+    df["line"] = df["Levels"].apply(_first_level)
 
     # sample_type: IP_target for IP-with-peaks assays, else Assay
     def _derive_sample_type(row):
@@ -1124,18 +1125,8 @@ def add_compat_columns(df):
 
     df["sample_type"] = _row_apply(df, _derive_sample_type)
 
-    # extra_info: IP_target or "N/A"
-    df["extra_info"] = df["IP_target"].apply(
-        lambda x: x if x else "N/A"
-    )
-
-    # levels_label
     df["levels_label"] = df["Levels"].apply(levels_to_label)
-
-    # env
     df["env"] = df["Assay"].map(ASSAY_TO_ENV)
-
-    # sample_name = Sample_ID (the key bridge)
     df["sample_name"] = df["Sample_ID"]
 
     # Post-alignment identity: pre-alignment paths keep the bare sample_name
@@ -1144,17 +1135,5 @@ def add_compat_columns(df):
     # the reserved delimiter and both halves are validated to exclude it, so
     # rsplit('__', 1) recovers the pair unambiguously.
     df["mapped_name"] = df["Sample_ID"].astype(str) + "__" + df["ref_genome"].astype(str)
-
-    # Derive seq_id and fastq_path from Read_files
-    def _derive_seq_id(row):
-        seq_id, _ = get_seq_id_and_path(row["Read_files"], row["Read_layout"])
-        return seq_id
-
-    def _derive_fastq_path(row):
-        _, fq_path = get_seq_id_and_path(row["Read_files"], row["Read_layout"])
-        return fq_path
-
-    df["seq_id"] = _row_apply(df, _derive_seq_id)
-    df["fastq_path"] = _row_apply(df, _derive_fastq_path)
 
     return df

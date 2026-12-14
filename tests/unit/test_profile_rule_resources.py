@@ -109,21 +109,23 @@ class TestWorkflowProfile:
         assert merged["retries"] == 0               # the workflow profile's other keys stay
         assert "executor" not in merged             # the user profile's go on via --profile
 
-    def test_renamed_rule_warns(self, tmp_path, monkeypatch, capsys):
+    def test_renamed_rule_stops_the_run(self, tmp_path, monkeypatch):
         # STAR_map_pe's work is align_rna's since the sample cache; an entry
-        # for it would apply to nothing, so it is named, not reported applied.
+        # for it would apply to nothing, so it stops the run, naming align_rna.
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)
         user = _profile(tmp_path / "site", {
             "set-resources": {"STAR_map_pe": {"mem_mb": 64000},
                               "map_srna": {"mem_mb": 77000}},
             "set-threads": {"filter_bam_pe": 16}})
-        epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        err = capsys.readouterr().err
-        assert "applied over the workflow profile for: map_srna\n" in err
-        assert "sets resources/threads for STAR_map_pe, which no longer exists" in err
-        assert "done by align_rna now" in err
-        assert "for filter_bam_pe, which no longer exists" in err and "align_chip" in err
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        msg = str(exc.value)
+        assert "rules that no longer exist" in msg
+        assert "  STAR_map_pe: now align_rna" in msg
+        assert "  filter_bam_pe: now align_chip" in msg
+        assert "map_srna" not in msg
+        assert not (tmp_path / ".snakemake" / "epicc").exists()
 
     def test_renamed_rules_are_gone(self):
         rules = {line.split()[1].rstrip(":")
@@ -147,7 +149,7 @@ class TestWorkflowProfile:
         with pytest.raises(SystemExit) as exc:
             epicc._workflow_profile_with_user_rules(str(wp), str(user))
         msg = str(exc.value)
-        assert "track rules that no longer exist" in msg
+        assert "rules that no longer exist" in msg
         assert "make_mc_bigwig_files: now track_mc (replicate tracks); track_merged_mc (merged tracks)" in msg
         assert "make_coverage_atac: now track_coverage (replicate coverage); track_merged_atac" in msg
         assert "map_srna" not in msg
@@ -161,16 +163,17 @@ class TestWorkflowProfile:
         assert not set(epicc.REMOVED_TRACK_RULES) & rules
         assert {n for v in epicc.REMOVED_TRACK_RULES.values() for n, _ in v} <= rules
 
-    def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch, capsys):
+    def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)
         user = _profile(tmp_path / "site", {
             "set-resources": {"run_fastqc": {"mem_mb": 4000},
                               "dispatch_srna_fastq": {"mem_mb": 1000}}})
-        epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        err = capsys.readouterr().err
-        assert "done by fastqc_raw, fastqc_trimmed and fastqc_srna_reads now" in err
-        assert "dispatch_srna_fastq, which no longer exists; nothing replaces it" in err
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        msg = str(exc.value)
+        assert "run_fastqc: now fastqc_raw, fastqc_trimmed and fastqc_srna_reads" in msg
+        assert "dispatch_srna_fastq: nothing replaces it; remove the entry" in msg
 
     @pytest.mark.parametrize("user_cfg", [{"executor": "slurm"}, {"set-resources": {}}, None])
     def test_unchanged_without_user_rules(self, tmp_path, monkeypatch, user_cfg):

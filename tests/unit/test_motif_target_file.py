@@ -38,7 +38,7 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 from sample_sheet import (  # noqa: E402
     ASSAY_TO_PEAKTYPE,
-    add_compat_columns,
+    add_derived_columns,
     build_analysis_name,
     get_analysis_samples,
     match_sample_rows,
@@ -68,8 +68,8 @@ def _source(path, name):
 @pytest.fixture(scope="module")
 def ns():
     """The rule-file functions, bound to the ChIP fixture's sample tables."""
-    samples = add_compat_columns(read_sample_sheet(str(SHEET)))
-    analysis_samples = add_compat_columns(get_analysis_samples(samples))
+    samples = add_derived_columns(read_sample_sheet(str(SHEET)))
+    analysis_samples = add_derived_columns(get_analysis_samples(samples))
     space = {
         "pd": pd,
         "config": CONFIG,

@@ -1047,7 +1047,8 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
 # Rules a cluster profile may still name from before the sample cache, and
 # the rule that does their work now. A per-rule entry for one of them would
-# otherwise be merged in silently and apply to nothing.
+# otherwise be merged in silently and apply to nothing, so it stops the run,
+# naming the new rule.
 RENAMED_RULES = {
     "filter_bam_pe": "align_chip", "filter_bam_se": "align_chip",
     "STAR_map_pe": "align_rna", "STAR_map_se": "align_rna",
@@ -1144,17 +1145,24 @@ def _merge_per_rule(base, user):
     return merged
 
 
-def _refuse_removed_track_rules(user, user_cfg):
-    """Stop on a per-rule entry for a track rule the track cache split."""
+def _refuse_removed_rules(user, user_cfg):
+    """Stop on a per-rule entry for a rule the sample cache renamed or the
+    track cache split, naming the rule(s) that do its work now."""
     rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
                    | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    gone = [r for r in rules if r in REMOVED_TRACK_RULES]
+    gone = [r for r in rules if r in RENAMED_RULES or r in REMOVED_TRACK_RULES]
     if not gone:
         return
-    lines = [f"Error: {user_cfg} sets resources/threads for track rules that no longer exist:"]
+    lines = [f"Error: {user_cfg} sets resources/threads for rules that no longer exist:"]
     for r in gone:
-        parts = "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
-        lines.append(f"  {r}: now {parts}")
+        if r in REMOVED_TRACK_RULES:
+            now = "now " + "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
+        else:
+            new = RENAMED_RULES[r]
+            new = (new,) if isinstance(new, str) else new
+            now = ("now " + (new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1])
+                   if new else "nothing replaces it; remove the entry")
+        lines.append(f"  {r}: {now}")
     lines.append("Rename each entry to the rule(s) whose jobs you mean to tune.")
     sys.exit("\n".join(lines))
 
@@ -1178,7 +1186,7 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     user = yaml.safe_load(user_cfg.read_text()) or {}
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
-    _refuse_removed_track_rules(user, user_cfg)
+    _refuse_removed_rules(user, user_cfg)
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
     base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
     merged = dict(base)
@@ -1189,24 +1197,11 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     out_dir = Path(tempfile.mkdtemp(prefix="epicc_wprofile_", dir=str(merged_dir)))
     (out_dir / "config.yaml").write_text(yaml.safe_dump(merged, sort_keys=False))
     atexit.register(lambda d=out_dir: shutil.rmtree(d, ignore_errors=True))
-    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
-                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    stale = [r for r in rules if r in RENAMED_RULES]
-    applied = [r for r in rules if r not in RENAMED_RULES]
+    applied = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
+                     | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
     if applied:
         print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
               f"profile for: {', '.join(applied)}", file=sys.stderr)
-    for r in stale:
-        new = RENAMED_RULES[r]
-        new = (new,) if isinstance(new, str) else new
-        if new:
-            names = new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1]
-            what = (f"its work is done by {names} now. Rename the entry, or the "
-                    f"workflow profile's defaults apply.")
-        else:
-            what = "nothing replaces it, so the entry can go."
-        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer "
-              f"exists; {what}", file=sys.stderr)
     return str(out_dir)
 
 

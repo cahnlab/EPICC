@@ -127,7 +127,6 @@ class TestBuilderSource:
         # The palette goes out and comes back as browser_colors.default.
         assert 'bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);' in html
         assert "configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);" in html
-        assert '"browser_scales","browser_colors",' in html   # a known key on import
         body = html[html.index("function exportYAML() {"):]
         body = body[:body.index("\n}\n")]
         assert "browserColorsToConfig(configState.browser_colors, rColorTable()).errors" in body
@@ -174,7 +173,6 @@ class TestBuilderWording:
         assert 'if (configState.output_dir && configState.output_dir.trim() !== "")' in html
         assert "cfg.output_dir = configState.output_dir.trim();" in html
         assert 'configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";' in html
-        assert '"repo_folder","output_dir","analysis_name"' in html
 
     def test_jaspar_links_its_downloads(self, html):
         assert 'href: "https://jaspar.elixir.no/downloads/"' in html
@@ -187,7 +185,6 @@ class TestBuilderWording:
         assert "rfam_pin_release: true," in html
         assert 'releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);' in html
         assert '["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {' in html
-        assert '"infernal_threshold","rfam_pin_release",' in html
         form = html[html.index("function buildConfigForm()"):]
         assert form.index('"infernal_threshold"') < form.index('"rfam_pin_release"') \
             < form.index('"shortstack_params"')
@@ -202,9 +199,9 @@ class TestBuilderWording:
         assert 'buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release"' in html
         assert 'releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);' in html
         assert "if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;" in html
-        # The old top-level key reaches only genomes that set nothing, as in the
-        # pipeline: an explicit auto stays auto.
-        assert "if (!configState.genomes[lg].jaspar_set) {" in html
+        # The old top-level key is named on import, not moved into the genomes.
+        assert "jaspar_set" not in html
+        assert 'jaspar_db: "genomes.<GENOME>.jaspar_db",' in html
         # export refuses a custom value the pipeline would reject
         assert "Fix these JASPAR motif databases" in html
 

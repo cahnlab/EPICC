@@ -298,7 +298,7 @@ def test_paired_end_srna_is_refused(tmp_path):
 
 
 def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
-    """FastQC always runs (QC_option is gone): a full run makes every read
+    """FastQC always runs (QC_option stops the run): a full run makes every read
     set's report in the cache and links it into results/sRNA/reports."""
     done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
     out = plan(tmp_path, SHEET, done)
@@ -399,11 +399,11 @@ def test_map_only_makes_the_cache_qc(tmp_path):
     assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)
 
 
-def test_leftover_qc_option_warns(tmp_path):
+def test_leftover_qc_option_stops_the_run(tmp_path):
     res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
                     config=("QC_option=none",))
-    assert res.returncode == 0, res.stderr[-3000:]
-    assert "QC_option is no longer read" in res.stderr
+    assert res.returncode != 0
+    assert "QC_option -> nothing: FastQC reports are made for every sample" in res.stderr
 
 
 def joint_counts(tmp_path):

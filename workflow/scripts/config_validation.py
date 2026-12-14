@@ -70,6 +70,32 @@ REMOVED_PLOT_OPTIONS = {
                                     "epicc output --plot-type heatmap --env mC",
 }
 
+# Top-level options renamed or removed, and what to write instead. The
+# options with a check of their own (srna_mapping_params, jaspar_db,
+# structural_rna_depletion, the booleans of rna_deduplicate,
+# REMOVED_PLOT_OPTIONS) are refused there.
+REPLACED_OPTIONS = {
+    "chip_mapping_option": "chip_mapping_strategy",
+    "atac_mapping_option": "atac_mapping_strategy",
+    "QC_option": "nothing: FastQC reports are made for every sample, since a report "
+                 "made after the run remade its temporary reads and reran the alignment",
+}
+# The same for keys of a genome entry (genomes.<G>.*).
+REPLACED_GENOME_OPTIONS = {"ncbiID": "ncbi_taxid"}
+
+
+def replaced_options(config):
+    """One line per renamed or removed option the config sets, naming what
+    replaces it (REPLACED_OPTIONS, REPLACED_GENOME_OPTIONS); empty if none."""
+    lines = [f"{k} -> {REPLACED_OPTIONS[k]}" for k in REPLACED_OPTIONS if k in config]
+    genomes = config.get("genomes")
+    for g, entry in (genomes.items() if isinstance(genomes, dict) else ()):
+        if isinstance(entry, dict):
+            lines += [f"genomes.{g}.{k} -> genomes.{g}.{v}"
+                      for k, v in REPLACED_GENOME_OPTIONS.items() if k in entry]
+    return lines
+
+
 # Theme keys that are maps from data type (or mark) to a value.
 _TYPE_MAPS = ("heatmap_colors", "heatmap_interpolation")
 
@@ -510,13 +536,18 @@ def motif_settings(config):
     meme_nmotifs is meme-chip's -meme-nmotifs (default 3, MEME-ChIP's own).
     streme_nmotifs is -streme-nmotifs: null (default) leaves STREME uncapped,
     so it reports motifs until its hold-out p-value passes 0.05, as meme-chip
-    does without the option. 0 skips that finder in either case. The old
-    n_motifs is ignored with a warning. A missing or null motif_params gives
-    the defaults. Raises ValueError on a malformed value.
+    does without the option. 0 skips that finder in either case. A missing or
+    null motif_params gives the defaults. Raises ValueError on a malformed
+    value, and on the old n_motifs, naming the two keys that replaced it.
     """
     given = config.get("motif_params") or {}
     if not isinstance(given, dict):
         raise ValueError(f"motif_params must be a mapping; got {given!r}")
+    if "n_motifs" in given:
+        raise ValueError(
+            "motif_params.n_motifs was replaced by motif_params.meme_nmotifs (MEME's motif "
+            "count, default 3) and motif_params.streme_nmotifs (STREME's, default null: "
+            "no cap). Remove n_motifs from the options file.")
     settings = {**MOTIF_DEFAULTS,
                 **{k: v for k, v in given.items() if k in MOTIF_DEFAULTS}}
     for key in MOTIF_DEFAULTS:
@@ -540,13 +571,7 @@ def motif_settings(config):
         raise ValueError("motif_params.min_width is larger than max_width "
                          f"({settings['min_width']} > {settings['max_width']})")
     warnings = []
-    if "n_motifs" in given:
-        warnings.append(
-            "motif_params.n_motifs is no longer used. MEME's motif count is "
-            "motif_params.meme_nmotifs (default 3) and STREME's is "
-            "motif_params.streme_nmotifs (default null: no cap). "
-            "Remove n_motifs from the options file.")
-    unknown = sorted(set(given) - set(MOTIF_DEFAULTS) - {"n_motifs"})
+    unknown = sorted(set(given) - set(MOTIF_DEFAULTS))
     if unknown:
         warnings.append("motif_params: unknown key(s) " + ", ".join(unknown)
                         + " (ignored); known: " + ", ".join(MOTIF_DEFAULTS))
@@ -557,25 +582,25 @@ RNA_DEDUP_MODES = ("none", "pe", "all")
 
 
 def rna_dedup_mode(config):
-    """rna_deduplicate as none / pe / all, and the startup warnings.
+    """rna_deduplicate as none / pe / all.
 
     none marks no mRNA-seq duplicates, pe marks them in paired-end samples
-    only, all in single-end samples too. The old booleans still work: false
-    is none, and true is pe with a warning, since single-end marking now
-    needs an explicit all. Raises ValueError on anything else.
+    only, all in single-end samples too; absent or null is none. Raises
+    ValueError on anything else, the old booleans included, naming the
+    value to write.
     """
-    value = config.get("rna_deduplicate", "none")
-    if value is None or value is False:
-        return "none", []
-    if value is True:
-        return "pe", ["rna_deduplicate: true now means pe (paired-end samples only); "
-                      "set it to all to mark duplicates in single-end samples too, or "
-                      "pe to silence this warning."]
+    value = config.get("rna_deduplicate")
+    if value is None:
+        return "none"
+    if isinstance(value, bool) or str(value).strip().lower() in (
+            "true", "false", "yes", "no", "on", "off"):
+        raise ValueError(
+            f"rna_deduplicate is now one of {', '.join(RNA_DEDUP_MODES)}, not "
+            f"true/false (got {value!r}): write none to mark no duplicates, pe for "
+            "paired-end samples only (what true meant), or all for single-end too.")
     text = str(value).strip().lower()
-    if text in ("false", "no", "off"):
-        return "none", []
     if text in RNA_DEDUP_MODES:
-        return text, []
+        return text
     raise ValueError(f"rna_deduplicate must be one of {', '.join(RNA_DEDUP_MODES)}; "
                      f"got {value!r}")
 

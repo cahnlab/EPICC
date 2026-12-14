@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow", "scripts"))
 sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 
 from sample_sheet import (  # noqa: E402
-    add_compat_columns,
+    add_derived_columns,
     build_analysis_name,
     get_analysis_samples,
     get_control_sample_id,
@@ -36,7 +36,7 @@ _CHIP_SHEET = os.path.join(
 
 
 def _row(**kw):
-    # Post-add_compat_columns shape: Assay carries the *combined* token, which is
+    # Post-add_derived_columns shape: Assay carries the *combined* token, which is
     # what is_peak_call_target actually receives at runtime. Sheet-level fixtures
     # (which go through check_table) use the separated Assay + Peak_type form.
     base = {"Sample_ID": "s", "Assay": "ChIP_broad", "IP_target": "", "Control": ""}
@@ -79,7 +79,7 @@ class TestChipSheetPeakTargets:
 
     @pytest.fixture
     def df(self):
-        return add_compat_columns(read_sample_sheet(_CHIP_SHEET))
+        return add_derived_columns(read_sample_sheet(_CHIP_SHEET))
 
     def test_fixture_has_orphan_controls(self, df):
         referenced = identify_control_samples(df)
@@ -145,13 +145,13 @@ class TestNonPulldownAnalysisSamplesUnaffected:
                 "Control": [""] * 4,
             }
         )
-        names = set(get_analysis_samples(add_compat_columns(df))["Sample_ID"])
+        names = set(get_analysis_samples(add_derived_columns(df))["Sample_ID"])
         assert names == {"r1", "r2", "m1", "a1"}
 
     def test_new_filter_is_noop_for_non_pulldown_sheets(self):
         """The added is_peak_call_target filter must not change which analysis
         samples a control-free (non-pulldown) sheet yields."""
-        df = add_compat_columns(
+        df = add_derived_columns(
             pd.DataFrame(
                 {
                     "Sample_ID": ["r1", "r2", "m1"],
@@ -252,7 +252,7 @@ class TestDualRoleControlAndTarget:
     def df(self, tmp_path):
         f = tmp_path / "dual.tsv"
         f.write_text("\n".join([self.HEADER] + self.ROWS) + "\n")
-        return add_compat_columns(read_sample_sheet(f))
+        return add_derived_columns(read_sample_sheet(f))
 
     def test_dual_role_sample_is_referenced_as_a_control(self, df):
         # Precondition: WT_ChIP_H3_rep1 really is someone's control.

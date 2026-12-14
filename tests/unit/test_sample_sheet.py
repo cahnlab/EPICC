@@ -24,6 +24,7 @@ from sample_sheet import (
     levels_to_factors,
     parse_read_files,
     get_seq_id_and_path,
+    read_source,
     build_analysis_key,
     build_analysis_name,
     build_control_merge_key,
@@ -35,7 +36,7 @@ from sample_sheet import (
     get_sample_field,
     get_env,
     get_peaktype,
-    add_compat_columns,
+    add_derived_columns,
     read_sample_sheet,
     s3_uri_to_https,
     combine_assay_peaktype,
@@ -510,8 +511,8 @@ class TestCombinedAssayTokensRejectedOnInput:
         check_table(df, check_paths=False)  # no raise
 
     def test_combine_still_produces_the_internal_token(self, tmp_path):
-        """Rejecting it as input must not stop add_compat_columns making it."""
-        df = add_compat_columns(self._sheet(tmp_path, "ChIP", "broad"))
+        """Rejecting it as input must not stop add_derived_columns making it."""
+        df = add_derived_columns(self._sheet(tmp_path, "ChIP", "broad"))
         assert set(df["Assay"]) == {"ChIP_broad"}
         assert set(df["env"]) == {"ChIP"}
 
@@ -553,61 +554,50 @@ class TestCUTAssayVocabulary:
 
 
 # ---------------------------------------------------------------------------
-# Compat columns
+# Derived columns
 # ---------------------------------------------------------------------------
 
-class TestAddCompatColumns:
+class TestAddDerivedColumns:
     def test_basic_columns_exist(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         for col in ["data_type", "ref_genome", "replicate", "paired",
-                     "line", "tissue", "sample_type", "extra_info",
-                     "levels_label", "env", "sample_name",
-                     "seq_id", "fastq_path"]:
+                     "line", "sample_type", "levels_label", "env",
+                     "sample_name", "mapped_name"]:
             assert col in result.columns, f"Missing column: {col}"
+        for col in ["tissue", "extra_info", "seq_id", "fastq_path"]:
+            assert col not in result.columns, f"Dropped column back: {col}"
 
     def test_sample_name_is_sample_id(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         assert (result["sample_name"] == result["Sample_ID"]).all()
 
     def test_env_mapping(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         chip_rows = result[result["Assay"] == "ChIP_broad"]
         assert (chip_rows["env"] == "ChIP").all()
 
     def test_line_from_levels(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         wt_row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert wt_row["line"] == "WT"
-        assert wt_row["tissue"] == ""
 
     def test_sample_type_chip(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         wt_chip = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert wt_chip["sample_type"] == "H3K9me2"
 
     def test_sample_type_rna(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         rna_row = result[result["Sample_ID"] == "WT_RNA_rep1"].iloc[0]
         assert rna_row["sample_type"] == "RNAseq"
 
-    def test_extra_info_chip(self, pombe_df):
-        result = add_compat_columns(pombe_df)
-        chip_row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
-        assert chip_row["extra_info"] == "H3K9me2"
-
-    def test_extra_info_rna(self, pombe_df):
-        result = add_compat_columns(pombe_df)
-        rna_row = result[result["Sample_ID"] == "WT_RNA_rep1"].iloc[0]
-        assert rna_row["extra_info"] == "N/A"
-
-    def test_sra_seq_id(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+    def test_read_source(self, pombe_df):
+        result = add_derived_columns(pombe_df)
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
-        assert row["seq_id"] == "SRR20678305"
-        assert row["fastq_path"] == "SRA"
+        assert read_source(row) == ("SRR20678305", "SRA")
 
     def test_levels_label(self, pombe_df):
-        result = add_compat_columns(pombe_df)
+        result = add_derived_columns(pombe_df)
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert row["levels_label"] == "WT"
 
@@ -670,7 +660,7 @@ class TestPeakTypeSeparation:
             "ChIP\tbroad\tG\tgenotype:WT\trep1\tSRR1\tSE\tH3K9me2\tWT_ChIP_Input_rep1",
             "ChIP\tbroad\tG\tgenotype:WT\trep1\tSRR2\tSE\tInput\t",
         ])
-        c = add_compat_columns(df)
+        c = add_derived_columns(df)
         assert list(c["Assay"]) == ["ChIP_broad", "ChIP_broad"]
         assert set(c["env"]) == {"ChIP"}
         ip = c[c["Sample_ID"] == "WT_ChIP_H3K9me2_rep1"].iloc[0]
@@ -685,7 +675,7 @@ class TestPeakTypeSeparation:
             "ChIP_narrow\tG\tgenotype:WT\trep1\tSRR1\tSE\tH3K4me3\tWT_ChIP_Input_rep1\n"
             "ChIP_narrow\tG\tgenotype:WT\trep1\tSRR2\tSE\tInput\t\n"
         )
-        c = add_compat_columns(read_sample_sheet(f))
+        c = add_derived_columns(read_sample_sheet(f))
         assert list(c["Assay"]) == ["ChIP_narrow", "ChIP_narrow"]
         assert get_peaktype("ChIP_narrow") == "narrow"
 
@@ -693,5 +683,5 @@ class TestPeakTypeSeparation:
         df = self._read(tmp_path, [
             "CUT_TAG\tnarrow\tG\tgenotype:WT\trep1\tSRR1\tSE\tCTCF\t",
         ])
-        c = add_compat_columns(df)
+        c = add_derived_columns(df)
         assert get_peaktype(c.iloc[0]["Assay"]) == "narrow"
