@@ -1,8 +1,5 @@
 """
-EpigeneticButton test suite.
+EPICC test suite.
 
-This package contains unit and integration tests for the EpigeneticButton
-bioinformatics pipeline, with focus on the dmC (direct methylation) feature.
+Unit and integration tests for the EPICC pipeline; tests/README.md lists them.
 """
-
-__version__ = "1.0.0"
