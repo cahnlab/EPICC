@@ -114,7 +114,7 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Modular rule files organized by assay type
 
-**Status**: superseded in part. `workflow/rules/` holds ten files: five per data type (`ChIPseq`, `ATACseq`, `RNAseq`, `smallRNA`, `mC`), `combined_analysis`, `environment_setup`, `sample_download`, and the sample cache's `sample_tree.smk` (download, trimming and alignment of every data type) and `sample_tracks.smk` (per-replicate tracks). `sample_download.smk` keeps only `get_available_bam`.
+**Status**: superseded in part. `workflow/rules/` holds ten files: one per data type (`ChIPseq`, `ATACseq`, `RNAseq`, `smallRNA`, `mC`), `combined_analysis`, `environment_setup`, `sample_download`, and the sample cache's `sample_tree.smk` (download, trimming and alignment of every data type) and `sample_tracks.smk` (per-replicate tracks). `sample_download.smk` keeps only `get_available_bam`.
 
 **Decision**: Rules are split across eight `.smk` files, one per assay type, plus `environment_setup.smk` and `sample_download.smk`. The main Snakefile orchestrates inclusion and does no analysis work itself.
 
@@ -1021,7 +1021,7 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### SAM-to-disk eliminated in ChIP and ATAC mapping
 
-**Status**: current as a principle; the pipe is now the sample cache's `align_chip` (bowtie2 or chromap, then `samtools view | fixmate | view -q | sort`, then `markdup`), which replaced `bowtie2_map` / `filter_chip_*`.
+**Status**: current as a principle; the pipe is now the sample cache's `align_chip`: bowtie2 or chromap, then `samtools view | fixmate | view -q | sort` for paired-end reads or `samtools view -q | sort` for single-end reads, then `markdup`. It replaced `bowtie2_map` / `filter_chip_*`.
 
 **Decision**: The `bowtie2_map` and `filter_chip` rules were merged into single piped shell commands. Bowtie2 writes to stdout, which is piped through `samtools view`, `samtools fixmate`, and `samtools sort` before producing the first BAM written to disk.
 

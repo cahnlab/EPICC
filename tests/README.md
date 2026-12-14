@@ -39,8 +39,10 @@ tests/
         ├── test_samples_<assay>.tsv, test_options_<assay>.yaml
         │                   #   Mock sheets for the per-assay dry-runs
         │                   #   (ATAC, ChIP, CUT, RNA, sRNA, mC)
-        ├── mock_inputs/    #   Mock genome (FASTA, GFF3, GTF, structural RNAs) and
-        │                   #   dmC inputs (modBAMs, bedMethyl) of those sheets
+        ├── mock_inputs/    #   Mock genome (FASTA, GFF3, GTF, structural RNAs) and dmC
+        │                   #   inputs (modBAMs, bedMethyl), committed; the FASTQs the
+        │                   #   sheets name are staged as empty placeholders by
+        │                   #   integration/conftest.py (gitignored)
         ├── ath_*           #   A. thaliana miRNA, target-gene and target-locus examples
         │                   #   (no test reads them)
         ├── test_samples_pombe.tsv, test_options_pombe.yaml, test_options_pombe_bt2.yaml
@@ -233,7 +235,7 @@ with `data/mock_inputs/`) or the pombe sheet, and reads back the planned jobs. T
 
 ### Sample registration and sample cache
 
-Each plans a test sheet with local inputs, so no test needs the network.
+Each plans a test sheet with local inputs or with registration off, so no test needs the network.
 
 | File | What it validates |
 |------|-------------------|

@@ -196,7 +196,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
   - chromap presented as the default aligner (the default is bowtie2);
   - control chaining forbidden (a chain of depth 2 is allowed since the dual-role change).
 
-  Also, `dev/docs/README.md` speaks of a "5-env structure" where `workflow/envs/` has 6 env files. **Done** (#178): a **Status** line on 26 entries whose Decision the code no longer matches in whole or in part, these two included (others: rule files, envs, genome config shim, GO name, download rule names, UID registration, RNA counts, retention tiers, plot scales and options, test entries); `dev/docs/README.md` says 6 envs. The stale "no chaining" comment in `samplefile_validation.py` was fixed with them.
+  Also, `dev/docs/README.md` speaks of a "5-env structure" where `workflow/envs/` has 6 env files. **Done** (#178): a **Status** line on 26 entries the code has moved on from (superseded decisions, renamed rules, stale counts or rationale), these two included (others: rule files, envs, genome config shim, GO name, download rule names, UID registration, RNA counts, retention tiers, plot scales and options, test entries); `dev/docs/README.md` says 6 envs. The stale "no chaining" comment in `samplefile_validation.py` was fixed with them.
 
 ### Analysis
 
