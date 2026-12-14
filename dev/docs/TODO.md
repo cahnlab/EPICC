@@ -48,13 +48,13 @@
       
 ### Documentation (Either)
 
-* [ ] Review the README and CLAUDE.md as a whole, and the test docs with them:
+* [ ] Review the README and CLAUDE.md as a whole, and the test docs with them (test docs: #178):
   - `tests/README.md` lists 4 of the 76 unit test files and leaves out several integration test files.
   - `pytest.ini` still says "EpigeneticButton", and labels pytest's `minversion` as the Python version.
   - The ColCEN sample count disagrees: `test_samples_colcen.tsv` has 40 active rows, while CLAUDE.md and the ColCEN items in Complete say 38 and 41.
   - Nothing documents the side env the R and deeptools tests need. Add a recipe to `dev/docs/README.md`: an env with r-base, r-data.table, r-jsonlite, r-scales, r-ggplot2, bioconductor-complexheatmap, r-complexupset, bioconductor-edger, bioconductor-gviz, bioconductor-txdbmaker, bioconductor-rtracklayer, `deeptools>=4,<5`, bedtools, pigz, ucsc-bedgraphtobigwig and ucsc-bigwigtobedgraph, appended to PATH after the `epicc` env.
 
-* [ ] Mark the superseded `dev/docs/design-decisions.md` entries with a **Status** line. Two are superseded with none:
+* [ ] Mark the superseded `dev/docs/design-decisions.md` entries with a **Status** line (#178). Two are superseded with none:
   - chromap presented as the default aligner (the default is bowtie2);
   - control chaining forbidden (a chain of depth 2 is allowed since the dual-role change).
 
