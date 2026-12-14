@@ -207,7 +207,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py` |
 | `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
-| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the comparisons with deeptools in `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_heatmap_memory.py`, `test_profile.py`, `test_plot_scales.py`, `test_stranded_matrix_merge.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
+| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the comparisons with deeptools in `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_stranded_matrix_merge.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
 | `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py` |
 | `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
