@@ -4,7 +4,7 @@ A reference for architectural choices in the pipeline. Intended for contributors
 
 ## Adding an entry
 
-Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place.
+Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place, with a `**Status**:` line under its heading saying what no longer holds and naming the entry that supersedes it. An entry the code has moved away from with no new entry gets a Status line too.
 
 ## Contents
 

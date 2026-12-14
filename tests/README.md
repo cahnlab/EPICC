@@ -109,7 +109,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_sample_registry.py` | Sample UIDs from input data, the manifest, probes and their failures (no network) |
-| `test_sample_cache.py` | The UID tree's digests and `epicc cache status` report |
+| `test_sample_cache.py` | The UID tree's digests, the `epicc cache status` report, and `release_cached` (BAMs and CX reports released once no link points at them) |
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication) and the size stats |
 | `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the results-side rules they replace |
