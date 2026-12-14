@@ -1070,16 +1070,19 @@ RENAMED_RULES = {
     "filter_structural_rna": "deplete_structural_rnas",
     "shortstack_map": "map_srna",
     "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
+    # aligned_bams: the sheet's BAM is fetched and imported in the cache
+    "get_available_bam": ("fetch_aligned_input", "import_bam", "import_bismark_bam"),
 }
 # Track rules split by the per-replicate track cache: replicate tracks are
 # made in the sample cache, and the results-side rule was renamed for what it
 # still makes. A profile entry for an old name would tune neither, so it stops
 # the run, naming both.
 REMOVED_TRACK_RULES = {
-    "make_coverage_chip": (("track_coverage", "replicate coverage"),
-                           ("track_copied_chip", "replicate coverage under aligned_bams")),
+    "make_coverage_chip": (("track_coverage", "replicate coverage"),),
     "make_coverage_atac": (("track_coverage", "replicate coverage"),
-                           ("track_merged_atac", "merged coverage, and replicates under aligned_bams")),
+                           ("track_merged_atac", "merged coverage")),
+    # replicate coverage under aligned_bams, now made in the sample cache too
+    "track_copied_chip": (("track_coverage", "replicate coverage"),),
     "make_rna_stranded_bigwigs": (("track_rna_stranded", "replicate tracks"),
                                   ("track_merged_rna_stranded", "merged tracks")),
     "make_rna_unstranded_bigwigs": (("track_rna_unstranded", "replicate tracks"),

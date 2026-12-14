@@ -671,6 +671,12 @@ def _flag(config, key, default):
     raise ValueError(f"{key} must be true or false; got {value!r}")
 
 
+def aligned_bams_switch(config):
+    """aligned_bams as a boolean (a quoted "false" from --config is off).
+    Raises ValueError on a value that is no switch."""
+    return _flag(config, "aligned_bams", False)
+
+
 UPSET_MAX_INTERSECTIONS = 500
 
 

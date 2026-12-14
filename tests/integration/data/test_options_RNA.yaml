@@ -104,7 +104,7 @@ resources:
   fastqc_raw: *low
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  import_bam: *standard
 
   # RNA-seq rules
   make_STAR_indices: *heavy

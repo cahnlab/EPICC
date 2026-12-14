@@ -82,7 +82,10 @@ set-resources:
   fastqc_trimmed: *single
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  fetch_aligned_input: *download
+  import_bam: *heavy
+  import_bismark_bam: *heavy
+  cluster_srna_bam: *heavier
   # ChIPseq
   make_bt2_indices: *heavy
   make_chromap_index: *heavy
@@ -90,7 +93,6 @@ set-resources:
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard
-  track_copied_chip: *heavy
   make_bigwig_chip: *heavy
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy
@@ -224,15 +226,17 @@ set-threads:
   fastqc_trimmed: 1
   trim_reads_pe: 4
   trim_reads_se: 4
-  get_available_bam: 4
+  fetch_aligned_input: 1
+  import_bam: 4
+  import_bismark_bam: 4
+  cluster_srna_bam: 8
   # ChIPseq
   make_bt2_indices: 4
   make_chromap_index: 4
   align_chip: 8
   make_mapping_stats_pe: 1
   make_mapping_stats_se: 1
-  dispatch_final_bam: 1   # links (a local job); with aligned_bams, a copy and index
-  track_copied_chip: 4
+  dispatch_final_bam: 1   # links (a local job)
   make_bigwig_chip: 4
   make_fingerprint_plot: 4
   calling_peaks_pe: 4

@@ -164,7 +164,7 @@ resources:
   fastqc_trimmed: *single
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  import_bam: *standard
   # ChIP-seq rules
   make_bt2_indices: *heavy
   make_chromap_index: *heavy
@@ -172,7 +172,6 @@ resources:
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   dispatch_final_bam: *standard
-  track_copied_chip: *heavy
   make_bigwig_chip: *heavy
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy

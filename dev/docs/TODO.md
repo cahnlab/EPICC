@@ -27,8 +27,6 @@
       
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
-* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon) **In progress** (#180)
-
 * [ ] Small perf items, left from the full code review: (Jon)
   - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
   - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
@@ -568,6 +566,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] ~~For now, ChIPseq replicates are only properly merged if same paired information (all PE or all SE). Not sure what happens if both PE and SE reps are available with the same line+tissue name.~~ Mixed PE/SE analysis groups force SE treatment for merged peak calling with a startup warning. Per-replicate peaks use each sample's own layout. See `dev/docs/design-decisions.md`.
 
 ### Known Issues/Bugs
+
+* [x] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon) **Done** (#180): `get_available_bam` is gone, with the results-side `copied__` BAM and `track_copied_chip`; an aligned BAM is fetched (`fetch_aligned_input`: a link, or `curl` with `CURL_RETRY` to a file) and imported into the sample cache per genome (`import_bam`; `import_bismark_bam` for mC), where the steps after alignment read it. `aligned_bams` now covers every assay but dmC (ChIP, CUT&RUN, CUT&Tag, ATAC, RNA-seq, RAMPAGE, sRNA through ShortStack `--bamfile` with `XW:i:1` tags so the joint run can merge it, bisulfite mC from Bismark BAMs, name-sorted when paired), and is checked early (`workflow/scripts/aligned_input.py`): a row that disagrees with the option, an unaligned BAM and a BAM whose `@SQ` lines are not exactly the reference's stop the run at startup (a local file) or at the import. BAM only: SAM is refused for every assay. BAM `+`-merge is still not supported.
 
 * [x] PlotPCA can fail if no dimensions found. check npz results before starting PCA? **Done**: `plot_PCA_correlation` rule now catches `plotPCA` failures (insufficient data for PCA) and creates a placeholder output instead of failing the pipeline. **Reverted**: the placeholder caught every failure, and hid for every run that deeptools 4 had removed `--transpose`; a `plotPCA` failure now fails the job, and the targets ask for a PCA only with three samples or more.
 

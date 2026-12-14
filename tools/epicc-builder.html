@@ -2208,6 +2208,12 @@ function runValidation() {
       for (var ci = 0; ci < components.length; ci++) {
         var files = components[ci].split(",").map(function(s) { return s.trim(); });
         var first = files[0];
+        // Alignments come as BAM only (aligned_bams; dmC's modBAM), as
+        // samplefile_validation.check_table says
+        if (files.some(function(f) { return f.split("?")[0].split("#")[0].toLowerCase().endsWith(".sam"); })) {
+          addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)");
+          continue;
+        }
         if (SRA_REGEX.test(first)) {
           for (var fi = 0; fi < files.length; fi++) {
             if (!SRA_REGEX.test(files[fi]))
@@ -2221,6 +2227,16 @@ function runValidation() {
           if (readLayout === "SE" && files.length > 1)
             addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': Read_layout is SE but Read_files has multiple comma-separated paths");
         }
+      }
+      // aligned_bams (Input Options): every row but dmC gives one aligned
+      // BAM, or none does; the pipeline stops at startup otherwise
+      // (aligned_input.sheet_errors). A warning: the toggle is an option.
+      if (assay && assay !== "dmC") {
+        var bamRow = /\.bam(\.\d+)?$/.test(components[0].split(",")[0].split("?")[0].split("#")[0].toLowerCase());
+        if (configState.aligned_bams && !bamRow)
+          addIssue(cellIssues, warnings, rowKey, "Read_files", "[!] Row #" + rowNum + " '" + sid + "': 'Aligned BAMs already available?' is on (Input Options), so Read_files must be one aligned BAM", "warnings");
+        else if (!configState.aligned_bams && bamRow)
+          addIssue(cellIssues, warnings, rowKey, "Read_files", "[!] Row #" + rowNum + " '" + sid + "': Read_files is a BAM, which the pipeline reads only with 'Aligned BAMs already available?' on (Input Options)", "warnings");
       }
     }
 
@@ -4616,9 +4632,20 @@ function buildConfigForm() {
   // No length filter runs on trimmed reads: the sRNA sizes' floor moves.
   trimmedRow.querySelector("input").addEventListener("change", function() { checkSrnaSizes(); });
   inSec.appendChild(trimmedRow);
-  inSec.appendChild(buildToggleRow("Aligned BAMs already available?", "aligned_bams",
+  var alignedRow = buildToggleRow("Aligned BAMs already available?", "aligned_bams",
     "Been there, done that! \u2714",
-    "Alignment coming right up! \uD83D\uDECE\uFE0F"));
+    "Alignment coming right up! \uD83D\uDECE\uFE0F");
+  // the sheet's Read_files are checked against it
+  alignedRow.querySelector("input").addEventListener("change", function() { scheduleValidation(); });
+  inSec.appendChild(alignedRow);
+  inSec.appendChild(el("p", { className: "cfg-help",
+    textContent: "On: every sample but dmC gives one aligned BAM in Read_files (local, URL " +
+      "or s3://) instead of reads, aligned to its Genome's reference exactly (same sequence " +
+      "names and lengths); off: none does. The BAM is used as it is: no trimming, " +
+      "filtering, deduplication or structural-RNA depletion, and no mapping-stats plot. " +
+      "mC BAMs must come from Bismark; RNA BAMs should carry NH tags (STAR, HISAT2); " +
+      "paired-end RAMPAGE BAMs must be aligned with read 2 first, as EPICC aligns them. " +
+      "SAM files are not accepted." }));
   container.appendChild(inSec);
 
   // --- Advanced: ChIP-seq / CUT&RUN / CUT&Tag ---

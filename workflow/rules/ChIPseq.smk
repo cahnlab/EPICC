@@ -152,7 +152,6 @@ def assign_mapping_paired(wildcards, rulename, outputfile):
     sname = wildcards.sample_name
     env = get_sample_info_from_name(sname, samples, 'env')
     paired = get_sample_info_from_name(sname, samples, 'paired')
-    aligned_bams = config['aligned_bams']
     if paired == "PE":
         rule_obj = getattr(rules, f"{rulename}_pe")
     elif paired == "SE":
@@ -420,8 +419,8 @@ def define_logs_final_input(wildcards):
         rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'paired')
         log_files.append(return_log_chip(env, sid, f"final__{peaktype}peak_calling", rep_paired))
         # ATAC's replicate coverage is made in the sample cache (track_coverage),
-        # with its log there, unless aligned_bams; ChIP's is the fold-change track
-        if env != "ATAC" or REPLICATE_TRACKS_IN_RESULTS:
+        # with its log there; ChIP's is the fold-change track
+        if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
         if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
@@ -472,7 +471,6 @@ def define_final_chip_output(ref_genome):
     analysis = config['full_analysis']
     motifs = config['motifs']
     motifs_allreps = config['motifs_allreps']
-    aligned_bams = config['aligned_bams']
     map_files = []
     stat_files = []
     qc_files = []
@@ -489,10 +487,10 @@ def define_final_chip_output(ref_genome):
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         env = row['env']
-        if paired == "PE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_pe_sample__{mname}.log")
-        elif paired == "SE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_se_sample__{mname}.log")
+        # mapping stats come from the trimming and alignment reports, which
+        # an aligned BAM has none of
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_{paired.lower()}_sample__{mname}.log")
 
     # Samples that get peak calls and FC bigwigs. The test is structural — a
     # pulldown row must declare a Control — rather than "is anyone using this row
@@ -711,10 +709,8 @@ rule make_mapping_stats_se:
         """
 
 def final_bam_source(wildcards):
-    """The replicate's BAM: its alignment in the UID tree, or with
-    aligned_bams the copy of the BAM the sample sheet gives."""
-    if config["aligned_bams"]:
-        return {"bam": f"{RESULTS_DIR}/{wildcards.env}/mapped/copied__{wildcards.sample_name}.bam"}
+    """The replicate's BAM in the UID tree: its alignment, or the aligned
+    BAM the sample sheet gives, imported (aligned_bams, import_bam)."""
     adir = tree_align_dir(wildcards.sample_name)
     return {"bam": f"{adir}/final.bam", "bai": f"{adir}/final.bam.bai"}
 
@@ -727,8 +723,8 @@ def tree_logs(mapped_name):
             f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
 
 rule dispatch_final_bam:
-    # A relative link into the UID tree, or with aligned_bams a copy of the
-    # sheet's BAM. Under keep_final_bams: false the outputs are temp files;
+    # A relative link into the UID tree (an imported BAM under aligned_bams
+    # too). Under keep_final_bams: false the outputs are temp files;
     # for a link Snakemake removes only the link, and the Snakefile's
     # onsuccess deletes the tree BAM behind it (release_cached), which
     # needs the LINKED marker this rule leaves. The tree BAM itself can't be
@@ -743,42 +739,16 @@ rule dispatch_final_bam:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        mode = "copy" if config["aligned_bams"] else "link",
         bam = lambda wildcards, input, output: os.path.relpath(input.bam, os.path.dirname(output.bam)),
-        bai = lambda wildcards, input, output: os.path.relpath(input.get("bai", input.bam), os.path.dirname(output.bai)),
+        bai = lambda wildcards, input, output: os.path.relpath(input.bai, os.path.dirname(output.bai)),
         marker = lambda wildcards, input: os.path.join(os.path.dirname(input.bam), LINKED)
-    localrule: not config["aligned_bams"]
-    conda: CONDA_ENV_CHIP
+    localrule: True
     shell:
         """
-        if [[ "{params.mode}" == copy ]]; then
-            cp {input.bam} {output.bam}
-            samtools index -@ {threads} "{output.bam}"
-        else
-            ln -sfn "{params.bam}" "{output.bam}"
-            ln -sfn "{params.bai}" "{output.bai}"
-            touch "{params.marker}"
-        fi
+        ln -sfn "{params.bam}" "{output.bam}"
+        ln -sfn "{params.bai}" "{output.bai}"
+        touch "{params.marker}"
         touch {output.touch}
-        """
-
-rule track_copied_chip:
-    input:
-        bamfile = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam",
-        bambai = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai"
-    output:
-        bigwigcov = f"{RESULTS_DIR}/{{env}}/tracks/coverage__{{sample_name}}.bw"
-    wildcard_constraints:
-        env = "ChIP",
-        # replicates only, and those under aligned_bams: the others are
-        # made in the sample cache (track_coverage) and linked
-        sample_name = "[^/]+" if REPLICATE_TRACKS_IN_RESULTS else "(?!)"
-    params:
-        binsize = config['chip_tracks']['binsize']
-    conda: CONDA_ENV_CHIP
-    shell:
-        """
-        bamCoverage -b {input.bamfile} -o {output.bigwigcov} -bs {params.binsize} -p {threads}
         """
 
 rule make_bigwig_chip:

@@ -131,7 +131,7 @@ resources:
   fastqc_trimmed: *low
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  import_bam: *standard
 
   # ChIP/ATAC shared mapping rules
   make_bt2_indices: *heavy

@@ -307,7 +307,7 @@ def _strip_version_suffix(name):
     base, sep, tail = name.rpartition(".")
     if not sep or not tail.isdigit():
         return name
-    return base if base.endswith(_KNOWN_EXTENSIONS) else name
+    return base if base.lower().endswith(_KNOWN_EXTENSIONS) else name
 
 
 def _is_url(path):
@@ -419,15 +419,18 @@ def get_seq_id_and_path(read_files_str, read_layout):
         # any SRA version suffix so the real extension is visible.
         check_name = _url_basename(first_file) if _is_remote(first_file) else first_file
         check_name = _strip_version_suffix(check_name)
-        if check_name.endswith(".bam"):
+        # BAM and bedMethyl names in any case, as the aligned_bams checks
+        # (aligned_input.is_bam) and the dmC route (dmc_input_kind) read them
+        lower = check_name.lower()
+        if lower.endswith(".bam"):
             # BAM input (local path or URL): path IS the file/URL
             seq_id = os.path.splitext(os.path.basename(check_name))[0]
             return seq_id, _resolve_remote(first_file)
-        elif check_name.endswith(".bed.gz") or check_name.endswith(".bedmethyl.gz"):
+        elif lower.endswith(".bed.gz") or lower.endswith(".bedmethyl.gz"):
             # bedMethyl input (local path or URL): path IS the file/URL
             base = os.path.basename(check_name)
             for suffix in (".bedmethyl.gz", ".bed.gz"):
-                if base.endswith(suffix):
+                if base.lower().endswith(suffix):
                     seq_id = base[:-len(suffix)]
                     break
             return seq_id, _resolve_remote(first_file)

@@ -209,10 +209,10 @@ def define_final_mC_output(ref_genome):
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
             if config.get('keep_final_bams', True):
                 map_files.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
-            if paired == "PE":
-                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_pe__{mname}.html")
-            else:
-                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_se__{mname}.html")
+            # bismark2report reads the trimming and Bismark reports, which
+            # an aligned BAM has none of
+            if not bam_input(row):
+                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_{paired.lower()}__{mname}.html")
 
     filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():

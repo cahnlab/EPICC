@@ -85,10 +85,10 @@ def define_final_rna_output(ref_genome):
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
-        if paired == "PE":
-            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{mname}.log")
-        elif paired == "SE":
-            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{mname}.log")
+        # mapping stats come from the trimming and STAR reports, which an
+        # aligned BAM has none of
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_{paired.lower()}_sample__{mname}.log")
         # the BAM link (and its LINKED marker, which keep_final_bams: false
         # needs to release the cached BAM): tracks and counts read the cache,
         # so nothing else asks for it unless the replicate is merged

@@ -75,9 +75,11 @@ def define_final_srna_output(ref_genome):
         mname = row['mapped_name']
         # Size stats are computed from the ALIGNED condensed BAM, not the FASTQ,
         # so they are genome-specific despite sitting beside the QC reports.
-        map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
-        # fastp's trimming report, linked from the sample cache (link_trim_report)
-        map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
+        # They and fastp's trimming report (linked from the sample cache,
+        # link_trim_report) need reads, which an aligned BAM has none of.
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
+            map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
         
         for size in SRNA_TRACK_SIZES:
