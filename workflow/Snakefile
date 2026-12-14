@@ -27,6 +27,7 @@ from scripts.config_validation import (
     srna_size_settings,
     motif_settings,
     motif_switches,
+    node_tmpdir,
 )
 from scripts.rfam_classes import (
     validate_structural_rna_classes,
@@ -136,7 +137,11 @@ GENOMES_DIR = config["genome_dir"]
 # re-asserts bash strict mode, which registering any prefix turns off.
 from scripts.tmpdir_prefix import shell_prefix as _tmpdir_shell_prefix
 
-shell.prefix(_tmpdir_shell_prefix(RESULTS_DIR, bool(config.get("use_node_tmpdir", False))))
+try:
+    USE_NODE_TMPDIR = node_tmpdir(config)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+shell.prefix(_tmpdir_shell_prefix(RESULTS_DIR, USE_NODE_TMPDIR))
 
 # ---------------------------------------------------------------------------
 # Genome config

@@ -50,7 +50,7 @@ default-resources:
 # body. It is OFF by default -- most sites need no precommand at all.
 #
 # TMPDIR is already handled by the workflow: workflow/Snakefile installs a
-# shell.prefix pointing TMPDIR at {output_dir}/.tmp/<job>.<pid> for every rule.
+# shell.prefix pointing TMPDIR at {output_dir}/.tmp/<job>.<pid>.XXXXXX for every rule.
 # That runs *after* precommand and wins, so setting TMPDIR here does nothing
 # unless you also set use_node_tmpdir: true in the options file (or pass
 # --use-node-tmpdir). Only then is precommand the place to wire local scratch

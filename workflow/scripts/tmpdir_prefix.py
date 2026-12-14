@@ -1,13 +1,23 @@
 """The shell prefix that gives every rule shell a scratch folder of its own.
 
 workflow/Snakefile registers ``shell_prefix(...)`` with ``shell.prefix``. Every
-job gets a new folder, exported as TMPDIR and removed by an EXIT trap:
+job gets a new folder, made by ``mktemp -d`` and removed by an EXIT trap, and
+exported as TMPDIR, TMP, TEMP and TEMPDIR: Snakemake exports its ``tmpdir``
+resource under all four names, and a tool reading any of them must not land
+in a folder other jobs share.
 
-- by default under ``{output_dir}/.tmp/``, named ``${SLURM_JOB_ID:-local}.$$``
-  so ``epicc clean --tmp`` can tell whether its SLURM job is still alive;
-- with ``use_node_tmpdir: true`` under the TMPDIR the job inherits (the
-  launching shell's, a site prolog's or the profile precommand's; Snakemake
-  exports ``/tmp`` when none is set), named by ``mktemp``.
+- By default the folder sits under ``{output_dir}/.tmp/``, named
+  ``<owner>.<pid>.XXXXXX``: owner is ``$SLURM_JOB_ID``, or ``local@<host>``
+  (``uname -n``) when the job runs outside a SLURM job of its own, and pid is
+  the job shell's ``$$``. ``epicc clean --tmp`` reads the name back
+  (``parse_tmp_dir_name``) to leave alone a folder whose SLURM job is queued
+  or running, or whose shell still runs on this host. The ``mktemp`` suffix
+  keeps a folder a killed job left behind (SIGKILL escapes the trap) from
+  being taken over by a later shell with the same PID and job ID, stale
+  sort chunks included.
+- With ``use_node_tmpdir: true`` it sits under the TMPDIR the job inherits
+  (the launching shell's, a site prolog's or the profile precommand's;
+  Snakemake exports ``/tmp`` when none is set), named ``epicc.XXXXXX``.
 
 Rules write fixed names in TMPDIR (``$TMPDIR/sorted.bam``, the
 ``$TMPDIR/merge.sort`` prefix of samtools sort, ``$TMPDIR/display.tsv``), so
@@ -37,13 +47,15 @@ def shell_prefix(results_dir, use_node_tmpdir=False):
         # lazy-load step in create_GO_database), and a relative path would
         # then point nowhere. $$ as well as the job ID: a local --cores N run
         # inside one sbatch allocation shares the job ID across its jobs.
-        base = os.path.abspath(results_dir)
-        make = (f'TMPDIR_JOB="{base}/.tmp/${{{{SLURM_JOB_ID:-local}}}}.$$"; '
-                'mkdir -p "$TMPDIR_JOB"; ')
+        base = os.path.abspath(results_dir) + "/.tmp"
+        make = (f'mkdir -p "{base}"; '
+                f'TMPDIR_JOB=$(mktemp -d "{base}/'
+                '${{SLURM_JOB_ID:-local@$(uname -n)}}.$$.XXXXXX"); ')
     # Steps end in ';', not '&&': errexit ignores a failure before the last
     # '&&' of a list, so a chain into the rule body would skip the body's
     # first command and run the rest when the folder can't be made.
     return ('set -euo pipefail; '
             + make
             + 'trap \'rm -rf "$TMPDIR_JOB"\' EXIT; '
-            'export TMPDIR="$TMPDIR_JOB"; ')
+            'export TMPDIR="$TMPDIR_JOB" TMP="$TMPDIR_JOB" '
+            'TEMP="$TMPDIR_JOB" TEMPDIR="$TMPDIR_JOB"; ')

@@ -123,8 +123,8 @@ keep_dmc_intermediates: false # links dmC aligned modBAMs and bedMethyl pileups 
 
 # TMPDIR routing
 # Default (false): each job gets its own subdir under {output_dir}/.tmp/ and
-# TMPDIR is pointed there, so sort/samtools/STAR/fasterq-dump/deeptools
-# spill onto the project filesystem rather than the cluster's /tmp. Avoids
+# TMPDIR (and TMP, TEMP, TEMPDIR) is pointed there, so sort/samtools/
+# fasterq-dump/deeptools spill onto the project filesystem rather than the cluster's /tmp. Avoids
 # ENOSPC on sites where /tmp is a tmpfs sized off the job's RAM allocation
 # (e.g. SLURM JobContainerType=job_container/tmpfs). Set true to make each
 # job's folder under the TMPDIR it inherits instead (<TMPDIR>/epicc.XXXXXX).

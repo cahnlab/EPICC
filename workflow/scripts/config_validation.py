@@ -710,6 +710,13 @@ def motif_switches(config):
     return motifs, motifs and allreps, warnings
 
 
+def node_tmpdir(config):
+    """use_node_tmpdir as a boolean, read as the other switches are (_flag:
+    'false', 'no', 'off', '0' are false, so a quoted "false" does not turn it
+    on). Raises ValueError on a value that is no switch."""
+    return _flag(config, "use_node_tmpdir", False)
+
+
 def nextflex_dedup(config):
     """Whether NEXTflex deduplication runs, and a warning when it is set but
     skipped: (on, warnings).

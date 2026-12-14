@@ -88,6 +88,7 @@ rule all:
         {{
         printf "%s\\n" "$TMPDIR"
         test -d "$TMPDIR" && printf "TMPDIR_EXISTS\\n"
+        printf "TMP=%s TEMP=%s TEMPDIR=%s\\n" "$TMP" "$TEMP" "$TEMPDIR"
         }} > {output} 2>&1
         """
 '''
@@ -115,10 +116,27 @@ class TestPrefixSource:
             src = fh.read()
         calls = re.findall(r"\bshell\.prefix\s*\(", src)
         assert len(calls) == 1, f"expected one shell.prefix(...) in {_SNAKEFILE}"
-        assert re.search(r"shell\.prefix\(_tmpdir_shell_prefix\(RESULTS_DIR, "
-                         r".*use_node_tmpdir", src), (
+        assert "shell.prefix(_tmpdir_shell_prefix(RESULTS_DIR, USE_NODE_TMPDIR))" in src, (
             "the Snakefile must register tmpdir_prefix.shell_prefix, with "
             "use_node_tmpdir, for every run")
+        assert "USE_NODE_TMPDIR = node_tmpdir(config)" in src, (
+            "use_node_tmpdir must be read as a switch, not with bool()")
+
+    @pytest.mark.parametrize("value, expected", [
+        (None, False), (False, False), (True, True),
+        ("false", False), ("False", False), ("no", False), ("0", False),
+        ("true", True), ("yes", True), ("1", True),
+    ])
+    def test_use_node_tmpdir_is_read_as_a_switch(self, value, expected):
+        """A quoted "false" must not turn node mode on, as bool() did."""
+        from scripts.config_validation import node_tmpdir
+        cfg = {} if value is None else {"use_node_tmpdir": value}
+        assert node_tmpdir(cfg) is expected
+
+    def test_use_node_tmpdir_that_is_no_switch(self):
+        from scripts.config_validation import node_tmpdir
+        with pytest.raises(ValueError, match="use_node_tmpdir"):
+            node_tmpdir({"use_node_tmpdir": "sometimes"})
 
     @MODES
     def test_reasserts_strict_mode(self, node):
@@ -213,6 +231,23 @@ class TestPrefixBehaviour:
         # expanded by bash, not left as a literal.
         assert "{" not in tmpdir and "}" not in tmpdir, \
             f"brace escaping leaked into TMPDIR: {tmpdir!r}"
+        # Named so epicc clean --tmp can tell whether its job still runs:
+        # local@<host>.<pid>.<mktemp suffix> outside a SLURM job.
+        name = os.path.basename(tmpdir)
+        host = os.uname().nodename
+        assert re.fullmatch(rf"local@{re.escape(host)}\.\d+\.[A-Za-z0-9]{{6}}", name), name
+        assert f"TMP={tmpdir} TEMP={tmpdir} TEMPDIR={tmpdir}" in written, (
+            f"TMP, TEMP and TEMPDIR must name the job's folder too: {written!r}")
+
+    def test_node_mode_sets_all_four_names(self, tmp_path):
+        node_tmp = tmp_path / "node_tmp"
+        node_tmp.mkdir()
+        result = self._run(tmp_path, _HEALTHY, node=True,
+                           env={**os.environ, "TMPDIR": str(node_tmp)})
+        assert result.returncode == 0, result.stdout + result.stderr
+        written = (tmp_path / "out.txt").read_text()
+        tmpdir = written.splitlines()[0].strip()
+        assert f"TMP={tmpdir} TEMP={tmpdir} TEMPDIR={tmpdir}" in written, written
 
     def test_node_tmpdir_is_a_folder_of_its_own(self, tmp_path):
         """use_node_tmpdir: under the inherited TMPDIR, one folder per job."""
@@ -251,37 +286,45 @@ class TestPrefixBehaviour:
         dirs = {(tmp_path / f"out{i}.txt").read_text().strip() for i in range(4)}
         assert len(dirs) == 4, f"jobs shared a TMPDIR: {sorted(dirs)}"
 
-    def test_scratch_folder_failure_stops_the_job(self, tmp_path):
+    @MODES
+    def test_scratch_folder_failure_stops_the_job(self, tmp_path, node):
         """A folder that can't be made stops the job before the rule body.
 
         Chained into the body with '&&', a failed mktemp skipped only the
         body's first command (errexit ignores a failure before the last '&&'
         of a list) and ran the rest: a stats table lost its header line and
-        the job exited 0. Snakemake replaces a TMPDIR it can't use with /tmp
-        and creates a tmpdir resource folder that doesn't exist, so the case
-        here is a resource folder the job can't write to.
+        the job exited 0. The body touches a marker outside its outputs,
+        which Snakemake would delete on failure, so a body that ran at all
+        shows. Under use_node_tmpdir the job gets a tmpdir resource it can't
+        write to (Snakemake replaces a missing TMPDIR with /tmp and creates
+        a missing resource folder); by default, a read-only results/.tmp.
         """
         rules = textwrap.dedent('''
             rule all:
                 output: "out.txt"
                 shell:
                     """
+                    touch body_ran
                     printf "header\\\\n" > {output}
                     printf "row\\\\n" >> {output}
                     """
         ''')
         if os.geteuid() == 0:
             pytest.skip("root writes to a read-only folder")
-        locked = tmp_path / "locked"
-        locked.mkdir()
+        if node:
+            locked = tmp_path / "locked"
+            extra = ("--default-resources", f"tmpdir='{locked}'")
+        else:
+            locked = tmp_path / "results" / ".tmp"
+            extra = ()
+        locked.mkdir(parents=True)
         locked.chmod(0o555)
         try:
-            result = self._run(tmp_path, rules, node=True,
-                               extra=("--default-resources", f"tmpdir='{locked}'"))
+            result = self._run(tmp_path, rules, node=node, extra=extra)
         finally:
             locked.chmod(0o755)
         assert result.returncode != 0, (
             "the job must fail when its scratch folder can't be made:\n"
             + result.stdout + result.stderr)
-        assert not (tmp_path / "out.txt").exists(), \
+        assert not (tmp_path / "body_ran").exists(), \
             "no command of the rule body may run"
