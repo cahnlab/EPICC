@@ -22,6 +22,7 @@ def define_final_atac_output(ref_genome):
         # an aligned BAM has none of
         if not bam_input(row):
             map_files.append(f"{RESULTS_DIR}/ATAC/logs/process_chip_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
 
     # ATAC has no Input samples to filter out
     peaktype = config["atac_callpeaks"]["peaktype"]

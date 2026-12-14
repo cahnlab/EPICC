@@ -89,6 +89,7 @@ def define_final_rna_output(ref_genome):
         # aligned BAM has none of
         if not bam_input(row):
             map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
         # the BAM link (and its LINKED marker, which keep_final_bams: false
         # needs to release the cached BAM): tracks and counts read the cache,
         # so nothing else asks for it unless the replicate is merged

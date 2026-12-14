@@ -213,6 +213,7 @@ def define_final_mC_output(ref_genome):
             # an aligned BAM has none of
             if not bam_input(row):
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_{paired.lower()}__{mname}.html")
+            map_files += imported_bam_reports(row)
 
     filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():

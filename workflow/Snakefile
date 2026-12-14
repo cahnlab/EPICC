@@ -703,6 +703,7 @@ def map_only_sample_targets(df):
             targets.append(f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{mname}.txt")
         else:
             targets.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{mname}.done")
+            targets += imported_bam_reports(row)
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
@@ -728,6 +729,14 @@ def bam_input(row):
     """Whether a replicate starts from an aligned BAM (aligned_bams:
     every row but dmC's, whose modBAM is its own route)."""
     return bool(config["aligned_bams"]) and row["Assay"] not in DIRECT_ASSAYS
+
+def imported_bam_reports(row):
+    """An imported BAM's flagstat, linked into results/<env>/reports/ by
+    link_align_report (the import runs it; a BAM row has no other mapping
+    report). sRNA's import has its own directories (srna_dirs), so none."""
+    if not bam_input(row) or row["env"] == "sRNA":
+        return []
+    return [f"{RESULTS_DIR}/{row['env']}/reports/flagstat_{row['paired'].lower()}__{row['mapped_name']}.txt"]
 
 def in_sample_cache(df):
     """Rows whose per-sample work runs in the sample cache."""

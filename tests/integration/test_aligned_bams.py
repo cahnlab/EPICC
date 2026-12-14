@@ -38,7 +38,7 @@ READ_JOBS = {"fetch_reads_pe", "fetch_reads_se", "trim_reads_pe", "trim_reads_se
              "make_mapping_stats_pe", "make_mapping_stats_se", "make_rna_stats_pe",
              "make_rna_stats_se", "make_mc_stats_pe", "make_mc_stats_se",
              "make_srna_size_stats", "plotting_mapping_stats", "plotting_srna_sizes_stats",
-             "link_read_qc", "link_trim_report", "link_align_report"}
+             "link_read_qc", "link_trim_report"}
 
 
 def sam_text(refs, paired, sq=True):
@@ -118,6 +118,9 @@ def test_full_run_reads_the_imports(tmp_path, tag, imports):
     planned = jobs(out)
     assert {"fetch_aligned_input"} | imports <= planned, planned
     assert not planned & READ_JOBS, planned & READ_JOBS
+    # the import's flagstat is the BAM rows' report (sRNA has none)
+    reports = re.findall(r"reports/flagstat_(?:pe|se)__\S+\.txt", out.stdout)
+    assert bool(reports) == (tag != "sRNA"), reports
     # one fetch per input file; one import per (file, genome)
     n = len(rows_of(tag))
     assert re.search(rf"^fetch_aligned_input\s+{n}$", out.stdout, re.M), out.stdout

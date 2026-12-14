@@ -491,6 +491,7 @@ def define_final_chip_output(ref_genome):
         # an aligned BAM has none of
         if not bam_input(row):
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
 
     # Samples that get peak calls and FC bigwigs. The test is structural — a
     # pulldown row must declare a Control — rather than "is anyone using this row
