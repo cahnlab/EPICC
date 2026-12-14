@@ -27,7 +27,7 @@
       
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
-* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon)
+* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon) **In progress** (`fix/bam-input`)
 
 * [ ] Small perf items, left from the full code review: (Jon)
   - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
