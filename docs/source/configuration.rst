@@ -4,9 +4,9 @@
 Configuration
 =============
 
-Two files are necessary to run EPICC: a sample file (passed with `--samples FILE.tsv`)
-and an options file (passed with --options FILE.yaml). To create these files,
-it is recommended to use the EPICC builder tool.
+Two files are necessary to run EPICC: an options file (passed with --options FILE.yaml) 
+and a sample file (passed with `--samples FILE.tsv`, or named in the options file). 
+To create these files, it is recommended to use the EPICC builder tool.
 
 .. _ref-epicc-builder:
 
