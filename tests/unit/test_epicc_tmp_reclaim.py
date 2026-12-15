@@ -1,7 +1,8 @@
 """Unit tests for `epicc clean --tmp` scratch-dir reclamation.
 
 The shell.prefix in workflow/Snakefile creates a per-job scratch dir under
-`<output_dir>/.tmp/${SLURM_JOB_ID:-local}.$$` and traps EXIT to remove it.
+`<output_dir>/.tmp/` with mktemp, named
+`${SLURM_JOB_ID:-local@$(uname -n)}.$$.XXXXXX`, and traps EXIT to remove it.
 SIGKILL escapes the trap, so SLURM timeouts, OOM kills and node failures each
 leak one, and nothing else ever reclaims them. Deleting scratch out from under
 a *running* job would corrupt it, so the sweep has to be conservative: these
@@ -9,6 +10,7 @@ tests pin both safety gates. The `epicc` script has no .py extension, so we
 load it via importlib (same pattern as test_epicc_placeholders.py).
 """
 
+import errno
 import importlib.util
 import os
 import subprocess
@@ -51,27 +53,58 @@ def _make_dir(root, name, age_hours=0.0):
 # parse_tmp_dir_name
 # ---------------------------------------------------------------------------
 
+HOST = "node7.cluster.org"
+DEAD = "4999999"   # above Linux pid_max: never a running process
+
+
+def _sweep(root, active_jobs, host=HOST, alive=(), min_age_hours=6):
+    return epicc.sweep_tmp_dirs(root, min_age_hours=min_age_hours,
+                                active_jobs=active_jobs, host=host,
+                                alive=lambda pid: pid in alive)
+
+
 class TestParseTmpDirName:
     def test_slurm_job_dir(self):
-        assert epicc.parse_tmp_dir_name("3060216.12345") == ("3060216", "12345")
+        assert epicc.parse_tmp_dir_name("3060216.12345.a1B2c3") == \
+            ("3060216", None, "12345")
 
     def test_local_run_dir(self):
-        # No SLURM job to consult; job component is None, pid is kept.
-        assert epicc.parse_tmp_dir_name("local.12345") == (None, "12345")
+        # No SLURM job to consult: the host and pid are kept. A host name
+        # may hold dots.
+        assert epicc.parse_tmp_dir_name(f"local@{HOST}.12345.a1B2c3") == \
+            (None, HOST, "12345")
 
     @pytest.mark.parametrize("name", [
-        "notajob",              # no separator
-        "3060216",              # no pid
-        "3060216.abc",          # non-numeric pid
-        "weird.name.here",      # trailing component not a pid
+        "notajob",                    # no separator
+        "3060216.12345",              # no mktemp suffix
+        "local.12345",                # no host
+        "local@.12345.a1B2c3",        # empty host
+        "3060216.abc.a1B2c3",         # non-numeric pid
+        "3060216.12345.a1B2",         # suffix not mktemp's six characters
+        "3060216.12345.a1-2c3",       # suffix not alphanumeric
+        "weird.name.here",
+        "foo.bar.12345.a1B2c3",       # owner neither a job id nor local@host
         "",
     ])
     def test_unrecognized_names(self, name):
-        assert epicc.parse_tmp_dir_name(name) == (None, None)
+        assert epicc.parse_tmp_dir_name(name) == (None, None, None)
 
-    def test_dotted_job_component_is_not_guessed(self):
-        # Anything we can't confidently read must be left alone.
-        assert epicc.parse_tmp_dir_name("foo.bar.12345")[0] is None
+    def test_prefix_names_parse(self, tmp_path):
+        """The names the shell prefix actually makes are the ones read back."""
+        sys.path.insert(0, str(_REPO_ROOT / "workflow"))
+        from scripts.tmpdir_prefix import shell_prefix
+        prefix = shell_prefix(str(tmp_path / "results")).replace("{{", "{").replace("}}", "}")
+        out = subprocess.run(
+            ["bash", "-c", prefix + 'basename "$TMPDIR"; trap - EXIT'],
+            capture_output=True, text=True, check=True,
+            env={k: v for k, v in os.environ.items() if k != "SLURM_JOB_ID"})
+        job, host, pid = epicc.parse_tmp_dir_name(out.stdout.strip())
+        assert job is None and host == os.uname().nodename and pid.isdigit()
+        out = subprocess.run(
+            ["bash", "-c", prefix + 'basename "$TMPDIR"; trap - EXIT'],
+            capture_output=True, text=True, check=True,
+            env={**os.environ, "SLURM_JOB_ID": "3060216"})
+        assert epicc.parse_tmp_dir_name(out.stdout.strip())[:2] == ("3060216", None)
 
 
 # ---------------------------------------------------------------------------
@@ -80,55 +113,73 @@ class TestParseTmpDirName:
 
 class TestSweepSafety:
     def test_active_slurm_job_is_never_reclaimed(self, tmp_path):
-        _make_dir(tmp_path, "111.5", age_hours=99)   # old, but job is live
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs={"111"}
-        )
+        _make_dir(tmp_path, "111.5.aaaaaa", age_hours=99)   # old, but job is live
+        reclaimable, skipped = _sweep(tmp_path, {"111"})
         assert reclaimable == []
         assert "still active" in skipped[0][1]
 
     def test_unknown_job_status_skips_slurm_dirs(self, tmp_path):
         # active_jobs=None means "cannot rule out a live job" -- must not be
         # read as "nothing is running".
-        _make_dir(tmp_path, "222.5", age_hours=99)
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=None
-        )
+        _make_dir(tmp_path, "222.5.aaaaaa", age_hours=99)
+        reclaimable, skipped = _sweep(tmp_path, None)
         assert reclaimable == []
         assert "status unknown" in skipped[0][1]
 
     def test_recent_dir_is_skipped(self, tmp_path):
-        _make_dir(tmp_path, "333.5", age_hours=1)
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=set()
-        )
+        _make_dir(tmp_path, "333.5.aaaaaa", age_hours=1)
+        reclaimable, skipped = _sweep(tmp_path, set())
         assert reclaimable == []
         assert "modified" in skipped[0][1]
 
     def test_array_task_id_matches_its_job(self, tmp_path):
         # squeue reports array tasks as "444_7"; the scratch dir is named from
         # SLURM_JOB_ID, so the leading component has to match.
-        _make_dir(tmp_path, "444.5", age_hours=99)
-        reclaimable, _ = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs={"444"}
-        )
+        _make_dir(tmp_path, "444.5.aaaaaa", age_hours=99)
+        reclaimable, _ = _sweep(tmp_path, {"444"})
         assert reclaimable == []
 
-    def test_unrecognized_name_is_left_alone(self, tmp_path):
-        _make_dir(tmp_path, "something-else", age_hours=99)
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=set()
-        )
+    def test_live_local_job_is_never_reclaimed(self, tmp_path):
+        # A long local job whose folder gets no new entries for hours still
+        # owns it while its shell runs.
+        _make_dir(tmp_path, f"local@{HOST}.4242.aaaaaa", age_hours=99)
+        reclaimable, skipped = _sweep(tmp_path, set(), alive={"4242"})
         assert reclaimable == []
-        assert "unrecognized" in skipped[0][1]
+        assert "still running" in skipped[0][1]
+
+    def test_local_dir_of_another_host_is_left_alone(self, tmp_path):
+        # Only that host can see whether its shell still runs.
+        _make_dir(tmp_path, f"local@login2.4242.aaaaaa", age_hours=99)
+        reclaimable, skipped = _sweep(tmp_path, set())
+        assert reclaimable == []
+        assert "made on login2" in skipped[0][1]
+
+    def test_unrecognized_name_is_left_alone(self, tmp_path):
+        for name in ("something-else", "local.4242", "555.5"):
+            _make_dir(tmp_path, name, age_hours=99)
+        reclaimable, skipped = _sweep(tmp_path, set())
+        assert reclaimable == []
+        assert all("unrecognized" in why for _, why in skipped)
 
     def test_files_are_ignored(self, tmp_path):
         (tmp_path / "stray.txt").write_text("x")
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=set()
-        )
-        assert reclaimable == []
-        assert skipped == []
+        assert _sweep(tmp_path, set()) == ([], [])
+
+    def test_this_process_counts_as_alive(self):
+        assert epicc._process_alive(str(os.getpid()))
+        assert epicc._process_alive("1")   # init: another user's, still alive
+
+    def test_no_such_process_counts_as_gone(self):
+        assert not epicc._process_alive(DEAD)
+        assert not epicc._process_alive("9" * 30)   # beyond a C int
+
+    def test_unexpected_error_keeps_the_dir(self, monkeypatch):
+        # The gate guards a live job's scratch: an error that says nothing
+        # about the process must not read as "gone".
+        def kill(pid, sig):
+            raise OSError(errno.EINVAL, "Invalid argument")
+        monkeypatch.setattr(epicc.os, "kill", kill)
+        assert epicc._process_alive("4242")
 
 
 # ---------------------------------------------------------------------------
@@ -137,43 +188,36 @@ class TestSweepSafety:
 
 class TestSweepReclaims:
     def test_dead_slurm_job_is_reclaimed(self, tmp_path):
-        d = _make_dir(tmp_path, "555.5", age_hours=99)
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs={"999"}
-        )
+        d = _make_dir(tmp_path, "555.5.aaaaaa", age_hours=99)
+        reclaimable, skipped = _sweep(tmp_path, {"999"})
         assert reclaimable == [d]
         assert skipped == []
 
-    def test_old_local_dir_is_reclaimed(self, tmp_path):
-        d = _make_dir(tmp_path, "local.4242", age_hours=99)
-        reclaimable, _ = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=set()
-        )
+    def test_old_local_dir_of_a_finished_shell_is_reclaimed(self, tmp_path):
+        d = _make_dir(tmp_path, f"local@{HOST}.{DEAD}.aaaaaa", age_hours=99)
+        reclaimable, _ = _sweep(tmp_path, set())
         assert reclaimable == [d]
 
     def test_local_dir_ignores_unknown_job_status(self, tmp_path):
         # A local run has no SLURM job, so squeue being unavailable is
-        # irrelevant -- only the age gate applies.
-        d = _make_dir(tmp_path, "local.4242", age_hours=99)
-        reclaimable, _ = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs=None
-        )
+        # irrelevant.
+        d = _make_dir(tmp_path, f"local@{HOST}.{DEAD}.aaaaaa", age_hours=99)
+        reclaimable, _ = _sweep(tmp_path, None)
         assert reclaimable == [d]
 
     def test_mixed_set_is_partitioned(self, tmp_path):
-        live = _make_dir(tmp_path, "700.1", age_hours=99)
-        dead = _make_dir(tmp_path, "701.1", age_hours=99)
-        recent = _make_dir(tmp_path, "702.1", age_hours=0.5)
-        local_old = _make_dir(tmp_path, "local.9", age_hours=99)
+        live = _make_dir(tmp_path, "700.1.aaaaaa", age_hours=99)
+        dead = _make_dir(tmp_path, "701.1.aaaaaa", age_hours=99)
+        recent = _make_dir(tmp_path, "702.1.aaaaaa", age_hours=0.5)
+        local_old = _make_dir(tmp_path, f"local@{HOST}.9.aaaaaa", age_hours=99)
+        local_live = _make_dir(tmp_path, f"local@{HOST}.10.aaaaaa", age_hours=99)
 
-        reclaimable, skipped = epicc.sweep_tmp_dirs(
-            tmp_path, min_age_hours=6, active_jobs={"700"}
-        )
+        reclaimable, skipped = _sweep(tmp_path, {"700"}, alive={"10"})
         assert set(reclaimable) == {dead, local_old}
-        assert {d for d, _ in skipped} == {live, recent}
+        assert {d for d, _ in skipped} == {live, recent, local_live}
 
     def test_empty_root(self, tmp_path):
-        assert epicc.sweep_tmp_dirs(tmp_path, 6, set()) == ([], [])
+        assert _sweep(tmp_path, set()) == ([], [])
 
 
 # ---------------------------------------------------------------------------
@@ -253,7 +297,8 @@ class TestCleanOutputDir:
 
     def _leak(self, root):
         (root / ".tmp").mkdir(parents=True)
-        return _make_dir(root / ".tmp", "local.4242", age_hours=1)
+        return _make_dir(root / ".tmp", f"local@{os.uname().nodename}.{DEAD}.aaaaaa",
+                         age_hours=1)
 
     def test_options_file_output_dir(self, monkeypatch, tmp_path):
         leaked = self._leak(tmp_path / "elsewhere")

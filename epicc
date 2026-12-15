@@ -155,44 +155,68 @@ def active_slurm_job_ids():
 
 
 def parse_tmp_dir_name(name):
-    """Split a scratch dir name into (slurm_job_id, pid).
+    """Split a scratch dir name into (slurm_job_id, host, pid).
 
-    The shell.prefix names these "${SLURM_JOB_ID:-local}.$$", so a SLURM job
-    gives "3060216.12345" and a local run gives "local.12345". Returns
-    (None, None) for anything that doesn't match, so unknown entries are left
-    alone rather than guessed at.
+    The shell.prefix (workflow/scripts/tmpdir_prefix.py) makes these with
+    mktemp as "<owner>.$$.XXXXXX", owner being $SLURM_JOB_ID or, for a job
+    outside a SLURM job of its own, "local@<uname -n>": "3060216.12345.a1B2c3"
+    or "local@node7.12345.a1B2c3". Returns (job, None, pid) for the first,
+    (None, host, pid) for the second, and (None, None, None) for anything
+    else, so unknown entries are left alone rather than guessed at.
     """
-    parts = name.rsplit(".", 1)
-    if len(parts) != 2 or not parts[1].isdigit():
-        return (None, None)
-    job, pid = parts
-    if job == "local":
-        return (None, pid)
-    if job.isdigit():
-        return (job, pid)
-    return (None, None)
+    parts = name.rsplit(".", 2)
+    if len(parts) != 3:
+        return (None, None, None)
+    owner, pid, suffix = parts
+    if not pid.isdigit() or len(suffix) != 6 or not suffix.isalnum():
+        return (None, None, None)
+    if owner.isdigit():
+        return (owner, None, pid)
+    if owner.startswith("local@") and len(owner) > len("local@"):
+        return (None, owner[len("local@"):], pid)
+    return (None, None, None)
 
 
-def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs):
+def _process_alive(pid):
+    """Whether a process with this PID may still run on this host. Only a
+    clear "no such process" counts as gone: one owned by another user (EPERM)
+    may be the job's, and any other error keeps the folder too, since this
+    gate guards against deleting a live job's scratch."""
+    try:
+        os.kill(int(pid), 0)
+    except (ProcessLookupError, OverflowError, ValueError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs, host=None,
+                   alive=_process_alive):
     """Classify scratch dirs under tmp_root into (reclaimable, skipped).
 
     Two independent gates, both of which must pass before a directory is
     considered reclaimable, because deleting scratch from under a live job
     would corrupt it:
 
-      1. It must not belong to a SLURM job that is still queued or running.
-         If the job list is unknowable, every SLURM-named dir is skipped.
+      1. It must not belong to a live job. A SLURM-named dir's job must not
+         be queued or running (if the job list is unknowable, every
+         SLURM-named dir is skipped). A local dir must have been made on this
+         host (`host`, default `uname -n`), whose processes are the only
+         ones we can see, and its shell (the PID in its name) must be gone.
       2. It must not have been modified within min_age_hours.
 
     `skipped` entries carry a reason so the caller can say why.
     """
     reclaimable, skipped = [], []
     cutoff = time.time() - (min_age_hours * 3600)
+    if host is None:
+        host = os.uname().nodename
 
     for entry in sorted(tmp_root.iterdir()):
         if not entry.is_dir():
             continue
-        job, pid = parse_tmp_dir_name(entry.name)
+        job, made_on, pid = parse_tmp_dir_name(entry.name)
 
         if job is not None:
             if active_jobs is None:
@@ -201,7 +225,14 @@ def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs):
             if job in active_jobs:
                 skipped.append((entry, f"SLURM job {job} still active"))
                 continue
-        elif pid is None:
+        elif made_on is not None:
+            if made_on != host:
+                skipped.append((entry, f"made on {made_on}; run epicc clean there"))
+                continue
+            if alive(pid):
+                skipped.append((entry, f"process {pid} still running"))
+                continue
+        else:
             skipped.append((entry, "unrecognized name"))
             continue
 
@@ -2498,8 +2529,10 @@ def add_common_options(parser):
     )
     parser.add_argument(
         "--use-node-tmpdir", action="store_true",
-        help="Skip the workflow-level TMPDIR override so jobs inherit TMPDIR "
-             "from the environment. This does NOT force /tmp: an exported "
+        help="Make each job's temporary folder under the TMPDIR jobs inherit "
+             "from the environment instead of under <output_dir>/.tmp/ (a "
+             "folder of its own per job, removed when it ends). This does NOT "
+             "force /tmp: an exported "
              "TMPDIR reaches jobs (sbatch --export=ALL), as does one set by a "
              "site prolog or the profile's precommand; /tmp is only the "
              "fallback when nothing sets it. By default, every job gets its "
@@ -3427,7 +3460,10 @@ def build_parser():
     p_clean.add_argument(
         "--tmp", action="store_true",
         help="Reclaim leaked per-job scratch dirs under <output_dir>/.tmp/ "
-             "(left behind by jobs killed with SIGKILL, e.g. SLURM timeouts)",
+             "(left behind by jobs killed with SIGKILL, e.g. SLURM timeouts). "
+             "A dir is kept while its SLURM job is queued or running, or, for "
+             "a local job, while its shell runs; a local job's dir made on "
+             "another host is left for epicc clean run there.",
     )
     p_clean.add_argument(
         "--tmp-min-age", metavar="HOURS", type=float, default=6.0,

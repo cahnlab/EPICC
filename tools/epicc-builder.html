@@ -4518,7 +4518,7 @@ function buildConfigForm() {
     + "automatically; leave blank unless a run says it can't find EPICC's own files."));
   var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
     "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
-    + "on each node). Worth it when that is a large, fast local disk.",
+    + "on each node), each in a folder of its own. Worth it when that is a large, fast local disk.",
     "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
     + "fill a small /tmp and stop a job with \"no space left on device\".");
   tmpRow.appendChild(el("div", { className: "cfg-help", textContent:
@@ -6755,7 +6755,6 @@ function handleYAMLImport(text) {
   if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
   if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
-  if (cfg.use_node_tmpdir != null) configState.use_node_tmpdir = !!cfg.use_node_tmpdir;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
   if (cfg.keep_final_bams != null) configState.keep_final_bams = !!cfg.keep_final_bams;
@@ -6807,7 +6806,7 @@ function handleYAMLImport(text) {
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps"].forEach(function(k) {
+   "motifs", "motifs_allreps", "use_node_tmpdir"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
   });

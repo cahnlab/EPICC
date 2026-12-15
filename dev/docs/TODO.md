@@ -15,8 +15,6 @@
 
 ### Performance/Resource Usage
 
-* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan) In progress: #176 (open).
-      
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
 * [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon)
@@ -436,6 +434,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Rename shared routines to generic names, e.g. merging_chip_replicates → merging_bam_replicates. **Done**: 8 chip-specific rule names renamed to generic names across all rule files, resource config, tests, and profiling scripts (filter_chip_pe → filter_bam_pe, make_chip_stats_pe → make_mapping_stats_pe, pe_or_se_chip_dispatch → dispatch_final_bam, merging_chip_replicates → merging_bam_replicates, prepping_chip_peak_stats → prepping_peak_stats, plotting_peaks_stats_chip_tf → plotting_peak_stats, plus SE variants).
 
 ### Performance/Resource Usage
+
+* [x] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan) Done in #176. **Checked**: the unset case can't happen (Snakemake always gives a job a `tmpdir` resource and exports it as TMPDIR, `/tmp` when nothing sets one), but there was a worse bug: with no prefix every job shared that TMPDIR, and rules write fixed names there (`align_chip`'s `$TMPDIR/sorted.bam`, samtools `-T "$TMPDIR/merge.sort"`, the plot rules' `display.tsv`). On a node whose `/tmp` is shared, or a local `--cores N` run, two jobs could swap a sorted BAM or lose reads (two sorts given one temp prefix both exit 0 with reads missing). **Fixed**: under `use_node_tmpdir: true` each job gets its own `mktemp -d` folder under the inherited TMPDIR (`workflow/scripts/tmpdir_prefix.py`).
 
 #### Full code review of snakemake rules
 

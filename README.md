@@ -144,7 +144,7 @@ Paths given on the command line (`--options`, `--samples`, `--output-dir`, `--ge
    - `--genome-dir DIR` — genome directory prefix (default: `genomes`)
    - `--analysis-name NAME` — override `analysis_name` from the options file (also on `epicc validate` and `epicc output`). It names the run's combined outputs, so it must not contain `__`, `/`, whitespace or shell-special characters, or start/end with `_`
    - `--keep-intermediates TIER` — intermediate file retention: `none`, `standard` (default), `custom`, `all`. Every tier but `all` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned, to save disk space. If you are likely to add a reference genome or change alignment settings in a later run, use `all`, or `custom` with `keep_trimmed_fastqs: true`: otherwise that run downloads and trims every sample's reads again and realigns them for the genomes already done
-   - `--use-node-tmpdir` — skip the workflow's TMPDIR override and use the cluster's default (see TMPDIR routing below)
+   - `--use-node-tmpdir` — put each job's temporary folder under the cluster's TMPDIR instead of the output directory (see TMPDIR routing below)
    - `--no-rerun-incomplete` — skip re-running Snakemake-flagged incomplete jobs from prior interrupted runs
    - `--forcerun RULE [RULE ...]` — force re-execution of specific rules
    - `--ref-genome GENOME` — analyze only the samples mapped to `GENOME` (sets `only_genome`); other genomes in a multi-genome sample sheet are skipped and need no entry in the options file
@@ -183,16 +183,16 @@ This runs the standard configuration checks and dry-run, then calls `snakemake -
 
 ### TMPDIR routing
 
-By default, every pipeline job sets `TMPDIR` to a per-job subdirectory under `{output_dir}/.tmp/` (e.g. `results/.tmp/<SLURM_JOB_ID>.<PID>`). Tools that spill large temporary data through `TMPDIR` — such as samtools sort, STAR, fasterq-dump, and deeptools — therefore write to the project filesystem rather than the cluster's `/tmp`. This avoids `ENOSPC` errors on sites where `/tmp` is a tmpfs sized to the job's RAM allocation.
+By default, every pipeline job sets `TMPDIR` (and `TMP`, `TEMP` and `TEMPDIR`, which some tools read instead) to a folder of its own under `{output_dir}/.tmp/`, named after the job and the shell that runs it: `results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX`, or `results/.tmp/local@<host>.<PID>.XXXXXX` for a job outside a SLURM job of its own. Tools that spill large temporary data through `TMPDIR` — such as samtools sort, fasterq-dump, and deeptools — therefore write to the project filesystem rather than the cluster's `/tmp`. This avoids `ENOSPC` errors on sites where `/tmp` is a tmpfs sized to the job's RAM allocation.
 
-To disable this override, pass `--use-node-tmpdir` on the command line or set `use_node_tmpdir: true` in `config/epicc-options.yaml`. This does **not** mean "use `/tmp`" — it means EPICC sets no `TMPDIR` at all, and jobs inherit one from the environment. Precedence is then:
+To use the cluster's own temporary space instead, pass `--use-node-tmpdir` on the command line or set `use_node_tmpdir: true` in `config/epicc-options.yaml`. This does **not** mean "use `/tmp`": each job's folder is then made under the `TMPDIR` it inherits from the environment (`<TMPDIR>/epicc.XXXXXX`, removed when the job ends). It is still a folder of its own: rules write fixed file names in `TMPDIR`, and two jobs sharing one, as they would on a node whose `/tmp` is shared, can corrupt each other's output (two `samtools sort` runs given the same temp prefix both exit 0 with reads missing). The inherited `TMPDIR` is, in order:
 
 1. `TMPDIR` exported in the shell you launch from — it reaches the jobs, because the SLURM plugin submits with `sbatch --export=ALL`
 2. `TMPDIR` set by the site: a SLURM prolog, `job_container/tmpfs`, or an environment module
 3. `TMPDIR` set by the SLURM profile's `precommand` — this is the case where it finally takes effect, since nothing overwrites it afterwards
-4. Each tool's own default, which is usually `/tmp`, only if nothing above set one
+4. `/tmp`, which Snakemake exports when nothing above set one
 
-So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools and deeptools follow `TMPDIR` the same way.
+So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools and deeptools follow `TMPDIR` the same way. A job killed with `SIGKILL` leaves its folder there; `epicc clean --tmp` does not look outside the output directory.
 
 Some rules opt out in either mode: `make_STAR_indices` and `align_rna` deliberately keep STAR's temp work in the `genomes/` tree and the sample cache to stay off any tmpfs, and Bismark (`align_bismark`, `extract_bismark`) keeps its temp work in the sample cache. So `use_node_tmpdir` reduces project-filesystem load without eliminating it.
 
@@ -204,7 +204,7 @@ epicc clean --tmp
 
 It looks in the run's output directory: `--output-dir`, else `output_dir` from the options file (`--options`, default `config/epicc-options.yaml`), else `results/`. `--intermediates` uses the same one.
 
-This only removes a directory when both safety conditions hold: it does not belong to a SLURM job that is still queued or running, and it has not been modified for `--tmp-min-age` hours (default 6). Directories it leaves alone are listed with the reason. If `squeue` is unavailable, every SLURM-named directory is skipped rather than assumed dead.
+This only removes a directory when both safety conditions hold: its job is over, and it has not been modified for `--tmp-min-age` hours (default 6). A SLURM job's directory is kept while the job is queued or running; if `squeue` is unavailable, every SLURM-named directory is skipped rather than assumed dead. A local job's directory is kept while the shell named in it still runs, and one made on another host is left for `epicc clean` run there, since only that host can see its processes. Directories it leaves alone are listed with the reason.
 
 Note that this routing trades cluster `/tmp` pressure for metadata load on the project filesystem — one directory created and removed per job, across as many jobs as run concurrently. On a shared parallel filesystem that is worth knowing about: if the filesystem administrators report metadata contention, `use_node_tmpdir: true` and a lower `jobs:` setting in the profile are the two levers that reduce EPICC's contribution.
 
