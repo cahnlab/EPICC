@@ -138,7 +138,7 @@ Central sample-sheet logic lives in `workflow/scripts/sample_sheet.py`.
 ## Testing
 
 ```bash
-# Unit tests (sample_sheet.py logic, samtools/mC helpers, dmC input validation)
+# Unit tests (tests/README.md lists every test file, grouped)
 pytest tests/unit/ -v
 
 # Integration tests — S. pombe dry-run (no cluster needed)
@@ -148,15 +148,16 @@ pytest tests/integration/test_pombe_dryrun.py -v
 scripts/validate_pombe.sh --all
 ```
 
+- `tests/README.md` - Every unit and integration test file, one line each, and the tools each one looks for
 - `tests/unit/test_sample_sheet.py` - Tests for `sample_sheet.py` functions
 - `tests/unit/test_rule_commands.py` - Tests samtools pipelines on synthetic SAM data (requires samtools)
 - `tests/unit/test_mC_helpers.py` - Tests mC rule helper functions (`is_dmc_sample`, `parameters_for_mc`)
 - `tests/unit/test_validate_dmc_input.py` - Tests dmC input validation (modBAM MM/ML tags, bedMethyl format)
 - `tests/integration/test_pombe_dryrun.py` - Snakemake dry-run validation with S. pombe test data
 - `tests/integration/test_pombe_postrun.py` - Post-run output checks (requires completed pipeline run)
-- `tests/integration/data/test_samples_pombe.tsv` - S. pombe test sample sheet (17 samples, 4 assays)
-- `tests/integration/data/test_samples_hg38_chr21.tsv` - Human chr21 test sample sheet (33 samples, all 6 assay types)
-- `tests/integration/data/test_samples_colcen.tsv` - A. thaliana ColCEN test sample sheet (38 samples: ChIP, ATAC, EMseq, PBAT, dmC)
+- `tests/integration/data/test_samples_pombe.tsv` - S. pombe test sample sheet (17 samples: ChIP, RNAseq, sRNA)
+- `tests/integration/data/test_samples_hg38_chr21.tsv` - Human chr21 test sample sheet (33 samples: ChIP, RNAseq, RAMPAGE, sRNA, WGBS, dmC)
+- `tests/integration/data/test_samples_colcen.tsv` - A. thaliana ColCEN test sample sheet (40 samples: ChIP, CUT_RUN, ATAC, RNAseq, sRNA, WGBS, EMseq, PBAT, dmC)
 - `tests/integration/data/test_options_colcen.yaml` - ColCEN test options (GitHub URLs for genome, SRA/URL inputs)
 
 ## Design Decisions

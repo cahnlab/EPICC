@@ -4,13 +4,7 @@
 
 ### Analysis (Jon)
 
-* [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
-
 ### Testing
-
-#### Unit tests
-
-* [x] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it. (Jon) **Done** (#173): `tests/unit/test_motif_target_file.py` runs the rule-file functions over the ChIP fixture: unknown names raise naming themselves, known names give their region file and genome. It found that `_motif_input` looked a replicate's peak file up by bare Sample_ID while its name holds the mapped_name, so every `motifs_allreps` target (ChIP and ATAC) was "unknown" and such a run stopped while building the DAG. A `peaks_` name is now known only as the peak calls name it: a replicate by its mapped_name (final, pseudo1/2) or an analysis by its name (merged, pseudo1/2), with the prefix of its layout and env; any other is "unknown" rather than a missing input later. The options file's label is checked first, so `epicc output --input-file peaks_x.bed` (label `peaks_x`) is no longer "unknown", and a control replicate is unknown. `motifs_allreps` now only adds to `motifs`: off, it adds no targets (warning), and the builder shows it under the motifs toggle only while motifs is on. Both are read as switches (`config_validation.motif_switches`, as the UpSet ones), so `"false"` from `--config` or a quoted YAML value is off rather than on. The ChIP and ATAC dry-runs plan `motifs_allreps`, and the ChIP one checks it does nothing without `motifs`.
 
 #### H. sapiens test case
 
@@ -21,7 +15,7 @@
 
 ### Performance/Resource Usage
 
-* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan)
+* [ ] TMPDIR under `use_node_tmpdir: true` (hypothesis from reading the code, to verify): the shell prefix is then off, about 30 rule shells use a bare `$TMPDIR`, and Snakemake's strict mode (`set -u`) applies, so on a site that sets no TMPDIR those rules would fail on an unset variable. Check, then fix, for example by defaulting TMPDIR to `/tmp` in that case. (Evan) In progress: #176 (open).
       
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
@@ -29,7 +23,7 @@
 
 * [ ] Small perf items, left from the full code review: (Jon)
   - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
-  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
+  - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache). In progress: #177 (open);
   - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle.
 
 * [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`). This includes the builder import that should not accept previous keys. (either)
@@ -46,17 +40,7 @@
       
 ### Documentation (Either)
 
-* [ ] Review the README and CLAUDE.md as a whole, and the test docs with them:
-  - `tests/README.md` lists 4 of the 76 unit test files and leaves out several integration test files.
-  - `pytest.ini` still says "EpigeneticButton", and labels pytest's `minversion` as the Python version.
-  - The ColCEN sample count disagrees: `test_samples_colcen.tsv` has 40 active rows, while CLAUDE.md and the ColCEN items in Complete say 38 and 41.
-  - Nothing documents the side env the R and deeptools tests need. Add a recipe to `dev/docs/README.md`: an env with r-base, r-data.table, r-jsonlite, r-scales, r-ggplot2, bioconductor-complexheatmap, r-complexupset, bioconductor-edger, bioconductor-gviz, bioconductor-txdbmaker, bioconductor-rtracklayer, `deeptools>=4,<5`, bedtools, pigz, ucsc-bedgraphtobigwig and ucsc-bigwigtobedgraph, appended to PATH after the `epicc` env.
-
-* [ ] Mark the superseded `dev/docs/design-decisions.md` entries with a **Status** line. Two are superseded with none:
-  - chromap presented as the default aligner (the default is bowtie2);
-  - control chaining forbidden (a chain of depth 2 is allowed since the dual-role change).
-
-  Also, `dev/docs/README.md` speaks of a "5-env structure" where `workflow/envs/` has 6 env files.
+* [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README still calls the pipeline "EpigeneticButton" in its introduction and citation.
 
 * [ ] Restructure CLAUDE.md (to settle with Evan: CLAUDE.md is his working memory):
   - "Snakemake Structure" leaves out `sample_tree.smk` and `sample_tracks.smk`, and still places mapping in `ChIPseq.smk`, `RNAseq.smk` and `mC.smk`;
@@ -198,6 +182,20 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [x] We should add a list of recommendations for which of ChIP_broad/narrow to use based on the histone mark, and/or refer users to a discussion of this distinction elsewhere (perhaps in the MACS documentation).
 
+* [x] Test docs, from the README and CLAUDE.md review:
+  - `tests/README.md` listed 4 of the unit test files and left out several integration test files.
+  - `pytest.ini` still said "EpigeneticButton", and labelled pytest's `minversion` as the Python version.
+  - The ColCEN sample count disagreed: `test_samples_colcen.tsv` has 40 active rows, while CLAUDE.md and the ColCEN items in Complete said 38 and 41.
+  - Nothing documented the side env the R and deeptools tests need.
+
+  **Done** (#178): `tests/README.md` lists every unit and integration test file, grouped, one line each, with the tools each looks for; `tests/unit/README.md` rewritten for the whole unit suite (it described only dmC and a CI that doesn't exist); `pytest.ini` and the test packages say EPICC, with `minversion = 6.0` (pytest, for `--strict-config`); the ColCEN count is 40 in CLAUDE.md, `tests/README.md` and `colcen_design.md` (whose coverage matrix now follows the active rows); `dev/docs/README.md` has the side-env recipe (the R packages, deeptools 4, bedtools, pigz, the UCSC tools, STAR, ShortTracks, seqkit, node, and a MAnorm env), appended to PATH after `epicc`.
+
+* [x] Mark the superseded `dev/docs/design-decisions.md` entries with a **Status** line (#178). Two are superseded with none:
+  - chromap presented as the default aligner (the default is bowtie2);
+  - control chaining forbidden (a chain of depth 2 is allowed since the dual-role change).
+
+  Also, `dev/docs/README.md` speaks of a "5-env structure" where `workflow/envs/` has 6 env files. **Done** (#178): a **Status** line on 26 entries the code has moved on from (superseded decisions, renamed rules, stale counts or rationale), these two included (others: rule files, envs, genome config shim, GO name, download rule names, UID registration, RNA counts, retention tiers, plot scales and options, test entries); `dev/docs/README.md` says 6 envs. The stale "no chaining" comment in `samplefile_validation.py` was fixed with them.
+
 ### Analysis
 
 * [x] Expose DMR-call thresholds as `config/epicc-options.yaml` options. **Phase 1 done**: `dmr_thresholds:` block in options YAML exposes all per-context and per-caller parameters for both metilene and DMRcaller. Shared: `min_diff` (per-context), `min_cytosines`. DMRcaller-only: `bin_size`, `p_value`, `min_gap`, `min_size`, `min_reads`. Metilene-only: `max_cpgs`, `valley` (per-context), `maxseg` (per-context). Defaults preserve Arabidopsis-leaf-tuned behavior. Both R scripts read from CLI args; Snakemake rule passes all 10 args to both. Documented in README + CLAUDE.md.
@@ -208,6 +206,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Conversion-control chromosomes, left from the full code review: hard-coded to `Pt`/`ChrC`/`chrC` in `mC.smk`, so lambda/pUC spike-ins were not supported. **Done** (#170): `genomes.<GENOME>.conversion_control_chroms` (default `[Pt, ChrC, chrC]`, `[]` for none), matched exactly in `workflow/scripts/mc_stats.awk`, which both stats rules now run; columns `False_positive_rate` and `False_positive_source` (`<method> from <names>`, or `not applicable`), gathered into the combined mC table, with a warning in the kept `mC/logs/mapping_stats_*` log when listed controls have no call; dmC computes it when the genome sets the key; a field per genome in the builder.
 
 * [x] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR. **Done** (#171): `rfam_pin_release` (default true) pins Rfam 15.1, downloaded from its own EBI folder into `genomes/rfam/15.1/`; what is built from it (cmscan, class selection, index) goes in `genomes/structural_RNAs/<GENOME>/rfam_15.1/`. false takes the release `CURRENT/README` names, recorded in `results/.epicc/rfam_release.json` for cluster jobs. The release is in the sRNA depletion digest; `--[no-]rfam-pin-release` on run/validate/output and a builder toggle.
+
+* [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
 * [x] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control was `merged__<control rep1>`, built from every control replicate, but the pseudo1/pseudo2 calls of a merged IP were made against halves of `final__<control rep1>` only, so each half of the merged IP was compared with half of control rep1, not with half of the merged control. (Jon) **Done** (#174): a merged IP's calls and merged fold-change track use the merged control, named after its group (`merged__ChIP__Col0_leaf__Input__ColCEN`, never after a replicate); pseudo-replicate calls use a control derived from their parent call's, chosen by `pseudorep_control`: `matched` (default, sampled to the IP half's read count, all of it when smaller), `halves` or `full` (ENCODE); CUT&RUN and CUT&Tag controls are no longer merged together (`build_control_merge_key` keeps the assay, without the peak type), and a merged sample's merged control pools exactly the controls its replicates name (one control replicate is used as it is, with no merge) (`merged__<sample>__controls` when they are no whole group, e.g. the hg38 CTCF samples' PE and SE Inputs).
 
@@ -538,7 +538,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [x] Remove files associated with the Chr5 subset. Let's just target the full ColCEN genome. **Done**: `git rm -r tests/integration/data/ColCEN_Chr5/`, `test_options_chr5.yaml`, `test_samples_chr5.tsv`.
 
-* [x] Complete the A. thaliana ColCEN test case: **Done**: 38-sample test sheet with SRA/DDBJ accessions for ChIP (CenH3, H3K9me2), ATAC, EMseq, and PBAT; labshare.cshl.edu URLs for dmC modBAMs (moved from transfer.lemna.org). Self-contained `test_options_colcen.yaml` with GitHub URLs for genome reference (Col-CEN v1.2 FASTA, GFF3, EDTA TE GFF3). Required pipeline enhancements: URL support for Read_files and genome config fields, GFF3→BED auto-conversion for TE file, DRR/ERR accession support. See `tests/integration/data/colcen_design.md` for full dataset provenance.
+* [x] Complete the A. thaliana ColCEN test case: **Done**: 38-sample test sheet (40 active rows now; see `colcen_design.md`) with SRA/DDBJ accessions for ChIP (CenH3, H3K9me2), ATAC, EMseq, and PBAT; labshare.cshl.edu URLs for dmC modBAMs (moved from transfer.lemna.org). Self-contained `test_options_colcen.yaml` with GitHub URLs for genome reference (Col-CEN v1.2 FASTA, GFF3, EDTA TE GFF3). Required pipeline enhancements: URL support for Read_files and genome config fields, GFF3→BED auto-conversion for TE file, DRR/ERR accession support. See `tests/integration/data/colcen_design.md` for full dataset provenance.
 
   * [x] Find the corresponding SRA entries for the [Shimada Nat Plants 2024](https://pmc.ncbi.nlm.nih.gov/articles/PMC11410651/) ChIP samples (CENH3, Input in genotypes WT, rdr126ddm1, rdr126ddm1hp5), GEO series: [GSE132005](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE132005) and replace local file paths with these. The ONT methylation samples from the same GEO series are also in SRA (mislabeled as bisulfite). They should've been deposited as modBAMs, need to verify this. **Done**: ChIP CenH3 SRR28453410-21 (12 samples), H3K9me2 SRR28453402-09 (8 samples), dmC modBAMs via labshare.cshl.edu URLs.
 
@@ -548,7 +548,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
   * [x] Document the provenance of all datasets as previously done with S. pombe and H. sapiens test cases. **Done**: `tests/integration/data/colcen_design.md` and `tests/integration/data/pombe_design.md`.
 
-* [x] colCEN integration test has become too large. Pare down, maybe remove some ChIP libraries that exercise the same code paths. **Done** (2026-05-29): removed rdr126ddm1hp5 CenH3/H3K9me2 (duplicate genotype), 3 extra dmC groups, rdr6 EMseq, tarp1tarp2 PBAT, and nrpd1 ATAC. Active sheet is 41 samples; removed rows commented out at bottom of TSV for reference.
+* [x] colCEN integration test has become too large. Pare down, maybe remove some ChIP libraries that exercise the same code paths. **Done** (2026-05-29): removed rdr126ddm1hp5 CenH3/H3K9me2 (duplicate genotype), 3 extra dmC groups, rdr6 EMseq, tarp1tarp2 PBAT, and nrpd1 ATAC. Active sheet was then 41 samples (40 active rows now; see `colcen_design.md`); removed rows commented out at bottom of TSV for reference.
 
 #### H. sapiens test case
 
@@ -562,6 +562,10 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 #### Add test dataset documentation
 
 * [x] Add a test design doc similar to hg38_chr21_design.md for S. pombe and A. thaliana test cases. **Done**: `tests/integration/data/pombe_design.md` and `tests/integration/data/colcen_design.md`.
+
+#### Unit tests
+
+* [x] Add a unit test for `define_chipseq_target_file`'s unknown-name path (`ChIPseq.smk`): since #155 it raises its ValueError (through `_motif_input`), and no test covers it. (Jon) **Done** (#173): `tests/unit/test_motif_target_file.py` runs the rule-file functions over the ChIP fixture: unknown names raise naming themselves, known names give their region file and genome. It found that `_motif_input` looked a replicate's peak file up by bare Sample_ID while its name holds the mapped_name, so every `motifs_allreps` target (ChIP and ATAC) was "unknown" and such a run stopped while building the DAG. A `peaks_` name is now known only as the peak calls name it: a replicate by its mapped_name (final, pseudo1/2) or an analysis by its name (merged, pseudo1/2), with the prefix of its layout and env; any other is "unknown" rather than a missing input later. The options file's label is checked first, so `epicc output --input-file peaks_x.bed` (label `peaks_x`) is no longer "unknown", and a control replicate is unknown. `motifs_allreps` now only adds to `motifs`: off, it adds no targets (warning), and the builder shows it under the motifs toggle only while motifs is on. Both are read as switches (`config_validation.motif_switches`, as the UpSet ones), so `"false"` from `--config` or a quoted YAML value is off rather than on. The ChIP and ATAC dry-runs plan `motifs_allreps`, and the ChIP one checks it does nothing without `motifs`.
 
 ### Known Unknowns
 
