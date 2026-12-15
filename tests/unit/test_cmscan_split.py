@@ -80,12 +80,14 @@ def _needs_mb(mem_mb):
 
 
 TASKSET = shutil.which("taskset")
-CPUS = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+CPU_SET = (sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity")
+           else list(range(os.cpu_count() or 1)))
+CPUS = len(CPU_SET)
 
 
 def _run(tmp_path, fa, threads, mem_mb, cpus=None):
     """Run the shell as Snakemake would (OMP_NUM_THREADS = threads), on the
-    first `cpus` CPUs when given."""
+    first `cpus` of the CPUs this test may use when given."""
     _needs_mb(mem_mb)
     out = tmp_path / f"out_{threads}_{mem_mb}_{cpus}"
     out.mkdir()
@@ -107,7 +109,7 @@ def _run(tmp_path, fa, threads, mem_mb, cpus=None):
     )
     env = dict(os.environ, PATH=f"{stub_dir}:{os.environ['PATH']}", CMSCAN_RECORD=str(record),
                TMPDIR=str(tmp_path), OMP_NUM_THREADS=str(threads))
-    prefix = [TASKSET, "-c", f"0-{cpus - 1}"] if cpus else []
+    prefix = [TASKSET, "-c", ",".join(map(str, CPU_SET[:cpus]))] if cpus else []
     res = subprocess.run(prefix + ["bash", "-c", "set -euo pipefail\n" + cmd],
                          capture_output=True, text=True, env=env)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -164,3 +166,13 @@ def test_threads_add_up_to_the_job_when_it_sees_more_cpus(tmp_path):
     rows, log = _run(tmp_path, fa, threads=2, mem_mb=8000)
     assert {r[1] for r in rows} == {"1"}, log
     assert f"({CPUS} CPUs visible)" in log
+
+
+@pytest.mark.skipif(CPUS < 7, reason="needs more CPUs than the job's 6 threads")
+def test_largest_chunks_take_the_remainder(tmp_path):
+    """6 threads over 4 cmscan at once: 1 each and 2 left, which go to the two
+    largest chunks, so all 6 are used and never more."""
+    fa = _genome(tmp_path)
+    rows, log = _run(tmp_path, fa, threads=6, mem_mb=8000)
+    assert {r[0]: r[1] for r in rows} == {"chrA.fa": "2", "chrB.fa": "2", ".chrX.fa": "1", "bin_0.fa": "1"}, log
+    assert "Running up to 4 cmscan jobs at once, 1-2 threads each" in log

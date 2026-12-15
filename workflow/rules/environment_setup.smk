@@ -376,8 +376,9 @@ rule build_structural_rna_db:
         threshold = config.get("infernal_threshold", "ga"),
         bin_size_bp = 1000000
     resources:
-        # The shell sizes how many cmscan run at once from mem_mb; the
-        # default profile's value for this rule, for runs without it.
+        # The shell sizes from mem_mb both how many cmscan run at once and
+        # their threads; the default profile's value for this rule, for runs
+        # without it.
         mem_mb = 32000
     log:
         return_log_env("{ref_genome}", "structural_rna_rfam{rfam_release}")
@@ -472,17 +473,36 @@ rule build_structural_rna_db:
         # honours OMP_NUM_THREADS, which Snakemake sets to {threads}.
         n_cpus=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null \
             || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+        # Each chunk's threads go in a file beside it (<chunk>.cpu). Confined,
+        # every cmscan gets threads_per. Not confined, {threads} are shared
+        # out over the cmscan running at once, the largest chunks taking the
+        # remainder, so the running total never passes {threads}.
+        share=$threads_per
+        extra=0
         if [[ "$n_cpus" =~ ^[0-9]+$ && "$n_cpus" -gt {threads} ]]; then
             share=$(( {threads} / n_parallel ))
-            if [[ "$share" -lt 1 ]]; then share=1; fi
-            if [[ "$threads_per" -gt "$share" ]]; then threads_per=$share; fi
+            extra=$(( {threads} % n_parallel ))
+            if [[ "$share" -lt 1 ]]; then share=1; extra=0; fi
         fi
-        printf "Running up to %d cmscan jobs at once, %d threads each, largest chunk first (%s CPUs visible)\\n" \
-            "$n_parallel" "$threads_per" "${{n_cpus:-unknown}}"
+        i=0
+        min_cpu={threads}
+        max_cpu=1
+        while IFS= read -r chunk; do
+            cpu=$share
+            if [[ "$i" -lt "$extra" ]]; then cpu=$(( share + 1 )); fi
+            if [[ "$cpu" -gt "$threads_per" ]]; then cpu=$threads_per; fi
+            printf '%d\n' "$cpu" > "$chunk.cpu"
+            if [[ "$cpu" -lt "$min_cpu" ]]; then min_cpu=$cpu; fi
+            if [[ "$cpu" -gt "$max_cpu" ]]; then max_cpu=$cpu; fi
+            i=$(( i + 1 ))
+        done < "$workdir/chunks.txt"
+        if [[ "$min_cpu" -eq "$max_cpu" ]]; then cpu_range=$min_cpu; else cpu_range="$min_cpu-$max_cpu"; fi
+        printf "Running up to %d cmscan jobs at once, %s threads each, largest chunk first (%s CPUs visible)\\n" \
+            "$n_parallel" "$cpu_range" "${{n_cpus:-unknown}}"
 
         # Run cmscan per chunk
         xargs -P "$n_parallel" -I {{}} bash -c '
-                cmscan --cpu '"$threads_per"' \
+                cmscan --cpu "$(cat "{{}}.cpu")" \
                     -Z '"$search_space"' \
                     '"$threshold_flag"' \
                     --rfam --nohmmonly --fmt 2 \
