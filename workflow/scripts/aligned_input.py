@@ -1,25 +1,38 @@
 #!/usr/bin/env python3
-"""Aligned BAM input (aligned_bams: true): the checks EPICC makes on it.
+"""BAM input: which route a BAM sample takes, and the checks EPICC makes.
 
-Under aligned_bams every ChIP, CUT&RUN, CUT&Tag, ATAC, RNA-seq, RAMPAGE,
-sRNA and bisulfite mC row takes one aligned BAM in Read_files (a local path,
-an HTTP(S) URL or a public s3:// URI) instead of reads; dmC keeps its own
-modBAM/bedMethyl route. Without aligned_bams those rows take reads only. A
-SAM file is refused for every assay (samplefile_validation.check_table).
-The sample cache imports the file (import_bam, import_bismark_bam in
-sample_tree.smk) and every later step reads the imported BAM.
+Read_files of any row but dmC's may be a BAM (a local path, an HTTP(S) URL
+or a public s3:// URI), and a sheet may mix BAMs with FASTQs and SRA runs.
+dmC keeps its own modBAM/bedMethyl route. A SAM file is refused for every
+assay (samplefile_validation.check_table). A BAM sample takes one of two
+routes (``bam_route``), decided once:
+
+- "import": its alignment is used as it is. The sample cache imports the
+  file (import_bam, import_bismark_bam in sample_tree.smk) and every later
+  step reads the imported BAM.
+- "reads": its reads are taken out of the BAM (fetch_reads.sh) and go
+  through every step, as FASTQs would: trimming, NEXTflex deduplication and
+  structural-RNA depletion for sRNA, alignment, FastQC, mapping stats.
+
+A sample already run in this output directory keeps the route its sample
+cache shows (``cache_route``: an import's flagstat.txt, or a trimming
+report), whatever force_bam_realign says now. A new sample takes "reads"
+when its BAM is unaligned (no @SQ line) or force_bam_realign is on, else
+"import". Whether a BAM is aligned is read from its header by the main
+process (``read_local_header``, ``read_remote_header``) and recorded in
+<output_dir>/.epicc/bam_inputs.json, which cluster jobs read rather than
+probing a remote file again.
 
 The checks, from the earliest place that can make them:
 
-- at startup, on the sheet (``sheet_errors``): every row agrees with
-  aligned_bams, one file per row, no '+'-merge;
-- at startup, on a local file's header (``header_errors`` without an
-  index): it has @SQ lines (an unaligned BAM has none);
-- in the import job, for every input (remote ones included): @SQ lines that
-  name exactly the reference's sequences and lengths, against the genome's
-  FASTA index as prepared for the run (never at startup, where an index made
-  from an earlier fasta_file would refuse BAMs of the new one before the
-  genome could be prepared again), at least one mapped read, mates where
+- at startup, on the sheet (``sheet_errors``): one BAM per row, no '+'-merge;
+- at startup, once routes are known (``genome_errors``): an imported BAM
+  names one genome, its alignment's;
+- in the import job, for every imported input: @SQ lines that name exactly
+  the reference's sequences and lengths, against the genome's FASTA index as
+  prepared for the run (never at startup, where an index made from an
+  earlier fasta_file would refuse BAMs of the new one before the genome
+  could be prepared again), at least one mapped read, mates where
   Read_layout says PE and none where it says SE, and Bismark's XM/XR/XG tags
   for mC (the methylation extractor reads nothing else).
 
@@ -35,12 +48,16 @@ pipefail took for a failure wherever SIGPIPE was ignored (samtools then
 exits 1 on EPIPE, not 141).
 """
 
+import glob
 import gzip
+import json
 import os
 import struct
 import subprocess
 import sys
 import tempfile
+import urllib.request
+import zlib
 
 # Kinds of import, by env: what the import job checks and writes.
 IMPORT_KIND = {"ChIP": "coverage", "ATAC": "coverage", "RNA": "rna",
@@ -68,42 +85,93 @@ def is_remote(path):
     return str(path).startswith(("http://", "https://", "s3://"))
 
 
-def sheet_errors(rows, aligned_bams, direct_assays):
-    """The rows that disagree with aligned_bams, as error lines. `rows` are
-    dicts with Sample_ID, Assay, Read_files and Genome, one per genome (a
-    sheet row naming several genomes is one row per genome here)."""
+def sheet_errors(rows, direct_assays):
+    """BAM rows that name more than one file, as error lines. `rows` are dicts
+    with Sample_ID, Assay and Read_files."""
     errors = []
-    aside = ", ".join(sorted(direct_assays))
-    genomes = {}   # (Sample_ID, BAM) -> the genomes it is given for
-    for row in rows:
-        if row["Assay"] not in direct_assays and is_bam(row["Read_files"]):
-            key = (row["Sample_ID"], str(row["Read_files"]).strip())
-            genomes.setdefault(key, set()).add(str(row.get("Genome", "")))
-    for (sid, _), names in genomes.items():
-        if len(names) > 1:
-            errors.append(f"{sid}: an aligned BAM is aligned to one reference, so its row "
-                          f"must name one Genome, not {', '.join(sorted(names))}; give "
-                          "each genome's alignment a row of its own.")
     for row in rows:
         if row["Assay"] in direct_assays:
             continue
         sid, files = row["Sample_ID"], str(row["Read_files"]).strip()
-        bam = is_bam(files)
-        if aligned_bams and not bam:
-            errors.append(f"{sid}: aligned_bams is true, so Read_files must be one aligned "
-                          f"BAM file, not '{files}'. Set aligned_bams: false to start from "
-                          "reads; a run takes either reads or alignments for every "
-                          f"sample ({aside} aside).")
-        elif not aligned_bams and bam:
-            errors.append(f"{sid}: Read_files is a BAM file ('{files}'), which EPICC reads "
-                          f"only with aligned_bams: true (then every sample, {aside} aside, "
-                          "takes an aligned BAM). For an unaligned BAM, give the reads as "
-                          "FASTQ (samtools fastq).")
-        elif bam and ("+" in files or "," in files):
-            errors.append(f"{sid}: Read_files must be a single BAM file under aligned_bams "
-                          "('+'-merge and comma-separated files are for reads); merge the "
-                          "alignments upstream (samtools merge).")
+        if is_bam(files) and ("+" in files or "," in files):
+            errors.append(f"{sid}: Read_files must be a single BAM file ('+'-merge and "
+                          "comma-separated files are for reads); merge the BAMs upstream "
+                          "(samtools merge).")
+    return list(dict.fromkeys(errors))
+
+
+def cache_route(samples_dir, uid):
+    """The route a BAM sample took in an earlier run, from its sample cache:
+    "import" when an import finished (its flagstat.txt, which stays when
+    keep_final_bams: false releases the BAM), "reads" when trimming did (its
+    report), None for a sample not run yet. A run that failed before either
+    leaves no route."""
+    base = os.path.join(samples_dir, uid)
+    if glob.glob(os.path.join(glob.escape(base), "*", "[ge]*", "flagstat.txt")):
+        return "import"
+    if glob.glob(os.path.join(glob.escape(base), "t*", "trim_[ps]e.json")):
+        return "reads"
+    return None
+
+
+def bam_route(previous, aligned, force):
+    """A BAM sample's route: the one it took before, else "reads" when its
+    BAM is unaligned or force_bam_realign is on, else "import". `aligned` is
+    None when the header could not be read (a remote BAM planned without the
+    network): it is taken as aligned, and the import checks it."""
+    if previous:
+        return previous
+    if force or aligned is False:
+        return "reads"
+    return "import"
+
+
+def genome_errors(rows, routes, direct_assays):
+    """Imported BAMs given for several genomes, as error lines. `rows` are
+    dicts with Sample_ID, Assay, Read_files, Genome and uid, one per genome;
+    `routes` maps a uid to (route, previous)."""
+    genomes = {}   # (Sample_ID, BAM) -> (uid, the genomes it is given for)
+    for row in rows:
+        if row["Assay"] in direct_assays or not is_bam(row["Read_files"]):
+            continue
+        if routes.get(row["uid"], (None, None))[0] != "import":
+            continue
+        key = (row["Sample_ID"], str(row["Read_files"]).strip())
+        genomes.setdefault(key, (row["uid"], set()))[1].add(str(row.get("Genome", "")))
+    errors = []
+    for (sid, _), (uid, names) in genomes.items():
+        if len(names) < 2:
+            continue
+        given = ", ".join(sorted(names))
+        if routes[uid][1]:
+            errors.append(f"{sid}: its BAM was used as it is in an earlier run, and an "
+                          f"alignment is to one reference, so its row must name one Genome, "
+                          f"not {given}. To align its reads to several genomes, delete its "
+                          f"sample cache folder ({uid}) and run with --force-bam-realign.")
+        else:
+            errors.append(f"{sid}: its BAM is used as it is, and an alignment is to one "
+                          f"reference, so its row must name one Genome, not {given}. Set "
+                          "--force-bam-realign (force_bam_realign: true) to align its reads "
+                          "to each genome instead.")
     return errors
+
+
+def load_kinds(path):
+    """{uid: aligned (bool)} recorded by an earlier main process."""
+    try:
+        with open(path) as fh:
+            return {k: bool(v) for k, v in json.load(fh).items()}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_kinds(path, kinds):
+    """Write {uid: aligned} atomically (cluster jobs read it)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as fh:
+        json.dump(kinds, fh, indent=1, sort_keys=True)
+    os.replace(tmp, path)
 
 
 def read_local_header(path):
@@ -118,6 +186,27 @@ def read_local_header(path):
     except (OSError, EOFError, struct.error):
         pass
     raise ValueError("not a BAM file (convert a SAM file with samtools view -b)")
+
+
+def _header_from(fh):
+    """The header text of a BAM read from a (decompressed) binary stream."""
+    if fh.read(4) != b"BAM\x01":
+        raise ValueError("not a BAM file")
+    (l_text,) = struct.unpack("<i", fh.read(4))
+    return fh.read(l_text).split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+def read_remote_header(url, timeout=60):
+    """The header text of a BAM at an HTTP(S) URL, read from the start of the
+    download only (the gzip stream is decompressed as it arrives; the rest is
+    never fetched). Raises OSError or ValueError."""
+    req = urllib.request.Request(url, headers={"User-Agent": "EPICC"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with gzip.GzipFile(fileobj=resp) as fh:
+            try:
+                return _header_from(fh)
+            except (EOFError, struct.error, zlib.error) as e:
+                raise ValueError(f"not a BAM file ({e})")
 
 
 def header_references(text):
@@ -148,9 +237,10 @@ def header_errors(text, label, fai=None):
     differ from the reference's, by name or length, either way."""
     refs = header_references(text)
     if not refs:
-        return [f"{label} has no @SQ line, so it is not aligned (an unaligned BAM?). "
-                "Under aligned_bams EPICC takes alignments to the sample's genome; "
-                "give unaligned reads as FASTQ (samtools fastq) with aligned_bams: false."]
+        return [f"{label} has no @SQ line, so it is not aligned and its alignment can't be "
+                "used. EPICC starts an unaligned BAM from its reads when it can read the "
+                "header at startup (a remote BAM needs sample_registration: on); run again, "
+                "or set --force-bam-realign."]
     if fai is None:
         return []
     ref = fai_references(fai)
@@ -202,9 +292,9 @@ def record_errors(lines, layout, kind, label):
             if lacking:
                 untagged = lacking
     if not mapped:
-        return [f"{label} has no mapped read (an unaligned BAM?). "
-                "Under aligned_bams EPICC takes alignments; give unaligned reads as "
-                "FASTQ (samtools fastq) with aligned_bams: false."]
+        return [f"{label} has no mapped read, so its alignment can't be used. Set "
+                "--force-bam-realign to align its reads instead (for a sample not run yet "
+                "in this output directory)."]
     errors = []
     if layout == "PE" and paired < mapped:
         errors.append(f"{label}: Read_layout is PE but its reads are not paired; set SE.")

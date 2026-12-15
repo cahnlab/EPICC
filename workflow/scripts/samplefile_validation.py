@@ -308,7 +308,7 @@ def check_table(tab, check_paths=True):
             files_in_comp = [f.strip() for f in comp.split(",")]
             first = files_in_comp[0]
             if any(f.split("?")[0].split("#")[0].lower().endswith(".sam") for f in files_in_comp):
-                # Alignments come as BAM only (aligned_bams; dmC's modBAM)
+                # Alignments come as BAM only (any assay; dmC's modBAM)
                 errors.append(
                     f"[X] Row #{i} '{sid}': SAM files are not accepted; convert "
                     f"to BAM (samtools view -b -o file.bam file.sam)"

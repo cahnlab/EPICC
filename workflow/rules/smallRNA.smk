@@ -74,11 +74,13 @@ def define_final_srna_output(ref_genome):
         sname = row['sample_name']
         mname = row['mapped_name']
         # Size stats are computed from the ALIGNED condensed BAM, not the FASTQ,
-        # so they are genome-specific despite sitting beside the QC reports.
-        # They and fastp's trimming report (linked from the sample cache,
-        # link_trim_report) need reads, which an aligned BAM has none of.
+        # so they are genome-specific despite sitting beside the QC reports
+        # (a BAM used as it is: its mapped reads only,
+        # make_srna_size_stats_imported).
+        map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
+        # fastp's trimming report, linked from the sample cache
+        # (link_trim_report), which a BAM used as it is has none of
         if not bam_input(row):
-            map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
             map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
         
@@ -265,6 +267,10 @@ rule make_srna_size_stats:
         baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
     output:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
+    wildcard_constraints:
+        # a BAM used as it is has no read-length tables
+        # (make_srna_size_stats_imported)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         nextflex = "true" if NEXTFLEX_DEDUP else "false",
@@ -301,6 +307,32 @@ rule make_srna_size_stats:
         if [[ -n "{params.filtered}" ]]; then
             label filtered < "{params.filtered}" >> "{output.report}"
         fi
+        samtools view {input.bamfile} | awk '$2==0 || $2==16 {{print length($10)"_"$1}}' | sort -u | awk -F'_' '{{print $1,$NF}}' | sort -n | awk -v OFS="\t" -v n={params.sample_name} '{{sum[$1]+=$2}} END {{for (i in sum) print n,"mapped",i,sum[i]}}' >> "{output.report}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule make_srna_size_stats_imported:
+    # The size stats of an sRNA replicate whose BAM is used as it is: its
+    # mapped reads by size only, counted as make_srna_size_stats counts them
+    # (one per record of the tagged import, or a ShortStack BAM's XW counts
+    # through its _Cd<n>_<count> names). The plot shows every read of such a
+    # sample as mapped, and prepping_srna_sizes_stats marks it pre-aligned.
+    input:
+        bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
+        baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
+    output:
+        report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
+    wildcard_constraints:
+        sample_name = IMPORTED_NAME_WC
+    params:
+        sample_name = lambda wildcards: wildcards.sample_name
+    log:
+        temp(return_log_smallrna("{sample_name}", "make_srna_stats", "all"))
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        printf "Sample\tType\tSize\tCount\n" > {output.report}
         samtools view {input.bamfile} | awk '$2==0 || $2==16 {{print length($10)"_"$1}}' | sort -u | awk -F'_' '{{print $1,$NF}}' | sort -n | awk -v OFS="\t" -v n={params.sample_name} '{{sum[$1]+=$2}} END {{for (i in sum) print n,"mapped",i,sum[i]}}' >> "{output.report}"
         }} 2>&1 | tee -a "{log}"
         """

@@ -605,7 +605,7 @@ nothing to ship.
   outputs exist. The env rules still make merged-replicate and fold-change
   tracks (they depend on an analysis or a control), renamed for that
   (`track_merged_*`; a profile entry for an old name stops the run). An
-  aligned BAM given under `aligned_bams` is imported into the cache
+  aligned BAM of the sheet used as it is is imported into the cache
   (`import_bam`, `import_bismark_bam`), so its tracks are made there too
   (`track_copied_chip`, which made them from a results-side copy, is gone).
   The env rules are constrained to the names they make (`MERGED_TRACK_NAME`),

@@ -419,7 +419,7 @@ def get_seq_id_and_path(read_files_str, read_layout):
         # any SRA version suffix so the real extension is visible.
         check_name = _url_basename(first_file) if _is_remote(first_file) else first_file
         check_name = _strip_version_suffix(check_name)
-        # BAM and bedMethyl names in any case, as the aligned_bams checks
+        # BAM and bedMethyl names in any case, as the BAM route
         # (aligned_input.is_bam) and the dmC route (dmc_input_kind) read them
         lower = check_name.lower()
         if lower.endswith(".bam"):

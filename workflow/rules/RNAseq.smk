@@ -230,6 +230,10 @@ rule make_rna_stats_pe:
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{{sample_name}}.log"
+    wildcard_constraints:
+        # a BAM used as it is has no trimming or STAR report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
@@ -247,6 +251,10 @@ rule make_rna_stats_se:
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{{sample_name}}.log"
+    wildcard_constraints:
+        # a BAM used as it is has no trimming or STAR report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],

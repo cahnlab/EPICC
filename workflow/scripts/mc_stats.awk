@@ -8,9 +8,7 @@
 #   l t s r g  group, levels, sample type (Assay), replicate, genome
 #   x y z u  reads: total, passing filtering, all mapped, uniquely mapped
 #            (dmc: y is unused, every read passes; x empty when the sample
-#            came as a bedMethyl, which holds no read counts; bisulfite: x
-#            and y empty for a BAM imported under aligned_bams, which holds
-#            mapped reads only)
+#            came as a bedMethyl, which holds no read counts)
 #   gs       dmc only: genome size, the denominator of its coverage columns
 #   name     the sample, for the warning
 #   method   the words before the control names in False_positive_source
@@ -94,13 +92,8 @@ END {
         }
         print l, t, s, r, g, reads, cols, rate, desc
     } else {
-        if (x == "") {
-            reads = "NA\tNA\t" z "\t" u
-        } else {
-            reads = x "\t" y " (" ratio(y, x) * 100 "%)\t" z " (" ratio(z, x) * 100 "%)\t" \
-                    u " (" ratio(u, x) * 100 "%)"
-        }
-        print l, t, s, r, g, reads, ratio(c, a) * 100, ratio(e, a) * 100, \
+        print l, t, s, r, g, x, y " (" ratio(y, x) * 100 "%)", z " (" ratio(z, x) * 100 "%)", \
+              u " (" ratio(u, x) * 100 "%)", ratio(c, a) * 100, ratio(e, a) * 100, \
               ratio(i, a), ratio(d, c), rate, desc
     }
 }

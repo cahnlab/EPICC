@@ -79,6 +79,10 @@ REPLACED_OPTIONS = {
     "atac_mapping_option": "atac_mapping_strategy",
     "QC_option": "nothing: FastQC reports are made for every sample, since a report "
                  "made after the run remade its temporary reads and reran the alignment",
+    "aligned_bams": "nothing: a BAM in Read_files is now read on its own, row by row (its "
+                    "alignment used as it is, unless force_bam_realign / --force-bam-realign "
+                    "aligns the reads of new samples from scratch), and a sheet may mix BAMs "
+                    "with FASTQs and SRA runs",
 }
 # The same for keys of a genome entry (genomes.<G>.*).
 REPLACED_GENOME_OPTIONS = {"ncbiID": "ncbi_taxid"}
@@ -718,10 +722,10 @@ def _flag(config, key, default):
     raise ValueError(f"{key} must be true or false; got {value!r}")
 
 
-def aligned_bams_switch(config):
-    """aligned_bams as a boolean (a quoted "false" from --config is off).
+def force_bam_realign_switch(config):
+    """force_bam_realign as a boolean (a quoted "false" from --config is off).
     Raises ValueError on a value that is no switch."""
-    return _flag(config, "aligned_bams", False)
+    return _flag(config, "force_bam_realign", False)
 
 
 UPSET_MAX_INTERSECTIONS = 500

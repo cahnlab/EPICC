@@ -317,12 +317,13 @@ def test_stats_logs_are_kept():
 
 def test_combined_mc_table_gathers_the_rate():
     """prepping_mapping_stats keeps columns 14-15 for mC only, under the
-    fixed header mc_stats.awk writes."""
+    fixed header mc_stats.awk writes, then the Input column (how each sample
+    came) for every env."""
     text = (REPO / "workflow" / "rules" / "combined_analysis.smk").read_text()
     rule = text[text.index("rule prepping_mapping_stats:"):text.index("rule plotting_mapping_stats:")]
     assert ('extra_header = lambda wildcards: "\\\\tFalse_positive_rate\\\\tFalse_positive_source" '
             'if wildcards.env == "mC" else ""') in rule
     assert 'extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else ""' in rule
-    assert "$9{params.extra_columns}}}' $f" in rule
-    assert "Uniquely_mapped_reads{params.extra_header}" in rule
+    assert "$9{params.extra_columns},how}}' $f" in rule
+    assert "Uniquely_mapped_reads{params.extra_header}\\tInput" in rule
     assert HEADER[13:] == ["False_positive_rate", "False_positive_source"]

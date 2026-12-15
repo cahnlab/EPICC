@@ -1,24 +1,27 @@
-"""Aligned BAM input (aligned_bams: true), planned with a dry-run.
+"""BAM inputs, planned with a dry-run: a BAM in Read_files is read on its
+own, row by row (aligned_input.py).
 
-Every test sheet is rewritten so that each row but dmC's reads one aligned
-BAM made here (a header with @SQ lines and one mapped read); dmC rows
-keep their modBAM/bedMethyl. The plan must fetch and import each file in the
-sample cache (fetch_aligned_input, import_bam, import_bismark_bam), cluster
-sRNA from the import (cluster_srna_bam), and make no download, trimming,
-alignment, FastQC or mapping-stats job. The startup checks are run too: a
-row that disagrees with aligned_bams, an unaligned file, a file aligned to
-another reference (once the genome's FASTA index exists) and a SAM file
-stop the run before any job.
+The test sheets are rewritten so that rows read BAMs made here (a header
+with @SQ lines and one mapped read, or an unaligned one); dmC rows keep
+their modBAM/bedMethyl. By default an aligned BAM is imported into the sample
+cache and used as it is (fetch_aligned_input, import_bam,
+import_bismark_bam, cluster_srna_bam), with its own stats rows; with
+force_bam_realign, a new BAM sample starts from its reads (fetch_reads,
+trimming, alignment); an unaligned BAM always does; a sample already run
+keeps its route. Mixed sheets, the startup checks and the refusals are
+planned too.
 
 Registration is off, as in the other planning tests.
 """
 
 import csv
+import json
 import re
 import shutil
 import subprocess
 
 import pytest
+import yaml
 
 from tests.integration.conftest import REPO_ROOT
 
@@ -31,14 +34,16 @@ pytestmark = [
     pytest.mark.skipif(shutil.which("samtools") is None, reason="samtools not on PATH"),
 ]
 
+IMPORT_JOBS = {"fetch_aligned_input", "import_bam", "import_bismark_bam", "cluster_srna_bam",
+               "make_imported_mapping_stats", "make_mc_stats_imported",
+               "make_srna_size_stats_imported"}
 READ_JOBS = {"fetch_reads_pe", "fetch_reads_se", "trim_reads_pe", "trim_reads_se",
              "fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "align_chip",
              "align_rna", "align_bismark", "map_srna", "deduplicate_srna",
              "deplete_structural_rnas", "count_srna_trimmed_lengths",
              "make_mapping_stats_pe", "make_mapping_stats_se", "make_rna_stats_pe",
              "make_rna_stats_se", "make_mc_stats_pe", "make_mc_stats_se",
-             "make_srna_size_stats", "plotting_mapping_stats", "plotting_srna_sizes_stats",
-             "link_read_qc", "link_trim_report"}
+             "make_srna_size_stats", "link_read_qc", "link_trim_report"}
 
 
 def sam_text(refs, paired, sq=True):
@@ -54,16 +59,25 @@ def sam_text(refs, paired, sq=True):
     return head + f"r1\t{flag}\t{refs[0][0]}\t100\t60\t20M\t=\t100\t20\t{seq}\n"
 
 
-def bam_sheet(tmp_path, tag, *, refs=None, sq=True, keep=lambda row: False):
+def write_rows(tmp_path, name, rows):
+    sheet = tmp_path / name
+    with open(sheet, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    return sheet
+
+
+def bam_sheet(tmp_path, tag, *, refs=None, sq=True, keep=lambda i, row: False):
     """The test sheet `tag` with each row but dmC's (and those `keep`
-    selects) reading an aligned BAM of its own, written under tmp_path."""
+    selects, by index and row) reading a BAM of its own, written under
+    tmp_path: aligned, or unaligned with sq=False."""
     with open(DATA / f"test_samples_{tag}.tsv") as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
-    fields = list(rows[0].keys())
     inputs = tmp_path / "inputs"
     inputs.mkdir(exist_ok=True)
     for i, row in enumerate(rows):
-        if row["Assay"] == "dmC" or keep(row):
+        if row["Assay"] == "dmC" or keep(i, row):
             continue
         genome_refs = refs or REFS[row["Genome"]]
         sam = inputs / f"{tag}_{i}.sam"
@@ -72,20 +86,15 @@ def bam_sheet(tmp_path, tag, *, refs=None, sq=True, keep=lambda row: False):
         subprocess.run(["samtools", "view", "-b", "-o", str(path), str(sam)], check=True)
         sam.unlink()
         row["Read_files"] = str(path)
-    sheet = tmp_path / f"{tag}_bams.tsv"
-    with open(sheet, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=fields, delimiter="\t", lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
-    return sheet
+    return write_rows(tmp_path, f"{tag}_bams.tsv", rows)
 
 
-def plan(tmp_path, tag, sheet, *targets, aligned=True):
+def plan(tmp_path, tag, sheet, *targets, force=False, options=None, config=()):
     cmd = ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
            "-n", "--nolock", "--cores", "1", *targets,
-           "--configfile", str(DATA / f"test_options_{tag}.yaml"),
+           "--configfile", str(options or DATA / f"test_options_{tag}.yaml"),
            "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
-           "sample_registration=off", f"sample_file={sheet}", f"aligned_bams={aligned}"]
+           "sample_registration=off", f"sample_file={sheet}", f"force_bam_realign={force}", *config]
     return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
 
 
@@ -95,41 +104,141 @@ def jobs(proc):
     return {m.group(1) for m in re.finditer(r"^(\w+)\s+\d+$", table, re.M)} - {"total"}
 
 
-def rows_of(tag, keep=lambda row: True):
+def count(proc, rule):
+    m = re.search(rf"^{rule}\s+(\d+)$", proc.stdout, re.M)
+    return int(m.group(1)) if m else 0
+
+
+def rows_of(tag):
     with open(DATA / f"test_samples_{tag}.tsv") as fh:
-        return [r for r in csv.DictReader(fh, delimiter="\t")
-                if r["Assay"] != "dmC" and keep(r)]
+        return [r for r in csv.DictReader(fh, delimiter="\t") if r["Assay"] != "dmC"]
+
+
+def uids(tmp_path):
+    """Sample_ID -> UID, from the registration manifest of the planned run."""
+    manifest = json.loads((tmp_path / "results" / ".epicc" / "manifest.json").read_text())
+    return {sid: e["uid"] for sid, e in manifest["samples"].items()}
 
 
 @pytest.mark.parametrize("tag, imports", [
     ("pombe", {"import_bam", "cluster_srna_bam", "count_rna", "track_coverage",
                "track_rna_stranded", "track_srna", "dispatch_final_bam",
-               "dispatch_rna_alignment", "dispatch_srna_alignment"}),
-    ("ChIP", {"import_bam", "track_coverage", "dispatch_final_bam", "calling_peaks_pe"}),
+               "dispatch_rna_alignment", "dispatch_srna_alignment",
+               "make_imported_mapping_stats", "make_srna_size_stats_imported"}),
+    ("ChIP", {"import_bam", "track_coverage", "dispatch_final_bam", "calling_peaks_pe",
+              "make_imported_mapping_stats"}),
     ("CUT", {"import_bam", "track_coverage", "dispatch_final_bam"}),
     ("ATAC", {"import_bam", "track_coverage", "dispatch_final_bam"}),
-    ("RNA", {"import_bam", "count_rna", "dispatch_rna_alignment"}),
-    ("sRNA", {"import_bam", "cluster_srna_bam", "track_srna", "dispatch_srna_alignment"}),
+    ("RNA", {"import_bam", "count_rna", "dispatch_rna_alignment", "make_imported_mapping_stats"}),
+    ("sRNA", {"import_bam", "cluster_srna_bam", "track_srna", "dispatch_srna_alignment",
+              "make_srna_size_stats_imported"}),
     ("mC", {"import_bismark_bam", "extract_bismark", "dispatch_mc_alignment", "track_mc",
-            "make_mc_stats_imported", "plotting_mapping_stats"}),
+            "make_mc_stats_imported"}),
 ])
-def test_full_run_reads_the_imports(tmp_path, tag, imports):
+def test_aligned_bams_are_used_as_they_are(tmp_path, tag, imports):
     out = plan(tmp_path, tag, bam_sheet(tmp_path, tag))
     assert out.returncode == 0, out.stderr[-3000:]
     planned = jobs(out)
     assert {"fetch_aligned_input"} | imports <= planned, planned
-    # mC keeps its mapping-stats plot: imported Bismark BAMs get a stats row
-    # (make_mc_stats_imported), as dmC bedMethyl samples do
-    read_jobs = READ_JOBS - {"plotting_mapping_stats"} if tag == "mC" else READ_JOBS
-    assert not planned & read_jobs, planned & read_jobs
+    assert not planned & READ_JOBS, planned & READ_JOBS
+    # every data type keeps its stats plot, the imported rows marked
+    assert planned & {"plotting_mapping_stats", "plotting_srna_sizes_stats"}
     # the import's flagstat is the BAM rows' report (sRNA has none)
     reports = re.findall(r"reports/flagstat_(?:pe|se)__\S+\.txt", out.stdout)
     assert bool(reports) == (tag != "sRNA"), reports
     # one fetch per input file; one import per (file, genome)
     n = len(rows_of(tag))
-    assert re.search(rf"^fetch_aligned_input\s+{n}$", out.stdout, re.M), out.stdout
-    importer = "import_bismark_bam" if tag == "mC" else "import_bam"
-    assert re.search(rf"^{importer}\s+{n}$", out.stdout, re.M), out.stdout
+    assert count(out, "fetch_aligned_input") == n
+    assert count(out, "import_bismark_bam" if tag == "mC" else "import_bam") == n
+    # the warning names the samples whose alignments are used as they are
+    assert "will be used as they are" in out.stderr and "--force-bam-realign" in out.stderr
+
+
+@pytest.mark.parametrize("tag", ["pombe", "ATAC", "mC"])
+def test_force_starts_new_bam_samples_from_their_reads(tmp_path, tag):
+    out = plan(tmp_path, tag, bam_sheet(tmp_path, tag), force=True)
+    assert out.returncode == 0, out.stderr[-3000:]
+    planned = jobs(out)
+    assert not planned & IMPORT_JOBS, planned & IMPORT_JOBS
+    assert planned & {"fetch_reads_pe", "fetch_reads_se"}
+    assert planned & {"trim_reads_pe", "trim_reads_se"}
+    assert "will be used as they are" not in out.stderr
+
+
+def test_unaligned_bams_start_from_their_reads(tmp_path):
+    """An unaligned BAM (no @SQ line) starts from its reads, flag or not."""
+    out = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC", sq=False))
+    assert out.returncode == 0, out.stderr[-3000:]
+    planned = jobs(out)
+    assert not planned & IMPORT_JOBS and {"fetch_reads_pe", "trim_reads_pe", "align_chip"} <= planned
+    assert "will be used as they are" not in out.stderr
+
+
+def test_mixed_sheet(tmp_path):
+    """BAMs mix with SRA runs: each row takes its own route, and the mapping
+    stats tables mark how each sample came."""
+    sheet = bam_sheet(tmp_path, "pombe", keep=lambda i, row: i % 2 == 1)
+    out = plan(tmp_path, "pombe", sheet, "-p")
+    assert out.returncode == 0, out.stderr[-3000:]
+    planned = jobs(out)
+    assert {"import_bam", "fetch_reads_se", "align_chip", "make_imported_mapping_stats",
+            "make_mapping_stats_se", "plotting_mapping_stats"} <= planned
+    prep = out.stdout.split("rule prepping_mapping_stats:", 1)[1].split("\nrule ", 1)[0]
+    assert "pre-aligned_BAM" in prep and "reads" in prep
+
+
+def test_a_sample_already_run_keeps_its_route(tmp_path):
+    """The route a sample took shows in its cache: an import's flagstat, or
+    a trimming report. Neither the flag nor its absence changes it."""
+    sheet = bam_sheet(tmp_path, "ATAC")
+    out = plan(tmp_path, "ATAC", sheet)
+    assert out.returncode == 0, out.stderr[-3000:]
+    rows = rows_of("ATAC")
+    first, second = sorted(uids(tmp_path).items())[:2]
+    cache = tmp_path / "results" / "sample_cache"
+    imp = cache / first[1] / "test_genome" / "gabcdefgh"
+    imp.mkdir(parents=True)
+    (imp / "flagstat.txt").write_text("x")
+    trim = cache / second[1] / "tabcdefgh"
+    trim.mkdir(parents=True)
+    (trim / "trim_pe.json").write_text("{}")
+    for force in (True, False):
+        out = plan(tmp_path, "ATAC", sheet, "-p", force=force)
+        assert out.returncode == 0, out.stderr[-3000:]
+        assert count(out, "fetch_aligned_input") == (1 if force else len(rows) - 1)
+        assert count(out, "fetch_reads_pe") == (len(rows) - 1 if force else 1)
+        fetched = re.findall(r"sample_cache/(s[0-9a-z]+)/aligned_input\.bam", out.stdout)
+        assert first[1] in fetched and second[1] not in fetched
+        warning = [l for l in out.stderr.splitlines() if "will be used as they are" in l]
+        assert not any(first[0] in w for w in warning)   # not new: no warning
+
+
+def test_one_genome_for_a_bam_used_as_it_is(tmp_path):
+    """A BAM used as it is is aligned to one reference: a row naming two
+    genomes stops at startup, naming --force-bam-realign, which aligns its
+    reads to each instead."""
+    options = yaml.safe_load((DATA / "test_options_ATAC.yaml").read_text())
+    options["genomes"]["test_genome2"] = dict(options["genomes"]["test_genome"])
+    opt_file = tmp_path / "options.yaml"
+    opt_file.write_text(yaml.safe_dump(options))
+    sheet = bam_sheet(tmp_path, "ATAC")
+    text = sheet.read_text().splitlines()
+    first = text[1].split("\t")
+    first[1] = "test_genome,test_genome2"
+    text[1] = "\t".join(first)
+    sheet.write_text("\n".join(text) + "\n")
+    out = plan(tmp_path, "ATAC", sheet, options=opt_file)
+    assert out.returncode != 0
+    assert "must name one Genome, not test_genome, test_genome2" in out.stdout + out.stderr
+    assert "--force-bam-realign" in out.stdout + out.stderr
+    out = plan(tmp_path, "ATAC", sheet, options=opt_file, force=True)
+    assert out.returncode == 0, out.stderr[-3000:]
+
+
+def test_aligned_bams_is_refused(tmp_path):
+    out = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC"), config=("aligned_bams=True",))
+    assert out.returncode != 0
+    assert "aligned_bams -> nothing: a BAM in Read_files is now read on its own" in out.stderr
 
 
 def test_map_only_links_every_import(tmp_path):
@@ -141,18 +250,6 @@ def test_map_only_links_every_import(tmp_path):
     assert not planned & READ_JOBS
 
 
-def test_mc_keeps_dmc_route_and_its_stats(tmp_path):
-    """dmC rows are untouched by aligned_bams; bisulfite rows importing BAMs
-    get their stats row from make_mc_stats_imported, never from the rules
-    that read Bismark's reports, and mC keeps its mapping-stats plot."""
-    out = plan(tmp_path, "mC", bam_sheet(tmp_path, "mC"))
-    assert out.returncode == 0, out.stderr[-3000:]
-    planned = jobs(out)
-    assert {"fetch_dmc_input", "convert_dmc_cx", "make_mc_stats_dmc",
-            "make_mc_stats_imported", "plotting_mapping_stats"} <= planned
-    assert not planned & {"make_mc_stats_pe", "make_mc_stats_se"}
-
-
 def test_import_paths_are_per_genome_without_trim(tmp_path):
     out = plan(tmp_path, "RNA", bam_sheet(tmp_path, "RNA"), "-p")
     assert out.returncode == 0, out.stderr[-3000:]
@@ -160,27 +257,6 @@ def test_import_paths_are_per_genome_without_trim(tmp_path):
     assert re.search(rf"sample_cache/s{b32}/test_genome/g{b32}/final\.bam", out.stdout)
     assert re.search(rf"sample_cache/s{b32}/test_genome/g{b32}/counts\.tab", out.stdout)
     assert re.search(rf"sample_cache/s{b32}/aligned_input\.bam", out.stdout)
-
-
-def test_fastq_row_under_aligned_bams_is_refused(tmp_path):
-    sheet = bam_sheet(tmp_path, "ATAC", keep=lambda row: row["Replicate_ID"] == "rep2")
-    out = plan(tmp_path, "ATAC", sheet)
-    assert out.returncode != 0
-    assert "aligned_bams is true, so Read_files must be one aligned BAM file" in out.stderr
-
-
-def test_bam_row_without_aligned_bams_is_refused(tmp_path):
-    out = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC"), aligned=False)
-    assert out.returncode != 0
-    assert "EPICC reads only with aligned_bams: true" in out.stderr
-    assert "samtools fastq" in out.stderr
-
-
-def test_unaligned_input_is_refused_at_startup(tmp_path):
-    sheet = bam_sheet(tmp_path, "ATAC", sq=False)
-    out = plan(tmp_path, "ATAC", sheet)
-    assert out.returncode != 0
-    assert "has no @SQ line, so it is not aligned" in out.stderr
 
 
 def test_reference_is_not_compared_at_startup(tmp_path):
@@ -197,9 +273,8 @@ def test_reference_is_not_compared_at_startup(tmp_path):
 
 
 @pytest.mark.parametrize("tag, assay", [("ATAC", "ATAC"), ("mC", "dmC")])
-@pytest.mark.parametrize("aligned", [True, False])
-def test_sam_is_refused(tmp_path, tag, assay, aligned):
-    """Alignments come as BAM only, for every assay, aligned_bams or not."""
+def test_sam_is_refused(tmp_path, tag, assay):
+    """Alignments come as BAM only, for every assay."""
     sheet = bam_sheet(tmp_path, tag)
     with open(sheet) as fh:
         rows = list(csv.DictReader(fh, delimiter="\t"))
@@ -207,11 +282,7 @@ def test_sam_is_refused(tmp_path, tag, assay, aligned):
     sam = tmp_path / "x.sam"
     sam.write_text(sam_text(REFS["test_genome"], row["Read_layout"] == "PE"))
     row["Read_files"] = str(sam)
-    with open(sheet, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows)
-    out = plan(tmp_path, tag, sheet, aligned=aligned)
+    out = plan(tmp_path, tag, write_rows(tmp_path, "sam.tsv", rows))
     assert out.returncode != 0
     assert "SAM files are not accepted; convert to BAM" in out.stdout + out.stderr
 
@@ -256,7 +327,7 @@ def test_release_removes_the_cache_link_never_the_input(tmp_path):
                "--nolock", "--cores", "1", *args,
                "--configfile", str(DATA / "test_options_pombe.yaml"),
                "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
-               "sample_registration=off", f"sample_file={sheet}", "aligned_bams=True", *nokeep]
+               "sample_registration=off", f"sample_file={sheet}", *nokeep]
         return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
 
     res = run(checkpoint)
@@ -277,3 +348,11 @@ def test_release_removes_the_cache_link_never_the_input(tmp_path):
     assert f"Removed {imported} (keep_final_bams: false)" in res.stderr
     assert not imported.is_symlink() and not imported.with_name("final.bam.bai").exists()
     assert user_bam.exists()
+
+    # The sample was run with its BAM used as it is: --force-bam-realign
+    # changes nothing for it now.
+    track = f"{tmp_path}/results/ChIP/tracks/coverage__{sid}__Spombe.bw"
+    out = plan(tmp_path, "pombe", sheet, track, "-p", force=True)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "track_coverage" in jobs(out) and not jobs(out) & READ_JOBS
+    assert re.search(r"sample_cache/s[0-9a-z]+/Spombe/g[0-9a-z]+/w[0-9a-z]+/coverage\.bw", out.stdout)

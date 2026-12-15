@@ -24,12 +24,11 @@ else:
     _DMC_WC = "(?!x)x"  # matches nothing
     _NON_DMC_WC = ".*"
 
-# Bisulfite rows imported from a Bismark BAM (aligned_bams) have no Bismark
+# Bisulfite rows imported from a Bismark BAM (used as it is) have no Bismark
 # reports: their stats file comes from make_mc_stats_imported, and
 # make_mc_stats_pe/se, which read those reports, leave them out
 # (_ALIGNED_MC_WC also excludes dmC). Names end on the same delimiter as above.
-_imported_mc_ids = sorted(row["mapped_name"] for _, row in samples[samples["env"] == "mC"].iterrows()
-                          if bam_input(row))
+_imported_mc_ids = sorted(set(IMPORTED_NAMES) & set(samples.loc[samples["env"] == "mC", "mapped_name"]))
 _IMPORTED_MC_WC = ("(?:" + "|".join(re.escape(s) for s in _imported_mc_ids) + ")"
                    if _imported_mc_ids else "(?!x)x")
 _ALIGNED_MC_WC = ("(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids + _imported_mc_ids)
@@ -431,16 +430,15 @@ rule make_mc_stats_se:
         MC_STATS_SHELL
 
 rule make_mc_stats_imported:
-    # A bisulfite sample imported from a Bismark BAM (aligned_bams): no
-    # trimming or Bismark report, so its stats row has no total or filtered
-    # read count (NA, as for a dmC bedMethyl; the plot leaves it out). Mapped
-    # reads come from the import's flagstat (fragments for a pair), all of
-    # them unique (Bismark keeps unique best hits only); the coverage columns
-    # and the False_positive_rate come from the CX report, as for an aligned
-    # sample.
+    # A bisulfite sample whose Bismark BAM is used as it is: no trimming or
+    # Bismark report, so its reads are counted in the BAM (bam_read_counts.sh:
+    # every read passes filtering, mapped as the BAM says, multi-mapped by its
+    # flags, none for Bismark, which keeps unique best hits only); the
+    # coverage columns and the False_positive_rate come from the CX report, as
+    # for an aligned sample. prepping_mapping_stats marks the row pre-aligned.
     input:
         cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
-        flagstat = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/flagstat.txt"
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_{{layout}}_mapping_stats_{{sample_name}}.txt"
     wildcard_constraints:
@@ -454,8 +452,7 @@ rule make_mc_stats_imported:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
-        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
-        per_fragment = lambda wildcards: 2 if wildcards.layout == "PE" else 1
+        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type'])
     log:
         # kept, under a plain name, as the other mC stats logs (it holds the
         # warning when listed conversion controls have no call)
@@ -464,11 +461,10 @@ rule make_mc_stats_imported:
     shell:
         """
         {{
-        printf "\\nMaking mapping statistics summary of an imported BAM\\n"
-        # "primary mapped" (samtools >= 1.13), else "mapped (": a Bismark BAM
-        # holds no secondary alignment, so the two agree
-        mapped=$(awk -v n={params.per_fragment} '/ primary mapped / {{p = $1}} / mapped \(/ && m == "" {{m = $1}} END {{print int((p != "" ? p : m) / n)}}' "{input.flagstat}")
-        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x= -v y= -v z="$mapped" -v u="$mapped" -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
+        printf "\nMaking mapping statistics summary of a BAM used as it is\n"
+        counts=$(bash "{BAM_READ_COUNTS}" "{input.bam}" "{wildcards.layout}")
+        read -r tot mapped multi <<< "$counts"
+        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x="$tot" -v y="$tot" -v z="$mapped" -v u=$((mapped - multi)) -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
         }} 2>&1 | tee "{log}"
         """
 

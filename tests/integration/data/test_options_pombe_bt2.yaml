@@ -15,7 +15,6 @@ full_analysis: true
 te_analysis: false
 GO: false
 trimmed_fastqs: false
-aligned_bams: false
 browser_TE_file: false
 
 genomes:

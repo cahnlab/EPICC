@@ -23,7 +23,6 @@ full_analysis: true
 te_analysis: false
 GO: false
 trimmed_fastqs: false
-aligned_bams: false
 
 # Trimming parameters (fastp)
 quality_threshold:

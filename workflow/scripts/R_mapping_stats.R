@@ -13,8 +13,12 @@ analysisname<-args[2]
 outputfile<-args[3]
 
 plot.mapping.stats<-function(stattable, name) {
-	  table<-read.delim(stattable, header = TRUE, sep="\t") %>%  
-    mutate(Label=paste(Levels,Sample,Rep)) %>%
+	  table<-read.delim(stattable, header = TRUE, sep="\t")
+  # Input (prepping_mapping_stats): a BAM used as it is is marked with "*"
+  if (!"Input" %in% colnames(table)) table$Input<-"reads"
+  prealigned<-any(table$Input == "pre-aligned BAM", na.rm = TRUE)
+  table<-table %>%
+    mutate(Label=paste0(paste(Levels,Sample,Rep), ifelse(Input == "pre-aligned BAM", " *", ""))) %>%
     separate(Passing_filtering, into=c("filt","temp1"), sep=" ") %>%
     separate(All_mapped_reads, into=c("all","temp2"), sep=" ") %>%
     separate(Uniquely_mapped_reads, into=c("unique","temp3"), sep=" ") %>%
@@ -95,7 +99,12 @@ plot.mapping.stats<-function(stattable, name) {
   
   title<-ggdraw() +
     draw_label(paste("Mapping statistics for",name,"samples"), 
-               size = 12, fontface="bold")
+               size = 12, fontface="bold", y = if (prealigned) 0.65 else 0.5)
+  if (prealigned) {
+    title<-title + draw_label(paste("* pre-aligned sample: its BAM is used as it is;",
+                                    "every read it holds counts as passing filtering"),
+                              size = 9, y = 0.2)
+  }
   
   plot_grid(title, plot1, plot2, ncol=1, align="v", axis="lr", rel_heights = c(0.2,1,2.5))
 }  

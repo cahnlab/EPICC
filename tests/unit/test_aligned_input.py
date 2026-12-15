@@ -7,6 +7,7 @@ layout that disagrees, a non-Bismark BAM for mC).
 """
 
 import ast
+import os
 import gzip
 import functools
 import http.server
@@ -55,28 +56,75 @@ def _row(assay, files, sid="S"):
 
 
 def test_sheet_errors():
-    rows = [_row("ChIP", "a.bam"), _row("RNAseq", "b.bam"), _row("dmC", "m.bam"),
-            _row("dmC", "c.bedmethyl.gz")]
-    assert ai.sheet_errors(rows, True, ("dmC",)) == []
-    # reads under aligned_bams, alignments without it
-    assert "must be one aligned BAM file" in ai.sheet_errors([_row("ATAC", "r.fq.gz")], True, ("dmC",))[0]
-    err = ai.sheet_errors([_row("sRNA", "a.bam")], False, ("dmC",))
-    assert len(err) == 1 and "aligned_bams: true" in err[0] and "samtools fastq" in err[0]
-    # dmC: its modBAM either way
-    assert ai.sheet_errors([_row("dmC", "m.bam")], False, ("dmC",)) == []
-    # one file
-    assert "single BAM file" in ai.sheet_errors([_row("ChIP", "a.bam+b.bam")], True, ("dmC",))[0]
+    """A BAM row names one file; BAMs and reads mix freely, for any assay."""
+    rows = [_row("ChIP", "a.bam"), _row("RNAseq", "r.fq.gz"), _row("dmC", "m.bam"),
+            _row("sRNA", "SRR1"), _row("dmC", "c.bedmethyl.gz")]
+    assert ai.sheet_errors(rows, ("dmC",)) == []
+    for files in ("a.bam+b.bam", "a.bam,b.bam"):
+        err = ai.sheet_errors([_row("ChIP", files)], ("dmC",))
+        assert len(err) == 1 and "single BAM file" in err[0]
 
 
-def test_one_bam_names_one_genome():
-    """A BAM is aligned to one reference: a sheet row naming several genomes
-    (one row per genome here) is refused; one row per genome, each with its
-    own BAM, is not."""
-    rows = [dict(_row("ChIP", "a.bam"), Genome="B73"), dict(_row("ChIP", "a.bam"), Genome="W22")]
-    err = ai.sheet_errors(rows, True, ("dmC",))
+def test_bam_route():
+    """A sample already run keeps its route; a new one starts from its reads
+    when its BAM is unaligned or force_bam_realign is on, else is imported
+    (an unread header counts as aligned: the import checks it)."""
+    for previous in ("import", "reads"):
+        for aligned in (True, False, None):
+            for force in (True, False):
+                assert ai.bam_route(previous, aligned, force) == previous
+    assert ai.bam_route(None, True, False) == "import"
+    assert ai.bam_route(None, None, False) == "import"
+    assert ai.bam_route(None, True, True) == "reads"
+    assert ai.bam_route(None, False, False) == "reads"
+
+
+def test_cache_route(tmp_path):
+    """The route an earlier run took, from what it left in the cache: an
+    import's flagstat (kept when keep_final_bams: false releases the BAM), or
+    a trimming report; nothing for a run that failed before either."""
+    assert ai.cache_route(tmp_path, "s1") is None
+    imp = tmp_path / "s1" / "G" / "gabc12345"
+    imp.mkdir(parents=True)
+    (imp / "logs").mkdir()
+    assert ai.cache_route(tmp_path, "s1") is None            # a failed import
+    (imp / "flagstat.txt").write_text("x")
+    assert ai.cache_route(tmp_path, "s1") == "import"
+    bis = tmp_path / "s2" / "G" / "eabc12345"
+    bis.mkdir(parents=True)
+    (bis / "flagstat.txt").write_text("x")
+    assert ai.cache_route(tmp_path, "s2") == "import"
+    trim = tmp_path / "s3" / "tabc12345"
+    trim.mkdir(parents=True)
+    assert ai.cache_route(tmp_path, "s3") is None
+    (trim / "trim_se.json").write_text("{}")
+    assert ai.cache_route(tmp_path, "s3") == "reads"
+
+
+def test_genome_errors():
+    """An imported BAM names one genome: refused at startup otherwise, with
+    the way out (--force-bam-realign for a new sample; for one imported
+    before, its cache folder). On the reads route, several genomes are fine."""
+    rows = [dict(_row("ChIP", "a.bam"), Genome="B73", uid="s1"),
+            dict(_row("ChIP", "a.bam"), Genome="W22", uid="s1")]
+    err = ai.genome_errors(rows, {"s1": ("import", None)}, ("dmC",))
     assert len(err) == 1 and "must name one Genome, not B73, W22" in err[0]
-    rows[1]["Read_files"] = "b.bam"
-    assert ai.sheet_errors(rows, True, ("dmC",)) == []
+    assert "--force-bam-realign" in err[0]
+    err = ai.genome_errors(rows, {"s1": ("import", "import")}, ("dmC",))
+    assert "earlier run" in err[0] and "delete its sample cache folder (s1)" in err[0]
+    assert ai.genome_errors(rows, {"s1": ("reads", None)}, ("dmC",)) == []
+    # one row per genome, each with its own BAM
+    rows[1].update(Read_files="b.bam", uid="s2")
+    assert ai.genome_errors(rows, {"s1": ("import", None), "s2": ("import", None)}, ("dmC",)) == []
+
+
+def test_kinds_record(tmp_path):
+    path = tmp_path / ".epicc" / "bam_inputs.json"
+    assert ai.load_kinds(path) == {}
+    ai.save_kinds(str(path), {"s1": True, "s2": False})
+    assert ai.load_kinds(path) == {"s1": True, "s2": False}
+    path.write_text("not json")
+    assert ai.load_kinds(path) == {}
 
 
 def test_uppercase_bam_is_parsed_as_checked():
@@ -381,22 +429,15 @@ def test_check_table_refuses_sam(tmp_path, assay, files):
         check_table(read_sample_sheet(str(sheet)), check_paths=False)
 
 
-def test_builder_checks_rows_against_aligned_bams():
-    """The builder warns where the pipeline's sheet_errors would stop the run,
-    and checks again when the toggle changes."""
+def test_builder_force_bam_realign():
+    """aligned_bams is gone from the builder (refused on import, as the
+    pipeline refuses it); force_bam_realign is a toggle read as a switch."""
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert "is on (Input Options), so Read_files must be one aligned BAM" in builder
-    assert "which the pipeline reads only with 'Aligned BAMs already available?' on" in builder
-    assert 'alignedRow.querySelector("input").addEventListener("change", function() { scheduleValidation(); });' in builder
-
-
-def test_builder_imports_aligned_bams_as_a_switch():
-    """The pipeline reads aligned_bams as a switch (a quoted "false" is off):
-    so does the builder's options import, which then checks the sheet again."""
-    builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert "!!cfg.aligned_bams" not in builder
-    assert '"motifs", "motifs_allreps", "use_node_tmpdir", "aligned_bams"].forEach' in builder
-    assert "buildConfigForm();\n  scheduleValidation();" in builder
+    assert '"aligned_bams"' not in builder and "configState.aligned_bams" not in builder
+    assert re.search(r'^  aligned_bams: "nothing: ', builder, re.M)
+    assert 'buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign"' in builder
+    assert "cfg.force_bam_realign = configState.force_bam_realign;" in builder
+    assert '"motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach' in builder
 
 
 def test_builder_refuses_sam_as_the_pipeline_does():
@@ -624,51 +665,282 @@ FLAGSTAT = """2000 + 0 in total (QC-passed reads + QC-failed reads)
 """
 
 
-# samtools < 1.13 writes no "primary mapped" line
-OLD_FLAGSTAT = "\n".join(l for l in FLAGSTAT.splitlines() if "primary" not in l) + "\n"
-
-
-@pytest.mark.parametrize("flagstat_text", [FLAGSTAT, OLD_FLAGSTAT], ids=["samtools", "samtools<1.13"])
-@pytest.mark.parametrize("layout, mapped", [("PE", "1000"), ("SE", "2000")])
-def test_make_mc_stats_imported_shell(tmp_path, layout, mapped, flagstat_text):
-    """No total or filtered read count (NA, which the plot leaves out),
-    mapped reads from the import's flagstat (fragments for a pair, all of
-    them unique), and the False_positive_rate from the CX report."""
-    body = MC_RULES[MC_RULES.index("rule make_mc_stats_imported:"):]
-    body = body[:body.index("\ndef ")]
+def _rule_shell(text, name):
+    body = text[text.index(f"rule {name}:"):]
+    nxt = re.search(r"^(?:rule|def) ", body[1:], re.M)
+    body = body[:1 + nxt.start()] if nxt else body
     start = body.index('shell:\n        """') + len('shell:\n        ')
-    shell = ast.literal_eval(body[start:body.rindex('"""') + 3])
+    return ast.literal_eval(body[start:body.rindex('"""') + 3])
+
+
+def _counts_bam(tmp_path, layout):
+    """A BAM of 4 reads (fragments for PE): one unmapped, one multi-mapped by
+    a secondary alignment, one by its NH tag, one placed once."""
+    if layout == "PE":
+        recs = [_rec("a", 99, "chr1", 10, mate="=", mpos=50), _rec("a", 147, "chr1", 50, mate="=", mpos=10),
+                _rec("b", 99, "chr1", 60, mate="=", mpos=90), _rec("b", 147, "chr1", 90, mate="=", mpos=60),
+                _rec("b", 355, "chr2", 20, mate="=", mpos=90),
+                _rec("c", 99, "chr1", 110, "\tNH:i:3", mate="=", mpos=130),
+                _rec("c", 147, "chr1", 130, "\tNH:i:3", mate="=", mpos=110),
+                _rec("d", 77, "*", 0), _rec("d", 141, "*", 0)]
+    else:
+        recs = [_rec("a", 0, "chr1", 10), _rec("b", 0, "chr1", 60), _rec("b", 256, "chr2", 20),
+                _rec("c", 16, "chr1", 110, "\tNH:i:2"), _rec("d", 4, "*", 0)]
+    return _write(tmp_path, "counts", _sam(sort="unsorted", records=recs))
+
+
+COUNTS = REPO / "workflow" / "scripts" / "bam_read_counts.sh"
+
+
+@need_samtools
+@pytest.mark.parametrize("layout", ["PE", "SE"])
+def test_bam_read_counts(tmp_path, layout):
+    bam = _counts_bam(tmp_path, layout)
+    res = subprocess.run(["bash", str(COUNTS), str(bam), layout], capture_output=True, text=True,
+                         env={"PATH": f"{Path(SAMTOOLS).parent}:/usr/bin:/bin", "TMPDIR": str(tmp_path)})
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.split() == ["4", "3", "2"]
+
+
+@need_samtools
+@pytest.mark.parametrize("layout", ["PE", "SE"])
+def test_make_imported_mapping_stats_shell(tmp_path, layout):
+    """Every read passes filtering, mapped as the BAM says, multi-mapped by
+    its flags: 4 reads, 3 mapped, 1 placed once."""
+    shell = _rule_shell((REPO / "workflow" / "rules" / "ChIPseq.smk").read_text(),
+                        "make_imported_mapping_stats")
+    out = tmp_path / "stats.txt"
+    ns = dict(input=SimpleNamespace(bam=_counts_bam(tmp_path, layout)), output=SimpleNamespace(stat_file=out),
+              params=SimpleNamespace(group="WT", levels="WT", sample_type="H3K9me2", replicate="rep1",
+                                     ref_genome="g"),
+              wildcards=SimpleNamespace(layout=layout), log=tmp_path / "stats.log",
+              BAM_READ_COUNTS=COUNTS)
+    res = _run(shell.format(**ns), tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    header, row = [l.split("\t") for l in out.read_text().splitlines()]
+    assert dict(zip(header, row)) == {
+        "Group": "WT", "Levels": "WT", "Sample": "H3K9me2", "Rep": "rep1", "Reference_genome": "g",
+        "Total_reads": "4", "Passing_filtering": "4 (100%)", "All_mapped_reads": "3 (75%)",
+        "Uniquely_mapped_reads": "1 (25%)"}
+
+
+@need_samtools
+@pytest.mark.parametrize("layout", ["PE", "SE"])
+def test_make_mc_stats_imported_shell(tmp_path, layout):
+    """Read counts from the BAM, as for the other envs, and the
+    False_positive_rate from the CX report."""
+    shell = _rule_shell(MC_RULES, "make_mc_stats_imported")
     cx = tmp_path / "cx.txt.gz"
     with gzip.open(cx, "wt") as fh:
         fh.write("chr1\t10\t+\t3\t1\tCG\tCGA\nchr1\t11\t-\t0\t0\tCG\tCGT\n"
                  "ChrC\t5\t+\t1\t9\tCHH\tCAA\n")
-    flagstat = tmp_path / "flagstat.txt"
-    flagstat.write_text(flagstat_text)
     out = tmp_path / "stats.txt"
-    ns = dict(input=SimpleNamespace(cx_report=cx, flagstat=flagstat), output=SimpleNamespace(stat_file=out),
+    ns = dict(input=SimpleNamespace(cx_report=cx, bam=_counts_bam(tmp_path, layout)),
+              output=SimpleNamespace(stat_file=out),
               params=SimpleNamespace(sample_name="S__g", group="WT", levels="WT", sample_type="WGBS",
                                      replicate="rep1", ref_genome="g", controls=Q("Pt ChrC"),
-                                     fp_method=Q("bisulfite non-conversion rate from"),
-                                     per_fragment=2 if layout == "PE" else 1),
-              log=tmp_path / "stats.log", MC_STATS_AWK=REPO / "workflow" / "scripts" / "mc_stats.awk")
-    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + shell.format(**ns)],
-                         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+                                     fp_method=Q("bisulfite non-conversion rate from")),
+              wildcards=SimpleNamespace(layout=layout), log=tmp_path / "stats.log",
+              MC_STATS_AWK=REPO / "workflow" / "scripts" / "mc_stats.awk", BAM_READ_COUNTS=COUNTS)
+    res = _run(shell.format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     header, row = [l.split("\t") for l in out.read_text().splitlines()]
     assert len(header) == len(row) == 15
     fields = dict(zip(header, row))
-    assert fields["Total_reads"] == "NA" and fields["Passing_filtering"] == "NA"
-    assert fields["All_mapped_reads"] == mapped and fields["Uniquely_mapped_reads"] == mapped
+    assert fields["Total_reads"] == "4" and fields["Passing_filtering"] == "4 (100%)"
+    assert fields["All_mapped_reads"] == "3 (75%)" and fields["Uniquely_mapped_reads"] == "1 (25%)"
     assert float(fields["False_positive_rate"]) == 10.0
     assert fields["False_positive_source"] == "bisulfite non-conversion rate from ChrC"
 
 
-def test_mc_stats_rules_split_imported_samples():
-    """make_mc_stats_pe/se read Bismark's reports, which an imported BAM
-    lacks: they leave imported samples (and dmC) to their own rules."""
+@need_samtools
+def test_make_srna_size_stats_imported_shell(tmp_path):
+    """An imported sRNA BAM's mapped reads by size: one per tagged record, or
+    a ShortStack BAM's counts through its names."""
+    shell = _rule_shell((REPO / "workflow" / "rules" / "smallRNA.smk").read_text(),
+                        "make_srna_size_stats_imported")
+    recs = [_rec("a_Cd1_1", 0, "chr1", 10), _rec("b_Cd2_1", 16, "chr1", 30),
+            _rec("x_Cd9_4", 0, "chr1", 50), _rec("u_Cd3_1", 4, "*", 0)]
+    bam = _write(tmp_path, "srna", _sam(sort="unsorted", records=recs))
+    out = tmp_path / "sizes.txt"
+    ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(report=out),
+              params=SimpleNamespace(sample_name="S__g"), log=tmp_path / "sizes.log")
+    res = _run(shell.format(**ns), tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert out.read_text() == "Sample\tType\tSize\tCount\nS__g\tmapped\t20\t6\n"
+
+
+def test_stats_rules_split_imported_samples():
+    """The stats rules that read trimming and alignment reports, which a BAM
+    used as it is lacks, leave such samples to their own rules."""
     for rule in ("make_mc_stats_pe", "make_mc_stats_se"):
         body = MC_RULES[MC_RULES.index(f"rule {rule}:"):]
         body = body[:body.index("\nrule ")]
         assert "sample_name = _ALIGNED_MC_WC" in body, rule
     body = MC_RULES[MC_RULES.index("rule make_mc_stats_imported:"):]
     assert "sample_name = _IMPORTED_MC_WC" in body[:body.index("shell:")]
+    for f, rules, own in (("ChIPseq.smk", ("make_mapping_stats_pe", "make_mapping_stats_se"),
+                           "make_imported_mapping_stats"),
+                          ("RNAseq.smk", ("make_rna_stats_pe", "make_rna_stats_se"), None),
+                          ("smallRNA.smk", ("make_srna_size_stats",), "make_srna_size_stats_imported")):
+        text = (REPO / "workflow" / "rules" / f).read_text()
+        for rule in rules:
+            body = text[text.index(f"rule {rule}:"):]
+            assert "sample_name = NOT_IMPORTED_NAME_WC" in body[:body.index("shell:")], rule
+        if own:
+            body = text[text.index(f"rule {own}:"):]
+            assert "sample_name = IMPORTED_NAME_WC" in body[:body.index("shell:")], own
+
+
+# --- the "reads" route: fetch_reads.sh takes the reads out of a BAM ----------
+
+FETCH = REPO / "workflow" / "scripts" / "fetch_reads.sh"
+PIGZ = shutil.which("pigz")
+need_fetch = pytest.mark.skipif(SAMTOOLS is None or PIGZ is None, reason="samtools or pigz not on PATH")
+
+
+def _fetch_reads(tmp_path, layout, source, *outs):
+    env = {"PATH": f"{Path(SAMTOOLS).parent}:{Path(PIGZ).parent}:/usr/bin:/bin"}
+    return subprocess.run(["bash", str(FETCH), layout, "x", str(source), "1", str(tmp_path / "scratch"),
+                           "unused", "S", *map(str, outs)], capture_output=True, text=True, env=env,
+                          cwd=tmp_path)
+
+
+def _fastq(path):
+    return subprocess.run(["bash", "-c", f'gzip -dc "{path}"'], capture_output=True, text=True,
+                          check=True).stdout.splitlines()
+
+
+@need_fetch
+def test_fetch_takes_single_end_reads_out_of_a_bam(tmp_path):
+    """Primary records only (a secondary one is a copy), unmapped reads kept,
+    reverse-strand reads back to their read orientation, and a
+    ShortStack-condensed record written as many times as its XW count."""
+    recs = [_rec("x_Cd1_3", 16, "chr1", 10, "\tXW:i:3"), _rec("y", 0, "chr1", 50),
+            _rec("y", 256, "chr2", 20), _rec("u", 4, "*", 0)]
+    bam = _write(tmp_path, "in", _sam(sort="unsorted", records=recs))
+    out = tmp_path / "raw__R0.fastq.gz"
+    res = _fetch_reads(tmp_path, "SE", bam, out)
+    assert res.returncode == 0, res.stdout + res.stderr
+    names = _fastq(out)[0::4]
+    seqs = _fastq(out)[1::4]
+    assert names == ["@x_Cd1_3"] * 3 + ["@y", "@u"]
+    revcomp = SEQ[::-1].translate(str.maketrans("ACGT", "TGCA"))
+    assert seqs == [revcomp] * 3 + [SEQ, SEQ]
+
+
+@need_fetch
+def test_fetch_takes_pairs_out_of_a_bam(tmp_path):
+    recs = [_rec("p", 99, "chr1", 10, mate="=", mpos=200), _rec("q", 73, "chr1", 30),
+            _rec("p", 147, "chr1", 200, mate="=", mpos=10), _rec("q", 133, "chr1", 30),
+            _rec("p", 355, "chr2", 5, mate="=", mpos=200),
+            _rec("lone", 73, "chr1", 300)]          # its mate is not in the BAM
+    bam = _write(tmp_path, "in", _sam(records=recs))
+    r1, r2 = tmp_path / "raw__R1.fastq.gz", tmp_path / "raw__R2.fastq.gz"
+    res = _fetch_reads(tmp_path, "PE", bam, r1, r2)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert _fastq(r1)[0::4] == _fastq(r2)[0::4] == ["@p", "@q"]
+    # a read whose mate is missing is left out, and counted in the log
+    assert "1 reads without their mate in the BAM were left out" in res.stdout
+
+
+@need_fetch
+@pytest.mark.parametrize("records, layout, message", [
+    (SE_RECS, "PE", "are not paired, but it is declared PE"),
+    (PE_RECS, "SE", "are paired, but it is declared SE"),
+])
+def test_fetch_refuses_a_layout_the_bam_contradicts(tmp_path, records, layout, message):
+    bam = _write(tmp_path, "in", _sam(sort="unsorted", records=records))
+    outs = ([tmp_path / "a.fastq.gz", tmp_path / "b.fastq.gz"] if layout == "PE"
+            else [tmp_path / "a.fastq.gz"])
+    res = _fetch_reads(tmp_path, layout, bam, *outs)
+    assert res.returncode != 0 and message in res.stdout + res.stderr
+
+
+@need_fetch
+@pytest.mark.skipif(shutil.which("curl") is None, reason="curl not on PATH")
+def test_fetch_downloads_a_bam_url_and_reads_its_header(tmp_path):
+    """A URL BAM on the reads route is downloaded, then its reads taken out;
+    the main process reads a remote BAM's header from the start of the
+    download (read_remote_header)."""
+    served = tmp_path / "srv"
+    served.mkdir()
+    _write(served, "in", _sam(sort="unsorted", records=SE_RECS))
+    _write(served, "unaligned", _sam(sort="unsorted", records=[_rec("u", 4, "*", 0)], sq=False))
+    srv = _Server(served)
+    try:
+        url = f"http://127.0.0.1:{srv.port}/in.bam"
+        out = tmp_path / "raw__R0.fastq.gz"
+        env_path = os.environ["PATH"]
+        os.environ["PATH"] = f"{Path(shutil.which('curl')).parent}:{env_path}"
+        try:
+            res = _fetch_reads(tmp_path, "SE", url, out)
+        finally:
+            os.environ["PATH"] = env_path
+        assert res.returncode == 0, res.stdout + res.stderr
+        assert _fastq(out)[0::4] == ["@a", "@b", "@c"]
+        assert ai.header_references(ai.read_remote_header(url)) == dict(REF)
+        assert ai.header_references(
+            ai.read_remote_header(f"http://127.0.0.1:{srv.port}/unaligned.bam")) == {}
+        with pytest.raises(OSError):
+            ai.read_remote_header(f"http://127.0.0.1:{srv.port}/missing.bam")
+        # a gzip header over data that is no deflate stream: a named error
+        (served / "corrupt.bam").write_bytes(bytes.fromhex("1f8b0800000000000003") + b"\xff" * 64)
+        with pytest.raises(ValueError, match="not a BAM file"):
+            ai.read_remote_header(f"http://127.0.0.1:{srv.port}/corrupt.bam")
+    finally:
+        srv.stop()
+
+
+# --- the plots mark a pre-aligned sample ---------------------------------------
+
+def _plot_rscript():
+    """An Rscript with the plots' packages (cowplot among them): the
+    pipeline's env (epibutton.yaml, where the plot rules run) built under
+    .snakemake/conda, else one on PATH that has them."""
+    conda = REPO / ".snakemake" / "conda"
+    if conda.is_dir():
+        for p in sorted(conda.iterdir()):
+            if (p / "bin" / "Rscript").exists() and (p / "lib" / "R" / "library" / "cowplot").is_dir():
+                return str(p / "bin" / "Rscript")
+    found = shutil.which("Rscript")
+    if found and subprocess.run([found, "-e", "library(cowplot)"], capture_output=True).returncode == 0:
+        return found
+    return None
+
+
+RSCRIPT = _plot_rscript()
+need_r = pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with cowplot (the epibutton env)")
+
+
+@need_r
+def test_mapping_stats_plot_marks_pre_aligned_samples(tmp_path):
+    table = tmp_path / "summary.txt"
+    table.write_text(
+        "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
+        "All_mapped_reads\tUniquely_mapped_reads\tInput\n"
+        "WT\tWT\tH3\trep1\tg\t1000\t900 (90%)\t800 (80%)\t700 (70%)\treads\n"
+        "WT\tWT\tH3\trep2\tg\t500\t500 (100%)\t500 (100%)\t450 (90%)\tpre-aligned BAM\n")
+    pdf = tmp_path / "plot.pdf"
+    res = subprocess.run([RSCRIPT, str(REPO / "workflow" / "scripts" / "R_mapping_stats.R"),
+                          str(table), "test", str(pdf)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert pdf.stat().st_size > 0
+
+
+@need_r
+def test_srna_sizes_plot_takes_a_pre_aligned_sample(tmp_path):
+    """A BAM used as it is has mapped reads only, beside samples with every
+    read set: drawn, all mapped, marked."""
+    table = tmp_path / "summary.txt"
+    rows = ["Sample\tType\tSize\tCount\tInput"]
+    for size in (21, 24):
+        rows += [f"A__g\ttrimmed\t{size}\t100\treads", f"A__g\tfiltered\t{size}\t80\treads",
+                 f"A__g\tmapped\t{size}\t60\treads", f"B__g\tmapped\t{size}\t50\tpre-aligned BAM"]
+    table.write_text("\n".join(rows) + "\n")
+    full, zoom = tmp_path / "full.pdf", tmp_path / "zoom.pdf"
+    res = subprocess.run([RSCRIPT, str(REPO / "workflow" / "scripts" / "R_sizes_stats.R"),
+                          str(table), "test", "20", "25", str(full), str(zoom)],
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert full.stat().st_size > 0 and zoom.stat().st_size > 0

@@ -682,7 +682,10 @@ rule make_mapping_stats_pe:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_pe_sample__{{sample_name}}.log"
     wildcard_constraints:
-        env = "ChIP|ATAC"
+        env = "ChIP|ATAC",
+        # a BAM used as it is has no trimming or alignment report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
         levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
@@ -733,7 +736,10 @@ rule make_mapping_stats_se:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_se_sample__{{sample_name}}.log"
     wildcard_constraints:
-        env = "ChIP|ATAC"
+        env = "ChIP|ATAC",
+        # a BAM used as it is has no trimming or alignment report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
         levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
@@ -769,9 +775,43 @@ rule make_mapping_stats_se:
         cat {input.logs} > "{output.log}"
         """
 
+rule make_imported_mapping_stats:
+    # The stats row of a ChIP, ATAC or RNA replicate whose BAM is used as it
+    # is: no trimming or alignment report, so its reads are counted in the BAM
+    # (bam_read_counts.sh): every read passes filtering, mapped as the BAM
+    # says, multi-mapped by its flags (a secondary alignment or NH above 1).
+    # prepping_mapping_stats marks the row pre-aligned.
+    input:
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
+    output:
+        stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_{{layout}}_mapping_stats_{{sample_name}}.txt"
+    wildcard_constraints:
+        env = "ChIP|ATAC|RNA",
+        layout = "PE|SE",
+        sample_name = IMPORTED_NAME_WC
+    params:
+        group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
+        levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
+        sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome']
+    log:
+        f"{RESULTS_DIR}/{{env}}/logs/mapping_stats_{{layout}}__{{sample_name}}.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        printf "\nMaking mapping statistics summary of a BAM used as it is\n"
+        counts=$(bash "{BAM_READ_COUNTS}" "{input.bam}" "{wildcards.layout}")
+        read -r tot mapped multi <<< "$counts"
+        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > "{output.stat_file}"
+        awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a="$tot" -v c="$mapped" -v d=$((mapped - multi)) 'function pct(n) {{ return a > 0 ? n / a * 100 : 0 }} BEGIN {{print l, t, m, r, g, a, a " (" pct(a) "%)", c " (" pct(c) "%)", d " (" pct(d) "%)"}}' >> "{output.stat_file}"
+        }} 2>&1 | tee "{log}"
+        """
+
 def final_bam_source(wildcards):
     """The replicate's BAM in the UID tree: its alignment, or the aligned
-    BAM the sample sheet gives, imported (aligned_bams, import_bam)."""
+    BAM the sample sheet gives, imported (used as it is, import_bam)."""
     adir = tree_align_dir(wildcards.sample_name)
     return {"bam": f"{adir}/final.bam", "bai": f"{adir}/final.bam.bai"}
 
@@ -784,7 +824,7 @@ def tree_logs(mapped_name):
             f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
 
 rule dispatch_final_bam:
-    # A relative link into the UID tree (an imported BAM under aligned_bams
+    # A relative link into the UID tree (an imported BAM of the sheet
     # too). Under keep_final_bams: false the outputs are temp files;
     # for a link Snakemake removes only the link, and the Snakefile's
     # onsuccess deletes the tree BAM behind it (release_cached), which

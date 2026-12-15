@@ -22,7 +22,6 @@ full_analysis: true
 te_analysis: false
 GO: false
 trimmed_fastqs: false
-aligned_bams: false
 
 # Aligner and mapping strategy for ATAC
 atac_aligner: "chromap"

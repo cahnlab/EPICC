@@ -743,8 +743,8 @@ def define_input_for_pca(wildcards, string):
 
 def define_final_stats_output():
     stat_files = []
-    stat_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=map_stats_envs(["ChIP", "ATAC", "RNA", "mC"]))
-    stat_files += expand(f"{RESULTS_DIR}/combined/plots/srna_sizes_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=map_stats_envs(["sRNA"]))
+    stat_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["ChIP", "ATAC", "RNA", "mC"]])
+    stat_files += expand(f"{RESULTS_DIR}/combined/plots/srna_sizes_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["sRNA"]])
     stat_files += expand(f"{RESULTS_DIR}/combined/plots/peak_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["ChIP","ATAC"]])
 
     return stat_files
@@ -858,6 +858,13 @@ checkpoint is_stranded:
 
 ###
 # Rules to prep and then plot the mapping stats:
+def sample_inputs(mapped_names):
+    """How each replicate came, for the Input column of the combined stats
+    tables, one word per name (spaces as _): "pre-aligned_BAM" for a BAM
+    used as it is (bam_input), else "reads"."""
+    imported = set(IMPORTED_NAMES)
+    return " ".join("pre-aligned_BAM" if m in imported else "reads" for m in mapped_names)
+
 rule prepping_mapping_stats:
     input:
         sample_stat_files = lambda wildcards: [ f"{RESULTS_DIR}/{wildcards.env}/reports/summary_{wildcards.env}_{get_sample_info_from_name(sample_name, samples, 'paired')}_mapping_stats_{sample_name}.txt"
@@ -869,15 +876,21 @@ rule prepping_mapping_stats:
         # mC also keeps its False_positive_rate and False_positive_source
         # (columns 14-15 of every mC stats file, mc_stats.awk)
         extra_header = lambda wildcards: "\\tFalse_positive_rate\\tFalse_positive_source" if wildcards.env == "mC" else "",
-        extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else ""
+        extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else "",
+        # the last column, Input: how each sample came, in the order of the
+        # stats files (a BAM used as it is is marked on the plot)
+        inputs = lambda wildcards: sample_inputs(get_mapped_names_by_env(wildcards.env, samples))
     log:
         temp(return_log_combined("{analysis_name}", "{env}", "prep_mapping_stats"))
     shell:
         """
-        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads{params.extra_header}\n" > "{output.stat_file}"
+        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads{params.extra_header}\tInput\n" > "{output.stat_file}"
+        inputs=({params.inputs})
+        i=0
         for f in {input.sample_stat_files}
         do
-            awk -F "\t" -v OFS="\t" 'NR>1 {{print $1,$2,$3,$4,$5,$6,$7,$8,$9{params.extra_columns}}}' $f >> "{output.temp_stat_file}"
+            awk -F "\t" -v OFS="\t" -v how="${{inputs[$i]//_/ }}" 'NR>1 {{print $1,$2,$3,$4,$5,$6,$7,$8,$9{params.extra_columns},how}}' $f >> "{output.temp_stat_file}"
+            i=$((i + 1))
         done
         sort {output.temp_stat_file} -u >> "{output.stat_file}"
         """
@@ -944,14 +957,21 @@ rule prepping_srna_sizes_stats:
     output:
         temp_stat_file = temp(f"{RESULTS_DIR}/combined/reports/temp_summary_sizes_stats_{{analysis_name}}_{{env}}.txt"),
         stat_file = f"{RESULTS_DIR}/combined/reports/summary_sizes_stats_{{analysis_name}}_{{env}}.txt"
+    params:
+        # the last column, Input: how each sample came (a BAM used as it is
+        # is marked on the plot)
+        inputs = lambda wildcards: sample_inputs(get_mapped_names_by_env(wildcards.env, samples))
     log:
         temp(return_log_combined("{analysis_name}", "{env}", "prep_srna_sizes"))
     shell:
         """
-        printf "Sample\tType\tSize\tCount\n" > "{output.stat_file}"
+        printf "Sample\tType\tSize\tCount\tInput\n" > "{output.stat_file}"
+        inputs=({params.inputs})
+        i=0
         for f in {input.sample_stat_files}
         do
-            awk -F "\t" -v OFS="\t" 'NR>1' $f >> "{output.temp_stat_file}"
+            awk -F "\t" -v OFS="\t" -v how="${{inputs[$i]//_/ }}" 'NR>1 {{print $0, how}}' $f >> "{output.temp_stat_file}"
+            i=$((i + 1))
         done
         sort {output.temp_stat_file} -u >> "{output.stat_file}"
         """

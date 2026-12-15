@@ -15,6 +15,13 @@ outfile_zoom<-args[6]
 
 summary_stats<-read.delim(statfile, header = TRUE)
 summary_stats$Count<-as.numeric(summary_stats$Count)
+# Input (prepping_srna_sizes_stats): a BAM used as it is is marked with "*";
+# it has mapped reads only, all drawn as mapped
+if (!"Input" %in% colnames(summary_stats)) summary_stats$Input<-"reads"
+prealigned<-any(summary_stats$Input == "pre-aligned BAM", na.rm = TRUE)
+summary_stats<-mutate(summary_stats,
+                      Sample=paste0(Sample, ifelse(Input == "pre-aligned BAM", " *", ""))) %>%
+	select(-Input)
 minsize<-min(summary_stats$Size)
 maxsize<-max(summary_stats$Size)
 
@@ -32,17 +39,16 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 	count$Count<-as.numeric(count$Count)
 	count<-pivot_wider(count, names_from = Type, values_from = Count)
 
-	if (! "trimmed" %in% colnames(count)) {
-		count<-mutate(count, trimmed=mapped)
+	# A read set a sample lacks (no deduplication or depletion step, or a
+	# BAM used as it is, which has mapped reads only) takes the next one
+	# down, row by row: samples of one run may differ.
+	for (type in c("trimmed", "deduplicated", "filtered", "mapped")) {
+		if (! type %in% colnames(count)) count[[type]]<-NA_real_
 	}
-
-	if (! "deduplicated" %in% colnames(count)) {
-		count<-mutate(count, deduplicated=trimmed)
-	}
-
-	if (! "filtered" %in% colnames(count)) {
-		count<-mutate(count, filtered=deduplicated)
-	}
+	count<-mutate(count, trimmed=coalesce(trimmed, mapped),
+	              mapped=coalesce(mapped, 0), trimmed=coalesce(trimmed, 0),
+	              deduplicated=coalesce(deduplicated, trimmed),
+	              filtered=coalesce(filtered, deduplicated))
 
 	count<-mutate(count, dedup=trimmed-deduplicated, struc=deduplicated-filtered, unmap=filtered-mapped) %>%
 		select(-trimmed, -deduplicated, -filtered) %>%
@@ -62,7 +68,8 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 				geom_bar(stat="identity", position="stack", color="black", linewidth=0.01) +
 				facet_wrap(~Sample, ncol=1, scales="free_y") +
 				scale_fill_manual(values = c("deduplicated"="grey","structural_variants"="purple","unmapped"="blue","mapped"="darkgreen")) +
-				labs(y="Counts", x="Sizes", fill="") +
+				labs(y="Counts", x="Sizes", fill="",
+				     caption=if (prealigned) "* pre-aligned sample: its BAM is used as it is, so all its reads are mapped" else NULL) +
 				scale_x_continuous(breaks = breaksarray) +
 				theme(axis.title.y=element_text(size=15), 
 					axis.title.x=element_text(size=15),

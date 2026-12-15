@@ -16,7 +16,7 @@
 #   {SAMPLES_DIR}/{uid}/{genome}/{idig}/pileup.bedmethyl.gz  dmC bedMethyl input
 #   {SAMPLES_DIR}/{uid}/{genome}/.../{cdig}/CX_report.txt.gz dmC CX report
 #   {SAMPLES_DIR}/{uid}/{genome}/{gdig}/final.bam            aligned BAM input,
-#   {SAMPLES_DIR}/{uid}/{genome}/{edig}/final.bam            imported (aligned_bams;
+#   {SAMPLES_DIR}/{uid}/{genome}/{edig}/final.bam            imported (used as it is;
 #                                                            see that section below)
 #
 # These rules know a sample only by its UID and digests: their params come
@@ -52,7 +52,7 @@ def _settings(digest, key):
     return TREE_DIGESTS[digest][key]
 
 # Directories the steps after alignment read final.bam from: an alignment in
-# the cache, or an aligned BAM imported there (aligned_bams). Each is a
+# the cache, or a BAM of the sheet imported there (used as it is). Each is a
 # single wildcard; its last component is the digest that holds its settings.
 _IMPORTED = f"{UID_PATTERN}/[^/]+/{BAM_IMPORT_DIGEST_PATTERN}"
 CHIP_BAM_DIR_PATTERN = f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{ALIGN_DIGEST_PATTERN}|{_IMPORTED}"
@@ -948,12 +948,14 @@ rule map_srna:
         }} 2>&1 | tee -a "{log}"
         """
 
-# --- aligned BAM input (aligned_bams) ----------------------------------------
+# --- a BAM of the sheet, used as it is ----------------------------------------
 #
-# Under aligned_bams every sample but dmC gives one aligned BAM instead of
-# reads (aligned_input.py: what is checked, and where). It is fetched once
-# per UID, then imported per genome into an import directory that the steps
-# after alignment read as they read an alignment directory:
+# A BAM sample (dmC aside) on the "import" route (BAM_ROUTE; aligned_input.py:
+# how the route is chosen, what is checked, and where) is fetched once per
+# UID, then imported per genome into an import directory that the steps after
+# alignment read as they read an alignment directory. On the "reads" route,
+# fetch_reads_pe/se take its reads out of the BAM instead, and it goes through
+# trimming and alignment as FASTQs do.
 #
 #   {uid}/aligned_input.bam                  the input: a link or a download (temp)
 #   {uid}/{genome}/{gdig}/final.bam(.bai)    ChIP, ATAC, RNA (counts.tab, tracks
