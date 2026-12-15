@@ -2,8 +2,6 @@
 
 ## Pending
 
-### Analysis (Jon)
-
 ### Testing
 
 #### H. sapiens test case
@@ -17,12 +15,12 @@
 
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
-* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon)
+* [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon) In progress: #180 (open);
 
 * [ ] Small perf items, left from the full code review: (Jon)
-  - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item);
+  - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item); In progress: #179 (open);
   - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache). In progress: #177 (open);
-  - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle.
+  - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle. In progress: #179 (open);
 
 * [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`). This includes the builder import that should not accept previous keys. (either)
 
@@ -49,7 +47,7 @@
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
 
-* [ ] When everything else is done - Bring the READTHEDOCS up to date.
+* [ ] Bring the READTHEDOCS into this repo and add a rule to always update them in PR that have user-facing consequences. Simplify the README and link to epicc-builder and ReadTheDocs for more information.
       
 ### Distribution (Evan)
 
