@@ -4,7 +4,7 @@ A reference for architectural choices in the pipeline. Intended for contributors
 
 ## Adding an entry
 
-Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place, with a `**Status**:` line under its heading saying what no longer holds and naming the entry that supersedes it. An entry the code has moved away from with no new entry gets a Status line too.
+Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place, with a `**Status**:` line under its heading saying what no longer holds and naming the entry that supersedes it. An entry the code has moved away from with no new entry gets a Status line too. When the decision still holds but the names, paths or numbers the entry gives have changed (a renamed rule, a moved script, a new count), the Status line starts with `current` and gives the new ones, so the entry can still be read against the code. An entry the code still matches as written gets no Status line.
 
 ## Contents
 
@@ -739,7 +739,7 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### Old deeptools plot flags are translated only once R draws that plot
 
-**Status**: profiles translated since phase 2 (`R_DRAWN_PLOT_FAMILIES = ("profiles",)`); heatmaps follow in phase 3. Review of #114 noted that the list was empty in phase 1, so the code was parked on branch `claude/r-plot-legacy-flags` (commit `fc1130c`). Phase 2 restored only the profiles half, for the same reason: the heatmaps half could not run before phase 3, so it stays on that branch until then. The phase 2 version also reads the `--flag=value` form, and the Snakefile prints the deprecation warning only from the main process, not from every cluster job. `profiles_plot_params` is gone from the shipped options file and the builder.
+**Status**: superseded by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": no old deeptools flag is translated. `heatmaps_plot_params` and `profiles_plot_params` stop the run, naming the theme keys that replace them (`REMOVED_PLOT_OPTIONS` in `config_validation.py`), and `legacy_plot_params()` and `R_DRAWN_PLOT_FAMILIES` are gone.
 
 **Decision**: `heatmaps_plot_params` and `profiles_plot_params` are translated onto plot-theme keys by `legacy_plot_params()` (`config_validation.py`), one family at a time.
 - **Translated flags:**
@@ -816,7 +816,7 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### R heatmaps keep per-type interpolation, resampled in R; one heatmap holds every data type
 
-**Status**: implemented in phase 3 (user decisions during the review of #118, the second one widening the first from `heatmap_sort_mc_after_others: true` to every run). How it was built is the next-but-one entry, "Heatmaps are drawn in R one sample column at a time, at pixel size".
+**Status**: superseded in part by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": `--interpolationMethod` is not translated (`heatmaps_plot_params` stops the run), and `heatmap_sort_mc_after_others` stops the run instead of warning and being ignored (`REMOVED_PLOT_OPTIONS`). The rest was built in phase 3 as decided here (see "Heatmaps are drawn in R one sample column at a time, at pixel size").
 
 **Decision**:
 - **Interpolation per data type.** A theme key `heatmap_interpolation`, shaped like `heatmap_colors` (an open map from data type to `bilinear` | `nearest`, same fallbacks), defaults to `bilinear` for continuous tracks and `nearest` for mC, matching deeptools today. `--interpolationMethod` in `heatmaps_plot_params` is translated onto it rather than dropped. Other matplotlib values map to the closer of the two with a warning (`none` → `nearest`; `bicubic`, `lanczos`, `antialiased`, … → `bilinear`). A value matplotlib would not accept is an error.
