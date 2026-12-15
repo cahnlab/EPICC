@@ -76,6 +76,7 @@ def test_sort_note(tmp_path):
     low = sort_note(4000, 8, str(index), str(index))
     assert low.startswith(f"samtools sort: 1 threads x {MIN_THREAD_MIB}M")
     assert "WARNING: align_chip's mem_mb (4000)" in low
+    assert "a cluster profile" in low and "set-resources" in low
     # The size it asks for is enough for one thread at the floor.
     need = int(low.split("at least ")[1].split()[0])
     assert sort_plan(need, 8, 4 + CHROMAP_FIXED_MB + 8 * CHROMAP_THREAD_MB

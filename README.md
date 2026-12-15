@@ -121,7 +121,7 @@ The main entry point is the `epicc` CLI wrapper at the repository root. It handl
 epicc run --samples config/my_samples.tsv --cores 12
 ```
 
-A local run is also limited to the machine's memory: `epicc` passes it to Snakemake as `--resources mem_mb=` (inside a SLURM allocation, the allocation's memory), so jobs that together would need more wait, and a job asking for more than the machine has gets what it has. To set another limit, pass it after `--`: `epicc run ... -- --resources mem_mb=64000`.
+A local run is also limited to the machine's memory: `epicc` passes it to Snakemake as `--resources mem_mb=` (inside a SLURM allocation, the allocation's memory), so jobs that together would need more wait, and a job asking for more than the machine has gets what it has. To set another limit, pass it after `--`: `epicc run ... -- --resources mem_mb=64000` (other resources given there without `mem_mb` get the machine's added). A run sent to a cluster with `-- --executor ...` instead of a profile gets no limit.
 
 2. To run the pipeline on a SLURM cluster:
 ```bash

@@ -97,5 +97,7 @@ def sort_note(mem_mb, threads, index, fasta=None):
                  f"sort less than {MIN_THREAD_MIB}M after the aligner; the "
                  f"job may run out of memory. Give align_chip at least "
                  f"{int(aligner + MIN_THREAD_MIB * MB_PER_MIB * SORT_OVERHEAD) + 1} "
-                 f"MB (set-resources in your profile).")
+                 f"MB: set-resources in your profile, or, in a run without "
+                 f"a cluster profile, a machine or SLURM allocation with that "
+                 f"much memory, since epicc caps every job's mem_mb at it.")
     return note

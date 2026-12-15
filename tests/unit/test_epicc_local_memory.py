@@ -79,13 +79,56 @@ def test_local_run_gets_machine_memory(args, monkeypatch):
 
 @pytest.mark.parametrize("extra", [
     ["--resources", "mem_mb=1000"], ["--resources=mem_mb=1000"],
-    ["--res", "mem_mb=1000"],
+    ["--res", "mem_mb=1000"], ["--resou", "gpu=1", "mem_mb=1000"],
 ])
-def test_user_resources_win(args, monkeypatch, extra):
+def test_user_mem_mb_wins(args, monkeypatch, extra):
     monkeypatch.setattr(epicc, "local_memory_mb", lambda: 12345)
     cmd = epicc.build_snakemake_cmd(args, extra_args=extra)
-    assert "mem_mb=12345" not in cmd
     assert "mem_mb=12345" not in " ".join(cmd)
+
+
+@pytest.mark.parametrize("extra, block", [
+    (["--resources", "gpu=1"], ["--resources", "gpu=1", "mem_mb=12345"]),
+    (["--resources=gpu=1"], ["--resources", "gpu=1", "mem_mb=12345"]),
+    (["--res", "gpu=1", "disk_mb=5"],
+     ["--res", "gpu=1", "disk_mb=5", "mem_mb=12345"]),
+    (["--resou", "gpu=1"], ["--resou", "gpu=1", "mem_mb=12345"]),
+])
+def test_mem_mb_joins_user_resources(args, monkeypatch, extra, block):
+    """Snakemake keeps only the last --resources block, so a second one of
+    epicc's would drop the user's, and none would leave the machine unbounded."""
+    monkeypatch.setattr(epicc, "local_memory_mb", lambda: 12345)
+    cmd = epicc.build_snakemake_cmd(args, extra_args=extra)
+    starts = [i for i, t in enumerate(cmd) if epicc._is_resources(t)]
+    assert len(starts) == 1
+    assert cmd[starts[0]:starts[0] + len(block)] == block
+
+
+def test_restart_times_is_not_resources(args, monkeypatch):
+    monkeypatch.setattr(epicc, "local_memory_mb", lambda: 12345)
+    cmd = epicc.build_snakemake_cmd(args, extra_args=["--restart-times", "2"])
+    assert _resources(cmd) == ["mem_mb=12345"]
+    assert "--restart-times" in cmd
+
+
+@pytest.mark.parametrize("extra", [
+    ["--executor", "slurm"], ["--executor=slurm"], ["-e", "slurm"],
+    ["-eslurm"], ["--exe", "slurm"],
+    ["--executor", "local", "--executor", "slurm"],
+])
+def test_cluster_executor_gets_none(args, monkeypatch, extra):
+    """Without a profile, --executor slurm sends jobs to the cluster, which
+    the machine's memory must not cap."""
+    monkeypatch.setattr(epicc, "local_memory_mb", lambda: 12345)
+    cmd = epicc.build_snakemake_cmd(args, extra_args=extra)
+    assert "mem_mb=12345" not in " ".join(cmd)
+
+
+@pytest.mark.parametrize("extra", [["--executor", "local"], ["-e", "dryrun"]])
+def test_local_executor_gets_it(args, monkeypatch, extra):
+    monkeypatch.setattr(epicc, "local_memory_mb", lambda: 12345)
+    cmd = epicc.build_snakemake_cmd(args, extra_args=extra)
+    assert _resources(cmd) == ["mem_mb=12345"]
 
 
 def test_profile_run_gets_none(args, monkeypatch, tmp_path):
@@ -108,4 +151,4 @@ def test_output_gets_it_too():
     text = _EPICC_SRC.read_text()
     body = text[text.index("def cmd_output("):]
     body = body[:body.index("\ndef ")]
-    assert "cmd += _local_memory_args(profile, extra_args)" in body
+    assert "cmd += _with_local_memory(profile, extra_args)" in body
