@@ -22,6 +22,7 @@ from scripts.config_validation import (
     palette_skipped,
     plot_matrix_kinds,
     rna_dedup_mode,
+    replaced_options,
     shortstack_settings,
     nextflex_dedup,
     srna_size_settings,
@@ -54,7 +55,7 @@ from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
     parse_levels, levels_to_label, levels_to_factors,
-    parse_read_files, get_seq_id_and_path,
+    parse_read_files, get_seq_id_and_path, read_source,
     read_sample_sheet, restrict_to_genome, trimming_setting, sample_set_digest,
     build_analysis_key, build_analysis_name,
     build_analysis_to_replicates, get_replicate_sample_ids,
@@ -63,7 +64,7 @@ from scripts.sample_sheet import (
     get_analysis_samples,
     get_sample_field, get_control_sample_id,
     get_env, get_peaktype,
-    add_compat_columns,
+    add_derived_columns,
     build_plot_labels, check_unique_labels, legend_labels,
 )
 
@@ -153,6 +154,12 @@ if "genomes" not in config:
         "genomes under the 'genomes:' namespace (see config/epicc-options.yaml)."
     )
 
+# Renamed or removed options stop the run, naming what replaces them
+_replaced = replaced_options(config)
+if _replaced:
+    sys.exit("ERROR: the options (options file or --config) set renamed or removed options:\n  "
+             + "\n  ".join(_replaced) + "\nChange or remove them.")
+
 # ---------------------------------------------------------------------------
 # Tool-parameter strings
 # ---------------------------------------------------------------------------
@@ -193,8 +200,8 @@ except ValueError as e:
 # ---------------------------------------------------------------------------
 # Rfam classes depleted from sRNA libraries (auto-derived structural RNAs)
 # ---------------------------------------------------------------------------
-# structural_rna_classes.filter: [] turns depletion off (it replaced the
-# structural_rna_depletion toggle, which is still read with a warning).
+# structural_rna_classes.filter: [] turns depletion off (the
+# structural_rna_depletion toggle it replaced stops the run).
 _rfam_class_errors = validate_structural_rna_classes(config)
 if _rfam_class_errors:
     sys.exit("ERROR: " + "\nERROR: ".join(_rfam_class_errors))
@@ -205,12 +212,9 @@ STRUCTURAL_RNA_SELECTION = rfam_selection_label(*rfam_selection_from_config(conf
 
 # RNA-seq duplicate marking: none, pe or all (align_rna, via the STAR digest)
 try:
-    RNA_DEDUP, _dedup_warnings = rna_dedup_mode(config)
+    RNA_DEDUP = rna_dedup_mode(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
-if workflow.is_main_process:
-    for _w in _dedup_warnings:
-        print(f"WARNING: {_w}", file=sys.stderr)
 
 # NEXTflex deduplication runs only on reads EPICC trims (not on
 # trimmed_fastqs); its warning waits for the sample sheet (sRNA rows only)
@@ -223,12 +227,6 @@ try:
     SHORTSTACK_PARAMS, SHORTSTACK_DICER = shortstack_settings(config)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
-
-# FastQC runs on every read set (read_qc): QC_option no longer decides it
-if workflow.is_main_process and "QC_option" in config:
-    print("WARNING: QC_option is no longer read: FastQC reports are made for every "
-          "sample, since a report made after the run remade its temporary reads and "
-          "reran the alignment. Remove it from the options file.", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
 # Motif discovery (meme-chip): motif_params with defaults filled in, and the
@@ -349,7 +347,7 @@ if not config.get("sample_file"):
             "YAML or pass --config sample_file=PATH (or use `epicc run --samples "
             "PATH`). See config/example_samples.tsv for a documented template."
         )
-    samples = add_compat_columns(
+    samples = add_derived_columns(
         pd.DataFrame({c: pd.Series(dtype=str) for c in NEW_COLNAMES})
     )
 else:
@@ -364,8 +362,8 @@ else:
     check_genome_config(samples, config, repo_folder=REPO_FOLDER)
     check_extra_output_files(config, repo_folder=REPO_FOLDER)
 
-    # Add backward-compatible columns derived from new-format fields
-    samples = add_compat_columns(samples)
+    # The combined Assay token and the columns the rules key on
+    samples = add_derived_columns(samples)
 
     # Sample registration (dev/docs/sample-uid-cache.md): a UID per sample
     # from its input data, kept in <output_dir>/.epicc/manifest.json; the UID
@@ -405,7 +403,7 @@ analysis_to_replicates = build_analysis_to_replicates(samples)
 
 # Build analysis_samples: non-control samples, deduplicated by analysis key
 analysis_samples = get_analysis_samples(samples)
-analysis_samples = add_compat_columns(analysis_samples)
+analysis_samples = add_derived_columns(analysis_samples)
 
 # sRNA sizes: the track range at or above the min read length, and every
 # heatmap size within it, once (its bigwig track has to be built). Checked
@@ -426,14 +424,14 @@ if (samples["env"] == "sRNA").any():
         for _w in _nextflex_warnings:
             print(f"WARNING: {_w}", file=sys.stderr)
 
-# Build analysis_samples with sample_name = analysis name (for backward compat)
+# analysis_samples are named by their analysis name (sample_name)
 if not analysis_samples.empty:
     analysis_samples["sample_name"] = analysis_samples.apply(
         lambda row: build_analysis_name(row), axis=1
     )
     # An analysis name already ends in its genome ('ChIP_broad__WT__H3K9me2__Spombe'),
     # so it IS its own post-alignment identity. Point mapped_name at it rather than
-    # the per-replicate 'Sample_ID__Genome' add_compat_columns computed, so callers
+    # the per-replicate 'Sample_ID__Genome' add_derived_columns computed, so callers
     # can use mapped_name uniformly for post-alignment paths on either kind of row
     # without appending the genome twice.
     analysis_samples["mapped_name"] = analysis_samples["sample_name"]
@@ -477,7 +475,7 @@ if workflow.is_main_process and not analysis_samples.empty:
         print(f"WARNING: {_warning}.", file=sys.stderr)
 
 # ---------------------------------------------------------------------------
-# Backward-compat helper functions (used by rule files during migration)
+# Sample lookups used by the rule files
 # ---------------------------------------------------------------------------
 
 def split_mapped_name(token):
@@ -517,7 +515,6 @@ def _sample_row_dict(row, replicate=None):
     return {
         "data_type": row["data_type"],
         "line": row["line"],
-        "tissue": row["tissue"],
         "sample_type": row["sample_type"],
         "replicate": row["replicate"] if replicate is None else replicate,
         "ref_genome": row["ref_genome"],
@@ -848,7 +845,7 @@ def _dmc_settings(row):
     fasta = str(config["genomes"][genome].get("fasta_file", ""))
     dmc = config.get("dmc_methylation") or {}
     out = {}
-    if dmc_input_kind(row["fastq_path"]) == "modBAM":
+    if dmc_input_kind(read_source(row)[1]) == "modBAM":
         out["m"] = {"step": "prepare", "tool": "mm2plus", "genome": genome, "fasta": fasta,
                     "preset": (dmc.get("alignment") or {}).get("preset", "lr:hqae")}
         out["p"] = {"step": "pileup", "tool": "modkit", "version": MODKIT_VERSION,
@@ -939,7 +936,7 @@ def _track_links(row, tdirs):
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
-UID_SOURCE = {}     # uid -> (seq_id, fastq_path), for the download rules
+UID_SOURCE = {}     # uid -> (seq_id, path) of its input (read_source), for the download rules
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
 TREE_DIGESTS = {}   # digest -> its settings
 TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
@@ -956,14 +953,14 @@ TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
 TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
-    UID_SOURCE.setdefault(_uid, (_row["seq_id"], _row["fastq_path"]))
+    UID_SOURCE.setdefault(_uid, read_source(_row))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
     if _row["Assay"] in DIRECT_ASSAYS:
         _m, _g = _row["mapped_name"], _row["ref_genome"]
         _ds = _dmc_settings(_row)
         _dig = {k: settings_digest(k, v) for k, v in _ds.items()}
         TREE_DIGESTS.update({_dig[k]: _ds[k] for k in _ds})
-        DMC_KIND[_uid] = dmc_input_kind(_row["fastq_path"])
+        DMC_KIND[_uid] = dmc_input_kind(read_source(_row)[1])
         _base = f"{SAMPLES_DIR}/{_uid}/{_g}"
         _mdir = f"{_base}/{_dig['m']}" if "m" in _dig else None
         _pdir = f"{_mdir}/{_dig['p']}" if _mdir else f"{_base}/{_dig['i']}"

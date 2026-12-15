@@ -355,14 +355,11 @@ class TestMotifs:
         assert result.returncode == 0, result.stderr[-3000:]
         assert "-meme-nmotifs 3 -streme-nmotifs 8" in result.stdout
 
-    def test_old_n_motifs_warns_and_is_ignored(self, repo_root, test_options):
+    def test_old_n_motifs_stops_the_run(self, repo_root, test_options):
         result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
-                                      ["--printshellcmds", "--config",
-                                       "motif_params={'n_motifs': 10}"])
-        assert result.returncode == 0, result.stderr[-3000:]
-        assert "motif_params.n_motifs is no longer used" in result.stderr
-        assert "-meme-nmotifs 3" in result.stdout
-        assert "-streme-nmotifs" not in result.stdout
+                                      ["--config", "motif_params={'n_motifs': 10}"])
+        assert result.returncode != 0
+        assert "motif_params.n_motifs was replaced by" in result.stderr
 
     def test_bad_value_stops_the_run(self, repo_root, test_options):
         result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,

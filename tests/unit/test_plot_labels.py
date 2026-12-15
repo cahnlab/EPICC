@@ -26,7 +26,7 @@ sys.path.insert(0, str(REPO / "workflow"))  # the .smk imports scripts.*
 
 from plot_order import plot_order_spec  # noqa: E402
 from sample_sheet import (  # noqa: E402
-    add_compat_columns, build_analysis_name, build_plot_labels,
+    add_derived_columns, build_analysis_name, build_plot_labels,
     check_unique_labels, get_analysis_samples, get_replicate_sample_ids,
     plot_label_parts, read_sample_sheet,
     legend_labels,
@@ -172,8 +172,8 @@ class TestCheckUniqueLabels:
 # --- The real builders, on the real test sheets ------------------------------
 
 def _sheets(sheet):
-    samples = add_compat_columns(read_sample_sheet(str(DATA / sheet)))
-    analysis = add_compat_columns(get_analysis_samples(samples))
+    samples = add_derived_columns(read_sample_sheet(str(DATA / sheet)))
+    analysis = add_derived_columns(get_analysis_samples(samples))
     # As in the Snakefile: an analysis row is named by its analysis name.
     analysis["sample_name"] = analysis.apply(build_analysis_name, axis=1)
     analysis["mapped_name"] = analysis["sample_name"]

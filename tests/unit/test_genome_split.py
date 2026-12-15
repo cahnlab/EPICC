@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow", "scripts"))
 sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 
 from sample_sheet import (  # noqa: E402
-    add_compat_columns,
+    add_derived_columns,
     analysis_control_group,
     control_group_name,
     explode_genomes,
@@ -73,7 +73,7 @@ class TestMappedName:
         f = _sheet(tmp_path, [
             "RNAseq\tB73,W22\tgenotype:WT\trep1\tSRR1\tSE\t\t",
         ])
-        df = add_compat_columns(read_sample_sheet(f))
+        df = add_derived_columns(read_sample_sheet(f))
         assert sorted(df["mapped_name"]) == ["WT_RNA_rep1__B73", "WT_RNA_rep1__W22"]
         # sample_name stays bare: it is the pre-alignment identity.
         assert set(df["sample_name"]) == {"WT_RNA_rep1"}
@@ -82,7 +82,7 @@ class TestMappedName:
         f = _sheet(tmp_path, [
             "RNAseq\tB73\tgenotype:WT\trep1\tSRR1\tSE\t\t",
         ])
-        df = add_compat_columns(read_sample_sheet(f))
+        df = add_derived_columns(read_sample_sheet(f))
         assert list(df["mapped_name"]) == ["WT_RNA_rep1__B73"]
 
 
@@ -137,7 +137,7 @@ class TestControlMergeAcceptsQualifiedNames:
     ]
 
     def _df(self, tmp_path):
-        return add_compat_columns(read_sample_sheet(_sheet(tmp_path, self.ROWS)))
+        return add_derived_columns(read_sample_sheet(_sheet(tmp_path, self.ROWS)))
 
     def test_qualified_control_name_names_its_group(self, tmp_path):
         df = self._df(tmp_path)
@@ -178,7 +178,7 @@ class TestAnalysisControlGroup:
     def _df(self, tmp_path, rows):
         f = tmp_path / "ctrl.tsv"
         f.write_text("\n".join([self.HEADER] + rows) + "\n")
-        return add_compat_columns(read_sample_sheet(f))
+        return add_derived_columns(read_sample_sheet(f))
 
     def test_replicates_naming_one_group(self, tmp_path):
         df = self._df(tmp_path, [
@@ -251,7 +251,7 @@ class TestAnalysisControlGroup:
         # Input, which only H3K27ac names, stays out.
         path = os.path.join(_REPO_ROOT, "tests", "integration", "data",
                             "test_samples_hg38_chr21.tsv")
-        df = add_compat_columns(read_sample_sheet(path))
+        df = add_derived_columns(read_sample_sheet(path))
         sample = f"ChIP_narrow__{tissue}__CTCF__hg38_chr21"
         name = analysis_control_group(sample, df)
         assert name == sample + "__controls"
@@ -293,7 +293,7 @@ class TestEveryControlInEveryFixtureResolves:
         path = os.path.join(_REPO_ROOT, "tests", "integration", "data", sheet)
         if not os.path.exists(path):
             pytest.skip(f"{sheet} not present")
-        df = add_compat_columns(read_sample_sheet(path))
+        df = add_derived_columns(read_sample_sheet(path))
         controls = set(identify_control_samples(df))
         if not controls:
             pytest.skip(f"{sheet} declares no controls")
