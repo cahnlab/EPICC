@@ -465,7 +465,9 @@ rule make_mc_stats_imported:
         """
         {{
         printf "\\nMaking mapping statistics summary of an imported BAM\\n"
-        mapped=$(awk -v n={params.per_fragment} '/ primary mapped / {{print int($1 / n); exit}}' "{input.flagstat}")
+        # "primary mapped" (samtools >= 1.13), else "mapped (": a Bismark BAM
+        # holds no secondary alignment, so the two agree
+        mapped=$(awk -v n={params.per_fragment} '/ primary mapped / {{p = $1}} / mapped \(/ && m == "" {{m = $1}} END {{print int((p != "" ? p : m) / n)}}' "{input.flagstat}")
         zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x= -v y= -v z="$mapped" -v u="$mapped" -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
         }} 2>&1 | tee "{log}"
         """

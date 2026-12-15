@@ -624,8 +624,13 @@ FLAGSTAT = """2000 + 0 in total (QC-passed reads + QC-failed reads)
 """
 
 
+# samtools < 1.13 writes no "primary mapped" line
+OLD_FLAGSTAT = "\n".join(l for l in FLAGSTAT.splitlines() if "primary" not in l) + "\n"
+
+
+@pytest.mark.parametrize("flagstat_text", [FLAGSTAT, OLD_FLAGSTAT], ids=["samtools", "samtools<1.13"])
 @pytest.mark.parametrize("layout, mapped", [("PE", "1000"), ("SE", "2000")])
-def test_make_mc_stats_imported_shell(tmp_path, layout, mapped):
+def test_make_mc_stats_imported_shell(tmp_path, layout, mapped, flagstat_text):
     """No total or filtered read count (NA, which the plot leaves out),
     mapped reads from the import's flagstat (fragments for a pair, all of
     them unique), and the False_positive_rate from the CX report."""
@@ -638,7 +643,7 @@ def test_make_mc_stats_imported_shell(tmp_path, layout, mapped):
         fh.write("chr1\t10\t+\t3\t1\tCG\tCGA\nchr1\t11\t-\t0\t0\tCG\tCGT\n"
                  "ChrC\t5\t+\t1\t9\tCHH\tCAA\n")
     flagstat = tmp_path / "flagstat.txt"
-    flagstat.write_text(FLAGSTAT)
+    flagstat.write_text(flagstat_text)
     out = tmp_path / "stats.txt"
     ns = dict(input=SimpleNamespace(cx_report=cx, flagstat=flagstat), output=SimpleNamespace(stat_file=out),
               params=SimpleNamespace(sample_name="S__g", group="WT", levels="WT", sample_type="WGBS",
