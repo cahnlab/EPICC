@@ -1,5 +1,5 @@
 """
-Pytest configuration and shared fixtures for EpigeneticButton tests.
+Pytest configuration and shared fixtures for EPICC tests.
 """
 
 import pytest
