@@ -375,6 +375,10 @@ rule build_structural_rna_db:
     params:
         threshold = config.get("infernal_threshold", "ga"),
         bin_size_bp = 1000000
+    resources:
+        # The shell sizes how many cmscan run at once from mem_mb; the
+        # default profile's value for this rule, for runs without it.
+        mem_mb = 32000
     log:
         return_log_env("{ref_genome}", "structural_rna_rfam{rfam_release}")
     conda: CONDA_ENV
@@ -425,21 +429,59 @@ rule build_structural_rna_db:
         n_chunks=$(find "$chroms_dir" -name '*.fa' | wc -l)
         printf "Split genome into %d chunks (bin_size=%d bp)\\n" "$n_chunks" "$bin_size"
 
-        # Determine parallelism: allocate threads across chunks
         if [[ "$n_chunks" -le 0 ]]; then
             printf "ERROR: No genome chunks produced\\n" >&2
             exit 1
         fi
-        threads_per=$(( {threads} / n_chunks ))
-        if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
-        n_parallel=$(( {threads} / threads_per ))
+        # Up to {threads} cmscan run at once, the largest chunks first, each
+        # with as many threads as memory allows, up to {threads}: a chunk that
+        # finishes leaves its cores to the larger ones still running. An even
+        # split of the threads idled them, as chunks differ in size (a
+        # chromosome against a 1 Mb bin), and gave one thread to every
+        # chunk, the largest chromosome's included, once there were more
+        # chunks than threads.
+        # Chunks listed by find, as counted above (a glob skips dot-named
+        # files), with their sizes, largest first.
+        find "$chroms_dir" -name '*.fa' | while IFS= read -r chunk; do
+            printf '%d\t%s\n' "$(( $(wc -c < "$chunk") ))" "$chunk"
+        done | sort -t "$(printf '\t')" -k1,1nr | cut -f2- > "$workdir/chunks.txt"
+        largest_mb=$(( $(wc -c < "$(head -1 "$workdir/chunks.txt")") / 1000000 + 1 ))
+        # Memory: mem_mb, or what the machine has free when that is less (a
+        # local run, where mem_mb is no limit anyone enforces). 85% of it is
+        # shared out: a cmscan took at most 0.7 GB + 125 MB per thread,
+        # measured up to 16 threads and 28 Mb, barely more on 28 Mb than on
+        # 5.6 Mb, plus twice its sequence, counted for safety.
+        mem_budget={resources.mem_mb}
+        mem_avail=$(awk '/^MemAvailable:/ {{ printf "%d", $2 / 1024 }}' /proc/meminfo 2>/dev/null || true)
+        if [[ -n "$mem_avail" && "$mem_avail" -lt "$mem_budget" ]]; then mem_budget=$mem_avail; fi
+        mem_free=$(( mem_budget * 85 / 100 ))
+        n_parallel=$(( n_chunks < {threads} ? n_chunks : {threads} ))
+        n_fit=$(( mem_free / (825 + 2 * largest_mb) ))
+        if [[ "$n_fit" -lt "$n_parallel" ]]; then n_parallel=$n_fit; fi
         if [[ "$n_parallel" -lt 1 ]]; then n_parallel=1; fi
-        printf "Running %d parallel cmscan jobs with %d threads each\\n" "$n_parallel" "$threads_per"
+        threads_per=$(( (mem_free / n_parallel - 700 - 2 * largest_mb) / 125 ))
+        if [[ "$threads_per" -gt {threads} ]]; then threads_per={threads}; fi
+        if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
+        # Together the cmscan run more threads than {threads}. Where the job
+        # sees more CPUs than that (a local run with fewer cores than the
+        # machine's, a scheduler that doesn't bind cores), they are pinned
+        # to {threads} of them, so the job uses no more cores than it booked.
+        # Linux only (taskset); elsewhere they run unpinned.
+        pin=""
+        if command -v taskset > /dev/null 2>&1; then
+            cpu_list=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' \
+                | awk -F- 'NF == 2 {{ for (c = $1; c <= $2; c++) print c; next }} NF == 1 {{ print $1 }}')
+            n_cpus=$(printf '%s\n' "$cpu_list" | grep -c .)
+            if [[ "$n_cpus" -gt {threads} ]]; then
+                pin="taskset -c $(printf '%s\n' "$cpu_list" | awk -v n={threads} 'NR <= n' | paste -sd, -)"
+            fi
+        fi
+        printf "Running up to %d cmscan jobs at once, %d threads each, largest chunk first%s\\n" \
+            "$n_parallel" "$threads_per" "${{pin:+, on CPUs ${{pin#taskset -c }}}}"
 
         # Run cmscan per chunk
-        find "$chroms_dir" -name '*.fa' | \
-            xargs -P "$n_parallel" -I {{}} bash -c '
-                cmscan --cpu '"$threads_per"' \
+        xargs -P "$n_parallel" -I {{}} bash -c '
+                '"$pin"' cmscan --cpu '"$threads_per"' \
                     -Z '"$search_space"' \
                     '"$threshold_flag"' \
                     --rfam --nohmmonly --fmt 2 \
@@ -447,7 +489,7 @@ rule build_structural_rna_db:
                     --clanin {input.rfam_clanin} \
                     {input.rfam_cm} \
                     {{}} > /dev/null
-            '
+            ' < "$workdir/chunks.txt"
 
         # Merge tblout results: keep header from first file, concatenate data lines,
         # remove lower-scoring clan overlaps (marked with " = " in olp column)
@@ -457,7 +499,9 @@ rule build_structural_rna_db:
             | sort -k16,16g >> {output.tblout} || true
 
         # Count significant hits
-        n_hits=$(grep -vc '^#' {output.tblout} || echo 0)
+        # grep -c prints 0 and exits 1 when nothing matches, so "|| echo 0"
+        # gave two lines and printf failed the job on a genome with no hit.
+        n_hits=$(grep -vc '^#' {output.tblout} || true)
         printf "Found %d structural RNA loci\\n" "$n_hits"
 
         if [[ "$n_hits" -eq 0 ]]; then
@@ -484,11 +528,12 @@ rule build_structural_rna_db:
         """
 
 # build_structural_rna_db above annotates every Rfam family (its FASTA holds
-# all hits and is no longer what sRNA depletion uses). Its shell is left
-# untouched on purpose: editing it would trip Snakemake's code rerun-trigger
-# and re-run cmscan, the slow step, for every genome. The class selection
-# lives in its own cheap rule below, so changing structural_rna_classes
-# reruns only this, the bowtie2 index and the sRNA steps downstream of it.
+# all hits and is no longer what sRNA depletion uses). Its shell is edited
+# only when a change needs it (#179 did, for the thread split): each edit
+# trips Snakemake's code rerun-trigger and re-runs cmscan, the slow step, for
+# every genome. The class selection lives in its own cheap rule below, so
+# changing structural_rna_classes reruns only this, the bowtie2 index and the
+# sRNA steps downstream of it.
 
 rule download_rfam_family_table:
     output:

@@ -30,9 +30,7 @@
 * [ ] BAM input handling, left from the full code review (see Complete): `get_available_bam` (`workflow/rules/sample_download.smk`) still globs the file path as a directory (`ls "$bam_path"/*"$seq_id"*.bam` with `bam_path` = the full file path) and has no URL-download branch, so local and URL BAM inputs through this rule look broken (untested; no test exercises it). Fix that before adding BAM `+`-merge (the reason BAM merge was left out of the FASTQ-merge feature). (Jon)
 
 * [ ] Small perf items, left from the full code review: (Jon)
-  - the CX report is read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context` in `mC.smk`; see the deferred `track_merged_mc` item) (#179);
   - `samtools sort -@ 2` is hard-coded in `align_chip` (`sample_tree.smk`, both aligner branches) where it could take `{threads}`. Evan's area (sample cache);
-  - the cmscan thread split in `build_structural_rna_db` (`environment_setup.smk`) leaves cores idle (#179).
 
 * [ ] Remove all functions/scripts used for backward compatibility with previous config. Still present (2026-12-09): the compat columns and bridge helpers in `workflow/scripts/sample_sheet.py` (`add_compat_columns` and its `(seq_id, fastq_path)` accessor), and the deprecated `structural_rna_depletion` toggle (`rfam_classes.py`, read in `workflow/Snakefile` through `STRUCTURAL_RNA_DEPLETION`). This includes the builder import that should not accept previous keys. (either)
 
@@ -497,6 +495,10 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Resolve slurm issues with QOSMaxSubmitJobPerUserLimit reached sometimes (when it should be limited to 16 in the profile (specific to CSHL cluster, but could be helpful for other environments in case it' a shared bug). **Done**: switched back to qos=slow_nice for all jobs.
 
 * [x] Split workflow-specific resource tuning from cluster-specific execution settings, following Snakemake 8+ conventions. **Done**: workflow profile at `profiles/default/config.yaml` carries the per-rule `set-resources` / `set-threads` maps (167 rules covered, with named tiers via YAML anchors). `profiles/slurm/config.yaml` is now a cluster-specific *example* (executor, account, partition, precommand) with `EDIT:` markers and an empty `set-resources:` stub for site overrides. Rule bodies no longer carry `qos=` or `tmp_mb=`; the only `disk_mb=lambda` remaining is the dynamic Bismark sizing, kept in the rule body because `set-resources:` does not accept free-form lambdas. The `resources:` block has been removed from `epicc-options.yaml` (no rule references `config["resources"]`). `epicc` CLI passes `--workflow-profile profiles/default` automatically. README/RTD/builder doc updates folded into the deferred docs pass.
+
+* [x] Small perf items from the full code review, two of three (the `align_chip` sort stays in Pending): **Done** (#179):
+  - the CX report was read 3x per replicate (`R_cache_mc_replicate_for_context.R`, run by `cache_mc_replicate_for_context`). Each per-context job now keeps its context's rows with `pigz | awk` before R parses them, and writes the very bytes `readBismark(cx)[context == ctx]` gave (a unit test compares them). Plant scale (45.5 M cytosines): 160 s in three 5.7 GB jobs became 117 s, at 1.1 / 1.0 / 3.4 GB; a row without 7 fields in any context still fails the job, as with readBismark. One job per replicate writing every context was 80 s but would rerun the DMR calls of the contexts already listed when one is added; kept one job per context.
+  - the cmscan thread split in `build_structural_rna_db` left cores idle. Up to `threads` cmscan run at once, largest chunk first, each with as many threads as memory allows (the lower of `mem_mb` and the machine's free memory), pinned to the job's cores with `taskset` when the job sees more. Pombe: 633 s became 479 s (medians of three); modelled, A. thaliana 1.5 h to 51 min and a maize-like genome 24 h to 14.7 h. The same edit fixed a genome with no Rfam hit, which failed on the hit count instead of getting an empty FASTA.
 
 ### Testing
 
