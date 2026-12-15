@@ -58,8 +58,6 @@
 
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
-* [ ] GitHub Pages: two publishers race on the builder site, Pages' own branch build and `.github/workflows/deploy-builder.yml`. Keep one (proposal: the workflow). To settle with Evan.
-
 ## Deferred
 
 ### Documentation
@@ -348,6 +346,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 ###### [x] Deployment
 
 * [x] Host the new epicc-builder on Github Pages so users who are primarily working with a remote installation of epicc don't necessarily have to download the HTML file and run it locally. **Done**: GitHub Actions workflow `.github/workflows/deploy-builder.yml` deploys `tools/epicc-builder.html` as `index.html` on push to main. Requires enabling GitHub Pages (Source: GitHub Actions) in repo Settings > Pages.
+
+* [x] GitHub Pages: two publishers race on the builder site, Pages' own branch build and `.github/workflows/deploy-builder.yml`. Keep one (proposal: the workflow). To settle with Evan. **Done** (#182): the workflow is the only publisher. Pages' source is GitHub Actions (switched in Settings), so the Jekyll branch build, which published the README as the home page and every Markdown file of the repo, no longer runs. The workflow has separate `build` and `deploy` jobs (the deploy failures after #170 and #174 were `deploy-pages` asking for the artifact before GitHub listed it), current action versions, runs on changes to the builder or the workflow, and publishes the builder as `index.html` and `epicc-builder.html` (the old address). The root `epicc-builder.html` symlink is gone; the README and `pyproject.toml` link the hosted builder.
 
 ###### [x] Tweaks
 

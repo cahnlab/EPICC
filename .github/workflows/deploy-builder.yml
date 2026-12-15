@@ -1,35 +1,56 @@
+# Publishes the sample sheet and options builder at https://cahnlab.github.io/EPICC/.
+# Pages' source must be "GitHub Actions" (Settings > Pages): a branch source
+# runs its own Jekyll build on every push, which publishes the repo's Markdown
+# and replaces whatever this workflow deployed last.
+# The full documentation is on Read the Docs, which builds on its own.
 name: Deploy epicc-builder to GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths: [tools/epicc-builder.html]
+    paths:
+      - tools/epicc-builder.html
+      - .github/workflows/deploy-builder.yml
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# One deployment at a time; let a running one finish rather than cancel it
+# halfway through.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
+      # The site root opens the builder; epicc-builder.html keeps links to
+      # the old address working.
       - name: Prepare site
         run: |
           mkdir _site
           cp tools/epicc-builder.html _site/index.html
+          cp tools/epicc-builder.html _site/epicc-builder.html
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
 
+  # A job of its own, so the artifact is uploaded and listed before
+  # deploy-pages asks for it.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

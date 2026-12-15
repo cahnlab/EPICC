@@ -20,6 +20,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/cahnlab/EPICC"
 Documentation = "https://epicc-documentation.readthedocs.io"
+Builder = "https://cahnlab.github.io/EPICC/"
 
 # ----------------------------------------------------------------------------
 # Conda/Bioconda packaging

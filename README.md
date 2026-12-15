@@ -5,6 +5,8 @@ A Snakemake-based pipeline for analyzing and integrating various types of (epi)g
 
 ## Complete documentation: [Read the docs](https://epicc-documentation.readthedocs.io/en/latest/)
 
+## Sample sheet and options builder: [cahnlab.github.io/EPICC](https://cahnlab.github.io/EPICC/)
+
 ## Overview
 
 EpigeneticButton is a comprehensive pipeline that processes and analyzes multiple types of genomics data. It provides an automated workflow for:
@@ -65,7 +67,7 @@ If you want to run the pipeline on a different platform than locally or slurm, y
 
 ### Configuration
 
-For new users, it is recommended to use the local HTML builder at `tools/epicc-builder.html` (open directly in a browser; it loads its Tabulator and js-yaml libraries from a CDN, so it needs an internet connection) to build and validate your sample metadata file and choose analysis options.
+For new users, it is recommended to use the HTML builder, online at https://cahnlab.github.io/EPICC/ or locally at `tools/epicc-builder.html` (open directly in a browser; it loads its Tabulator and js-yaml libraries from a CDN, so it needs an internet connection) to build and validate your sample metadata file and choose analysis options.
 
 1. Prepare your sample metadata file (start from the documented template at `config/example_samples.tsv` and pass yours via `epicc run --samples ...`) with the required columns below (see Input requirements for more details specific to each data-type):
    - `Assay`: Type of assay — the experimental method only [`ChIP` | `CUT_RUN` | `CUT_TAG` | `ATAC` | `RNAseq` | `RAMPAGE` | `sRNA` | `WGBS` | `WGBS_nd` | `PBAT` | `EMseq` | `dmC`].
