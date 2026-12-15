@@ -816,7 +816,7 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### R heatmaps keep per-type interpolation, resampled in R; one heatmap holds every data type
 
-**Status**: superseded in part by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": `--interpolationMethod` is not translated (`heatmaps_plot_params` stops the run), and `heatmap_sort_mc_after_others` stops the run instead of warning and being ignored (`REMOVED_PLOT_OPTIONS`). The rest was built in phase 3 as decided here (see "Heatmaps are drawn in R one sample column at a time, at pixel size").
+**Status**: superseded in part by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": `--interpolationMethod` is not translated (`heatmaps_plot_params` stops the run), and `heatmap_sort_mc_after_others` stops the run instead of warning and being ignored (`REMOVED_PLOT_OPTIONS`). The rest, decided by the user during the review of #118, was built in phase 3 (see "Heatmaps are drawn in R one sample column at a time, at pixel size").
 
 **Decision**:
 - **Interpolation per data type.** A theme key `heatmap_interpolation`, shaped like `heatmap_colors` (an open map from data type to `bilinear` | `nearest`, same fallbacks), defaults to `bilinear` for continuous tracks and `nearest` for mC, matching deeptools today. `--interpolationMethod` in `heatmaps_plot_params` is translated onto it rather than dropped. Other matplotlib values map to the closer of the two with a warning (`none` → `nearest`; `bicubic`, `lanczos`, `antialiased`, … → `bilinear`). A value matplotlib would not accept is an error.
