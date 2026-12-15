@@ -176,6 +176,11 @@ def _trimmed_reads(wildcards, digest):
 def _align_fastqs(wildcards):
     return _trimmed_reads(wildcards, wildcards.adig)
 
+def _align_sort_args(wildcards, input, resources, threads):
+    chromap = _settings(wildcards.adig, "tool") == "chromap"
+    return (resources.mem_mb, threads, input.index,
+            input.fasta if chromap else None)
+
 def _align_index(wildcards):
     g = wildcards.genome
     if _settings(wildcards.adig, "tool") == "chromap":
@@ -202,7 +207,12 @@ rule align_chip:
         bowtie2 = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("bowtie2", ""),
         chromap_extra = lambda wildcards: TREE_DIGESTS[wildcards.adig].get("chromap_extra", ""),
         mapq = lambda wildcards: _settings(wildcards.adig, "mapq"),
-        sort_mem = lambda wildcards, resources, threads: f"{max(768, int(resources.mem_mb * 0.75 / threads))}M"
+        # The sort gets the memory the aligner leaves, over as many threads
+        # as get at least 768 MiB each (sort_memory.py). Derived from input,
+        # threads and resources, so none is a rerun trigger.
+        sort_threads = lambda wildcards, input, resources, threads: align_sort_plan(*_align_sort_args(wildcards, input, resources, threads))[0],
+        sort_mem = lambda wildcards, input, resources, threads: f"{align_sort_plan(*_align_sort_args(wildcards, input, resources, threads))[1]}M",
+        sort_note = lambda wildcards, input, resources, threads: sort_note(*_align_sort_args(wildcards, input, resources, threads))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/logs/align.log"
     conda: CONDA_ENV_CHIP
@@ -214,7 +224,7 @@ rule align_chip:
         layout="{params.layout}"
         fastqs=({input.fastqs})
         printf "\nMapping %s reads to {wildcards.genome} with $aligner and filtering with samtools\n" "$layout"
-        printf "samtools sort memory: {params.sort_mem} per thread\n"
+        printf "%s\n" "{params.sort_note}"
         samtools --version | head -1
         # Sort spills and the pre-markdup BAM stay in the per-job $TMPDIR.
         # samtools sort will not overwrite an existing temp chunk, yet exits 0
@@ -222,15 +232,24 @@ rule align_chip:
         sorted_bam="$TMPDIR/sorted.bam"
         if [[ "$aligner" == "chromap" ]]; then
             chromap --version
+            # --low-mem spills mappings to temporary files rather than
+            # holding them all (sort_memory.py). chromap names those files
+            # chromap_output.temp<N> in its working directory whatever -o
+            # says, so it runs in a folder of its own in this job's $TMPDIR,
+            # given absolute paths.
+            for i in "${{!fastqs[@]}}"; do fastqs[i]=$(realpath "${{fastqs[i]}}"); done
+            fasta=$(realpath "{input.fasta}")
+            index=$(realpath "{input.index}")
             if [[ "$layout" == PE ]]; then
                 reads=(-l 2000 -1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}")
             else
                 reads=(-1 "${{fastqs[0]}}")
             fi
+            mkdir "$TMPDIR/chromap"
             align() {{
-                chromap -t {threads} --SAM -q 0 {params.chromap_extra} \\
-                    -r "{input.fasta}" -x "{input.index}" "${{reads[@]}}" \\
-                    -o /dev/stdout 2> "{output.metrics_map}"
+                (cd "$TMPDIR/chromap" && exec chromap -t {threads} --SAM -q 0 --low-mem \\
+                    {params.chromap_extra} -r "$fasta" -x "$index" "${{reads[@]}}" \\
+                    -o /dev/stdout) 2> "{output.metrics_map}"
             }}
         else
             bowtie2 --version
@@ -252,14 +271,14 @@ rule align_chip:
         # markdup works on coordinate-sorted SE input directly.
         if [[ "$layout" == PE ]]; then
             align \\
-            | samtools view -@ 2 -bh -F 256 \\
-            | samtools fixmate -@ 2 -m - - \\
-            | samtools view -@ 2 -bh -q {params.mapq} \\
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+            | samtools view -u -F 256 \\
+            | samtools fixmate -u -m - - \\
+            | samtools view -u -q {params.mapq} \\
+            | samtools sort -@ {params.sort_threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
         else
             align \\
-            | samtools view -@ 2 -bh -q {params.mapq} -F 256 \\
-            | samtools sort -@ 2 -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
+            | samtools view -u -q {params.mapq} -F 256 \\
+            | samtools sort -@ {params.sort_threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
         fi
         samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} "$sorted_bam" "{output.bam}"
         samtools index -@ {threads} "{output.bam}"
