@@ -3394,6 +3394,7 @@ var configState = {
   cut_seacr_threshold: "stringent",
   cut_macs2_params_pe: "--keep-dup all --nomodel",
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
+  pseudorep_control: "matched",
   // CUT&RUN / CUT&Tag trimming: "" = same as ChIP-seq (no entry exported, so
   // the pipeline falls back to the ChIP value).
   quality_threshold_CUT_RUN: "", min_read_length_CUT_RUN: "", trim_front_CUT_RUN: "",
@@ -4516,7 +4517,7 @@ function buildConfigForm() {
     + "automatically; leave blank unless a run says it can't find EPICC's own files."));
   var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
     "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
-    + "on each node). Worth it when that is a large, fast local disk.",
+    + "on each node), each in a folder of its own. Worth it when that is a large, fast local disk.",
     "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
     + "fill a small /tmp and stop a job with \"no space left on device\".");
   tmpRow.appendChild(el("div", { className: "cfg-help", textContent:
@@ -4690,6 +4691,17 @@ function buildConfigForm() {
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
   chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se",
     "--keep-dup all --nomodel --shift -75 --extsize 150"));
+
+  chipBody.appendChild(el("h3", { textContent: "Pseudo-replicates: ChIP-seq, CUT&RUN and CUT&Tag" }));
+  chipBody.appendChild(buildSelectRow("Pseudo-replicate control:", "pseudorep_control",
+    [["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]],
+    "Peaks are kept when the sample's two pseudo-replicates (random halves of its reads) "
+    + "also find them. This sets the control each half is called against; a sample with "
+    + "replicates uses the merged control of its replicates' controls. \"matched\" (default) "
+    + "takes a random sample of the control with as many reads as the half (a read pair "
+    + "counts once), or all of it "
+    + "when it has fewer; \"halves\" splits the control in two as the sample is; "
+    + "\"full\" uses the whole control, as the ENCODE pipeline does."));
   chipDet.appendChild(chipBody);
   container.appendChild(chipDet);
 
@@ -6617,6 +6629,7 @@ function configStateToYAML() {
     macs2_params_pe: configState.cut_macs2_params_pe,
     macs2_params_se: configState.cut_macs2_params_se
   };
+  cfg.pseudorep_control = configState.pseudorep_control;
   cfg.upset_allreps = configState.upset_allreps;
   cfg.srna_upset_allreps = configState.srna_upset_allreps;
   if (!configState.srna_upset_allreps) cfg.srna_upset_require_all_reps = configState.srna_upset_require_all_reps;
@@ -6798,7 +6811,6 @@ function handleYAMLImport(text) {
   }
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
   if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
-  if (cfg.use_node_tmpdir != null) configState.use_node_tmpdir = !!cfg.use_node_tmpdir;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
   if (cfg.keep_final_bams != null) configState.keep_final_bams = !!cfg.keep_final_bams;
@@ -6843,7 +6855,7 @@ function handleYAMLImport(text) {
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps"].forEach(function(k) {
+   "motifs", "motifs_allreps", "use_node_tmpdir"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
   });
@@ -6921,6 +6933,7 @@ function handleYAMLImport(text) {
     if (cfg.cut_callpeaks.macs2_params_pe != null) configState.cut_macs2_params_pe = String(cfg.cut_callpeaks.macs2_params_pe);
     if (cfg.cut_callpeaks.macs2_params_se != null) configState.cut_macs2_params_se = String(cfg.cut_callpeaks.macs2_params_se);
   }
+  if (cfg.pseudorep_control != null) configState.pseudorep_control = String(cfg.pseudorep_control);
 
   // RNA
   if (cfg.rna_tracks && cfg.rna_tracks.RNAseq) {

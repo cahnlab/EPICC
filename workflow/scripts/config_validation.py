@@ -605,6 +605,28 @@ def rna_dedup_mode(config):
                      f"got {value!r}")
 
 
+PSEUDOREP_CONTROL_MODES = ("matched", "halves", "full")
+
+
+def pseudorep_control_mode(config):
+    """pseudorep_control: the control of a ChIP/CUT&x pseudo-replicate call.
+
+    matched (default): a random sample of the parent call's control with as
+    many reads as the IP pseudo-replicate (all of it when it has fewer);
+    halves: the control's pseudo-replicate, split as the IP is; full: the
+    whole control (the ENCODE pipeline). Missing or null is matched. Raises
+    ValueError on anything else.
+    """
+    value = config.get("pseudorep_control")
+    if value is None:
+        return "matched"
+    text = str(value).strip().lower()
+    if text in PSEUDOREP_CONTROL_MODES:
+        return text
+    raise ValueError(f"pseudorep_control must be one of "
+                     f"{', '.join(PSEUDOREP_CONTROL_MODES)}; got {value!r}")
+
+
 # ShortStack's own defaults for the Dicer size range (ShortStack 4).
 SHORTSTACK_DICER_DEFAULTS = (21, 24)
 
@@ -733,6 +755,13 @@ def motif_switches(config):
         warnings.append("motifs_allreps is ignored: it adds per-replicate motifs to "
                         "motifs, which is off.")
     return motifs, motifs and allreps, warnings
+
+
+def node_tmpdir(config):
+    """use_node_tmpdir as a boolean, read as the other switches are (_flag:
+    'false', 'no', 'off', '0' are false, so a quoted "false" does not turn it
+    on). Raises ValueError on a value that is no switch."""
+    return _flag(config, "use_node_tmpdir", False)
 
 
 def nextflex_dedup(config):

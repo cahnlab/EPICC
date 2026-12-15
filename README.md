@@ -144,7 +144,7 @@ Paths given on the command line (`--options`, `--samples`, `--output-dir`, `--ge
    - `--genome-dir DIR` — genome directory prefix (default: `genomes`)
    - `--analysis-name NAME` — override `analysis_name` from the options file (also on `epicc validate` and `epicc output`). It names the run's combined outputs, so it must not contain `__`, `/`, whitespace or shell-special characters, or start/end with `_`
    - `--keep-intermediates TIER` — intermediate file retention: `none`, `standard` (default), `custom`, `all`. Every tier but `all` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned, to save disk space. If you are likely to add a reference genome or change alignment settings in a later run, use `all`, or `custom` with `keep_trimmed_fastqs: true`: otherwise that run downloads and trims every sample's reads again and realigns them for the genomes already done
-   - `--use-node-tmpdir` — skip the workflow's TMPDIR override and use the cluster's default (see TMPDIR routing below)
+   - `--use-node-tmpdir` — put each job's temporary folder under the cluster's TMPDIR instead of the output directory (see TMPDIR routing below)
    - `--no-rerun-incomplete` — skip re-running Snakemake-flagged incomplete jobs from prior interrupted runs
    - `--forcerun RULE [RULE ...]` — force re-execution of specific rules
    - `--ref-genome GENOME` — analyze only the samples mapped to `GENOME` (sets `only_genome`); other genomes in a multi-genome sample sheet are skipped and need no entry in the options file
@@ -183,16 +183,16 @@ This runs the standard configuration checks and dry-run, then calls `snakemake -
 
 ### TMPDIR routing
 
-By default, every pipeline job sets `TMPDIR` to a per-job subdirectory under `{output_dir}/.tmp/` (e.g. `results/.tmp/<SLURM_JOB_ID>.<PID>`). Tools that spill large temporary data through `TMPDIR` — such as samtools sort, STAR, fasterq-dump, and deeptools — therefore write to the project filesystem rather than the cluster's `/tmp`. This avoids `ENOSPC` errors on sites where `/tmp` is a tmpfs sized to the job's RAM allocation.
+By default, every pipeline job sets `TMPDIR` (and `TMP`, `TEMP` and `TEMPDIR`, which some tools read instead) to a folder of its own under `{output_dir}/.tmp/`, named after the job and the shell that runs it: `results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX`, or `results/.tmp/local@<host>.<PID>.XXXXXX` for a job outside a SLURM job of its own. Tools that spill large temporary data through `TMPDIR` — such as samtools sort, fasterq-dump, and deeptools — therefore write to the project filesystem rather than the cluster's `/tmp`. This avoids `ENOSPC` errors on sites where `/tmp` is a tmpfs sized to the job's RAM allocation.
 
-To disable this override, pass `--use-node-tmpdir` on the command line or set `use_node_tmpdir: true` in `config/epicc-options.yaml`. This does **not** mean "use `/tmp`" — it means EPICC sets no `TMPDIR` at all, and jobs inherit one from the environment. Precedence is then:
+To use the cluster's own temporary space instead, pass `--use-node-tmpdir` on the command line or set `use_node_tmpdir: true` in `config/epicc-options.yaml`. This does **not** mean "use `/tmp`": each job's folder is then made under the `TMPDIR` it inherits from the environment (`<TMPDIR>/epicc.XXXXXX`, removed when the job ends). It is still a folder of its own: rules write fixed file names in `TMPDIR`, and two jobs sharing one, as they would on a node whose `/tmp` is shared, can corrupt each other's output (two `samtools sort` runs given the same temp prefix both exit 0 with reads missing). The inherited `TMPDIR` is, in order:
 
 1. `TMPDIR` exported in the shell you launch from — it reaches the jobs, because the SLURM plugin submits with `sbatch --export=ALL`
 2. `TMPDIR` set by the site: a SLURM prolog, `job_container/tmpfs`, or an environment module
 3. `TMPDIR` set by the SLURM profile's `precommand` — this is the case where it finally takes effect, since nothing overwrites it afterwards
-4. Each tool's own default, which is usually `/tmp`, only if nothing above set one
+4. `/tmp`, which Snakemake exports when nothing above set one
 
-So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools and deeptools follow `TMPDIR` the same way.
+So directing temp work at node-local NVMe scratch, or at a filesystem that isn't under metadata pressure, is just `export TMPDIR=...` before the run. `fasterq-dump` is explicit about this (`--temp "${TMPDIR:-/tmp}"`), and sort, samtools and deeptools follow `TMPDIR` the same way. A job killed with `SIGKILL` leaves its folder there; `epicc clean --tmp` does not look outside the output directory.
 
 Some rules opt out in either mode: `make_STAR_indices` and `align_rna` deliberately keep STAR's temp work in the `genomes/` tree and the sample cache to stay off any tmpfs, and Bismark (`align_bismark`, `extract_bismark`) keeps its temp work in the sample cache. So `use_node_tmpdir` reduces project-filesystem load without eliminating it.
 
@@ -204,7 +204,7 @@ epicc clean --tmp
 
 It looks in the run's output directory: `--output-dir`, else `output_dir` from the options file (`--options`, default `config/epicc-options.yaml`), else `results/`. `--intermediates` uses the same one.
 
-This only removes a directory when both safety conditions hold: it does not belong to a SLURM job that is still queued or running, and it has not been modified for `--tmp-min-age` hours (default 6). Directories it leaves alone are listed with the reason. If `squeue` is unavailable, every SLURM-named directory is skipped rather than assumed dead.
+This only removes a directory when both safety conditions hold: its job is over, and it has not been modified for `--tmp-min-age` hours (default 6). A SLURM job's directory is kept while the job is queued or running; if `squeue` is unavailable, every SLURM-named directory is skipped rather than assumed dead. A local job's directory is kept while the shell named in it still runs, and one made on another host is left for `epicc clean` run there, since only that host can see its processes. Directories it leaves alone are listed with the reason.
 
 Note that this routing trades cluster `/tmp` pressure for metadata load on the project filesystem — one directory created and removed per job, across as many jobs as run concurrently. On a shared parallel filesystem that is worth knowing about: if the filesystem administrators report metadata contention, `use_node_tmpdir: true` and a lower `jobs:` setting in the profile are the two levers that reduce EPICC's contribution.
 
@@ -313,7 +313,7 @@ Reference genomes must be defined under the `genomes:` namespace shown above.
 - **Assay**: `ChIP`.
 - **Peak_type**: `broad` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or `narrow` for marks with narrow peaks (e.g. H3K4me3) and transcription factors (e.g. TB1, FLC). The [ENCODE histone ChIP-seq target categorization](https://www.encodeproject.org/chip-seq/histone/) is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use `broad`; punctate marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use `narrow`. **Note that H3K27ac is narrow** despite being on the same residue as the broad mark H3K27me3. H3K9me3 is nominally broad but heavily enriched in repeats and benefits from a focused analysis — see ENCODE's note. Some targets profit from running both passes and comparing: RNA Pol II has sharp TSS peaks plus broader gene-body coverage, and H3K27me3 Polycomb domains can contain internal islands. Because peak type is its own column, running both passes means copying the rows and changing `Peak_type` — the assay label stays `ChIP`.
 - **IP_target**: Required for all ChIP samples including controls. The name of what was pulled down — e.g. `H3K9me2` or `TB1` for IP, or `Input`/`WCE`/`IgG` for controls.
-- **Control**: For IP samples, the Sample_ID of the control sample. Multiple IP samples can share the same control. A control may itself declare a `Control` — the *dual-role* case, where a sample is both another row's control and an analysis target in its own right (e.g. H3 serving as H3K9me2's control while itself being normalized against Input). Such a sample gets the full analysis treatment: peaks, fold-change tracks, and a merged analysis group. Chaining stops there: the control's control must not declare one. A pulldown row with no `Control` at all is not peak-callable and is dropped from peak and analysis targets.
+- **Control**: For IP samples, the Sample_ID of the control sample. Multiple IP samples can share the same control. A control may itself declare a `Control` — the *dual-role* case, where a sample is both another row's control and an analysis target in its own right (e.g. H3 serving as H3K9me2's control while itself being normalized against Input). Such a sample gets the full analysis treatment: peaks, fold-change tracks, and a merged analysis group. For a sample with two or more replicates, the merged peak calls and the merged fold-change track are made against the merged control (exactly the controls its replicates name: a single control replicate is used as it is, and several are pooled: `merged__ChIP__WT__Input__<genome>.bam` when they are all the replicates of one control, with the same Assay, Levels, IP_target and Genome, the peak type aside, and `merged__<sample>__controls.bam` otherwise (shared by the samples that name the same controls), e.g. when the replicates name controls of different layouts), and its pseudo-replicates against a control derived from it (see `pseudorep_control` below); each replicate's own calls use the control its row names. Chaining stops there: the control's control must not declare one. A pulldown row with no `Control` at all is not peak-callable and is dropped from peak and analysis targets.
 
 Histone example:
 ```
@@ -336,7 +336,7 @@ To use different controls for different marks (e.g. H3 for one mark, H4 for anot
 - **Assay**: `CUT_RUN` or `CUT_TAG`. Both route through the ChIP env.
 - **Peak_type**: `broad` for diffuse marks (H3K27me3, H3K9me2, etc.); `narrow` for sharp marks and TFs (H3K4me3, CTCF, etc.).
 - **IP_target**: Required for all CUT&x samples including controls. Use the antibody target (e.g. `H3K27me3`, `CTCF`) for IPs and `IgG` for controls.
-- **Control**: For IP samples, the Sample_ID of the IgG control sample. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). Because control-row replicate merging keys on `(Levels, IP_target, Genome)` and ignores the assay label, one biological IgG can serve broad and narrow IPs — and CUT&RUN and CUT&Tag IPs — at once.
+- **Control**: For IP samples, the Sample_ID of the IgG control sample. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). Control replicates are merged by assay, Levels, IP_target and Genome, ignoring the peak type, so one IgG serves broad and narrow IPs at once; a CUT&RUN IgG and a CUT&Tag IgG are never merged together, even with the same Levels.
 - **Peak callers**: defaults are peak-shape-aware — `broad` → epic2, `narrow` → SEACR. MACS2 is available as a fallback. Override via `cut_callpeaks.broad_caller` / `narrow_caller` in `config/epicc-options.yaml`. SEACR normalises the control to the target by default (`cut_callpeaks.seacr_norm: "norm"`, SEACR's recommendation unless the two are already normalised to each other, e.g. by spike-in); set `"non"` to skip it. Earlier versions defaulted to `"non"`. Each peak-calling job now takes only its own caller's settings, so this version calls every ChIP-seq, CUT&RUN and CUT&Tag peak set once more, and from then on a change to one caller's settings (`seacr_*`, `epic2_params`, a MACS2 string) reruns only that caller's peak calls.
 
 CUT&RUN example (sharing a single IgG across reps):
@@ -439,6 +439,12 @@ More details can be found in the `config/epicc-options.yaml` file (all options a
 - `repeat`: Centromere-specific mapping (more sensitive)
 - `repeatall`: Centromere mapping with relaxed MAPQ
 - `all`: Relaxed mapping parameters
+
+### Pseudo-replicate peak calls (ChIP-seq, CUT&RUN, CUT&Tag)
+Selected peaks are the peaks of the sample (merged replicates, or its one replicate) that its two pseudo-replicates, random halves of its reads, also find. `pseudorep_control` in `config/epicc-options.yaml` (or `epicc run --pseudorep-control`) sets the control each half is called against. The starting point is the control of the sample's own call: for a sample with replicates, the merged control of its replicates' controls (`merged__ChIP__WT__Input__<genome>.bam`); for a single replicate, the control its row names.
+- `matched` (default): a random sample of that control with as many reads as the IP half (counted per fragment, as MACS2 counts them: a read pair counts once), or all of it when it has fewer reads (`matchedctrl_pseudo1__<sample>.bam`), so each half meets a control of its own depth.
+- `halves`: the control split in two as the sample is (`pseudo1__<control>.bam`).
+- `full`: the whole control, as the ENCODE pipeline does.
 
 ### DMRs parameters
 - By default, DNA methylation data is analyzed in all three sequence contexts (CG, CHG, and CHH, where H = A, T, or C). This is controlled by the `methylation_contexts` list in `config/epicc-options.yaml` (default: `["CG", "CHG", "CHH"]`). For animal genomes where non-CpG methylation is negligible, set `methylation_contexts: ["CG"]` to skip the empty CHG/CHH bigwigs, DMR calls, and PCA plots. Subcontexts (CAG, CAA, etc.) are not currently supported.

@@ -1,1 +1,1 @@
-"""Unit tests for EpigeneticButton."""
+"""Unit tests for EPICC."""
