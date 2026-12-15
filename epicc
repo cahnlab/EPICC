@@ -1196,7 +1196,8 @@ def _refuse_removed_rules(user, user_cfg):
             now = ("now " + (new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1])
                    if new else "nothing replaces it; remove the entry")
         lines.append(f"  {r}: {now}")
-    lines.append("Rename each entry to the rule(s) whose jobs you mean to tune.")
+    if any(r in REMOVED_TRACK_RULES or RENAMED_RULES[r] for r in gone):
+        lines.append("Rename each entry that has a successor to the rule(s) whose jobs you mean to tune.")
     sys.exit("\n".join(lines))
 
 

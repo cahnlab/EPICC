@@ -174,6 +174,18 @@ class TestWorkflowProfile:
         msg = str(exc.value)
         assert "run_fastqc: now fastqc_raw, fastqc_trimmed and fastqc_srna_reads" in msg
         assert "dispatch_srna_fastq: nothing replaces it; remove the entry" in msg
+        assert "Rename each entry that has a successor" in msg
+
+    def test_rule_with_no_successor_asks_for_no_rename(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"dispatch_srna_fastq": {"mem_mb": 1000}}})
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        msg = str(exc.value)
+        assert "dispatch_srna_fastq: nothing replaces it; remove the entry" in msg
+        assert "Rename" not in msg
 
     @pytest.mark.parametrize("user_cfg", [{"executor": "slurm"}, {"set-resources": {}}, None])
     def test_unchanged_without_user_rules(self, tmp_path, monkeypatch, user_cfg):

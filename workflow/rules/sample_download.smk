@@ -11,9 +11,12 @@ ENA_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "ena_download.sh")
 
 def _bam_source(sample_name):
     """(seq_id, path) of an aligned_bams sample's input (read_source)."""
-    row = samples.loc[(samples["sample_name"] == sample_name)
-                      | (samples["mapped_name"] == sample_name)].iloc[0]
-    return read_source(row)
+    rows = samples.loc[(samples["sample_name"] == sample_name)
+                       | (samples["mapped_name"] == sample_name)]
+    if rows.empty:
+        raise ValueError(f"copied__{sample_name}.bam: no sample of the sheet is named "
+                         f"{sample_name}")
+    return read_source(rows.iloc[0])
 
 rule get_available_bam:
     output: 

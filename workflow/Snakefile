@@ -157,7 +157,7 @@ if "genomes" not in config:
 # Renamed or removed options stop the run, naming what replaces them
 _replaced = replaced_options(config)
 if _replaced:
-    sys.exit("ERROR: the options file sets renamed or removed options:\n  "
+    sys.exit("ERROR: the options (options file or --config) set renamed or removed options:\n  "
              + "\n  ".join(_replaced) + "\nChange or remove them.")
 
 # ---------------------------------------------------------------------------

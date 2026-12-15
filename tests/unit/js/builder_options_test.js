@@ -27,7 +27,7 @@ vm.createContext(ctx);
 ["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "replacedOptionsInConfig", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "rnaDedupFromConfig", "rnaDedupOldValue", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel",
@@ -344,20 +344,40 @@ test("renamed or removed options are named on import, not imported", () => {
     srna_mapping_params: "--mmap u", structural_rna_depletion: false, jaspar_db: "plants",
     chip_mapping_option: "unique", rna_deduplicate: true,
     genomes: { ColCEN: { ncbiID: 3702 } },
-    plot_theme_overrides: { heatmap_colors: { RNA: "Reds" } },
+    plot_theme_overrides: { heatmap_colors: { RNA: "Reds" }, heatmap_interpolation: { RNA_RAMPAGE: "nearest" } },
     browser_colors: { RNA_RAMPAGE: "navy" },
   })), [
     "chip_mapping_option -> chip_mapping_strategy",
     "srna_mapping_params -> shortstack_params",
     "structural_rna_depletion -> structural_rna_classes (filter: [] turns depletion off)",
     "jaspar_db -> genomes.<GENOME>.jaspar_db",
-    "rna_deduplicate: true -> none, pe or all",
+    "rna_deduplicate: true -> pe (paired-end samples only, what true meant), or all for single-end too",
     "genomes.ColCEN.ncbiID -> genomes.ColCEN.ncbi_taxid",
     "plot_theme_overrides.heatmap_colors.RNA -> RNAseq",
+    "plot_theme_overrides.heatmap_interpolation.RNA_RAMPAGE -> RAMPAGE",
     "browser_colors.RNA_RAMPAGE -> RAMPAGE",
   ]);
-  // a genome entry at the top level, from before genomes: held them
-  assert.deepStrictEqual(plain(f({ ColCEN: { fasta_file: "a.fa" } })), ["ColCEN -> genomes.ColCEN"]);
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "off" })), ["rna_deduplicate: off -> none"]);
+  // neither a mistyped value nor a top-level genome entry is a replaced option
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), []);
+});
+
+test("values the pipeline refuses or never reads are named on import, not imported", () => {
+  const f = H("unreadOptionsInConfig");
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "pe", genomes: { ColCEN: { fasta_file: "a.fa" } } })), []);
+  // an old true/false is replacedOptionsInConfig's
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: true })), []);
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), [
+    "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
+    "ColCEN: a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes.ColCEN",
+  ]);
+});
+
+test("a renamed data type is dropped from heatmap_interpolation on import", () => {
+  const f = H("withoutRenamedTypeKeys");
+  assert.deepStrictEqual(plain(f({ RNA: "nearest", RNA_RAMPAGE: "nearest", mC: "nearest" })), { mC: "nearest" });
+  assert.strictEqual(f("bilinear"), "bilinear");
+  assert.strictEqual(f(null), null);
 });
 
 test("jaspar_db: auto / group / all / custom, and back", () => {

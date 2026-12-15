@@ -5444,6 +5444,17 @@ function heatmapColorsToConfig(colors, names) {
 // export and named, not imported, on import (replacedOptionsInConfig).
 var RENAMED_TYPE_KEYS = { RNA_RAMPAGE: "RAMPAGE", RNA: "RNAseq" };
 
+// A type map (heatmap_interpolation) without its renamed keys, which
+// replacedOptionsInConfig names instead; anything but a mapping as it is.
+function withoutRenamedTypeKeys(map) {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return map;
+  var out = {};
+  Object.keys(map).forEach(function(key) {
+    if (!RENAMED_TYPE_KEYS[key]) out[key] = map[key];
+  });
+  return out;
+}
+
 function heatmapColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(key) {
@@ -5478,9 +5489,8 @@ function replacedOptionsInConfig(cfg) {
   Object.keys(REPLACED_OPTIONS).forEach(function(k) {
     if (k in cfg) lines.push(k + " -> " + REPLACED_OPTIONS[k]);
   });
-  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null) {
-    lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " -> none, pe or all");
-  }
+  var oldDedup = rnaDedupOldValue(cfg.rna_deduplicate);
+  if (oldDedup) lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " -> " + oldDedup);
   var genomes = cfg.genomes;
   if (genomes && typeof genomes === "object") {
     Object.keys(genomes).forEach(function(g) {
@@ -5491,21 +5501,45 @@ function replacedOptionsInConfig(cfg) {
       });
     });
   }
+  var theme = cfg.plot_theme_overrides || {};
+  [["plot_theme_overrides.heatmap_colors", theme.heatmap_colors],
+   ["plot_theme_overrides.heatmap_interpolation", theme.heatmap_interpolation],
+   ["browser_colors", cfg.browser_colors]].forEach(function(m) {
+    if (!m[1] || typeof m[1] !== "object") return;
+    Object.keys(RENAMED_TYPE_KEYS).forEach(function(k) {
+      if (k in m[1]) lines.push(m[0] + "." + k + " -> " + RENAMED_TYPE_KEYS[k]);
+    });
+  });
+  return lines;
+}
+
+// What replaces an old true/false rna_deduplicate (the pipeline refuses
+// those and names the same values), or null for any other value.
+function rnaDedupOldValue(value) {
+  if (value == null) return null;
+  var text = String(value).trim().toLowerCase();
+  if (["true", "yes", "on"].indexOf(text) >= 0) return "pe (paired-end samples only, what true meant), or all for single-end too";
+  if (["false", "no", "off"].indexOf(text) >= 0) return "none";
+  return null;
+}
+
+// What an imported options file sets that is neither current nor a replaced
+// option, so that the pipeline refuses it or never reads it, one line each;
+// none of it is imported.
+function unreadOptionsInConfig(cfg) {
+  var lines = [];
+  if (!cfg || typeof cfg !== "object") return lines;
+  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null
+      && !rnaDedupOldValue(cfg.rna_deduplicate)) {
+    lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " is not none, pe or all, which the pipeline refuses");
+  }
   // a genome entry at the top level (before genomes: held them)
   Object.keys(cfg).forEach(function(k) {
     var v = cfg[k];
     if (k !== "genomes" && v && typeof v === "object" && !Array.isArray(v)
         && (v.fasta_file != null || v.gff_file != null)) {
-      lines.push(k + " -> genomes." + k);
+      lines.push(k + ": a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes." + k);
     }
-  });
-  var heat = (cfg.plot_theme_overrides || {}).heatmap_colors || {};
-  var browser = cfg.browser_colors || {};
-  [["plot_theme_overrides.heatmap_colors", heat], ["browser_colors", browser]].forEach(function(m) {
-    if (!m[1] || typeof m[1] !== "object") return;
-    Object.keys(RENAMED_TYPE_KEYS).forEach(function(k) {
-      if (k in m[1]) lines.push(m[0] + "." + k + " -> " + RENAMED_TYPE_KEYS[k]);
-    });
   });
   return lines;
 }
@@ -6884,7 +6918,9 @@ function handleYAMLImport(text) {
     configState.plot_theme_overrides_extra = {};
     for (var pk in cfg.plot_theme_overrides) {
       if (pk === "heatmap_colors") continue;
-      configState.plot_theme_overrides_extra[pk] = cfg.plot_theme_overrides[pk];
+      configState.plot_theme_overrides_extra[pk] = pk === "heatmap_interpolation"
+        ? withoutRenamedTypeKeys(cfg.plot_theme_overrides[pk])
+        : cfg.plot_theme_overrides[pk];
     }
     configState.heatmap_colors = heatmapColorsFromConfig(cfg.plot_theme_overrides.heatmap_colors);
   }
@@ -6988,6 +7024,10 @@ function handleYAMLImport(text) {
   if (replaced.length) {
     alert("These options were renamed or removed, and the pipeline refuses them; they were not imported:\n  "
       + replaced.join("\n  "));
+  }
+  var unread = unreadOptionsInConfig(cfg);
+  if (unread.length) {
+    alert("These options were not imported:\n  " + unread.join("\n  "));
   }
 }
 
