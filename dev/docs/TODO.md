@@ -4,8 +4,6 @@
 
 ### Analysis (Jon)
 
-* [ ] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control is `merged__<control rep1>`, which `merging_bam_replicates` builds from every control replicate (`get_replicate_sample_ids` takes the control-merge branch). For the pseudo1/pseudo2 calls, `assign_chip_input` (`ChIPseq.smk`) returns `pseudo1__`/`pseudo2__<control rep1 mapped_name>`, and `making_pseudo_replicates` (`ChIPseq.smk`) splits those from `final__<control rep1>` (`parse_sample_name` gives replicate `rep1`, not `merged`). So each half of the merged IP is compared with half of control rep1 only, not with half of the merged control; ENCODE pools the controls. It matters only when a control has two or more replicates. (Jon) In progress: #174 (open).
-      
 ### Testing
 
 #### H. sapiens test case
@@ -210,6 +208,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR. **Done** (#171): `rfam_pin_release` (default true) pins Rfam 15.1, downloaded from its own EBI folder into `genomes/rfam/15.1/`; what is built from it (cmscan, class selection, index) goes in `genomes/structural_RNAs/<GENOME>/rfam_15.1/`. false takes the release `CURRENT/README` names, recorded in `results/.epicc/rfam_release.json` for cluster jobs. The release is in the sRNA depletion digest; `--[no-]rfam-pin-release` on run/validate/output and a builder toggle.
 
 * [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
+
+* [x] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control was `merged__<control rep1>`, built from every control replicate, but the pseudo1/pseudo2 calls of a merged IP were made against halves of `final__<control rep1>` only, so each half of the merged IP was compared with half of control rep1, not with half of the merged control. (Jon) **Done** (#174): a merged IP's calls and merged fold-change track use the merged control, named after its group (`merged__ChIP__Col0_leaf__Input__ColCEN`, never after a replicate); pseudo-replicate calls use a control derived from their parent call's, chosen by `pseudorep_control`: `matched` (default, sampled to the IP half's read count, all of it when smaller), `halves` or `full` (ENCODE); CUT&RUN and CUT&Tag controls are no longer merged together (`build_control_merge_key` keeps the assay, without the peak type), and a merged sample's merged control pools exactly the controls its replicates name (one control replicate is used as it is, with no merge) (`merged__<sample>__controls` when they are no whole group, e.g. the hg38 CTCF samples' PE and SE Inputs).
 
 #### CUT&RUN / CUT&Tag support
 

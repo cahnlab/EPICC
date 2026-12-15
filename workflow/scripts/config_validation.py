@@ -580,6 +580,28 @@ def rna_dedup_mode(config):
                      f"got {value!r}")
 
 
+PSEUDOREP_CONTROL_MODES = ("matched", "halves", "full")
+
+
+def pseudorep_control_mode(config):
+    """pseudorep_control: the control of a ChIP/CUT&x pseudo-replicate call.
+
+    matched (default): a random sample of the parent call's control with as
+    many reads as the IP pseudo-replicate (all of it when it has fewer);
+    halves: the control's pseudo-replicate, split as the IP is; full: the
+    whole control (the ENCODE pipeline). Missing or null is matched. Raises
+    ValueError on anything else.
+    """
+    value = config.get("pseudorep_control")
+    if value is None:
+        return "matched"
+    text = str(value).strip().lower()
+    if text in PSEUDOREP_CONTROL_MODES:
+        return text
+    raise ValueError(f"pseudorep_control must be one of "
+                     f"{', '.join(PSEUDOREP_CONTROL_MODES)}; got {value!r}")
+
+
 # ShortStack's own defaults for the Dicer size range (ShortStack 4).
 SHORTSTACK_DICER_DEFAULTS = (21, 24)
 

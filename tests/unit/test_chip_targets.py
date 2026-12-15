@@ -20,7 +20,9 @@ sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 
 from sample_sheet import (  # noqa: E402
     add_compat_columns,
+    analysis_control_group,
     build_analysis_name,
+    control_group_name,
     get_analysis_samples,
     get_control_sample_id,
     get_replicate_sample_ids,
@@ -287,12 +289,24 @@ class TestDualRoleControlAndTarget:
             ["WT_ChIP_H3_rep1__G", "WT_ChIP_H3_rep2__G"]
 
     def test_dual_role_still_resolvable_as_a_control(self, df):
-        # Looking the sample up by Sample_ID must still hit the control-merge
-        # path, so H3K9me2's control resolution is unaffected. Sample_IDs cannot
-        # contain '__' while analysis names always do, so the two lookup key
-        # formats can never collide. The *key* stays bare; the returned names
-        # are genome-qualified.
-        assert get_replicate_sample_ids("WT_ChIP_H3_rep1", df) == ["WT_ChIP_H3_rep1__G"]
+        # As a control, H3 is merged under its group name, which has no peak
+        # type and so never equals its own analysis name; only the replicate
+        # some row names as Control (rep1) is in it.
+        group = control_group_name("WT_ChIP_H3_rep1__G", df)
+        assert group == "ChIP__WT__H3__G"
+        assert group != "ChIP_broad__WT__H3__G"
+        assert get_replicate_sample_ids(group, df) == ["WT_ChIP_H3_rep1__G"]
+
+    def test_dual_role_control_of_the_same_replicates_takes_its_analysis_name(self, tmp_path):
+        # Both H3 replicates are named as controls: the merged control holds
+        # the same BAMs as H3's own merged sample, so it is that file.
+        rows = list(self.ROWS) + [
+            "ChIP_broad\tG\tgenotype:WT\trep2\tSRR6\tSE\tH3K9me2\tWT_ChIP_H3_rep2"]
+        f = tmp_path / "dual2.tsv"
+        f.write_text("\n".join([self.HEADER] + rows) + "\n")
+        df = add_compat_columns(read_sample_sheet(f))
+        assert control_group_name("WT_ChIP_H3_rep1__G", df) == "ChIP_broad__WT__H3__G"
+        assert analysis_control_group("ChIP_broad__WT__H3K9me2__G", df) == "ChIP_broad__WT__H3__G"
 
     def test_dual_role_control_resolution_stays_genome_matched(self, df):
         # The qualified name a caller got from get_replicate_sample_ids must
