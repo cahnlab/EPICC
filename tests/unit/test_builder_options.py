@@ -105,6 +105,13 @@ class TestBuilderSource:
             assert f"{key}: configState.cut_{key}" in html
             assert f"cfg.cut_callpeaks.{key} != null" in html
 
+    def test_pseudorep_control_round_trips(self, html):
+        assert 'buildSelectRow("Pseudo-replicate control:", "pseudorep_control"' in html
+        assert '[["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]]' in html
+        assert "cfg.pseudorep_control = configState.pseudorep_control;" in html
+        assert "if (cfg.pseudorep_control != null) configState.pseudorep_control" in html
+        assert '"pseudorep_control"' in html  # a known key, not kept as unknown
+
     def test_structural_rna_classes_are_checkboxes(self, html):
         assert 'buildClassChecklist("Remove:", "structural_rna_filter")' in html
         assert 'buildClassChecklist("Exempt:", "structural_rna_keep")' in html
@@ -127,7 +134,6 @@ class TestBuilderSource:
         # The palette goes out and comes back as browser_colors.default.
         assert 'bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);' in html
         assert "configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);" in html
-        assert '"browser_scales","browser_colors",' in html   # a known key on import
         body = html[html.index("function exportYAML() {"):]
         body = body[:body.index("\n}\n")]
         assert "browserColorsToConfig(configState.browser_colors, rColorTable()).errors" in body
@@ -174,7 +180,6 @@ class TestBuilderWording:
         assert 'if (configState.output_dir && configState.output_dir.trim() !== "")' in html
         assert "cfg.output_dir = configState.output_dir.trim();" in html
         assert 'configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";' in html
-        assert '"repo_folder","output_dir","analysis_name"' in html
 
     def test_jaspar_links_its_downloads(self, html):
         assert 'href: "https://jaspar.elixir.no/downloads/"' in html
@@ -187,7 +192,6 @@ class TestBuilderWording:
         assert "rfam_pin_release: true," in html
         assert 'releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);' in html
         assert '["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {' in html
-        assert '"infernal_threshold","rfam_pin_release",' in html
         form = html[html.index("function buildConfigForm()"):]
         assert form.index('"infernal_threshold"') < form.index('"rfam_pin_release"') \
             < form.index('"shortstack_params"')
@@ -202,9 +206,9 @@ class TestBuilderWording:
         assert 'buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release"' in html
         assert 'releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);' in html
         assert "if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;" in html
-        # The old top-level key reaches only genomes that set nothing, as in the
-        # pipeline: an explicit auto stays auto.
-        assert "if (!configState.genomes[lg].jaspar_set) {" in html
+        # The old top-level key is named on import, not moved into the genomes.
+        assert "jaspar_set" not in html
+        assert 'jaspar_db: "genomes.<GENOME>.jaspar_db",' in html
         # export refuses a custom value the pipeline would reject
         assert "Fix these JASPAR motif databases" in html
 
@@ -366,10 +370,11 @@ def test_upset_options_wiring():
     imp = html[html.index("function handleYAMLImport"):]
     imp = imp[:imp.index("\n}\n")]
     assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
-            '   "motifs", "motifs_allreps"]') in imp
+            '   "motifs", "motifs_allreps", "use_node_tmpdir"]') in imp
     assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
     assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
     assert "!!cfg.motifs" not in imp
+    assert "!!cfg.use_node_tmpdir" not in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")

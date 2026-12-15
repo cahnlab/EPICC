@@ -330,6 +330,13 @@ def structural_rna_index(genome):
     return f"{GENOMES_DIR}/structural_RNAs/{genome}/{structural_rna_source(genome)}/structural_rnas_bt2_index"
 
 
+# The file make_bt2_indices_for_structural_RNAs leaves in the index folder in
+# place of an index when a genome has no structural RNA sequence (bowtie2-build
+# fails on an empty FASTA); deplete_structural_rnas then passes the reads
+# through.
+NO_STRUCTURAL_RNAS = "no_structural_rnas"
+
+
 rule download_rfam:
     output:
         cm = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm",
@@ -358,6 +365,10 @@ rule download_rfam:
         cmpress -F {output.cm}
         }} 2>&1 | tee -a "{log}"
         """
+
+# Named in build_structural_rna_db's shell text, never a param, so a moved
+# checkout reruns no cmscan.
+CMSCAN_SLOTS_AWK = os.path.join(REPO_FOLDER, "workflow", "scripts", "cmscan_slots.awk")
 
 rule build_structural_rna_db:
     input:
@@ -445,7 +456,8 @@ rule build_structural_rna_db:
         # files), with their sizes, largest first.
         find "$chroms_dir" -name '*.fa' | while IFS= read -r chunk; do
             printf '%d\t%s\n' "$(( $(wc -c < "$chunk") ))" "$chunk"
-        done | sort -t "$(printf '\t')" -k1,1nr | cut -f2- > "$workdir/chunks.txt"
+        done | sort -t "$(printf '\t')" -k1,1nr > "$workdir/chunks_sized.txt"
+        cut -f2- "$workdir/chunks_sized.txt" > "$workdir/chunks.txt"
         largest_mb=$(( $(wc -c < "$(head -1 "$workdir/chunks.txt")") / 1000000 + 1 ))
         # Memory: mem_mb, or what the machine has free when that is less (a
         # local run, where mem_mb is no limit anyone enforces). 85% of it is
@@ -476,10 +488,20 @@ rule build_structural_rna_db:
         # Each chunk's threads go in a file beside it (<chunk>.cpu). Confined,
         # every cmscan gets threads_per. Not confined, {threads} are shared
         # out over the cmscan running at once, the largest chunks taking the
-        # remainder, so the running total never passes {threads}.
+        # remainder, so the running total never passes {threads}; how many
+        # run at once comes from a model of cmscan's thread scaling
+        # (cmscan_slots.awk): one per thread would give the largest
+        # chromosome a single thread once there are as many chunks.
         share=$threads_per
         extra=0
         if [[ "$n_cpus" =~ ^[0-9]+$ && "$n_cpus" -gt {threads} ]]; then
+            n_parallel=$(cut -f1 "$workdir/chunks_sized.txt" \\
+                | awk -v T={threads} -v max="$n_parallel" -v mem="$mem_free" -v big="$largest_mb" \\
+                    -f "{CMSCAN_SLOTS_AWK}")
+            # Fewer at once leave each more memory, so more threads.
+            threads_per=$(( (mem_free / n_parallel - 700 - 2 * largest_mb) / 125 ))
+            if [[ "$threads_per" -gt {threads} ]]; then threads_per={threads}; fi
+            if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
             share=$(( {threads} / n_parallel ))
             extra=$(( {threads} % n_parallel ))
             if [[ "$share" -lt 1 ]]; then share=1; extra=0; fi
@@ -515,8 +537,10 @@ rule build_structural_rna_db:
         # Merge tblout results: keep header from first file, concatenate data lines,
         # remove lower-scoring clan overlaps (marked with " = " in olp column)
         printf "Merging and filtering Infernal results\\n"
+        # The tblouts listed by find, like the chunks (a glob skips dot-named
+        # files, whose hits were dropped).
         head -2 "$(find "$chroms_dir" -name '*.tblout' | head -1)" > {output.tblout}
-        cat "$chroms_dir"/*.tblout | grep -v '^#' | grep -v ' = ' \
+        find "$chroms_dir" -name '*.tblout' -exec cat {{}} + | grep -v '^#' | grep -v ' = ' \
             | sort -k16,16g >> {output.tblout} || true
 
         # Count significant hits
@@ -526,7 +550,7 @@ rule build_structural_rna_db:
         printf "Found %d structural RNA loci\\n" "$n_hits"
 
         if [[ "$n_hits" -eq 0 ]]; then
-            printf "WARNING: No structural RNAs found for {wildcards.ref_genome}. Creating empty FASTA.\\n" >&2
+            printf "WARNING: no structural RNA found for {wildcards.ref_genome}: its FASTA is empty, and its sRNA reads will not be depleted.\\n" >&2
             touch {output.structural_fa}
         else
             # Convert tblout to BED (0-based coords)
@@ -550,11 +574,11 @@ rule build_structural_rna_db:
 
 # build_structural_rna_db above annotates every Rfam family (its FASTA holds
 # all hits and is no longer what sRNA depletion uses). Its shell is edited
-# only when a change needs it (#179 did, for the thread split): each edit
-# trips Snakemake's code rerun-trigger and re-runs cmscan, the slow step, for
-# every genome. The class selection lives in its own cheap rule below, so
-# changing structural_rna_classes reruns only this, the bowtie2 index and the
-# sRNA steps downstream of it.
+# only when a change needs it: each edit trips Snakemake's code
+# rerun-trigger and re-runs cmscan, the slow step, for every genome. The
+# class selection lives in its own cheap rule below, so changing
+# structural_rna_classes reruns only this, the bowtie2 index and the sRNA
+# steps downstream of it.
 
 rule download_rfam_family_table:
     output:

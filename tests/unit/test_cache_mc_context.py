@@ -19,23 +19,43 @@ SCRIPT = REPO / "workflow" / "scripts" / "R_cache_mc_replicate_for_context.R"
 CONTEXTS = ("CG", "CHG", "CHH")
 
 
+def _conda_dirs():
+    """.snakemake/conda of this checkout, then of the main one.
+
+    A git worktree has no rule envs of its own; the main checkout, the
+    parent of ``git rev-parse --git-common-dir``, is where they are built.
+    """
+    dirs = [REPO / ".snakemake" / "conda"]
+    try:
+        common = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return dirs
+    main = Path(common).parent / ".snakemake" / "conda"
+    if main.resolve() != dirs[0].resolve():
+        dirs.append(main)
+    return dirs
+
+
 def _mc_env():
     """A rule env (epibutton_mc.yaml) under .snakemake/conda with DMRcaller."""
-    conda = REPO / ".snakemake" / "conda"
-    if not conda.is_dir():
-        return None
-    for p in sorted(conda.iterdir()):
-        if ((p / "lib" / "R" / "library" / "DMRcaller").is_dir()
-                and (p / "bin" / "Rscript").exists()
-                and (p / "bin" / "pigz").exists()):
-            return p
+    for conda in _conda_dirs():
+        if not conda.is_dir():
+            continue
+        for p in sorted(conda.iterdir()):
+            if ((p / "lib" / "R" / "library" / "DMRcaller").is_dir()
+                    and (p / "bin" / "Rscript").exists()
+                    and (p / "bin" / "pigz").exists()):
+                return p
     return None
 
 
 ENV = _mc_env()
 pytestmark = pytest.mark.skipif(
     ENV is None,
-    reason="no conda env with DMRcaller and pigz under .snakemake/conda "
+    reason="no conda env with DMRcaller and pigz under .snakemake/conda, "
+           "here or in the main checkout "
            "(build one with: conda env create -p .snakemake/conda/mc-unit-test "
            "-f workflow/envs/epibutton_mc.yaml)")
 

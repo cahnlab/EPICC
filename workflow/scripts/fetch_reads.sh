@@ -4,7 +4,7 @@
 #   fetch_reads.sh LAYOUT SEQ_ID FASTQ_PATH THREADS SCRATCH ENA_SCRIPT LABEL OUT1 [OUT2]
 #
 # LAYOUT is PE (OUT1 = R1, OUT2 = R2) or SE (OUT1 = R0). SEQ_ID and FASTQ_PATH
-# are the sample sheet's seq_id / fastq_path (sample_sheet.get_seq_id_and_path):
+# are the pair sample_sheet.read_source gives for the row (get_seq_id_and_path):
 #   SRA       SEQ_ID = comma-separated accessions, FASTQ_PATH = "SRA"
 #   URL       SEQ_ID = "URL", FASTQ_PATH = '+'-joined inputs (R1,R2 pairs if PE)
 #   EXPLICIT  SEQ_ID = "EXPLICIT", FASTQ_PATH = '+'-joined local files
