@@ -4,8 +4,6 @@
 
 ### Analysis (Jon)
 
-* [ ] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR.
-
 * [x] RPKM, left from the full code review: `workflow/scripts/R_gene_expression_rpkm.R` reports reads/kb without library-depth normalization while labeling the column RPKM. Decision: normalize by library depth. (Jon) **Done** (#172): per-library RPKM on the summed gene counts and featureCounts' gene Length (now in `counts.tab`), then the mean per sample; the FC/DEG tables take their coordinates from the same annotation instead of the GFF `ID=` parsing; RNA and sRNA edgeR inputs come from one module (`deg_inputs.py`) and both R scripts take the counts columns by exact replicate name.
 
 ### Testing
@@ -167,6 +165,15 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [ ] **Defer** Merging rules to call peaks for ChIP and TSS for RAMPAGE (both macs2), for merging regions (clusters, peaks, TSS)? Check existing conditions.
 
+### Per-sample caching
+
+* [ ] **Defer until after the Bioconda release** (a major release) `epicc merge`: reuse the sample-cache work of other EPICC output directories, so samples from several runs can be analyzed together without downloading, trimming or aligning them again (cahnlab/EPICC#147, which has the design). Every env is in the cache now, replicate tracks included, so the merge covers all of them, not only ChIP and ATAC as the issue says. Points to add to the issue's list:
+  - Hard links (`cp -al`) when the source is on the same filesystem: no extra disk, as with a move, and the source run stays intact, as with a copy; cache links stay relative. Copy otherwise.
+  - Keep file times (`cp -p`), or copied outputs come out newer than what was built from them and rerun.
+  - Leave out the source's `linked` markers, or `onsuccess` (`release_cached`) could delete a merged BAM or CX report before this run has linked it.
+  - Temp reads deleted in the source aren't there to copy. Nothing reruns for that, but a later setting change that needs them downloads them again.
+  - Merging sources with a different `uid_prefix_length` needs the in-place rename (§11.2) first; until then, refuse.
+
 ### Performance/Resource Usage
 
 #### Default behavior adapted to number of samples
@@ -199,6 +206,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Download the JASPAR motif file by URL or taxonomic group instead of shipping the plant one (#128, #155). **Done**: `genomes.<GENOME>.jaspar_db` (`auto` from the taxonomy, a group, `all`, a URL or a path), downloads shared in `genomes/JASPAR/`, release pinned to 2026 by `jaspar_pin_release`, `--jaspar-db` on run/validate/output, a per-genome menu in the builder; tomtom is its own rule.
 
 * [x] Conversion-control chromosomes, left from the full code review: hard-coded to `Pt`/`ChrC`/`chrC` in `mC.smk`, so lambda/pUC spike-ins were not supported. **Done** (#170): `genomes.<GENOME>.conversion_control_chroms` (default `[Pt, ChrC, chrC]`, `[]` for none), matched exactly in `workflow/scripts/mc_stats.awk`, which both stats rules now run; columns `False_positive_rate` and `False_positive_source` (`<method> from <names>`, or `not applicable`), gathered into the combined mC table, with a warning in the kept `mC/logs/mapping_stats_*` log when listed controls have no call; dmC computes it when the genome sets the key; a field per genome in the builder.
+
+* [x] Pin the Rfam release. The Rfam downloads (`environment_setup.smk`) read `CURRENT`, so the structural-RNA database is unpinned and changes with each Rfam release. Pin a release, with an option to unpin, as `jaspar_pin_release` does for JASPAR. **Done** (#171): `rfam_pin_release` (default true) pins Rfam 15.1, downloaded from its own EBI folder into `genomes/rfam/15.1/`; what is built from it (cmscan, class selection, index) goes in `genomes/structural_RNAs/<GENOME>/rfam_15.1/`. false takes the release `CURRENT/README` names, recorded in `results/.epicc/rfam_release.json` for cluster jobs. The release is in the sRNA depletion digest; `--[no-]rfam-pin-release` on run/validate/output and a builder toggle.
 
 * [x] Pseudo-replicate controls (found by reading the code, not by a run). For merged peak calls the control was `merged__<control rep1>`, built from every control replicate, but the pseudo1/pseudo2 calls of a merged IP were made against halves of `final__<control rep1>` only, so each half of the merged IP was compared with half of control rep1, not with half of the merged control. (Jon) **Done** (#174): a merged IP's calls and merged fold-change track use the merged control, named after its group (`merged__ChIP__Col0_leaf__Input__ColCEN`, never after a replicate); pseudo-replicate calls use a control derived from their parent call's, chosen by `pseudorep_control`: `matched` (default, sampled to the IP half's read count, all of it when smaller), `halves` or `full` (ENCODE); CUT&RUN and CUT&Tag controls are no longer merged together (`build_control_merge_key` keeps the assay, without the peak type), and a merged sample's merged control pools exactly the controls its replicates name (one control replicate is used as it is, with no merge) (`merged__<sample>__controls` when they are no whole group, e.g. the hg38 CTCF samples' PE and SE Inputs).
 

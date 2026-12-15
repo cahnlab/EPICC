@@ -176,7 +176,8 @@ class TestSrnaPerGenome:
             (reads,) = [o for o in j["output"] if o.endswith("/filtered.fastq.gz")]
             g = G2 if f"/{G2}/" in reads else G1
             assert re.search(rf"/sample_cache/s{B32}/t{B32}/{g}/d{B32}/filtered\.fastq\.gz$", reads)
-            assert f"{g}_bt2_index" in " ".join(j["input"])
+            assert re.search(rf"/structural_RNAs/{g}/(fafile|rfam_[0-9.]+)/structural_rnas_bt2_index\b",
+                             " ".join(j["input"]))
             # Its input is the shared, genome-free deduplicated read set.
             assert any(i.endswith("/nextflex/deduplicated.fastq.gz") for i in j["input"])
 

@@ -32,6 +32,12 @@ import re
 import sys
 import urllib.request
 
+try:                                    # as scripts.jaspar (Snakefile)
+    from . import release_pin as _release_pin
+except ImportError:                     # run as a script, even with python -I
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import release_pin as _release_pin
+
 PINNED_RELEASE = "2026"
 
 # JASPAR 2026's CORE groups and the NCBI TaxId whose descendants each covers.
@@ -278,15 +284,6 @@ def latest_release(fetch=None, timeout=20):
     return list_releases(fetch, timeout)[-1]
 
 
-def _url_exists(url, timeout=10):
-    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "epicc"})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return 200 <= r.status < 300
-    except Exception:
-        return False
-
-
 def release_with_files(releases, exists=None, known=None):
     """The newest of ``releases`` whose every group file (and all-taxa) is there.
 
@@ -296,7 +293,9 @@ def release_with_files(releases, exists=None, known=None):
     reaching it ends the search without a request; ``all`` stops at the
     first missing file.
     """
-    exists = exists or _url_exists
+    # A file JASPAR answers it hasn't makes the release skipped; a server that
+    # can't be asked raises, and release_settings falls back with a warning.
+    exists = exists or _release_pin.url_exists
     for release in sorted(releases, reverse=True):
         if release == known:
             return release
@@ -319,14 +318,7 @@ def release_settings(config, record_dir, main=True, needed=True, frozen=False,
     recorded release is used, else the pinned one. Not ``needed`` (motifs
     off): no query and no warning, the recorded release if any.
     """
-    pin = config.get("jaspar_pin_release", True)
-    if pin is None:
-        pin = True
-    if isinstance(pin, str):
-        if pin.strip().lower() not in ("true", "false", "yes", "no", "1", "0"):
-            raise ValueError(f"jaspar_pin_release must be true or false; got {pin!r}")
-        pin = pin.strip().lower() in ("true", "yes", "1")
-    if pin:
+    if _release_pin.pin_setting(config, "jaspar_pin_release"):
         return PINNED_RELEASE, []
     record = os.path.join(record_dir, "jaspar_release.json")
     recorded = None
