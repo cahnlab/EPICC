@@ -462,26 +462,27 @@ rule build_structural_rna_db:
         threads_per=$(( (mem_free / n_parallel - 700 - 2 * largest_mb) / 125 ))
         if [[ "$threads_per" -gt {threads} ]]; then threads_per={threads}; fi
         if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
-        # Together the cmscan run more threads than {threads}. Where the job
-        # sees more CPUs than that (a local run with fewer cores than the
-        # machine's, a scheduler that doesn't bind cores), they are pinned
-        # to {threads} of them, so the job uses no more cores than it booked.
-        # Linux only (taskset); elsewhere they run unpinned.
-        pin=""
-        if command -v taskset > /dev/null 2>&1; then
-            cpu_list=$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' \
-                | awk -F- 'NF == 2 {{ for (c = $1; c <= $2; c++) print c; next }} NF == 1 {{ print $1 }}')
-            n_cpus=$(printf '%s\n' "$cpu_list" | grep -c .)
-            if [[ "$n_cpus" -gt {threads} ]]; then
-                pin="taskset -c $(printf '%s\n' "$cpu_list" | awk -v n={threads} 'NR <= n' | paste -sd, -)"
-            fi
+        # Together the cmscan run more threads than {threads}, which only
+        # shares the job's own cores when it is confined to them (SLURM core
+        # binding, or --cores equal to the CPUs it sees). When it sees more
+        # CPUs than {threads} (a local run with fewer cores than the
+        # machine's, a scheduler that doesn't bind cores), they would spread
+        # over cores other jobs booked, so their threads add up to
+        # {threads} instead. nproc counts the CPUs the job may run on but
+        # honours OMP_NUM_THREADS, which Snakemake sets to {threads}.
+        n_cpus=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null \
+            || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+        if [[ "$n_cpus" =~ ^[0-9]+$ && "$n_cpus" -gt {threads} ]]; then
+            share=$(( {threads} / n_parallel ))
+            if [[ "$share" -lt 1 ]]; then share=1; fi
+            if [[ "$threads_per" -gt "$share" ]]; then threads_per=$share; fi
         fi
-        printf "Running up to %d cmscan jobs at once, %d threads each, largest chunk first%s\\n" \
-            "$n_parallel" "$threads_per" "${{pin:+, on CPUs ${{pin#taskset -c }}}}"
+        printf "Running up to %d cmscan jobs at once, %d threads each, largest chunk first (%s CPUs visible)\\n" \
+            "$n_parallel" "$threads_per" "${{n_cpus:-unknown}}"
 
         # Run cmscan per chunk
         xargs -P "$n_parallel" -I {{}} bash -c '
-                '"$pin"' cmscan --cpu '"$threads_per"' \
+                cmscan --cpu '"$threads_per"' \
                     -Z '"$search_space"' \
                     '"$threshold_flag"' \
                     --rfam --nohmmonly --fmt 2 \

@@ -25,8 +25,10 @@ if (!file.exists(cx_path)) {
   stop(sprintf("CX report not found: %s", cx_path))
 }
 
-# In R's session temp dir, which R removes when it exits.
+# In R's session temp dir, which R removes when it exits. awk gets its path
+# from the environment: awk -v would process backslash escapes in it.
 chrom_file <- tempfile(fileext = ".chroms")
+Sys.setenv(EPICC_CX_CHROMS = chrom_file)
 # pigz -dcf passes an uncompressed report through as it is, as readBismark
 # reads either. pipefail, so a truncated or corrupt report fails the job
 # rather than caching the rows before the damage. awk stops on a row that
@@ -37,10 +39,9 @@ command <- paste(
   "pigz -dcf", shQuote(cx_path), "|",
   "awk -F'\\t'",
   paste0("-v ctx=", shQuote(context)),
-  paste0("-v chroms=", shQuote(chrom_file)),
   shQuote(paste(
     'NF != 7 { printf "line %d has %d fields, not 7\\n", NR, NF > "/dev/stderr"; exit 3 }',
-    "!seen[$1]++ { print $1 > chroms }",
+    '!seen[$1]++ { print $1 > ENVIRON["EPICC_CX_CHROMS"] }',
     "$6 == ctx"
   ))
 )

@@ -81,9 +81,12 @@ def _reference(cx, ctx, out):
                    check=True, capture_output=True, env=_env())
 
 
-def _cache(cx, ctx, out):
+def _cache(cx, ctx, out, tmpdir=None):
+    env = _env()
+    if tmpdir is not None:
+        env["TMPDIR"] = str(tmpdir)
     return subprocess.run([str(ENV / "bin" / "Rscript"), str(SCRIPT), ctx, str(out), str(cx)],
-                          capture_output=True, text=True, env=_env())
+                          capture_output=True, text=True, env=env)
 
 
 @pytest.mark.parametrize("compress", [True, False], ids=["gz", "plain"])
@@ -147,6 +150,21 @@ def test_path_with_spaces_and_quote(tmp_path):
     ref, new = tmp_path / "ref.rds", d / "new CG.rds"
     _reference(cx, "CG", ref)
     res = _cache(cx, "CG", new)
+    assert res.returncode == 0, res.stderr
+    assert new.read_bytes() == ref.read_bytes()
+
+
+def test_backslash_in_temp_dir(tmp_path):
+    """TMPDIR is routed under output_dir, so R's temp dir can hold a
+    backslash; the chromosome list must still be read back (awk -v would
+    have turned "\\t" in the path into a tab)."""
+    tmpdir = tmp_path / "run\\tmp"
+    tmpdir.mkdir()
+    cx = tmp_path / "rep.CX_report.txt.gz"
+    _write(cx, _rows())
+    ref, new = tmp_path / "ref.rds", tmp_path / "new.rds"
+    _reference(cx, "CHG", ref)
+    res = _cache(cx, "CHG", new, tmpdir=tmpdir)
     assert res.returncode == 0, res.stderr
     assert new.read_bytes() == ref.read_bytes()
 
