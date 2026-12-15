@@ -16,7 +16,8 @@ outfile_zoom<-args[6]
 summary_stats<-read.delim(statfile, header = TRUE)
 summary_stats$Count<-as.numeric(summary_stats$Count)
 # Input (prepping_srna_sizes_stats): a BAM used as it is is marked with "*";
-# it has mapped reads only, all drawn as mapped
+# it has all its reads (as trimmed) and the mapped ones, no deduplicated or
+# filtered set
 if (!"Input" %in% colnames(summary_stats)) summary_stats$Input<-"reads"
 prealigned<-any(summary_stats$Input == "pre-aligned BAM", na.rm = TRUE)
 summary_stats<-mutate(summary_stats,
@@ -69,7 +70,7 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 				facet_wrap(~Sample, ncol=1, scales="free_y") +
 				scale_fill_manual(values = c("deduplicated"="grey","structural_variants"="purple","unmapped"="blue","mapped"="darkgreen")) +
 				labs(y="Counts", x="Sizes", fill="",
-				     caption=if (prealigned) "* pre-aligned sample: its BAM is used as it is, so all its reads are mapped" else NULL) +
+				     caption=if (prealigned) "* pre-aligned sample: its BAM is used as it is (no trimming, deduplication or depletion step to show)" else NULL) +
 				scale_x_continuous(breaks = breaksarray) +
 				theme(axis.title.y=element_text(size=15), 
 					axis.title.x=element_text(size=15),

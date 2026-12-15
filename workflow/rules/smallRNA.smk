@@ -313,10 +313,12 @@ rule make_srna_size_stats:
 
 rule make_srna_size_stats_imported:
     # The size stats of an sRNA replicate whose BAM is used as it is: its
-    # mapped reads by size only, counted as make_srna_size_stats counts them
-    # (one per record of the tagged import, or a ShortStack BAM's XW counts
-    # through its _Cd<n>_<count> names). The plot shows every read of such a
-    # sample as mapped, and prepping_srna_sizes_stats marks it pre-aligned.
+    # reads by size, every primary record (unmapped ones included) as
+    # "trimmed", the reads it went in with, and the mapped ones as "mapped",
+    # so the plot shows its unmapped reads. Reads are counted as
+    # make_srna_size_stats counts them: one per record of the tagged import,
+    # or a ShortStack BAM's counts through its _Cd<n>_<count> names.
+    # prepping_srna_sizes_stats marks the sample pre-aligned.
     input:
         bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
         baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
@@ -333,7 +335,12 @@ rule make_srna_size_stats_imported:
         """
         {{
         printf "Sample\tType\tSize\tCount\n" > {output.report}
-        samtools view {input.bamfile} | awk '$2==0 || $2==16 {{print length($10)"_"$1}}' | sort -u | awk -F'_' '{{print $1,$NF}}' | sort -n | awk -v OFS="\t" -v n={params.sample_name} '{{sum[$1]+=$2}} END {{for (i in sum) print n,"mapped",i,sum[i]}}' >> "{output.report}"
+        # size_unmapped(0/1)_name, once per read placed several times; the
+        # count is the name's last field
+        samtools view -F 0x900 {input.bamfile} | awk '{{print length($10) "_" int($2 / 4) % 2 "_" $1}}' | sort -u \
+            | awk -F'_' -v OFS="\t" -v n={params.sample_name} '{{all[$1] += $NF; if ($2 == 0) mapped[$1] += $NF}}
+                  END {{for (i in all) print n, "trimmed", i, all[i]; for (i in mapped) print n, "mapped", i, mapped[i]}}' \
+            | sort -k2,2 -k3,3n >> "{output.report}"
         }} 2>&1 | tee -a "{log}"
         """
 

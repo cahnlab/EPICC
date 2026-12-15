@@ -755,8 +755,8 @@ def test_make_mc_stats_imported_shell(tmp_path, layout):
 
 @need_samtools
 def test_make_srna_size_stats_imported_shell(tmp_path):
-    """An imported sRNA BAM's mapped reads by size: one per tagged record, or
-    a ShortStack BAM's counts through its names."""
+    """An imported sRNA BAM's reads by size, all of them and the mapped ones:
+    one per tagged record, or a ShortStack BAM's counts through its names."""
     shell = _rule_shell((REPO / "workflow" / "rules" / "smallRNA.smk").read_text(),
                         "make_srna_size_stats_imported")
     recs = [_rec("a_Cd1_1", 0, "chr1", 10), _rec("b_Cd2_1", 16, "chr1", 30),
@@ -767,7 +767,10 @@ def test_make_srna_size_stats_imported_shell(tmp_path):
               params=SimpleNamespace(sample_name="S__g"), log=tmp_path / "sizes.log")
     res = _run(shell.format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
-    assert out.read_text() == "Sample\tType\tSize\tCount\nS__g\tmapped\t20\t6\n"
+    # every read by size as trimmed (the unmapped one included), the mapped
+    # ones as mapped: the plot shows 1 unmapped read
+    assert out.read_text() == ("Sample\tType\tSize\tCount\n"
+                               "S__g\tmapped\t20\t6\nS__g\ttrimmed\t20\t7\n")
 
 
 def test_stats_rules_split_imported_samples():
@@ -929,14 +932,37 @@ def test_mapping_stats_plot_marks_pre_aligned_samples(tmp_path):
 
 
 @need_r
+def test_mapping_stats_plot_parts_add_up(tmp_path):
+    """Filtered, unmapped, multi-mapped and unique reads add up to the
+    library (unmapped among the reads that passed filtering), and the axis
+    ends just above the largest library, not at the next 10 million."""
+    table = tmp_path / "summary.txt"
+    table.write_text(
+        "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
+        "All_mapped_reads\tUniquely_mapped_reads\tInput\n"
+        "WT\tWT\tH3\trep1\tg\t1000000\t900000 (90%)\t800000 (80%)\t700000 (70%)\treads\n")
+    script = REPO / "workflow" / "scripts" / "R_mapping_stats.R"
+    text = script.read_text()
+    assert "unmapped=filt-all" in text and "unmapped=Total_reads-all" not in text
+    assert "ybreaks<-pretty(c(0, max(table$Total_reads)))" in text
+    pdf = tmp_path / "plot.pdf"
+    res = subprocess.run([RSCRIPT, str(script), str(table), "test", str(pdf)],
+                         capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr[-2000:]
+    # no bar part dropped for leaving the axis (ggplot warns "Removed ... rows")
+    assert "Removed" not in res.stderr, res.stderr[-2000:]
+
+
+@need_r
 def test_srna_sizes_plot_takes_a_pre_aligned_sample(tmp_path):
-    """A BAM used as it is has mapped reads only, beside samples with every
-    read set: drawn, all mapped, marked."""
+    """A BAM used as it is has all its reads and the mapped ones, beside
+    samples with every read set: drawn with its unmapped reads, marked."""
     table = tmp_path / "summary.txt"
     rows = ["Sample\tType\tSize\tCount\tInput"]
     for size in (21, 24):
         rows += [f"A__g\ttrimmed\t{size}\t100\treads", f"A__g\tfiltered\t{size}\t80\treads",
-                 f"A__g\tmapped\t{size}\t60\treads", f"B__g\tmapped\t{size}\t50\tpre-aligned BAM"]
+                 f"A__g\tmapped\t{size}\t60\treads", f"B__g\ttrimmed\t{size}\t70\tpre-aligned BAM",
+                 f"B__g\tmapped\t{size}\t50\tpre-aligned BAM"]
     table.write_text("\n".join(rows) + "\n")
     full, zoom = tmp_path / "full.pdf", tmp_path / "zoom.pdf"
     res = subprocess.run([RSCRIPT, str(REPO / "workflow" / "scripts" / "R_sizes_stats.R"),

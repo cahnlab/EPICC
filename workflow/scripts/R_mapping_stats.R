@@ -40,7 +40,9 @@ plot.mapping.stats<-function(stattable, name) {
     return(invisible(NULL))
   }
 
-  table<-table %>% mutate(Filtered=Total_reads-filt, unmapped=Total_reads-all, multi=all-unique) %>%
+  # unmapped among the reads that passed filtering: the filtered ones are
+  # their own part (Total_reads - all counted them twice)
+  table<-table %>% mutate(Filtered=Total_reads-filt, unmapped=filt-all, multi=all-unique) %>%
     select(-filt, -all) %>%
     gather(key="Read_type",value="Count", Filtered, unmapped, multi, unique) %>%
     group_by(Group,Levels,Sample,Rep,Read_type)
@@ -67,10 +69,12 @@ plot.mapping.stats<-function(stattable, name) {
           strip.background = element_blank(),
           strip.text = element_text(size=12))
   
-  ymax<-ceiling(max(table$Total_reads) / 1e7) * 1e7
+  # the axis ends just above the largest library (pretty breaks), not at
+  # the next multiple of 10 million, which left small libraries a sliver
+  ybreaks<-pretty(c(0, max(table$Total_reads)))
+  ymax<-max(ybreaks)
   ylims<-c(0, ymax)
-  ybreaks<-seq(0, ymax, length.out=5)
-  ylabels<-c(round(ybreaks/1e6, 1))
+  ylabels<-c(round(ybreaks/1e6, 2))
   smax<-max(table$Total_reads)
   smin<-min(table$Total_reads)
   sbreaks<-c(smin,smax)
