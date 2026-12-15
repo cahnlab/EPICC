@@ -45,9 +45,8 @@ in ``keep``: ``keep`` wins. A class listed in both is therefore never depleted
 takes the default. Everything except miRNAs, for example, is
 ``filter: [Gene, Cis-reg, Intron]`` with ``keep: [miRNA]``.
 
-``structural_rna_depletion``, the boolean this option replaced, is still
-read: ``false`` means ``filter: []`` and ``true`` is ignored, each with a
-deprecation warning.
+``structural_rna_depletion``, the boolean this option replaced, stops the
+run with the line to write instead.
 """
 
 import argparse
@@ -56,7 +55,7 @@ import sys
 from collections import Counter
 
 CONFIG_KEY = "structural_rna_classes"
-LEGACY_TOGGLE_KEY = "structural_rna_depletion"
+REMOVED_TOGGLE_KEY = "structural_rna_depletion"
 LIST_KEYS = ("filter", "keep")
 DEFAULT_FILTER = ("rRNA", "tRNA", "snRNA")
 DEFAULT_KEEP = ()
@@ -95,11 +94,10 @@ def validate_structural_rna_classes(config):
     apply).
     """
     errors = []
-    legacy = config.get(LEGACY_TOGGLE_KEY)
-    if legacy is not None and not isinstance(legacy, bool):
-        errors.append(f"{LEGACY_TOGGLE_KEY} (deprecated) must be true or "
-                      f"false; got {legacy!r}. Prefer {CONFIG_KEY}.filter: [] "
-                      f"to turn depletion off.")
+    if REMOVED_TOGGLE_KEY in config:
+        errors.append(f"{REMOVED_TOGGLE_KEY} was replaced by {CONFIG_KEY}: "
+                      f"remove the line, and to turn depletion off write\n"
+                      f"    {CONFIG_KEY}:\n      filter: []")
     if config.get(CONFIG_KEY) is None:
         return errors
     opt = config[CONFIG_KEY]
@@ -130,18 +128,8 @@ def validate_structural_rna_classes(config):
 
 
 def structural_rna_warnings(config):
-    """Startup warnings: the deprecated toggle, and classes in both lists."""
+    """Startup warning: classes listed in both lists."""
     warnings = []
-    legacy = config.get(LEGACY_TOGGLE_KEY)
-    if legacy is False:
-        warnings.append(
-            f"{LEGACY_TOGGLE_KEY}: false is deprecated; it is treated as "
-            f"{CONFIG_KEY}.filter: [] (no structural RNA depletion). Set that "
-            f"instead.")
-    elif legacy is True:
-        warnings.append(
-            f"{LEGACY_TOGGLE_KEY}: true is deprecated and ignored; depletion "
-            f"is on unless {CONFIG_KEY}.filter is []. Remove the line.")
     filt, keep = _raw_lists(config)
     both = sorted(set(filt) & set(keep))
     if both:
@@ -154,14 +142,12 @@ def structural_rna_warnings(config):
 
 
 def _raw_lists(config):
-    """(filter, keep) as configured, defaults filled, legacy toggle applied."""
+    """(filter, keep) as configured, defaults filled."""
     opt = _option(config)
     filt = opt.get("filter", DEFAULT_FILTER)
     keep = opt.get("keep", DEFAULT_KEEP)
     filt = filt if isinstance(filt, (list, tuple)) else DEFAULT_FILTER
     keep = keep if isinstance(keep, (list, tuple)) else DEFAULT_KEEP
-    if config.get(LEGACY_TOGGLE_KEY) is False:
-        filt = ()
     return tuple(map(str, filt)), tuple(map(str, keep))
 
 

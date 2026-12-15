@@ -155,44 +155,68 @@ def active_slurm_job_ids():
 
 
 def parse_tmp_dir_name(name):
-    """Split a scratch dir name into (slurm_job_id, pid).
+    """Split a scratch dir name into (slurm_job_id, host, pid).
 
-    The shell.prefix names these "${SLURM_JOB_ID:-local}.$$", so a SLURM job
-    gives "3060216.12345" and a local run gives "local.12345". Returns
-    (None, None) for anything that doesn't match, so unknown entries are left
-    alone rather than guessed at.
+    The shell.prefix (workflow/scripts/tmpdir_prefix.py) makes these with
+    mktemp as "<owner>.$$.XXXXXX", owner being $SLURM_JOB_ID or, for a job
+    outside a SLURM job of its own, "local@<uname -n>": "3060216.12345.a1B2c3"
+    or "local@node7.12345.a1B2c3". Returns (job, None, pid) for the first,
+    (None, host, pid) for the second, and (None, None, None) for anything
+    else, so unknown entries are left alone rather than guessed at.
     """
-    parts = name.rsplit(".", 1)
-    if len(parts) != 2 or not parts[1].isdigit():
-        return (None, None)
-    job, pid = parts
-    if job == "local":
-        return (None, pid)
-    if job.isdigit():
-        return (job, pid)
-    return (None, None)
+    parts = name.rsplit(".", 2)
+    if len(parts) != 3:
+        return (None, None, None)
+    owner, pid, suffix = parts
+    if not pid.isdigit() or len(suffix) != 6 or not suffix.isalnum():
+        return (None, None, None)
+    if owner.isdigit():
+        return (owner, None, pid)
+    if owner.startswith("local@") and len(owner) > len("local@"):
+        return (None, owner[len("local@"):], pid)
+    return (None, None, None)
 
 
-def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs):
+def _process_alive(pid):
+    """Whether a process with this PID may still run on this host. Only a
+    clear "no such process" counts as gone: one owned by another user (EPERM)
+    may be the job's, and any other error keeps the folder too, since this
+    gate guards against deleting a live job's scratch."""
+    try:
+        os.kill(int(pid), 0)
+    except (ProcessLookupError, OverflowError, ValueError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs, host=None,
+                   alive=_process_alive):
     """Classify scratch dirs under tmp_root into (reclaimable, skipped).
 
     Two independent gates, both of which must pass before a directory is
     considered reclaimable, because deleting scratch from under a live job
     would corrupt it:
 
-      1. It must not belong to a SLURM job that is still queued or running.
-         If the job list is unknowable, every SLURM-named dir is skipped.
+      1. It must not belong to a live job. A SLURM-named dir's job must not
+         be queued or running (if the job list is unknowable, every
+         SLURM-named dir is skipped). A local dir must have been made on this
+         host (`host`, default `uname -n`), whose processes are the only
+         ones we can see, and its shell (the PID in its name) must be gone.
       2. It must not have been modified within min_age_hours.
 
     `skipped` entries carry a reason so the caller can say why.
     """
     reclaimable, skipped = [], []
     cutoff = time.time() - (min_age_hours * 3600)
+    if host is None:
+        host = os.uname().nodename
 
     for entry in sorted(tmp_root.iterdir()):
         if not entry.is_dir():
             continue
-        job, pid = parse_tmp_dir_name(entry.name)
+        job, made_on, pid = parse_tmp_dir_name(entry.name)
 
         if job is not None:
             if active_jobs is None:
@@ -201,7 +225,14 @@ def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs):
             if job in active_jobs:
                 skipped.append((entry, f"SLURM job {job} still active"))
                 continue
-        elif pid is None:
+        elif made_on is not None:
+            if made_on != host:
+                skipped.append((entry, f"made on {made_on}; run epicc clean there"))
+                continue
+            if alive(pid):
+                skipped.append((entry, f"process {pid} still running"))
+                continue
+        else:
             skipped.append((entry, "unrecognized name"))
             continue
 
@@ -689,6 +720,8 @@ def _collect_config_overrides(args):
         ov.append(f"GO={'true' if args.GO else 'false'}")
     if getattr(args, "rna_deduplicate", None) is not None:
         ov.append(f"rna_deduplicate={args.rna_deduplicate}")
+    if getattr(args, "pseudorep_control", None):
+        ov.append(f"pseudorep_control={args.pseudorep_control}")
     # Methylation / DMR (top-level keys)
     if getattr(args, "methylation_contexts", None):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
@@ -1047,7 +1080,8 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
 # Rules a cluster profile may still name from before the sample cache, and
 # the rule that does their work now. A per-rule entry for one of them would
-# otherwise be merged in silently and apply to nothing.
+# otherwise be merged in silently and apply to nothing, so it stops the run,
+# naming the new rule.
 RENAMED_RULES = {
     "filter_bam_pe": "align_chip", "filter_bam_se": "align_chip",
     "STAR_map_pe": "align_rna", "STAR_map_se": "align_rna",
@@ -1147,18 +1181,26 @@ def _merge_per_rule(base, user):
     return merged
 
 
-def _refuse_removed_track_rules(user, user_cfg):
-    """Stop on a per-rule entry for a track rule the track cache split."""
+def _refuse_removed_rules(user, user_cfg):
+    """Stop on a per-rule entry for a rule the sample cache renamed or the
+    track cache split, naming the rule(s) that do its work now."""
     rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
                    | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    gone = [r for r in rules if r in REMOVED_TRACK_RULES]
+    gone = [r for r in rules if r in RENAMED_RULES or r in REMOVED_TRACK_RULES]
     if not gone:
         return
-    lines = [f"Error: {user_cfg} sets resources/threads for track rules that no longer exist:"]
+    lines = [f"Error: {user_cfg} sets resources/threads for rules that no longer exist:"]
     for r in gone:
-        parts = "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
-        lines.append(f"  {r}: now {parts}")
-    lines.append("Rename each entry to the rule(s) whose jobs you mean to tune.")
+        if r in REMOVED_TRACK_RULES:
+            now = "now " + "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
+        else:
+            new = RENAMED_RULES[r]
+            new = (new,) if isinstance(new, str) else new
+            now = ("now " + (new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1])
+                   if new else "nothing replaces it; remove the entry")
+        lines.append(f"  {r}: {now}")
+    if any(r in REMOVED_TRACK_RULES or RENAMED_RULES[r] for r in gone):
+        lines.append("Rename each entry that has a successor to the rule(s) whose jobs you mean to tune.")
     sys.exit("\n".join(lines))
 
 
@@ -1181,7 +1223,7 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     user = yaml.safe_load(user_cfg.read_text()) or {}
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
-    _refuse_removed_track_rules(user, user_cfg)
+    _refuse_removed_rules(user, user_cfg)
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
     base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
     merged = dict(base)
@@ -1192,24 +1234,11 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     out_dir = Path(tempfile.mkdtemp(prefix="epicc_wprofile_", dir=str(merged_dir)))
     (out_dir / "config.yaml").write_text(yaml.safe_dump(merged, sort_keys=False))
     atexit.register(lambda d=out_dir: shutil.rmtree(d, ignore_errors=True))
-    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
-                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    stale = [r for r in rules if r in RENAMED_RULES]
-    applied = [r for r in rules if r not in RENAMED_RULES]
+    applied = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
+                     | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
     if applied:
         print(f"EPICC: per-rule resources/threads from {user_cfg} applied over the workflow "
               f"profile for: {', '.join(applied)}", file=sys.stderr)
-    for r in stale:
-        new = RENAMED_RULES[r]
-        new = (new,) if isinstance(new, str) else new
-        if new:
-            names = new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1]
-            what = (f"its work is done by {names} now. Rename the entry, or the "
-                    f"workflow profile's defaults apply.")
-        else:
-            what = "nothing replaces it, so the entry can go."
-        print(f"WARNING: {user_cfg} sets resources/threads for {r}, which no longer "
-              f"exists; {what}", file=sys.stderr)
     return str(out_dir)
 
 
@@ -2499,8 +2528,10 @@ def add_common_options(parser):
     )
     parser.add_argument(
         "--use-node-tmpdir", action="store_true",
-        help="Skip the workflow-level TMPDIR override so jobs inherit TMPDIR "
-             "from the environment. This does NOT force /tmp: an exported "
+        help="Make each job's temporary folder under the TMPDIR jobs inherit "
+             "from the environment instead of under <output_dir>/.tmp/ (a "
+             "folder of its own per job, removed when it ends). This does NOT "
+             "force /tmp: an exported "
              "TMPDIR reaches jobs (sbatch --export=ALL), as does one set by a "
              "site prolog or the profile's precommand; /tmp is only the "
              "fallback when nothing sets it. By default, every job gets its "
@@ -3128,6 +3159,16 @@ def add_analysis_options(parser):
         help="Peak caller for CUT&RUN/CUT&Tag narrow marks/TFs "
              "(overrides cut_callpeaks.narrow_caller; default: seacr).",
     )
+    parser.add_argument(
+        "--pseudorep-control", dest="pseudorep_control",
+        choices=["matched", "halves", "full"], metavar="{matched,halves,full}",
+        help="Control of the ChIP/CUT&RUN/CUT&Tag pseudo-replicate peak calls "
+             "(overrides pseudorep_control; default: matched): matched samples "
+             "the control to the IP pseudo-replicate's read count, a pair "
+             "counting once (all of it "
+             "when it has fewer), halves splits it in two as the IP is, full "
+             "uses it whole (ENCODE).",
+    )
 
 
 def build_parser():
@@ -3418,7 +3459,10 @@ def build_parser():
     p_clean.add_argument(
         "--tmp", action="store_true",
         help="Reclaim leaked per-job scratch dirs under <output_dir>/.tmp/ "
-             "(left behind by jobs killed with SIGKILL, e.g. SLURM timeouts)",
+             "(left behind by jobs killed with SIGKILL, e.g. SLURM timeouts). "
+             "A dir is kept while its SLURM job is queued or running, or, for "
+             "a local job, while its shell runs; a local job's dir made on "
+             "another host is left for epicc clean run there.",
     )
     p_clean.add_argument(
         "--tmp-min-age", metavar="HOURS", type=float, default=6.0,

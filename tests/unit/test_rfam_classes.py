@@ -200,33 +200,13 @@ class TestEnabled:
         assert not rc.depletion_enabled(cfg(filter=[], keep=["miRNA"]))
 
 
-class TestDeprecatedToggle:
-    def test_false_means_empty_filter(self):
-        c = {"structural_rna_depletion": False}
-        assert not rc.depletion_enabled(c)
-        assert rc.selection_from_config(c)[0] == ()
-        warns = rc.structural_rna_warnings(c)
-        assert len(warns) == 1 and "deprecated" in warns[0]
-        assert "filter: []" in warns[0]
-
-    def test_false_overrides_shipped_filter(self):
-        # the shipped options file always merges in a filter list
-        c = {"structural_rna_depletion": False,
-             "structural_rna_classes": {"filter": ["rRNA", "tRNA", "snRNA"],
-                                        "keep": []}}
-        assert not rc.depletion_enabled(c)
-
-    def test_true_is_ignored_with_warning(self):
-        c = {"structural_rna_depletion": True}
-        assert rc.selection_from_config(c) == rc.selection_from_config({})
-        warns = rc.structural_rna_warnings(c)
-        assert len(warns) == 1 and "ignored" in warns[0]
-        assert not rc.depletion_enabled(
-            {"structural_rna_depletion": True, **cfg(filter=[])})
-
-    def test_non_bool_refused(self):
-        errs = rc.validate_structural_rna_classes({"structural_rna_depletion": "no"})
-        assert errs and "true or false" in errs[0]
+class TestRemovedToggle:
+    @pytest.mark.parametrize("value", [False, True, "no", None])
+    def test_refused_naming_its_replacement(self, value):
+        errs = rc.validate_structural_rna_classes({"structural_rna_depletion": value})
+        assert len(errs) == 1
+        assert "structural_rna_depletion was replaced by structural_rna_classes" in errs[0]
+        assert "filter: []" in errs[0]
 
 
 class TestBedRecord:
@@ -352,7 +332,6 @@ def test_user_options_deep_merge_over_shipped():
     assert rc.selection_from_config(merged(cfg(keep=["snoRNA"]))) == (
         ("rRNA", "snRNA", "tRNA"), ("snoRNA",))
     assert not rc.depletion_enabled(merged(cfg(filter=[])))
-    assert not rc.depletion_enabled(merged({"structural_rna_depletion": False}))
 
 
 def test_cli_writes_bed(tmp_path):

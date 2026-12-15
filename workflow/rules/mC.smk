@@ -24,6 +24,17 @@ else:
     _DMC_WC = "(?!x)x"  # matches nothing
     _NON_DMC_WC = ".*"
 
+# Bisulfite rows imported from a Bismark BAM (aligned_bams) have no Bismark
+# reports: their stats file comes from make_mc_stats_imported, and
+# make_mc_stats_pe/se, which read those reports, leave them out
+# (_ALIGNED_MC_WC also excludes dmC). Names end on the same delimiter as above.
+_imported_mc_ids = sorted(row["mapped_name"] for _, row in samples[samples["env"] == "mC"].iterrows()
+                          if bam_input(row))
+_IMPORTED_MC_WC = ("(?:" + "|".join(re.escape(s) for s in _imported_mc_ids) + ")"
+                   if _imported_mc_ids else "(?!x)x")
+_ALIGNED_MC_WC = ("(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids + _imported_mc_ids)
+                  + r")(?:\.|__|$)).*") if _dmc_ids or _imported_mc_ids else ".*"
+
 # dmC-specific rules take priority over bisulfite rules when both match
 ruleorder: make_mc_stats_dmc > make_mc_stats_se
 
@@ -355,7 +366,8 @@ rule make_mc_stats_pe:
     input:
         unpack(lambda wildcards: mc_stats_inputs(wildcards, "pe"))
     wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
+        # not dmC, nor a sample imported from a BAM (make_mc_stats_imported)
+        sample_name = _ALIGNED_MC_WC
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_PE_mapping_stats_{{sample_name}}.txt",
         reportfile = f"{RESULTS_DIR}/mC/reports/final_report_pe__{{sample_name}}.html",
@@ -388,7 +400,8 @@ rule make_mc_stats_se:
     input:
         unpack(lambda wildcards: mc_stats_inputs(wildcards, "se"))
     wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
+        # not dmC, nor a sample imported from a BAM (make_mc_stats_imported)
+        sample_name = _ALIGNED_MC_WC
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{{sample_name}}.txt",
         reportfile = f"{RESULTS_DIR}/mC/reports/final_report_se__{{sample_name}}.html",
@@ -416,6 +429,46 @@ rule make_mc_stats_se:
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
+
+rule make_mc_stats_imported:
+    # A bisulfite sample imported from a Bismark BAM (aligned_bams): no
+    # trimming or Bismark report, so its stats row has no total or filtered
+    # read count (NA, as for a dmC bedMethyl; the plot leaves it out). Mapped
+    # reads come from the import's flagstat (fragments for a pair), all of
+    # them unique (Bismark keeps unique best hits only); the coverage columns
+    # and the False_positive_rate come from the CX report, as for an aligned
+    # sample.
+    input:
+        cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
+        flagstat = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/flagstat.txt"
+    output:
+        stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_{{layout}}_mapping_stats_{{sample_name}}.txt"
+    wildcard_constraints:
+        layout = "PE|SE",
+        sample_name = _IMPORTED_MC_WC
+    params:
+        sample_name = lambda wildcards: wildcards.sample_name,
+        group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
+        levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
+        sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
+        per_fragment = lambda wildcards: 2 if wildcards.layout == "PE" else 1
+    log:
+        # kept, under a plain name, as the other mC stats logs (it holds the
+        # warning when listed conversion controls have no call)
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        printf "\\nMaking mapping statistics summary of an imported BAM\\n"
+        mapped=$(awk -v n={params.per_fragment} '/ primary mapped / {{print int($1 / n); exit}}' "{input.flagstat}")
+        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x= -v y= -v z="$mapped" -v u="$mapped" -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
+        }} 2>&1 | tee "{log}"
+        """
 
 def get_cx_reports_for_merging(wildcards):
     """Get CX_report paths for all replicates of a sample, for merging.

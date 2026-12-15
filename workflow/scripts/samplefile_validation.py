@@ -41,7 +41,7 @@ def _merge_component_kind(comp):
 
 # Assays that may declare a Control sample. RAMPAGE is normalized against
 # an RNA-seq Control rather than an IP-style Input/IgG, but the Control
-# field semantics (Sample_ID reference, no chaining) are the same.
+# field semantics (Sample_ID reference, chains at most two deep) are the same.
 _CONTROL_ASSAYS = IP_PEAK_ASSAYS | {"RAMPAGE"}
 
 # IP_target values that mark a row as a control rather than an IP. Used only to

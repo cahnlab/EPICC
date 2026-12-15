@@ -395,7 +395,7 @@ def test_builder_imports_aligned_bams_as_a_switch():
     so does the builder's options import, which then checks the sheet again."""
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
     assert "!!cfg.aligned_bams" not in builder
-    assert '"motifs", "motifs_allreps", "aligned_bams"].forEach' in builder
+    assert '"motifs", "motifs_allreps", "use_node_tmpdir", "aligned_bams"].forEach' in builder
     assert "buildConfigForm();\n  scheduleValidation();" in builder
 
 
@@ -514,13 +514,22 @@ def test_cluster_srna_bam_shell(tmp_path):
 
 def _bismark_env():
     """The pipeline's mC env (bismark, bowtie2, samtools), built for the unit
-    tests under .snakemake/conda (see test_diffpeaks.py for MAnorm)."""
+    tests under .snakemake/conda (see test_diffpeaks.py for MAnorm). Only
+    Bismark 3.x, which epibutton_mc.yaml pins: a checkout that ran older code
+    may also hold a 0.x env, whose tools word their errors differently."""
     conda = REPO / ".snakemake" / "conda"
     if conda.is_dir():
         for p in sorted(conda.iterdir()):
             b = p / "bin"
-            if all((b / t).exists() for t in ("bismark", "bismark_methylation_extractor",
-                                              "bowtie2", "samtools")):
+            if not all((b / t).exists() for t in ("bismark", "bismark_methylation_extractor",
+                                                  "bowtie2", "samtools")):
+                continue
+            try:
+                version = subprocess.run([str(b / "bismark"), "--version"], capture_output=True,
+                                         text=True, timeout=60).stdout
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if re.search(r"\bv?3\.\d+\.\d+", version):
                 return b
     return None
 
@@ -551,10 +560,12 @@ def test_extract_bismark_reads_an_imported_coordinate_sorted_pair(tmp_path):
             top = conv(genome[st:st + 300])
             f1.write(f"@p{i}/1\n{top[:80]}\n+\n{'I' * 80}\n")
             f2.write(f"@p{i}/2\n{''.join(comp[c] for c in reversed(top))[:80]}\n+\n{'I' * 80}\n")
-    res = run("bismark_genome_preparation g >/dev/null 2>&1 && samtools faidx g/g.fa && "
-              "bismark --genome g -o al -1 r1.fq -2 r2.fq >/dev/null 2>&1 && "
+    # bismark 3.x writes into -o but does not create it; its output stays in
+    # the setup's own output, for the message if a step fails
+    res = run("bismark_genome_preparation g && samtools faidx g/g.fa && mkdir -p al && "
+              "bismark --genome g -o al -1 r1.fq -2 r2.fq && "
               "samtools sort -o coord.bam al/r1_bismark_bt2_pe.bam")
-    assert res.returncode == 0, res.stdout + res.stderr
+    assert res.returncode == 0, (res.stdout + res.stderr)[-3000:]
 
     def extract(bam, name):
         xdir = tmp_path / name
@@ -595,3 +606,64 @@ def test_extract_bismark_reads_an_imported_coordinate_sorted_pair(tmp_path):
     coord.symlink_to(tmp_path / "coord.bam")
     res, _ = extract(coord, "x_coord")
     assert res.returncode != 0 and "coordinate-sorted" in res.stdout + res.stderr
+
+
+# --- the stats row of an imported Bismark BAM ---------------------------------
+
+MC_RULES = (REPO / "workflow" / "rules" / "mC.smk").read_text()
+
+FLAGSTAT = """2000 + 0 in total (QC-passed reads + QC-failed reads)
+2000 + 0 primary
+0 + 0 secondary
+0 + 0 supplementary
+0 + 0 duplicates
+0 + 0 primary duplicates
+2000 + 0 mapped (100.00% : N/A)
+2000 + 0 primary mapped (100.00% : N/A)
+2000 + 0 paired in sequencing
+"""
+
+
+@pytest.mark.parametrize("layout, mapped", [("PE", "1000"), ("SE", "2000")])
+def test_make_mc_stats_imported_shell(tmp_path, layout, mapped):
+    """No total or filtered read count (NA, which the plot leaves out),
+    mapped reads from the import's flagstat (fragments for a pair, all of
+    them unique), and the False_positive_rate from the CX report."""
+    body = MC_RULES[MC_RULES.index("rule make_mc_stats_imported:"):]
+    body = body[:body.index("\ndef ")]
+    start = body.index('shell:\n        """') + len('shell:\n        ')
+    shell = ast.literal_eval(body[start:body.rindex('"""') + 3])
+    cx = tmp_path / "cx.txt.gz"
+    with gzip.open(cx, "wt") as fh:
+        fh.write("chr1\t10\t+\t3\t1\tCG\tCGA\nchr1\t11\t-\t0\t0\tCG\tCGT\n"
+                 "ChrC\t5\t+\t1\t9\tCHH\tCAA\n")
+    flagstat = tmp_path / "flagstat.txt"
+    flagstat.write_text(FLAGSTAT)
+    out = tmp_path / "stats.txt"
+    ns = dict(input=SimpleNamespace(cx_report=cx, flagstat=flagstat), output=SimpleNamespace(stat_file=out),
+              params=SimpleNamespace(sample_name="S__g", group="WT", levels="WT", sample_type="WGBS",
+                                     replicate="rep1", ref_genome="g", controls=Q("Pt ChrC"),
+                                     fp_method=Q("bisulfite non-conversion rate from"),
+                                     per_fragment=2 if layout == "PE" else 1),
+              log=tmp_path / "stats.log", MC_STATS_AWK=REPO / "workflow" / "scripts" / "mc_stats.awk")
+    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + shell.format(**ns)],
+                         capture_output=True, text=True, env={"PATH": "/usr/bin:/bin"})
+    assert res.returncode == 0, res.stdout + res.stderr
+    header, row = [l.split("\t") for l in out.read_text().splitlines()]
+    assert len(header) == len(row) == 15
+    fields = dict(zip(header, row))
+    assert fields["Total_reads"] == "NA" and fields["Passing_filtering"] == "NA"
+    assert fields["All_mapped_reads"] == mapped and fields["Uniquely_mapped_reads"] == mapped
+    assert float(fields["False_positive_rate"]) == 10.0
+    assert fields["False_positive_source"] == "bisulfite non-conversion rate from ChrC"
+
+
+def test_mc_stats_rules_split_imported_samples():
+    """make_mc_stats_pe/se read Bismark's reports, which an imported BAM
+    lacks: they leave imported samples (and dmC) to their own rules."""
+    for rule in ("make_mc_stats_pe", "make_mc_stats_se"):
+        body = MC_RULES[MC_RULES.index(f"rule {rule}:"):]
+        body = body[:body.index("\nrule ")]
+        assert "sample_name = _ALIGNED_MC_WC" in body, rule
+    body = MC_RULES[MC_RULES.index("rule make_mc_stats_imported:"):]
+    assert "sample_name = _IMPORTED_MC_WC" in body[:body.index("shell:")]

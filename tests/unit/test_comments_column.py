@@ -19,7 +19,7 @@ from sample_sheet import (  # noqa: E402
     NEW_COLNAMES,
     OPTIONAL_COLNAMES,
     SHEET_COLNAMES,
-    add_compat_columns,
+    add_derived_columns,
     build_analysis_key,
     build_analysis_name,
     build_control_merge_key,
@@ -112,7 +112,7 @@ class TestInertness:
 
     def _row(self, tmp_path, comment, name):
         df = _sheet(tmp_path, _FULL_HEADER, [self.BASE + "\t" + comment], name)
-        return add_compat_columns(df).iloc[0]
+        return add_derived_columns(df).iloc[0]
 
     def test_analysis_name_unaffected(self, tmp_path):
         a = self._row(tmp_path, "", "a.tsv")

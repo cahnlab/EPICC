@@ -110,14 +110,18 @@ def rows_of(tag, keep=lambda row: True):
     ("ATAC", {"import_bam", "track_coverage", "dispatch_final_bam"}),
     ("RNA", {"import_bam", "count_rna", "dispatch_rna_alignment"}),
     ("sRNA", {"import_bam", "cluster_srna_bam", "track_srna", "dispatch_srna_alignment"}),
-    ("mC", {"import_bismark_bam", "extract_bismark", "dispatch_mc_alignment", "track_mc"}),
+    ("mC", {"import_bismark_bam", "extract_bismark", "dispatch_mc_alignment", "track_mc",
+            "make_mc_stats_imported", "plotting_mapping_stats"}),
 ])
 def test_full_run_reads_the_imports(tmp_path, tag, imports):
     out = plan(tmp_path, tag, bam_sheet(tmp_path, tag))
     assert out.returncode == 0, out.stderr[-3000:]
     planned = jobs(out)
     assert {"fetch_aligned_input"} | imports <= planned, planned
-    assert not planned & READ_JOBS, planned & READ_JOBS
+    # mC keeps its mapping-stats plot: imported Bismark BAMs get a stats row
+    # (make_mc_stats_imported), as dmC bedMethyl samples do
+    read_jobs = READ_JOBS - {"plotting_mapping_stats"} if tag == "mC" else READ_JOBS
+    assert not planned & read_jobs, planned & read_jobs
     # the import's flagstat is the BAM rows' report (sRNA has none)
     reports = re.findall(r"reports/flagstat_(?:pe|se)__\S+\.txt", out.stdout)
     assert bool(reports) == (tag != "sRNA"), reports
@@ -138,13 +142,15 @@ def test_map_only_links_every_import(tmp_path):
 
 
 def test_mc_keeps_dmc_route_and_its_stats(tmp_path):
-    """dmC rows are untouched by aligned_bams; with bisulfite rows importing
-    BAMs, mC gets no mapping-stats plot (they have no reports)."""
+    """dmC rows are untouched by aligned_bams; bisulfite rows importing BAMs
+    get their stats row from make_mc_stats_imported, never from the rules
+    that read Bismark's reports, and mC keeps its mapping-stats plot."""
     out = plan(tmp_path, "mC", bam_sheet(tmp_path, "mC"))
     assert out.returncode == 0, out.stderr[-3000:]
     planned = jobs(out)
-    assert {"fetch_dmc_input", "convert_dmc_cx"} <= planned
-    assert "plotting_mapping_stats" not in planned
+    assert {"fetch_dmc_input", "convert_dmc_cx", "make_mc_stats_dmc",
+            "make_mc_stats_imported", "plotting_mapping_stats"} <= planned
+    assert not planned & {"make_mc_stats_pe", "make_mc_stats_se"}
 
 
 def test_import_paths_are_per_genome_without_trim(tmp_path):
@@ -177,18 +183,17 @@ def test_unaligned_input_is_refused_at_startup(tmp_path):
     assert "has no @SQ line, so it is not aligned" in out.stderr
 
 
-def test_other_reference_is_refused_once_indexed(tmp_path):
+def test_reference_is_not_compared_at_startup(tmp_path):
+    """The genome's FASTA index in genome_dir may be from an earlier
+    fasta_file: a BAM that doesn't match it still plans, so the run can
+    prepare the genome again. The import job compares every BAM with the
+    index the run prepared (test_aligned_input.py)."""
     fai = tmp_path / "genomes" / "test_genome" / "test_genome.fa.fai"
     fai.parent.mkdir(parents=True)
     fai.write_text("".join(f"{n}\t{ln}\t0\t60\t61\n" for n, ln in REFS["test_genome"]))
-    good = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC"))
-    assert good.returncode == 0, good.stderr[-3000:]
-    bad = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC", refs=[("chr1", 99999), ("chr2", 50000)]))
-    assert bad.returncode != 0
-    assert "was not aligned to this genome's reference" in bad.stderr
-    assert "chr1 (99999 vs 100000)" in bad.stderr
-    # an index from an earlier fasta_file would stop every run: say how to clear it
-    assert f"delete {tmp_path}/genomes/test_genome/ so that the run prepares the genome again" in bad.stderr
+    out = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC", refs=[("chr1", 99999), ("chr2", 50000)]))
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "import_bam" in jobs(out)
 
 
 @pytest.mark.parametrize("tag, assay", [("ATAC", "ATAC"), ("mC", "dmC")])

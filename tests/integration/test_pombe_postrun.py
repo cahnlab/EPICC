@@ -21,7 +21,7 @@ from tests.integration.conftest import DATA_DIR, REPO_ROOT, load_output_dir
 
 sys.path.insert(0, str(REPO_ROOT / "workflow" / "scripts"))
 from sample_sheet import (  # noqa: E402
-    add_compat_columns,
+    add_derived_columns,
     build_analysis_name,
     get_analysis_samples,
     get_replicate_sample_ids,
@@ -49,7 +49,7 @@ ANALYSIS_NAME = _OPTIONS["analysis_name"]
 # Analysis-level (merged) files use build_analysis_name, which already ends in
 # the genome. Building both from the sheet keeps this test in step with the
 # rules rather than with a hand-copied list (issue #81).
-SAMPLES = add_compat_columns(
+SAMPLES = add_derived_columns(
     read_sample_sheet(REPO_ROOT / _OPTIONS["sample_file"])
 )
 _GENOMES = sorted(SAMPLES["ref_genome"].unique())
@@ -71,7 +71,7 @@ def _merged_analysis_rows(env):
     A single-replicate group has no merged BAM: its downstream files fall back
     to the replicate's own name (see combined_analysis.smk).
     """
-    analysis = add_compat_columns(get_analysis_samples(_env_rows(env)))
+    analysis = add_derived_columns(get_analysis_samples(_env_rows(env)))
     rows = {build_analysis_name(row): row for _, row in analysis.iterrows()}
     return {n: r for n, r in rows.items()
             if len(get_replicate_sample_ids(n, SAMPLES)) >= 2}

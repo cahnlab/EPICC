@@ -44,12 +44,58 @@ conda install -n epicc -y -c conda-forge -c bioconda gffread infernal seqkit bed
 | `seqkit` | FASTA/FASTQ inspection during test data preparation |
 | `bedtools` | Ad-hoc genome arithmetic (available at runtime in conda sub-envs) |
 
-## Running tests
+### Side env for the R and deeptools tests
 
-All test commands assume the `epicc` env is active.
+Many unit tests run the pipeline's R scripts, deeptools, the UCSC bigwig tools,
+STAR or ShortTracks, and skip, naming what they need, when those are not on
+PATH (`tests/README.md`, "Tools the unit tests look for"). They go in a side
+env, so that `epicc` stays as `config/epicc-env.txt` builds it (the rule envs
+of `workflow/envs/` can't stand in: each holds only part of these tools):
 
 ```bash
-# Unit tests (fast, no data downloads)
+conda create -n epicc-test -y -c conda-forge -c bioconda \
+    r-base r-data.table r-jsonlite r-scales r-ggplot2 r-patchwork \
+    r-dplyr r-tidyr r-stringr r-gplots r-rcolorbrewer r-complexupset \
+    bioconductor-complexheatmap bioconductor-edger bioconductor-gviz \
+    bioconductor-txdbmaker bioconductor-rtracklayer \
+    "deeptools>=4,<5" bedtools pigz seqkit nodejs \
+    ucsc-bedgraphtobigwig ucsc-bigwigtobedgraph ucsc-bedsort \
+    star shorttracks
+```
+
+| Packages | Tests |
+|----------|-------|
+| the R packages | heatmaps, profiles, matrices, scales, theme, labels, plot order, UpSet, browser, DEG and RPKM |
+| `deeptools` | comparisons of the R plots and matrices with deeptools' own output |
+| `bedtools`, `pigz` | CX-report merging, browser extra tracks |
+| `ucsc-*`, `star`, `shorttracks` | bigwig padding, the `all` matrix join, per-replicate track rules |
+| `seqkit` | NEXTflex deduplication |
+| `nodejs` | the builder suites (`tests/unit/js/`) |
+
+Append its `bin/` to PATH after the `epicc` env's, so `python`, `snakemake`,
+`pytest` and `samtools` still come from `epicc`:
+
+```bash
+conda activate epicc
+export PATH="$PATH:$(conda run -n epicc-test sh -c 'echo $CONDA_PREFIX')/bin"
+pytest tests/unit/ -v
+```
+
+`test_diffpeaks.py` also runs MAnorm when a conda env with it exists under
+`.snakemake/conda/` (a ChIP or ATAC run's rule env, or one built for the test):
+
+```bash
+conda env create -p .snakemake/conda/manorm-unit-test -f workflow/envs/epibutton_chip.yaml
+```
+
+`snakemake --conda-cleanup-envs` removes that env with the others; build it again the same way.
+
+## Running tests
+
+All test commands assume the `epicc` env is active, with the side env above on PATH for the tests that need it.
+
+```bash
+# Unit tests (no data downloads; several minutes with the side env on PATH)
 pytest tests/unit/ -v
 
 # Integration dry-run (validates Snakemake DAG resolution with S. pombe test data)
@@ -85,14 +131,20 @@ dev/
         design-decisions.md   # Architectural decisions and rationale
         sample-sheet-spec.md  # Sample sheet format specification
         sample-uid-cache.md   # Proposal: per-sample caching via derived UIDs
+        r-plotting-plan.md    # Plan for moving the deeptools plots to R
         benchmarks.md         # Pipeline benchmarking notes
+        profile_test_cases.html  # Execution profiles of the test-case runs
         TODO.md               # Active roadmap and backlog
         upstream_blockers.md  # Pins/workarounds tied to upstream constraints
     plans/                    # Archived implementation plans (gitignored)
+    reference/                # Frozen old code that tests compare against
+    gen_*.py                  # Regenerate the JSON tables scripts and tests read
+    plot_compare.py           # Old/new renders of a plot moved to R, side by side
+    scales_rule.py            # Runs computing_matrix_scales' shell, old or new (tests)
     profile_snakemake_log.py  # Snakemake run profiler (see above)
 tests/
-    unit/                     # Fast unit tests (200+)
-    integration/              # Snakemake dry-run and post-run tests
+    unit/                     # Unit tests (tests/README.md lists them)
+    integration/              # Snakemake dry-run, sample-cache and post-run tests
         data/                 # Test data, sample sheets, and design docs
             pombe_design.md   # S. pombe test case design
             colcen_design.md  # A. thaliana ColCEN test case design
@@ -109,4 +161,4 @@ tools/
 - **Commits**: Imperative mood, concise subject line. No co-author attribution lines.
 - **Tests**: Write tests for new logic. Unit tests go in `tests/unit/test_<module>.py`. Use `@pytest.mark.slow` for anything that takes more than a few seconds.
 - **Design decisions**: When making a significant architectural choice, add an entry to `dev/docs/design-decisions.md`, at the end of the topic section it belongs to (not at the end of the file).
-- **Conda environments**: Analysis tool environments live in `workflow/envs/`. See `dev/docs/design-decisions.md` (Conda Environment Strategy) for the rationale behind the current 5-env structure.
+- **Conda environments**: Analysis tool environments live in `workflow/envs/`. See `dev/docs/design-decisions.md` (Conda Environment Strategy) for the rationale behind the current 6-env structure (`epibutton_plots.yaml` added to the five of that section's first entry).

@@ -13,11 +13,13 @@ The checks, from the earliest place that can make them:
 
 - at startup, on the sheet (``sheet_errors``): every row agrees with
   aligned_bams, one file per row, no '+'-merge;
-- at startup, on a local file's header (``header_errors``): it has @SQ lines
-  (an unaligned BAM has none) and, once the genome's FASTA index exists,
-  they name exactly the reference's sequences and lengths;
-- in the import job, for every input (remote ones included): the same header
-  checks against the FASTA index, at least one mapped read, mates where
+- at startup, on a local file's header (``header_errors`` without an
+  index): it has @SQ lines (an unaligned BAM has none);
+- in the import job, for every input (remote ones included): @SQ lines that
+  name exactly the reference's sequences and lengths, against the genome's
+  FASTA index as prepared for the run (never at startup, where an index made
+  from an earlier fasta_file would refuse BAMs of the new one before the
+  genome could be prepared again), at least one mapped read, mates where
   Read_layout says PE and none where it says SE, and Bismark's XM/XR/XG tags
   for mC (the methylation extractor reads nothing else).
 

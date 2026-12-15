@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 
 from sample_sheet import (  # noqa: E402
     SHEET_COLNAMES,
-    add_compat_columns,
+    add_derived_columns,
     derive_sample_id,
     read_sample_sheet,
 )
@@ -96,7 +96,7 @@ class TestReadSampleSheet:
         assert "Sample_ID column" not in capsys.readouterr().out
 
     def test_multi_genome_row_shares_one_id(self, tmp_path):
-        df = add_compat_columns(_read(tmp_path, [_r("RNAseq", "genotype:WT", "rep1",
+        df = add_derived_columns(_read(tmp_path, [_r("RNAseq", "genotype:WT", "rep1",
                                                     genome="B73,W22")]))
         assert set(df["Sample_ID"]) == {"WT_RNA_rep1"}
         assert sorted(df["mapped_name"]) == ["WT_RNA_rep1__B73", "WT_RNA_rep1__W22"]
