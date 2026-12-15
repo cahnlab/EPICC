@@ -3394,6 +3394,7 @@ var configState = {
   cut_seacr_threshold: "stringent",
   cut_macs2_params_pe: "--keep-dup all --nomodel",
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
+  pseudorep_control: "matched",
   // CUT&RUN / CUT&Tag trimming: "" = same as ChIP-seq (no entry exported, so
   // the pipeline falls back to the ChIP value).
   quality_threshold_CUT_RUN: "", min_read_length_CUT_RUN: "", trim_front_CUT_RUN: "",
@@ -3447,12 +3448,13 @@ var configState = {
   adapter2_sRNA: "AGATCGGAAGAGCGTCGTGTAGGGAAAGA",
   nextflex_v3_deduplication: false,
   // UI toggle for structural RNA depletion; exported as
-  // structural_rna_classes (filter: [] when off), which replaced the
-  // structural_rna_depletion option. The class lists round-trip unchanged.
-  structural_rna_depletion: true,
+  // structural_rna_classes (filter: [] when off). The class lists round-trip
+  // unchanged.
+  structural_rna_on: true,
   structural_rna_filter: ["rRNA", "tRNA", "snRNA"],
   structural_rna_keep: [],
   infernal_threshold: "ga",
+  rfam_pin_release: true,
   shortstack_params: "--mmap u --dicermin 21 --dicermax 24",
   shortstack_dn_mirna: true,
   srna_min_size: 21,
@@ -4411,7 +4413,6 @@ function buildJasparRow(g) {
   custom.style.display = g.jaspar_choice === "custom" ? "" : "none";
   sel.addEventListener("change", function() {
     g.jaspar_choice = this.value;
-    g.jaspar_set = true;
     custom.style.display = this.value === "custom" ? "" : "none";
   });
   custom.addEventListener("input", function() { g.jaspar_custom = this.value; });
@@ -4516,7 +4517,7 @@ function buildConfigForm() {
     + "automatically; leave blank unless a run says it can't find EPICC's own files."));
   var tmpRow = buildToggleRow("Use the cluster's own temporary folder", "use_node_tmpdir",
     "On: jobs write temporary files where the cluster or your shell says (TMPDIR, often /tmp "
-    + "on each node). Worth it when that is a large, fast local disk.",
+    + "on each node), each in a folder of its own. Worth it when that is a large, fast local disk.",
     "Off (default): temporary files go in the results folder (results/.tmp/), so they can't "
     + "fill a small /tmp and stop a job with \"no space left on device\".");
   tmpRow.appendChild(el("div", { className: "cfg-help", textContent:
@@ -4690,6 +4691,17 @@ function buildConfigForm() {
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
   chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se",
     "--keep-dup all --nomodel --shift -75 --extsize 150"));
+
+  chipBody.appendChild(el("h3", { textContent: "Pseudo-replicates: ChIP-seq, CUT&RUN and CUT&Tag" }));
+  chipBody.appendChild(buildSelectRow("Pseudo-replicate control:", "pseudorep_control",
+    [["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]],
+    "Peaks are kept when the sample's two pseudo-replicates (random halves of its reads) "
+    + "also find them. This sets the control each half is called against; a sample with "
+    + "replicates uses the merged control of its replicates' controls. \"matched\" (default) "
+    + "takes a random sample of the control with as many reads as the half (a read pair "
+    + "counts once), or all of it "
+    + "when it has fewer; \"halves\" splits the control in two as the sample is; "
+    + "\"full\" uses the whole control, as the ENCODE pipeline does."));
   chipDet.appendChild(chipBody);
   container.appendChild(chipDet);
 
@@ -4793,7 +4805,7 @@ function buildConfigForm() {
   srnaBody.appendChild(el("div", { className: "cfg-help", textContent:
     "Applies only to reads EPICC trims: ignored when \"Trimmed FASTQs already available?\" "
     + "(Input Options) is on, since trimmed reads go straight to mapping." }));
-  var srToggle = buildToggleRow("Structural RNA depletion", "structural_rna_depletion",
+  var srToggle = buildToggleRow("Structural RNA depletion", "structural_rna_on",
     "Depletion of structural RNA will be performed! Good riddance! \uD83E\uDDF9",
     "No structural RNA depletion. rRNAs, here we come! \uD83E\uDEA1");
   srnaBody.appendChild(srToggle);
@@ -4806,11 +4818,16 @@ function buildConfigForm() {
   srPanel.appendChild(buildClassChecklist("Remove:", "structural_rna_filter"));
   srPanel.appendChild(buildClassChecklist("Exempt:", "structural_rna_keep"));
   srnaBody.appendChild(srPanel);
-  function syncSrPanel() { srPanel.style.display = configState.structural_rna_depletion ? "block" : "none"; }
+  function syncSrPanel() { srPanel.style.display = configState.structural_rna_on ? "block" : "none"; }
   srToggle.querySelector("input").addEventListener("change", syncSrPanel);
   syncSrPanel();
   srnaBody.appendChild(buildTextRow("Infernal threshold:", "infernal_threshold",
     "ga", 'Rfam gathering threshold ("ga", recommended) or numeric E-value (e.g. 1e-5)'));
+  srnaBody.appendChild(buildToggleRow("Pin the Rfam release (15.1)", "rfam_pin_release",
+    "Rfam 15.1: the structural RNAs found stay the same until EPICC moves the pin.",
+    "Current Rfam release: a new release reruns the Rfam scan of each genome, then depletion "
+    + "and ShortStack for its sRNA samples. Ignore this if every genome sets its own "
+    + "structural RNA FASTA."));
   srnaBody.appendChild(buildTextRow("ShortStack parameters:", "shortstack_params",
     "--mmap u --dicermin 21 --dicermax 24",
     "Passed to ShortStack; its --dicermin/--dicermax also set the cluster size classes"));
@@ -5198,6 +5215,29 @@ function flagFromConfig(v, dflt) {
   return dflt;
 }
 
+// A release pin (rfam_pin_release, jaspar_pin_release) as the pipeline reads it
+// (release_pin.pin_setting): true when absent or null, a boolean, the number 1
+// or 0 (js-yaml reads 1.0 as 1; the pipeline takes 1.0 too) or true/false/yes/
+// no/on/off/1/0 as text, else null (a value the pipeline refuses). on/off: the
+// pipeline's YAML 1.1 reads an unquoted on/off as a boolean, which js-yaml
+// (YAML 1.2) hands over as text.
+function releasePinFromConfig(v) {
+  if (v === null || v === undefined) return true;
+  if (typeof v === "boolean") return v;
+  if (typeof v === "number") return v === 1 ? true : v === 0 ? false : null;
+  if (typeof v !== "string") return null;
+  var t = v.trim().toLowerCase();
+  if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
+  if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
+  return null;
+}
+
+// Export a release pin only when it is off: on is the pipeline's default.
+function releasePinToConfig(cfg, key, pin) {
+  if (pin === false) cfg[key] = false;
+  return cfg;
+}
+
 // Why upset_n_intersections would stop the pipeline (upset_settings), or "".
 function upsetIntersectionsError(v) {
   var t = v === null || v === undefined ? "" : String(v).trim();
@@ -5274,13 +5314,11 @@ function degToConfig(state) {
 }
 
 function rnaDedupFromConfig(value) {
-  // rna_deduplicate is none / pe / all; the old booleans map to none and pe.
-  if (value === true) return "pe";
-  if (value === false || value == null) return "none";
+  // rna_deduplicate is none / pe / all (null: none); anything else, the old
+  // booleans included, is null, which the pipeline refuses.
+  if (value == null) return "none";
   var text = String(value).trim().toLowerCase();
-  if (text === "true") return "pe";
-  if (["none", "pe", "all"].indexOf(text) >= 0) return text;
-  return "none";
+  return ["none", "pe", "all"].indexOf(text) >= 0 ? text : null;
 }
 
 function degFromConfig(cfg, state) {
@@ -5402,18 +5440,108 @@ function heatmapColorsToConfig(colors, names) {
   return { map: map, errors: errors };
 }
 
-// Data-type keys renamed (config_validation.RENAMED_TYPE_KEYS), read under
-// their new name on import.
+// Data-type keys renamed (config_validation.RENAMED_TYPE_KEYS): refused on
+// export and named, not imported, on import (replacedOptionsInConfig).
 var RENAMED_TYPE_KEYS = { RNA_RAMPAGE: "RAMPAGE", RNA: "RNAseq" };
+
+// A type map (heatmap_interpolation) without its renamed keys, which
+// replacedOptionsInConfig names instead; anything but a mapping as it is.
+function withoutRenamedTypeKeys(map) {
+  if (!map || typeof map !== "object" || Array.isArray(map)) return map;
+  var out = {};
+  Object.keys(map).forEach(function(key) {
+    if (!RENAMED_TYPE_KEYS[key]) out[key] = map[key];
+  });
+  return out;
+}
 
 function heatmapColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(key) {
+    if (RENAMED_TYPE_KEYS[key]) return;
     var v = map[key];
-    // RNA_RAMPAGE is now RAMPAGE, RNA RNAseq (the pipeline refuses the old keys).
-    out[RENAMED_TYPE_KEYS[key] || key] = Array.isArray(v) ? v.join(":") : String(v);
+    out[key] = Array.isArray(v) ? v.join(":") : String(v);
   });
   return out;
+}
+
+// Options renamed or removed, which the pipeline refuses, and what replaces
+// each (config_validation.REPLACED_OPTIONS and the options with a check of
+// their own; a test keeps the two in step).
+var REPLACED_OPTIONS = {
+  chip_mapping_option: "chip_mapping_strategy",
+  atac_mapping_option: "atac_mapping_strategy",
+  QC_option: "nothing: FastQC reports are made for every sample",
+  srna_mapping_params: "shortstack_params",
+  structural_rna_depletion: "structural_rna_classes (filter: [] turns depletion off)",
+  jaspar_db: "genomes.<GENOME>.jaspar_db",
+  heatmaps_plot_params: "plot_theme_overrides: heatmap_colors, heatmap_interpolation and heatmap_missing_color",
+  profiles_plot_params: "plot_theme_overrides.profile_type",
+  heatmap_sort_mc_after_others: "nothing"
+};
+var REPLACED_GENOME_OPTIONS = { ncbiID: "ncbi_taxid" };
+
+// What an imported options file sets that the pipeline refuses as renamed or
+// removed, one "old -> new" line each; none of it is imported.
+function replacedOptionsInConfig(cfg) {
+  var lines = [];
+  if (!cfg || typeof cfg !== "object") return lines;
+  Object.keys(REPLACED_OPTIONS).forEach(function(k) {
+    if (k in cfg) lines.push(k + " -> " + REPLACED_OPTIONS[k]);
+  });
+  var oldDedup = rnaDedupOldValue(cfg.rna_deduplicate);
+  if (oldDedup) lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " -> " + oldDedup);
+  var genomes = cfg.genomes;
+  if (genomes && typeof genomes === "object") {
+    Object.keys(genomes).forEach(function(g) {
+      var entry = genomes[g];
+      if (!entry || typeof entry !== "object") return;
+      Object.keys(REPLACED_GENOME_OPTIONS).forEach(function(k) {
+        if (k in entry) lines.push("genomes." + g + "." + k + " -> genomes." + g + "." + REPLACED_GENOME_OPTIONS[k]);
+      });
+    });
+  }
+  var theme = cfg.plot_theme_overrides || {};
+  [["plot_theme_overrides.heatmap_colors", theme.heatmap_colors],
+   ["plot_theme_overrides.heatmap_interpolation", theme.heatmap_interpolation],
+   ["browser_colors", cfg.browser_colors]].forEach(function(m) {
+    if (!m[1] || typeof m[1] !== "object") return;
+    Object.keys(RENAMED_TYPE_KEYS).forEach(function(k) {
+      if (k in m[1]) lines.push(m[0] + "." + k + " -> " + RENAMED_TYPE_KEYS[k]);
+    });
+  });
+  return lines;
+}
+
+// What replaces an old true/false rna_deduplicate (the pipeline refuses
+// those and names the same values), or null for any other value.
+function rnaDedupOldValue(value) {
+  if (value == null) return null;
+  var text = String(value).trim().toLowerCase();
+  if (["true", "yes", "on"].indexOf(text) >= 0) return "pe (paired-end samples only, what true meant), or all for single-end too";
+  if (["false", "no", "off"].indexOf(text) >= 0) return "none";
+  return null;
+}
+
+// What an imported options file sets that is neither current nor a replaced
+// option, so that the pipeline refuses it or never reads it, one line each;
+// none of it is imported.
+function unreadOptionsInConfig(cfg) {
+  var lines = [];
+  if (!cfg || typeof cfg !== "object") return lines;
+  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null
+      && !rnaDedupOldValue(cfg.rna_deduplicate)) {
+    lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " is not none, pe or all, which the pipeline refuses");
+  }
+  // a genome entry at the top level (before genomes: held them)
+  Object.keys(cfg).forEach(function(k) {
+    var v = cfg[k];
+    if (k !== "genomes" && v && typeof v === "object" && !Array.isArray(v)
+        && (v.fasta_file != null || v.gff_file != null)) {
+      lines.push(k + ": a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes." + k);
+    }
+  });
+  return lines;
 }
 
 // Marks of the sample sheet a heatmap column can be colored by, as the
@@ -6047,7 +6175,8 @@ function browserColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(k) {
     if (k === "default") return;   // the palette: browserPaletteFromConfig
-    var key = RENAMED_TYPE_KEYS[k] || k;
+    if (RENAMED_TYPE_KEYS[k]) return;   // named by replacedOptionsInConfig
+    var key = k;
     var v = map[k], fields = browserColorFields(key), entry = {};
     if (v && typeof v === "object" && !Array.isArray(v)) {
       fields.forEach(function(f) { if (v[f] != null) entry[f] = String(v[f]); });
@@ -6534,6 +6663,7 @@ function configStateToYAML() {
     macs2_params_pe: configState.cut_macs2_params_pe,
     macs2_params_se: configState.cut_macs2_params_se
   };
+  cfg.pseudorep_control = configState.pseudorep_control;
   cfg.upset_allreps = configState.upset_allreps;
   cfg.srna_upset_allreps = configState.srna_upset_allreps;
   if (!configState.srna_upset_allreps) cfg.srna_upset_require_all_reps = configState.srna_upset_require_all_reps;
@@ -6566,13 +6696,14 @@ function configStateToYAML() {
   // sRNA
   cfg.nextflex_v3_deduplication = configState.nextflex_v3_deduplication;
   cfg.structural_rna_classes = {
-    filter: configState.structural_rna_depletion
+    filter: configState.structural_rna_on
       ? (configState.structural_rna_filter.length
           ? configState.structural_rna_filter.slice() : ["rRNA", "tRNA", "snRNA"])
       : [],
     keep: configState.structural_rna_keep.slice()
   };
   cfg.infernal_threshold = configState.infernal_threshold;
+  releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);
   cfg.shortstack_params = configState.shortstack_params;
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
   cfg.srna_min_size = configState.srna_min_size;
@@ -6583,7 +6714,7 @@ function configStateToYAML() {
   // Motifs
   cfg.motifs = configState.motifs;
   if (configState.motifs) cfg.motifs_allreps = configState.motifs_allreps;
-  if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;
+  releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);
 
   // Plotting
   cfg.plot_allreps = configState.plot_allreps;
@@ -6709,10 +6840,11 @@ function handleYAMLImport(text) {
   if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
   if (cfg.te_analysis != null) configState.te_analysis = !!cfg.te_analysis;
   if (cfg.GO != null) configState.GO = !!cfg.GO;
-  if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
+  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) !== null) {
+    configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
+  }
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
   if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
-  if (cfg.use_node_tmpdir != null) configState.use_node_tmpdir = !!cfg.use_node_tmpdir;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
   if (cfg.keep_final_bams != null) configState.keep_final_bams = !!cfg.keep_final_bams;
@@ -6720,15 +6852,12 @@ function handleYAMLImport(text) {
   if (cfg.keep_shifted_bams != null) configState.keep_shifted_bams = !!cfg.keep_shifted_bams;
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
-  configState.jaspar_pin_release = cfg.jaspar_pin_release == null ? true : !!cfg.jaspar_pin_release;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
   if (cfg.atac_aligner != null) configState.atac_aligner = cfg.atac_aligner;
   if (cfg.chip_mapping_strategy != null) configState.chip_mapping_strategy = cfg.chip_mapping_strategy;
-  else if (cfg.chip_mapping_option != null) configState.chip_mapping_strategy = cfg.chip_mapping_option;
   if (cfg.atac_mapping_strategy != null) configState.atac_mapping_strategy = cfg.atac_mapping_strategy;
-  else if (cfg.atac_mapping_option != null) configState.atac_mapping_strategy = cfg.atac_mapping_option;
   if (Array.isArray(cfg.methylation_contexts)) {
     var mcSet = new Set(cfg.methylation_contexts.map(String));
     configState.mc_context_CG  = mcSet.has("CG");
@@ -6740,18 +6869,13 @@ function handleYAMLImport(text) {
   if (cfg.structural_rna_classes && typeof cfg.structural_rna_classes === "object") {
     var srcSr = cfg.structural_rna_classes;
     if (Array.isArray(srcSr.filter)) {
-      configState.structural_rna_depletion = srcSr.filter.length > 0;
+      configState.structural_rna_on = srcSr.filter.length > 0;
       if (srcSr.filter.length) configState.structural_rna_filter = srcSr.filter.map(String);
     }
     if (Array.isArray(srcSr.keep)) configState.structural_rna_keep = srcSr.keep.map(String);
   }
-  // Deprecated toggle: false still means no depletion.
-  if (cfg.structural_rna_depletion === false) configState.structural_rna_depletion = false;
   if (cfg.infernal_threshold != null) configState.infernal_threshold = String(cfg.infernal_threshold);
   if (cfg.shortstack_params != null) configState.shortstack_params = cfg.shortstack_params;
-  // Renamed key (the pipeline refuses it): an older options file imports
-  // under the new name.
-  else if (cfg.srna_mapping_params != null) configState.shortstack_params = cfg.srna_mapping_params;
   if (cfg.shortstack_dn_mirna != null) configState.shortstack_dn_mirna = !!cfg.shortstack_dn_mirna;
   if (cfg.srna_min_size != null) configState.srna_min_size = cfg.srna_min_size;
   if (cfg.srna_max_size != null) configState.srna_max_size = cfg.srna_max_size;
@@ -6765,9 +6889,15 @@ function handleYAMLImport(text) {
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps"].forEach(function(k) {
+   "motifs", "motifs_allreps", "use_node_tmpdir"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
+  });
+  // a release pin is on unless the file turns it off
+  ["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {
+    var pin = releasePinFromConfig(cfg[k]);
+    if (pin === null) badFlags.push(k + ": " + cfg[k]);
+    else configState[k] = pin;
   });
   if (cfg.upset_n_intersections != null) configState.upset_n_intersections = String(cfg.upset_n_intersections).trim();
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
@@ -6788,7 +6918,9 @@ function handleYAMLImport(text) {
     configState.plot_theme_overrides_extra = {};
     for (var pk in cfg.plot_theme_overrides) {
       if (pk === "heatmap_colors") continue;
-      configState.plot_theme_overrides_extra[pk] = cfg.plot_theme_overrides[pk];
+      configState.plot_theme_overrides_extra[pk] = pk === "heatmap_interpolation"
+        ? withoutRenamedTypeKeys(cfg.plot_theme_overrides[pk])
+        : cfg.plot_theme_overrides[pk];
     }
     configState.heatmap_colors = heatmapColorsFromConfig(cfg.plot_theme_overrides.heatmap_colors);
   }
@@ -6837,6 +6969,7 @@ function handleYAMLImport(text) {
     if (cfg.cut_callpeaks.macs2_params_pe != null) configState.cut_macs2_params_pe = String(cfg.cut_callpeaks.macs2_params_pe);
     if (cfg.cut_callpeaks.macs2_params_se != null) configState.cut_macs2_params_se = String(cfg.cut_callpeaks.macs2_params_se);
   }
+  if (cfg.pseudorep_control != null) configState.pseudorep_control = String(cfg.pseudorep_control);
 
   // RNA
   if (cfg.rna_tracks && cfg.rna_tracks.RNAseq) {
@@ -6865,7 +6998,7 @@ function handleYAMLImport(text) {
       structural_rna_fafile: val.structural_rna_fafile || "",
       star_index: val.star_index || "",
       genomesize: String(val.genomesize || ""),
-      ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : (val.ncbiID ? String(val.ncbiID) : ""),
+      ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : "",
       conversion_controls: conversionControlsFromConfig(val.conversion_control_chroms),
       conversion_controls_imported: val.conversion_control_chroms == null ? null
         : [].concat(val.conversion_control_chroms)
@@ -6873,87 +7006,11 @@ function handleYAMLImport(text) {
     var jc = jasparChoice(val.jaspar_db);
     configState.genomes[key].jaspar_choice = jc.choice;
     configState.genomes[key].jaspar_custom = jc.custom;
-    // Set at all (explicit auto included): the old top-level key doesn't reach it.
-    configState.genomes[key].jaspar_set = val.jaspar_db != null && String(val.jaspar_db).trim() !== "";
   }
 
   if (cfg.genomes && typeof cfg.genomes === "object") {
-    // New format: genomes are under the genomes: key
     for (var gn in cfg.genomes) {
-      importGenomeBlock(gn, cfg.genomes[gn]);
-    }
-  } else {
-    // Old format fallback: detect bare genome keys + separate species blocks
-    var oldSpecies = {};
-    var knownKeys = new Set(["repo_folder","output_dir","analysis_name","sample_file","full_analysis","te_analysis",
-      "QC_option","GO","rna_deduplicate","trimmed_fastqs","aligned_bams","use_node_tmpdir",
-      "keep_intermediates","keep_trimmed_fastqs","keep_final_bams","keep_merged_bams",
-      "keep_shifted_bams","keep_cx_reports","keep_dmc_intermediates","motifs","jaspar_db","jaspar_pin_release","motifs_allreps",
-      "quality_threshold","min_read_length","trim_front","adapter1","adapter2",
-      "chip_fingerprint_plots","fingerprint_samples",
-      "chip_aligner","atac_aligner","chip_mapping_strategy","atac_mapping_strategy",
-      "chip_mapping_option","atac_mapping_option",
-      "bt2_mapping_strategy","chip_tracks","atac_tracks","chip_callpeaks","cut_callpeaks","atac_callpeaks",
-      "rampage_calltss","diffpeaks_params","upset_allreps","srna_upset_allreps","srna_upset_require_all_reps","upset_n_intersections","rna_tracks","methylation_contexts","pca_bs",
-      "pca_step","mC_mapping","custom_script_dmrs","dmc_methylation","dmc_dmr_method",
-      "nextflex_v3_deduplication","structural_rna_depletion","structural_rna_classes","infernal_threshold","srna_mapping_params","shortstack_params","shortstack_dn_mirna",
-      "srna_min_size","srna_max_size","srna_heatmap_sizes","plot_allreps","heatmaps_scales",
-      "stranded_heatmaps","heatmaps_sort_options","heatmap_sort_mc_after_others",
-      "profiles_scale","profiles_plot_params","heatmaps_plot_params","heatmaps",
-      "heat_mcg","heat_mchg","heat_mchh","browser_TE_file","browser_scales","browser_colors",
-      "chromosome_bs","fixed_mc_scales","fixed_mcg","fixed_mchg","fixed_mchh",
-      "motif_target_file_label","motif_target_file","motif_ref_genome",
-      "rnaseq_target_file_label","rnaseq_target_file","rnaseq_background_file",
-      "srna_target_file_label","srna_target_file","heatmap_target_file_label",
-      "heatmap_target_file","heatmap_target_labels","browser_target_file_label","browser_target_file",
-      "low_resources","standard_resources","heavy_resources","heavier_resources",
-      "max_resources","single_thread","resources","plot_theme","plot_theme_overrides",
-      "deg_options","srna_deg_options","dmr_thresholds","dmr_caller","plot_heatmaps","plot_profiles",
-      "plot_order"]);
-
-    // First pass: collect species blocks
-    for (var key in cfg) {
-      if (knownKeys.has(key)) continue;
-      var val = cfg[key];
-      if (val && typeof val === "object" && !Array.isArray(val)) {
-        if (!val.fasta_file && !val.species && !val.gff_file && (val.star_index != null || val.genomesize != null)) {
-          oldSpecies[key] = val;
-        }
-      }
-    }
-
-    // Second pass: import genome blocks, merging species params
-    for (var key in cfg) {
-      if (knownKeys.has(key)) continue;
-      var val = cfg[key];
-      if (val && typeof val === "object" && !Array.isArray(val)) {
-        if (val.fasta_file || val.species || val.gff_file) {
-          var merged = {};
-          // Inline species params if species block exists
-          var spName = val.species;
-          if (spName && oldSpecies[spName]) {
-            for (var sk in oldSpecies[spName]) merged[sk] = oldSpecies[spName][sk];
-          }
-          for (var gk in val) merged[gk] = val[gk];
-          importGenomeBlock(key, merged);
-        }
-      }
-    }
-  }
-
-  // A top-level jaspar_db (before it moved into the genome entries) stops the
-  // pipeline, so an old options file is moved over on import: its value goes
-  // to every genome that sets none, and export writes it there only. The
-  // plant file EPICC used to ship reads as auto.
-  var legacyJaspar = jasparChoice(cfg.jaspar_db);
-  if (cfg.jaspar_db != null
-      && String(cfg.jaspar_db).trim() !== "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"
-      && legacyJaspar.choice !== "auto") {
-    for (var lg in configState.genomes) {
-      if (!configState.genomes[lg].jaspar_set) {
-        configState.genomes[lg].jaspar_choice = legacyJaspar.choice;
-        configState.genomes[lg].jaspar_custom = legacyJaspar.custom;
-      }
+      if (cfg.genomes[gn] && typeof cfg.genomes[gn] === "object") importGenomeBlock(gn, cfg.genomes[gn]);
     }
   }
 
@@ -6962,6 +7019,15 @@ function handleYAMLImport(text) {
   if (badFlags.length) {
     alert("These options are not true or false, which the pipeline refuses; the form keeps its value:\n  "
       + badFlags.join("\n  "));
+  }
+  var replaced = replacedOptionsInConfig(cfg);
+  if (replaced.length) {
+    alert("These options were renamed or removed, and the pipeline refuses them; they were not imported:\n  "
+      + replaced.join("\n  "));
+  }
+  var unread = unreadOptionsInConfig(cfg);
+  if (unread.length) {
+    alert("These options were not imported:\n  " + unread.join("\n  "));
   }
 }
 

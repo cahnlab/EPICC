@@ -4,14 +4,14 @@ A reference for architectural choices in the pipeline. Intended for contributors
 
 ## Adding an entry
 
-Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place.
+Entries are grouped by topic, not by date. Put a new entry at the end of the section it belongs to, so that PRs on different topics edit different parts of the file. Add a section, in the order of the contents below, only when no existing one fits. Each entry is a `###` heading followed by **Decision**, **Rationale** and **Alternatives considered**; add the issue or PR number to the heading when there is one. When an entry supersedes another, say so in the new one and leave the old one in place, with a `**Status**:` line under its heading saying what no longer holds and naming the entry that supersedes it. An entry the code has moved away from with no new entry gets a Status line too. When the decision still holds but the names, paths or numbers the entry gives have changed (a renamed rule, a moved script, a new count), the Status line starts with `current` and gives the new ones, so the entry can still be read against the code. An entry the code still matches as written gets no Status line.
 
 ## Contents
 
 - [Sample Sheet](#sample-sheet): Columns, naming and validation of the sample sheet.
 - [Pipeline Architecture](#pipeline-architecture): How the workflow is split into files, directories and rerun points.
 - [CLI Wrapper (`epicc`)](#cli-wrapper-epicc): The `epicc` command, its options and how it drives Snakemake.
-- [Configuration](#configuration): The options file and its naming.
+- [Configuration](#configuration): The options file, its naming, and options that were replaced.
 - [Conda Environment Strategy](#conda-environment-strategy): Which tools share an env, and why.
 - [Reference Genomes and Annotations](#reference-genomes-and-annotations): Genome entries, values computed from the reference, annotation files and motif databases.
 - [Data Acquisition](#data-acquisition): Getting reads and reference files.
@@ -34,6 +34,8 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 
 ### Sample_ID as the primary filesystem identifier
 
+**Status**: superseded by "Sample_ID is derived from the row, not stored (#91)": the ID is derived from the row, never typed (a `Sample_ID` column is refused), and ChIP IDs carry the `ChIP_` tag (`WT_ChIP_H3K9me2_rep1`). From alignment onward, per-replicate files use `mapped_name` = `{Sample_ID}__{Genome}` (`final__WT_ChIP_H3K9me2_rep1__ColCEN.bam`). The ID is still the opaque filename stem this entry describes.
+
 **Decision**: Each row in the sample sheet carries a user-assigned `Sample_ID` that serves as the filename stem for all per-replicate outputs (e.g. `final__WT_H3K9me2_rep1.bam`).
 
 **Rationale**: The previous scheme constructed a compound name from six fixed columns (`data_type`, `line`, `tissue`, `sample_type`, `replicate`, `ref_genome`) and then deconstructed it with regex throughout the pipeline. This created fragility: any field containing a double-underscore or unexpected character could corrupt the name, and adding a new field required changing every rule that parsed the name. Using `Sample_ID` as an opaque token eliminates construction/parsing entirely. Wildcards in rule patterns bind directly to Sample_ID.
@@ -41,6 +43,8 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 **Alternatives considered**: Keeping the compound name but centralizing its construction and parsing in one module. Rejected because it still requires all six fields to be present for every assay type (many fields are meaningless for RNA-seq or WGBS), and regex-based parsing is inherently fragile.
 
 ### Sample_ID is derived from the row, not stored (#91)
+
+**Status**: current. The per-sample UID cache the Rationale looks ahead to has since landed ("Sample Registration and the Sample Cache"): a renamed sample now reruns only its links, not its per-sample steps.
 
 **Decision**: The sample sheet has no `Sample_ID` column. `derive_sample_id` (`sample_sheet.py`) builds it as `{level values}_{tag}_{Replicate_ID}` joined with `_`, where the tag is `ChIP_`, `CR_` or `CT_` + `IP_target` for ChIP, CUT&RUN and CUT&Tag (control rows included, e.g. `WT_ChIP_Input_rep1`), and an assay short name (`RNA`, `sRNA`, `WGBS_nd`, …) otherwise. `read_sample_sheet` adds it as the first column before the genome explode, so the rest of the pipeline (which still keys on `Sample_ID` / `mapped_name`) is unchanged. The builder mirrors the rule (`deriveSampleId`), shows the ID read-only, never exports it, and offers `Control` as a strict pick list of derived IDs that follows a row when an edit renames it. Two rows that derive the same ID for one genome are a validation error naming both rows and the fix. A sheet that still has a `Sample_ID` column is rejected with an error naming the fix; the sheets in the repo were converted in the same change. There is no compatibility layer. This supersedes the "user-assigned" part of the previous entry; the ID is still the opaque filesystem token it describes.
 
@@ -66,6 +70,8 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 
 ### Explicit control linking via a `Control` column
 
+**Status**: superseded in part: control chaining is no longer forbidden. A control may declare its own Control, one level deep (the dual-role sample, e.g. H3 as H3K9me2's control while normalised against Input); a deeper chain is refused (`samplefile_validation.py`). RAMPAGE rows also take a Control, an RNA-seq sample.
+
 **Decision**: The `Control` column in each IP sample row must contain the `Sample_ID` of its corresponding input or whole-cell extract sample. Control chaining (a control pointing to another control) is forbidden.
 
 **Rationale**: The previous pipeline assigned controls by matching `sample_type == "Input"` within the same group. This made it impossible to use different controls for different marks, or to use a whole-cell extract (WCE) with a name other than "Input". Explicit linking also means the relationship is self-documenting and survives any renaming of samples.
@@ -90,7 +96,7 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 
 **Decision**: Ahead of 1.0.0, the combined assay tokens (`ChIP_broad`, `CUT_RUN_narrow`, …) are no longer accepted in a sheet's `Assay` column, the builder no longer splits them on import, and `scripts/migrate_sample_sheet.py` is removed. `Assay` takes the method only; `Peak_type` carries broad/narrow.
 
-The combined tokens remain as an **internal** representation: `add_compat_columns` folds `(Assay, Peak_type)` into one via `combine_assay_peaktype` and writes it back over the `Assay` column, and `ASSAY_TO_ENV`, `ASSAY_TO_PEAKTYPE` and the analysis-name builder all key on that form. They are listed in `_COMBINED_PEAK_ASSAYS`, not in `VALID_ASSAYS`.
+The combined tokens remain as an **internal** representation: `add_derived_columns` folds `(Assay, Peak_type)` into one via `combine_assay_peaktype` and writes it back over the `Assay` column, and `ASSAY_TO_ENV`, `ASSAY_TO_PEAKTYPE` and the analysis-name builder all key on that form. They are listed in `_COMBINED_PEAK_ASSAYS`, not in `VALID_ASSAYS`.
 
 **Rationale**: Dual-form input meant two ways to express one thing, and the validation code carried a branch whose only job was to tell users which form to switch to. A 1.0.0 release is the point to require the canonical form. Keeping the combined token internally is unrelated to back-compat — it is the key that output paths and env lookups are built from, and removing it would rename every ChIP output.
 
@@ -108,6 +114,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Modular rule files organized by assay type
 
+**Status**: superseded in part. `workflow/rules/` holds ten files: one per data type (`ChIPseq`, `ATACseq`, `RNAseq`, `smallRNA`, `mC`), `combined_analysis`, `environment_setup`, `sample_download`, and the sample cache's `sample_tree.smk` (download, trimming and alignment of every data type) and `sample_tracks.smk` (per-replicate tracks). `sample_download.smk` keeps only `get_available_bam`.
+
 **Decision**: Rules are split across eight `.smk` files, one per assay type, plus `environment_setup.smk` and `sample_download.smk`. The main Snakefile orchestrates inclusion and does no analysis work itself.
 
 **Rationale**: A monolithic Snakefile becomes unnavigable as the number of assays grows. Per-assay rule files make it straightforward to locate rules, understand dependencies within an assay, and modify one assay's logic without risk of affecting others. The main Snakefile serves as an index and configuration point.
@@ -124,11 +132,21 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 **Rationale**: Snakemake re-runs rules when inputs are newer than outputs. For analysis-level rules that aggregate across many samples, the inputs include all mapped BAMs, all peak files, and configuration parameters. Any upstream change — adding a new sample, adjusting a parameter — would otherwise trigger rerunning all downstream combined analysis. Checkpoint files decouple the re-run decision from file timestamps, giving users explicit control over which analyses to regenerate.
 
+### A scratch folder of its own for every job
+
+**Decision**: The `shell.prefix` (`workflow/scripts/tmpdir_prefix.py`) makes every job a new folder with `mktemp -d` and exports it as TMPDIR, TMP, TEMP and TEMPDIR, removing it with an EXIT trap. By default the folder sits under `{output_dir}/.tmp/`, named `${SLURM_JOB_ID:-local@$(uname -n)}.$$.XXXXXX`; with `use_node_tmpdir: true` it sits under the TMPDIR the job inherits, named `epicc.XXXXXX`. The prefix's steps are joined by `;` after `set -euo pipefail`, not `&&`. `epicc clean --tmp` reads the folder names back: a SLURM job's folder is kept while `squeue` lists the job, and a local job's while its shell's PID runs on the host named in it; a local folder made on another host is left alone.
+
+**Rationale**: Rules write fixed names in TMPDIR (`$TMPDIR/sorted.bam` in `align_chip`, samtools `-T "$TMPDIR/merge.sort"`, the plot rules' `display.tsv`), so two jobs must never share one: two `samtools sort` runs given one temp prefix both exit 0 with reads missing (measured: 2 to 24 of 300,000 reads lost). Under `use_node_tmpdir` the prefix used to be off, and every job on a node shared Snakemake's TMPDIR; Snakemake also exports that folder as TMP, TEMP and TEMPDIR, so exporting only TMPDIR left tools that read the others in the shared folder. The `mktemp` suffix keeps a folder a SIGKILLed job left behind from being taken over, stale sort chunks included, by a later shell with the same PID and job ID (a local `--cores` run inside one sbatch allocation shares the job ID). `;` because errexit ignores a failure before the last `&&` of a list: chained into the rule body, a failed `mktemp` skipped only the body's first command and ran the rest, and a table lost its header with the job exiting 0. The host goes into local names because the age gate alone let `epicc clean --tmp` delete the folder of a long local job that wrote nothing new for six hours, and a PID can only be checked on its own host. It is `uname -n`, not `$HOSTNAME`: bash keeps a HOSTNAME inherited from the environment, and `sbatch --export=ALL` carries the login node's into jobs.
+
+**Alternatives considered**: (1) Defaulting TMPDIR to `/tmp` when unset under `use_node_tmpdir`, as the TODO first proposed. Rejected: Snakemake always exports a TMPDIR (its `tmpdir` resource, `/tmp` when nothing sets one), so the unset case never arises, and the problem was the sharing. (2) Using the inherited TMPDIR itself under `use_node_tmpdir`. Rejected: shared between jobs on a node. (3) Keeping `mkdir -p` on `<job>.$$` in the default mode. Rejected: it reuses a leaked folder. (4) Keeping the old folder names readable by `epicc clean`. Rejected: no compatibility layer before the release; an old folder is listed as an unrecognized name and can be removed by hand.
+
 ---
 
 ## CLI Wrapper (`epicc`)
 
 ### Python script with subcommands, not a bash wrapper
+
+**Status**: current, with other subcommands: `run`, `validate`, `output`, `unlock`, `register`, `cache`, `perf`, `clean` and `init-profile`. `dry-run` was removed (`validate` covers it) and `profile` became `perf`.
 
 **Decision**: The `epicc` CLI wrapper is a Python script using `argparse` subcommands (`run`, `dry-run`, `validate`, `profile`, `clean`). It constructs and invokes snakemake as a subprocess, mapping user-friendly flags to snakemake's `--config`, `--configfile`, `--profile`, and other arguments. Arbitrary snakemake arguments can be passed through via `--` separator.
 
@@ -198,9 +216,21 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ---
 
+### Replaced options stop the run; the builder names them on import
+
+**Decision**: An option that was renamed or removed stops the run at startup, naming what replaces it, rather than being read under its new meaning or ignored with a warning. Most are in one table, `config_validation.REPLACED_OPTIONS` (`chip_mapping_option`, `atac_mapping_option`, `QC_option`) with `REPLACED_GENOME_OPTIONS` for a genome entry's keys (`ncbiID`), checked by `replaced_options` just after the `genomes:` check; those whose message needs the value have a check of their own (`structural_rna_depletion`, `srna_mapping_params`, a top-level `jaspar_db`, `rna_deduplicate: true`/`false`, `motif_params.n_motifs`, the old deeptools plot options, the `RNA`/`RNA_RAMPAGE` type keys). In `epicc`, a cluster profile's per-rule entry for a rule the sample cache renamed (`RENAMED_RULES`) stops the run like one for a track rule the track cache split (`REMOVED_TRACK_RULES`), in one check (`_refuse_removed_rules`). The builder's import reads none of these: it names them after the import (`replacedOptionsInConfig`, over the same table, `REPLACED_OPTIONS` in the builder; `tests/unit/test_replaced_options.py` keeps the two equal), and it no longer reads genome entries outside `genomes:`, which the pipeline ignores too: `unreadOptionsInConfig` names them in an alert of their own, with an `rna_deduplicate` value that is neither current nor an old true/false, so that neither is called a replaced option. The sample table's copied columns that nothing read (`tissue`, `extra_info`) and the `seq_id`/`fastq_path` columns went with it: `read_source(row)` gives the download scripts' pair where it is needed, and `add_compat_columns` is `add_derived_columns`. This supersedes in part "Genome config namespaced under `genomes:` with inlined species parameters" (its `ncbiID` and top-level genome entries) and "RNA-seq duplicate marking: none, paired-end only, or all" (its translated true/false), which carry Status lines saying so.
+
+**Rationale**: CLAUDE.md's development stage: no compatibility layer before the release, and a replaced option stops the run with its replacement named. A translation kept an old file running with a meaning its author may not have meant (`rna_deduplicate: true` became `pe`, which leaves single-end samples unmarked), and a warning scrolls past in a cluster log. An error at startup costs one edit. The builder follows the pipeline: a file it imported under the new names would export cleanly and hide that the user's own file still fails.
+
+**Alternatives considered**: (1) Keeping the warnings until the release. Rejected: the release is the point at which compatibility starts to count, so nothing would ever need them. (2) Translating in the builder only, as a migration tool. Rejected: the error names the line to write, which is as quick as importing, and a builder that translates silently diverges from the pipeline. (3) Removing every copied column of the sample table (`data_type`, `ref_genome`, `replicate`, `paired`, `sample_name`, `sample_type`, `line`). Deferred: every rule file reads them, several hundred places, and the rename brings no behaviour; only the columns nothing read went.
+
+---
+
 ## Conda Environment Strategy
 
 ### Consolidate to the minimum number of environments consistent with dependency conflicts
+
+**Status**: superseded in part by "R plotting rules get their own conda env": there are six envs, `epibutton_plots.yaml` being the sixth. `epibutton_idr.yaml` also carries MEME and bedtools and runs the motif rules (`find_motifs_in_file`, `compare_motifs_to_jaspar`), not IDR only.
 
 **Decision**: Eight conda environments were reduced to five by merging environments that shared an R/Bioconductor stack and had no package version conflicts.
 
@@ -217,6 +247,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: Merging all analysis tools into a single environment. Rejected because IDR requires `numpy <= 1.19` (due to deprecated `np.int`), which would conflict with numpy versions required by other tools. Merging ChIP tools into the base environment was also considered but rejected because bowtie2 + MACS2 + MaNorm represent a clean functional grouping with minimal overlap gain.
 
 ### IDR environment remains isolated
+
+**Status**: current, but the env no longer serves IDR alone: it also runs meme-chip and tomtom (`find_motifs_in_file`, `compare_motifs_to_jaspar`).
 
 **Decision**: `epibutton_idr.yaml` is kept as a standalone environment pinned to `numpy <= 1.19`.
 
@@ -248,6 +280,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Genome config namespaced under `genomes:` with inlined species parameters
 
+**Status**: superseded in part. The compatibility shim is gone: an options file without `genomes:` stops the run, a genome entry left at the top level is not read, and the builder no longer imports the bare-key layout but names such entries. `ncbiID` became `ncbi_taxid`, and a genome entry that still sets `ncbiID` stops the run ("Replaced options stop the run; the builder names them on import"), `go_database` was removed (the name is derived, "Auto-resolved NCBI TaxId and auto-derived GO database name"), and `star_index`, `genomesize` and `ncbi_taxid` are optional overrides of computed values.
+
 **Decision**: All reference genome blocks in `epicc-options.yaml` are namespaced under a `genomes:` key. Species-level parameters (`star_index`, `genomesize`, `ncbiID`, `genus`, `go_database`) that were previously in separate top-level species blocks are inlined into each genome entry. Rule files access genome config via `config["genomes"][ref_genome][field]`. A backward-compatibility shim in the Snakefile auto-migrates old bare-key format configs at startup with a deprecation warning. Startup validation (`check_genome_config()`) verifies that every genome referenced in the sample sheet has the required fields for its assay types.
 
 **Rationale**: The previous layout placed genome blocks as bare top-level keys alongside unrelated config (e.g. `ColCEN:` at the same level as `quality_threshold:`). Species parameters required a fragile two-hop lookup pattern: `config[config[ref_genome]['species']][field]`. This was error-prone (a typo in the `species` field silently broke all downstream lookups), hard to validate at startup, and confusing for new users. Namespacing under `genomes:` makes the config self-documenting, inlining eliminates the indirection, and startup validation catches missing fields before rule execution.
@@ -269,6 +303,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: (1) Computing uniquely-mappable-regions for genomesize. Rejected because it is computationally heavyweight, read-length-dependent, and provides only marginal benefit for MACS2 peak calling. (2) Computing in a Python script imported at DAG time. Rejected because it would require the FASTA to exist before DAG resolution, breaking clean builds. (3) Using a checkpoint rule. Rejected as unnecessarily complex; a standard rule with input dependencies achieves the same effect.
 
 ### Auto-resolved NCBI TaxId and auto-derived GO database name
+
+**Status**: superseded in part: the GO package name has no genome suffix (`org.<G><species>.eg.db`, as AnnotationForge requires); genomes of one species are kept apart by installing each package into its own `genomes/<genome>/GO/` library instead.
 
 **Decision**: The NCBI TaxId (`ncbi_taxid`, renamed from `ncbiID`) is auto-resolved at pipeline runtime from genus+species using `ncbi-datasets-cli`. The GO database name is auto-derived as `org.<G><species>_<GenomeName>.eg.db` (e.g. `org.Athaliana_ColCEN.eg.db`). Both the `ncbi_taxid` and `go_database` config fields are no longer required — `ncbi_taxid` can be set as an optional override, and `go_database` is removed entirely.
 
@@ -305,7 +341,7 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 - **Release pinned:** `jaspar_pin_release: true` (default) is JASPAR 2026, a constant in `workflow/scripts/jaspar.py`. Unpinned, the main process takes the newest release on JASPAR's API whose group files all exist and records it in `{output_dir}/.epicc/jaspar_release.json` for the cluster jobs, warning that a new release reruns tomtom. While another run holds a lock it plans with exactly what its own jobs will read, the recorded release or 2026, without querying or writing: jobs re-evaluate their inputs, so changing the record under a running run would ask them for a file it never planned, and the lock is per working directory while the record is per output directory.
 - **tomtom split from meme-chip:** `compare_motifs_to_jaspar` takes the database as an input and writes the old target (`chkpts/motifs__{peak_file}.done`); `find_motifs_in_file` now ends at `chkpts/meme_chip__{peak_file}.done`. A database change reruns only tomtom. The split changes the meme-chip rule, so existing results rerun meme-chip once.
 - **CLI:** `--jaspar-db VALUE` (every configured genome) or `GENOME=VALUE,...`, written as `genomes.<GENOME>.jaspar_db` through the merged options file; `--[no-]jaspar-pin-release`.
-- **Old options files:** a top-level `jaspar_db` stops the run, motifs on or off, with the line to write under each genome entry (no compatibility layer before the release; see CLAUDE.md, Development Stage). The builder moves it into the genome entries on import.
+- **Old options files:** a top-level `jaspar_db` stops the run, motifs on or off, with the line to write under each genome entry (no compatibility layer before the release; see CLAUDE.md, Development Stage). The builder names it on import and leaves it out (see "Replaced options stop the run").
 
 **Rationale**: The shipped file was plant-only and a release behind, so any other organism needed a manual download, and one global file could not serve a sheet with genomes of several taxa. The TaxId lookup already exists for GO, so `auto` costs one more query per genome. Group files carry the release in their names, so a pinned release keeps runs reproducible and an unpinned one reruns visibly rather than silently changing results. As a rule input (not a param string), the database can come from a download rule, and splitting tomtom keeps the slow meme-chip step out of a database change.
 
@@ -316,6 +352,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 ## Data Acquisition
 
 ### URL support for Read_files and genome config fields
+
+**Status**: current, with renamed rules: the downloads are `fetch_reads_pe/se` (through `workflow/scripts/fetch_reads.sh`) and `fetch_dmc_input` in the sample cache, and the curl retry flags are `CURL_RETRY` ("Retrying downloads from EBI and other servers").
 
 **Decision**: Read_files in the sample sheet and genome config fields (`fasta_file`, `gff_file`, `te_file`) accept HTTP(S) URLs in addition to local paths and SRA accessions. URLs are downloaded via curl at rule execution time with retry logic, redirect following, and scheme restriction (`--proto '=https,http'`).
 
@@ -328,6 +366,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: (1) A pre-download step that resolves all URLs before DAG execution. Rejected because it would require network access during DAG resolution and would not integrate with Snakemake's retry mechanism. (2) Using `urllib`/`requests` in Python. Rejected because shell-level curl is consistent with the existing download patterns (ENA downloads) and available in all conda environments.
 
 ### ENA-first SRA downloads with fasterq-dump fallback
+
+**Status**: current, with renamed rules: the logic is in `workflow/scripts/fetch_reads.sh`, run by the sample cache's `fetch_reads_pe/se` ("Per-sample ChIP and ATAC work runs in a UID tree").
 
 **Decision**: SRA download rules (`get_fastq_pe`, `get_fastq_se`) first attempt to download pre-compressed `.fastq.gz` files from ENA via HTTPS, falling back to `fasterq-dump` only on failure. The ENA URL is constructed deterministically from the accession using a helper script (`workflow/scripts/ena_download.sh`). The fasterq-dump fallback uses `--temp "${TMPDIR:-/tmp}"` for scratch storage, and PE mate compression runs in parallel.
 
@@ -349,6 +389,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Samples are registered at startup and given a UID from their input data
 
+**Status**: superseded in part by the next entries: output paths now use the UID (`sample_cache/<uid>/…`), and `off` still computes UIDs, without the network.
+
 **Decision**: Step 2 of `dev/docs/sample-uid-cache.md`. The Snakefile's main process probes each sample's inputs, without downloading them, and records a UID per sample in `<output_dir>/.epicc/manifest.json` (`workflow/scripts/sample_registry.py`, stdlib only). An SRA run is keyed on its accession, with ENA's MD5s, sizes, read count and layout recorded (NCBI confirms runs ENA lacks). A public S3 object is keyed on its ETag and size, a URL on itself and its size, and a local file on its real path and size. A probe failure stops the run (`sample_registration: on`, the default). `offline` uses no network and requires every remote input to be registered already, and `off` skips registration. `epicc register` runs it on its own. No output path uses the UID yet, and tier-2 content hashing comes in a later step.
 
 **Rationale**: Per-sample work is most of a run's cost, and today it is keyed on Sample_ID, which since #91 is derived from Levels. A level rename therefore reruns every download and trim. Keying that work on the data (step 3) needs an identity that exists before rules are declared. Shipping registration first, with no path changes, proves the identity on real sheets and can be reverted on its own. It also moves an unreachable URL or a mistyped accession from a failed download job hours in to a startup error that lists every bad input. Probes are cached by input, so a rerun, a dry-run, a renamed sample or a cluster job (which never registers) makes no request.
@@ -357,6 +399,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Per-sample ChIP and ATAC work runs in a UID tree, with links from the results directory
 
+**Status**: current. Every other data type has since joined the cache (the entries below).
+
 **Decision**: Step 3 of `dev/docs/sample-uid-cache.md`, for ChIP, CUT&RUN, CUT&Tag and ATAC. Download, trimming, FastQC and alignment run under `<output_dir>/sample_cache/<UID>/<trim digest>/<genome>/<align digest>/` (`workflow/rules/sample_tree.smk`). A digest is `t` or `a` plus 8 base32 characters of the SHA-256 of the settings that change that step's output, resolved to values. The files in `results/ChIP|ATAC/` that carry sample names are relative links into the tree, made by link rules. Tree rules take params only from the UID and the digests. The tree BAM is always kept. `sample_registration: off` now computes UIDs without the network. Cluster jobs read UIDs from the manifest. `epicc cache status` reports the tree. Other envs follow one PR at a time.
 
 **Rationale**: Renaming a sample, which since #91 includes changing a level, reran its download and alignment. With every tree param free of names, a renamed sample's tree jobs have nothing to rerun; only its link jobs and what reads the new names run. This was verified on the pombe sheet by renaming a sample after its tree outputs existed. ChIP and ATAC come first because they share their mapping rules, and the first stage has to include the alignment: reads are `temp()` by default, so a download-and-trim-only stage would cache nothing a rename could reuse. Links can only point at kept files, because a `temp()` file whose only consumer is a link job is deleted before anything reads through the link. So under `keep_final_bams: false` the links are temp files, and the Snakefile's `onsuccess` deletes the tree BAM behind each link Snakemake removed, since Snakemake deletes only the link itself. It deletes a BAM only where `dispatch_final_bam` left a marker (a link was made) and no `final__` link under `results/` still resolves to it, so a BAM aligned by a failed run, or linked by another analysis, survives.
@@ -364,6 +408,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: (1) Download and trim for every env first. Rejected: nothing survives a rename under default retention (above). (2) Downstream rules read the tree directly, without links. Rejected in the design (§8): `results/` would lose its readable names. (3) Adopting existing results trees into the UID tree. Rejected: no compatibility layer before the bioconda release, so existing runs realign once. (4) Making each consumer of a temp tree file also declare it, so retention could still apply to the BAM. Rejected: every consumer of `final__…bam` (peaks, bigwigs, merging, PCA, MAnorm) would need to know about the tree. (5) `ln -r` for the links. Rejected: BSD/macOS `ln` lacks it. Python's `relpath` gives the same relative target. (6) Always keeping the tree BAM, so `keep_final_bams` would not apply to ChIP/ATAC. Rejected: users who chose `false` to save space would lose that. (7) Hard links from `results/` into the tree, so both names could be plain `temp()`. Rejected: deleting the cache would free no space while a results name remained, old names after a rename would keep full copies alive, and an in-place edit through one name changes the other. (8) A cleanup in `onerror` too. Rejected: after a failure a missing link may be one that was never made, and deleting its BAM would force a realign; the next successful run cleans up. (9) A hidden `<output_dir>/.epicc/samples/`, as first built. Rejected: the cache holds the largest files of a run, and users managing storage, or looking for a sample's BAM or reports, would overlook a hidden directory. The small registration manifest stays in `.epicc/`, since nothing there needs a user's attention.
 
 ### RNA-seq per-sample work joins the sample cache, aligned by one STAR job
+
+**Status**: superseded in part. `align_rna` no longer writes `counts.tab`: `count_rna` does, with featureCounts ("RNA gene counts come from featureCounts on the final BAM"), and `link_rna_counts` links it. Per-replicate RNA bigwigs moved to the cache too ("Per-replicate bigwigs join the sample cache").
 
 **Decision**: RNA-seq and RAMPAGE download, trim and align in `sample_cache/`, as ChIP and ATAC do. STAR mapping, optional deduplication, sorting, indexing and flagstat become one rule, `align_rna`. It writes `final.bam(.bai)`, `counts.tab`, `align.txt` and `flagstat.txt` to `<UID>/<t…>/<genome>/<r…>/`. The STAR settings get their own digest letter, `r`. `dispatch_rna_alignment` links the BAM and the counts into `results/RNA/`. The stats rules read the trimming and STAR reports through links and the logs from the cache. Bigwigs, replicate merging, DEGs and TSS calling are unchanged and read the links. STAR's scratch goes in a work directory inside the alignment directory.
 
@@ -388,6 +434,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: (1) Keeping the checkpoint and detecting the type from content. Rejected: the name already decides, and the content check catches the mismatch. (2) One job for alignment and pileup. Rejected: a pileup setting would realign. (3) Releasing the pileup with the modBAM under `keep_dmc_intermediates: false`. Rejected: a context change would then redo everything. (4) A trim-like level for dmC. Rejected: nothing to trim. (5) Keeping modkit in the checkout behind `ancient()`. Rejected: `ancient` ignores mtimes, but a changed input path still reruns the job.
 
 ### sRNA joins the sample cache: deduplication shared, depletion and ShortStack per genome
+
+**Status**: current, except that the deduplicated reads' length floor is the sRNA `min_read_length` (at least 1), not a fixed 15 ("sRNA size bounds").
 
 **Decision**: sRNA downloads and trims in the sample cache like the other envs. NEXTflex deduplication (`deduplicate_srna`) runs once per trimmed read set, in the trim directory's `nextflex/`, with no digest: its options are fixed. Per genome, `deplete_structural_rnas` and `map_srna` (ShortStack) each run under a digest that names the reads it takes, so their directories sit side by side under the genome. ShortStack gets its read file linked under the UID, and its condensed BAM is linked into `results/sRNA/mapped/` under the old name, which the joint ShortStack run turns into its `Counts.txt` column names. The size stats read length tables written beside each read set. The by-name download and trim rules are gone. Deduplication is `seqkit rmdup -s -P` (by default seqkit also takes a read's reverse complement for a copy) on the full read, random ends included, then `seqkit subseq` and `seqkit seq -m 15`, with seqkit added to `epibutton.yaml`; the old `seqcluster collapse` was in no env, so the option could not run.
 
@@ -425,6 +473,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 
 ### Trimming settings can name an assay; the builder separates ChIP-seq from CUT&RUN and CUT&Tag
 
+**Status**: current, except that the trimming rules reach the setting through the trim digest (`_trim_settings` in the Snakefile, calling `sample_sheet.trimming_setting`); `trimming_param` is gone.
+
 **Decision**: The fastp option blocks (`quality_threshold`, `min_read_length`, `trim_front`, `adapter1`, `adapter2`) stay keyed by data type, and any of them may also name an Assay, whose entry wins for that assay's samples (`sample_sheet.trimming_setting`, used by the trimming rules through `trimming_param`). In the builder (#128), the ChIP section is titled for all three pulldown assays and grouped by which assays each block applies to. CUT&RUN and CUT&Tag get their own trimming fields, blank by default ("same as ChIP-seq", so nothing is exported), plus the `cut_callpeaks` fields that already existed in the options file. The same issue also brought fingerprint help that says what the number counts, structural RNA classes as Remove/Exempt checkboxes, and heatmap colour rows per data type and per mark of the sample sheet.
 
 **Rationale**: Jon asked for ChIP-only and shared options to be told apart, with separate adapters noted as the concrete case. CUT&Tag libraries are Tn5-tagmented, with Nextera adapters, unlike ChIP-seq and CUT&RUN libraries. But CUT&RUN and CUT&Tag share the ChIP data type, and trimming was keyed by data type, so a builder field alone would have had nothing to write to. An assay key, falling back to the data type, adds that without a new option or a change to the shipped file. Every existing run resolves to the same values, so no trimming job reruns. The lookup is generic, so it also serves PBAT vs WGBS or RAMPAGE vs RNA-seq libraries.
@@ -432,6 +482,8 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 **Alternatives considered**: (1) Separate `CUT_RUN`/`CUT_TAG` data types for trimming only. Rejected: data type means results folder and conda env throughout the pipeline, and splitting it for trimming would be a far larger change. (2) Builder-only relabelling. Rejected: it would make the options look separable when the pipeline could not tell them apart. (3) Shipping CUT_TAG adapter defaults. Rejected: fastp's auto-detection handles Nextera adapters, and a shipped entry would change existing CUT&Tag runs' params and rerun their trimming.
 
 ### Chromap as default aligner for ChIP-seq and ATAC-seq
+
+**Status**: superseded: the default aligner is bowtie2 (`chip_aligner` / `atac_aligner: "bowtie2"`). On paired-end data chromap left only 11–28% of reads properly paired against 99%+ for bowtie2, so the options file recommends it for single-end data only. Chromap stays selectable for either layout, with the bowtie2 fallback for `repeat` / `repeatall` and the MAPQ from `bt2_mapping_strategy`.
 
 **Decision**: Add Chromap as the default aligner for ChIP-seq and ATAC-seq, with automatic fallback to bowtie2 for multi-mapping strategies. Options keys `chip_aligner`/`atac_aligner` select the aligner (default `"chromap"`); `chip_mapping_strategy`/`atac_mapping_strategy` replace the old `*_mapping_option` keys. When chromap is selected but the mapping strategy is `repeat` or `repeatall`, the pipeline automatically falls back to bowtie2 because chromap lacks bowtie2's `-k 100` multi-mapping mode. The MAPQ filter is extracted from the existing `bt2_mapping_strategy` config rather than hardcoded, making it aligner-agnostic. Stats rules auto-detect the metrics format (bowtie2 vs chromap stderr) for parsing.
 
@@ -490,7 +542,7 @@ The combined tokens remain as an **internal** representation: `add_compat_column
 - `motif_params.meme_nmotifs` sets `-meme-nmotifs` (default 3, MEME-ChIP's own default).
 - `motif_params.streme_nmotifs` sets `-streme-nmotifs` only when set. Its default, null, passes nothing, so STREME runs as meme-chip runs it on its own.
 
-There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` is ignored with a warning naming both counts.
+There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `motif_params` is checked at startup (`motif_settings` in `config_validation.py`): whole numbers of 0 or more (0 skips that finder), `min_width` ≤ `max_width`, and a missing or null `motif_params` gives the defaults. The old `n_motifs` stops the run naming both counts.
 
 **Rationale**: MEME-ChIP runs two motif finders, and one setting for both (`n_motifs`, 10) tied together two very different costs. MEME takes a fixed count and costs about 6 minutes per motif on 1,673 pombe regions; meme-chip hands it at most 100 kb of sequence (`-meme-searchsize`), so that cost does not grow with the input. Without `-streme-nmotifs`, STREME reports motifs until 3 in a row fail its hold-out p < 0.05 (meme-chip 5.5.9 passes `--nmotifs` to STREME only when the option is given), and it reads every input sequence. Timed through meme-chip with MEME off, on ColCEN protein-coding promoters (400 bp upstream of each TSS, 1 CPU):
 
@@ -504,7 +556,7 @@ So STREME's time is set by the input size, not the motif count: the cap saved 5%
 **Alternatives considered**:
 1. Renaming `n_motifs` to `streme_nmotifs` with default 10, as asked on #144. Rejected: a fixed default cap drops motifs that passed STREME's own test. The option exists, but unset by default.
 2. Keeping `n_motifs` as a shared setting next to the two counts. Rejected: three settings for two flags, with a precedence rule to learn.
-3. Making `n_motifs` an error. Rejected: an options file copied from an older default has it, and ignoring it with a warning only lifts a cap.
+3. Ignoring `n_motifs` with a warning, the first answer: an options file copied from an older default has it, and ignoring it only lifts a cap. Dropped with the other translations of replaced options (see "Replaced options stop the run"): no compatibility layer before the release.
 4. Keeping `-meme-p` for MPI builds. Rejected: EPICC's environments come from bioconda. Using an MPI build would mean editing the rule.
 
 ### Per-replicate motifs come only with motifs on, and a motif target is known only as the pipeline names it
@@ -515,11 +567,21 @@ So STREME's time is set by the input size, not the motif count: the cap saved 5%
 
 **Alternatives considered**: (1) `motifs_allreps` on its own turning motifs on for replicates only. Rejected: the replicate results are read against the merged ones, and the key reads as an addition to `motifs`. (2) Matching a replicate by bare Sample_ID or mapped name (`match_sample_rows`). Rejected: no rule names a replicate's peak file by its bare Sample_ID, and on a multi-genome sheet the bare name is ambiguous.
 
+### Pseudo-replicate calls use a control derived from their parent call's, matched to their depth by default
+
+**Decision**: A pseudo-replicate call (one random half of a sample's reads) is checked against its parent call, so its control derives from the parent call's control: for a merged sample, the merged control of the controls its replicates name; for a single replicate, the control its row names. `pseudorep_control` picks how: `matched` (default) samples that control at random to as many reads as the IP half, or uses all of it when it has fewer; `halves` splits it in two as the IP is; `full` uses it whole, as the ENCODE pipeline does. A merged sample's merged control pools exactly the controls its replicates name. When they name a single control replicate, that replicate's own final BAM is the control, with no merge job. When those are all the replicates of one control (a merge group: control rows of one assay, peak type stripped, Levels, IP_target and Genome, so CUT&RUN and CUT&Tag controls never merge) it is that group's merged control, named after the group (`merged__ChIP__Col0_leaf__Input__ColCEN.bam`) and shared by every sample naming them; otherwise (part of a group, or controls of several groups) it is `merged__<sample>__controls.bam`, named after the first, in name order, of the samples that name that same set, which share it. No merged file is named after a replicate.
+
+**Rationale**: The merged call used the merged control, but its pseudo-replicates were called against halves of control rep1 alone (`assign_chip_input` returned `pseudo1__<control rep1>`, split from `final__<control rep1>`), so `best_peaks_pseudoreps` compared calls made against different controls whenever the control had two replicates. Each of the three choices keeps the parent's control and differs only in depth. Matching the control to the IP half's read count puts the two at one depth whatever the libraries' sizes, which halving does only when IP and control were sequenced alike; when the control is the smaller library, all of it is used. Reads are counted per fragment, as MACS2 counts tags (`-F 0x984`: single-end reads and first mates): counting every mate made the control of a merged sample of both layouts too deep whenever IP and control held different shares of paired-end reads (19% too deep for the hg38 stomach CTCF sample on a cluster run of PR 174). `samtools view --subsample` hashes read names, so mates stay together and the sample is reproducible (one seed per half, apart from the split's). The old name `merged__<control rep1>` called a merged file after one of its replicates. The merge key ignored the assay so one Input could serve broad and narrow ChIP; it also merged a CUT&RUN IgG with a CUT&Tag IgG of the same Levels, two experiments. A merge group holds every control some sample names, so pooling the whole group gave a merged sample controls only other samples name: in the hg38 chr21 sheet, CTCF D1 names a PE `CTCFInput` and D2 the SE `Input`, and the `Input` group also held donor 1's SE Input, which only H3K27ac names. Pooling the named controls follows the sheet, which names one control per IP row, and is what ENCODE pools (the controls listed for the experiment). A dual-role control whose analysis group holds the same replicates takes its analysis name, so its BAM is merged and split once. A single control replicate was merged and re-sorted into a full copy of itself (ColCEN's CUT&RUN IgG, the pombe WCE), a job and a BAM's worth of disk for nothing; its final BAM, already kept or released by `keep_final_bams`, serves directly (raised in Evan Ernst's review of PR 174).
+
+**Alternatives considered**: (1) `full` as the default (ENCODE). Kept as a choice: each half then faces up to twice the control depth of the call it checks. (2) `halves` as the default. Kept as a choice: it preserves the parent call's IP-to-control ratio, which matches depth only as well as the parent did. (3) An exact read count (`shuf` on read names). Not done: the hash sample is within sampling noise of the count and streams. (4) Pooling control replicates no row names. Not done: one IP row names one control, so the sheet says which controls are used. (5) Pooling each named control's whole merge group. Rejected: it adds controls the sample's rows don't name. (6) Stopping the run when the replicates name controls of different groups. Rejected: replicates of different layouts or batches legitimately have their own controls (the hg38 CTCF samples).
+
 ---
 
 ## RNA-seq
 
 ### RNA-seq duplicate marking: none, paired-end only, or all
+
+**Status**: superseded in part by "Replaced options stop the run; the builder names them on import": the old `true`/`false` (and `yes`/`no`/`on`/`off`) are no longer read as `pe`/`none`; they stop the run, naming the values to write.
 
 **Decision**: `rna_deduplicate` takes `none` (default), `pe` or `all`; the old `false` is `none`, and `true` is `pe` with a startup warning. Paired-end samples are marked by STAR with `UniqueIdenticalNotMulti` on the coordinate-sorted BAM: RAMPAGE always, with ENCODE's `--bamRemoveDuplicatesMate2basesN 15`, and RNA-seq under `pe` or `all`. Single-end samples are marked only under `all`, by `samtools markdup` on the uniquely mapped reads. `samtools view -e '[NH]==1' -U` splits them off, and the multi-mappers are merged back unmarked. `epicc --rna-deduplicate [none|pe|all]` (bare = `pe`) and the builder's select follow. The STAR digest's `dedup` names the tool or is `false`.
 
@@ -608,7 +670,7 @@ Selection is a separate rule because `build_structural_rna_db` runs cmscan, whic
 
 ### `structural_rna_classes` replaces the depletion toggle; `keep` wins over `filter`
 
-**Decision**: `filter: []` means no structural RNA depletion. `STRUCTURAL_RNA_DEPLETION` (`depletion_enabled`) is false, so neither the Rfam scan nor the depletion step enters the DAG, the same as the old toggle. This also applies to a genome with an explicit `structural_rna_fafile`, which otherwise is used as given. The boolean `structural_rna_depletion` is removed from the options file and the rules. A user file that still sets it keeps working: `false` is read as `filter: []`, overriding any filter list (the shipped options file always merges one in), and `true` is ignored. Both print a deprecation warning. `filter` and `keep` may both be set: a family is depleted when one of its type terms is in `filter` and none is in `keep`. A class listed in both is never depleted, and a startup warning names it. Either key may be omitted; an omitted `filter` takes the default. The earlier keep-only mode (deplete everything except `keep`) is gone. That case is now written `filter: [Gene, Cis-reg, Intron]` with `keep: [miRNA]`.
+**Decision**: `filter: []` means no structural RNA depletion. `STRUCTURAL_RNA_DEPLETION` (`depletion_enabled`) is false, so neither the Rfam scan nor the depletion step enters the DAG, the same as the old toggle. This also applies to a genome with an explicit `structural_rna_fafile`, which otherwise is used as given. The boolean `structural_rna_depletion` is removed from the options file and the rules, and a user file that still sets it, to either value, stops the run with the lines to write instead (`rfam_classes.validate_structural_rna_classes`). It was first read for a while, `false` as `filter: []` and `true` ignored, each with a warning; that went with the other translations of replaced options (see "Replaced options stop the run"). `filter` and `keep` may both be set: a family is depleted when one of its type terms is in `filter` and none is in `keep`. A class listed in both is never depleted, and a startup warning names it. Either key may be omitted; an omitted `filter` takes the default. The earlier keep-only mode (deplete everything except `keep`) is gone. That case is now written `filter: [Gene, Cis-reg, Intron]` with `keep: [miRNA]`.
 
 **Rationale**: A first version made `filter: []` an error ("set structural_rna_depletion: false instead") and allowed only one of `filter`/`keep`. Review asked for `filter: []` to replace the toggle, so there is one setting for what is depleted, including "nothing". With both lists allowed, the overlap needs a rule. `keep` winning makes `keep` a precise exemption: `filter: [snRNA]` with `keep: [snoRNA]` takes the spliceosomal snRNAs only, and a family whose path has a term in each list (`Gene; snRNA; snoRNA; CD-box;` against `filter: [CD-box]`, `keep: [snRNA]`) is spared whichever term is more specific. Exemption is the safer failure: an over-broad `keep` leaves some structural RNA reads in, which shows up in the size and depletion reports, whereas an over-broad `filter` silently discards real sRNA loci. The overlap is a warning and not an error, because it has a well-defined meaning and arises naturally when a user narrows a shared options file.
 
@@ -620,7 +682,7 @@ Two other choices follow from this:
 1. `filter` wins on overlap. Rejected: then `keep` could not carve a subtree out of a broader `filter` class, which is its main use.
 2. Making the overlap an error. Rejected, see above.
 3. Keeping the boolean alongside the lists. Rejected: two settings for one thing, with an ambiguous combination (`true` plus `filter: []`).
-4. Dropping the old toggle outright. Rejected for one release: existing options files with `structural_rna_depletion: false` would silently start depleting. Reading it, with a warning, preserves their behaviour.
+4. Ignoring the old toggle once it was dropped. Rejected: an options file with `structural_rna_depletion: false` would silently start depleting. Stopping the run names the setting to write; reading it with a warning, the first answer, was a compatibility layer, which the project doesn't keep before its release.
 
 ### sRNA size bounds: one min read length, track sizes within it, heatmap sizes within the tracks
 
@@ -648,11 +710,21 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 **Alternatives considered**: (1) Two targets for `srna-clusters` (counts and checkpoint). Rejected: the checkpoint already pulls in the counts, and `OUTPUT_TYPES` has one target per type. (2) Refusing the DEG flags for output types that don't read DEGs (as the browser-only flags are refused elsewhere). Not done: they are harmless there, and the same options file feeds every type. (3) Leaving `srna-clusters` at the counts and correcting the README. Rejected: the differential tables are what the output is for. (4) Keying ShortStack on genome and target alone. Rejected: two analyses over different libraries in one output directory would rerun and overwrite each other's ShortStack. (5) Symlinking instead of copying into the analysis folder. Rejected: counts and results are small, and a copy survives the shared run being rerun for another analysis.
 
+### The Rfam release is pinned, with an option to follow the current one
+
+**Decision**: structural-RNA annotation uses Rfam 15.1 (`rfam_pin_release: true`, the default; `PINNED_RELEASE` in `workflow/scripts/rfam_release.py`). The Rfam files come from the release's own EBI folder (`.../Rfam/15.1/`), not `CURRENT/`, into `{genome_dir}/rfam/15.1/`, and what is built from them goes in `{genome_dir}/structural_RNAs/<GENOME>/rfam_15.1/`: cmscan's hits, the class selection and the bowtie2 index depletion aligns to (a genome's own `structural_rna_fafile` gets its index under `fafile/`). `rfam_pin_release: false` (or `--no-rfam-pin-release`, on `run`, `validate` and `output`) follows Rfam: the main process reads the release named in `CURRENT/README`, takes it if it is newer than the recorded one (or the pin) and its three files are on the server, and records it in `{output_dir}/.epicc/rfam_release.json` for the cluster jobs. It queries only when an sRNA genome is depleted against Rfam, retries a refused connection a few times, and while another run holds a lock it keeps the recorded release and writes nothing. The release is also a field of the sRNA depletion digest.
+
+**Rationale**: the downloads read `CURRENT/`, so a new Rfam release silently changed the annotation of a genome set up after it, and the same options gave different depletion on two machines; nothing reran on an existing genome either, since the file names did not change. 15.1 is what `CURRENT/` served when the pin was set (2026-12), so pinned runs match the runs made before it. The genome folder is shared between analyses (on the clusters, every run uses the repo's `genomes/`) while the release record is per output directory, so files built from a release must carry it in their path: otherwise two analyses on different releases, or a pinned and an unpinned one, would rerun cmscan (hours on a large genome) on each other's turn, and a switch back to a release whose files are older than the annotation would rerun only if Snakemake's metadata in that working directory remembered the inputs. With the release in the paths, `build_structural_rna_db`'s shell stays as it is. The depleted reads are temp, so a rerun by modification time alone would not reach depletion and ShortStack once they are gone; the release in the `d` digest moves them to new cache directories. `output` takes the flag so an sRNA target of an unpinned run plans with its release. Unpinned resolution mirrors JASPAR's (`jaspar_pin_release`): one record per output directory, read by cluster jobs, frozen under a lock. The two pins take the same values (`release_pin.py`), the ones the builder imports, so a quoted `"off"` means off for both rather than stopping one of them. The file checks behind both unpinned releases share `release_pin.url_exists`: only a 4xx answer means a release lacks a file, while a refused or garbled connection or a 5xx is retried and then reported as a check that could not be made, so a busy server neither skips a release nor stops the run.
+
+**Alternatives considered**: (1) Unpinned as plain `CURRENT/`. Rejected: cluster jobs could download different releases within one run, and a new release would rerun nothing. (2) Listing the FTP folder for the newest release. Rejected: an HTML index is less stable to parse than the README's `Release X.Y` line, and a folder can appear before `CURRENT/` moves to it. (3) One release record per genome folder, shared by every output directory, with the built files left where they were. Rejected: a pinned run and an unpinned one on the same genome folder would still rebuild each other's files. (4) The release in the download paths only, letting Snakemake's input trigger rerun cmscan. Rejected for the reasons above (shared genome folders, switching back).
+
 ---
 
 ## DNA Methylation
 
 ### One `methylation_contexts` for every mC assay; a dmC sample missing a listed context stops at conversion
+
+**Status**: current; the conversion rule is now the sample cache's `convert_dmc_cx` ("dmC joins the sample cache"), running the same `bedmethyl_to_cx_report.py` check.
 
 **Decision**: dmC data is analysed in the contexts `methylation_contexts` lists, like every other mC assay. There is no separate dmC context list. `bedmethyl_to_cx_report.py` counts covered calls per context. If a listed context has none, it stops `convert_bedmethyl_to_cx_report` with an error that names `methylation_contexts` and gives the two fixes: list only the contexts the ONT/PacBio calls cover, or call the reads with an all-context model (Dorado's `5mC_5hmC`). The zero-coverage guard in `R_call_DMRs_pair_metilene.R` stays (metilene segfaults on an empty group), and its message now names the same setting. The hg38 chr21 test options set `methylation_contexts: ["CG"]`.
 
@@ -674,6 +746,8 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 ## Plots: Labels, Colours and Order
 
 ### Plot labels are cosmetic: data steps use stable keys
+
+**Status**: current as a principle. The plotting side changed: heatmaps and profiles are drawn in R from the display table (`matrix_sample_labels.py`) rather than by `plotHeatmap`/`plotProfile --samplesLabel/--colors`, and PCA uses `multiBigwigSummary` only ("PCA from the replicate coverage tracks, log2").
 
 **Decision**: No combined-analysis step that computes data takes a plot label or colour as a param. `computeMatrix` names its columns `{sid}__{track}` (`sid` = analysis name or replicate `mapped_name`), the browser extraction (`multiBigwigSummary -l`, its scratch tracks and its `filenames__*` table) uses the same keys, the PCA `multiBigwigSummary`/`multiBamSummary` uses `mapped_name`, and the UpSet peak/cluster/TSS merges name samples by sample id. The plotting rules alone apply labels and colours: `plotHeatmap`/`plotProfile --samplesLabel`/`--colors` from a display table looked up per matrix column by `matrix_sample_labels.py`, `plotPCA --labels`, a join in `make_single_loci_browser_plot`, and, in the UpSet R scripts, a recode of the merged file's Samples column from an id→label map that stops on an unmapped id. The `labels_*`/`marks_*`/`colors_*.txt` side files the matrix rule used to write (untracked outputs) are gone; `computing_matrix_scales` reads each column's mark from its key.
 
@@ -703,6 +777,8 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### Plots move to R and take their look from one theme
 
+**Status**: superseded in part by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": `heatmaps_plot_params` / `profiles_plot_params` are not translated; setting one stops the run, naming its replacement.
+
 **Decision**: EPICC's plots are to be drawn in R and styled by one shared theme, `workflow/scripts/plot_theme.R`, that every plotting script sources. It holds the built-in themes (`default`, `presentation`) as R lists of keys: fonts and sizes, line widths, dash cycle, strip and legend style, fallback palette (tab20), heatmap colour ramps per data type, and PDF panel sizes. Its helpers turn a theme into a ggplot2 theme, `grid::gpar` for ComplexHeatmap and Gviz, dash patterns and legend sizing. Users pick a theme with `plot_theme` and replace individual keys with `plot_theme_overrides` in the options YAML. `plot_theme_spec` (`config_validation.py`) serialises the choice to stable JSON, which plot rules alone take as a param and hand to the script as a file. `plot_theme.R` refuses unknown keys and type changes; `heatmap_colors` is the one open map. Sample colours stay out of the theme: they keep coming from the display table (tab20 keyed on `levels_label`). Heatmaps will use ComplexHeatmap. R reads the `computeMatrix` `.gz` directly (header JSON + `data.table::fread`), and deeptools keeps computing matrices, PCA and fingerprints. `heatmaps_plot_params`/`profiles_plot_params` will be translated onto theme keys and deprecated. The first step (this entry) is the theme module, with the mC per-context metaplot moved onto it; it renders pixel-identical under the default theme. The conversion plan, inventory and risks are in `dev/docs/r-plotting-plan.md`.
 
 **Rationale**: deeptools 4 changed five plotting behaviours the pipeline relied on (region-group labels, profile colormap, legend placement, among others; see `CLAUDE.md`), each found only in the output. Owning the drawing in R removes that exposure, lets a plot facet on sample properties (the mC metaplot could not be done in deeptools), and gives every plot the same look. A theme as data with validated overrides lets users restyle without editing scripts, and a typo fails loudly instead of being ignored. As a plot-rule param the theme reruns only plots. ComplexHeatmap was chosen over ggplot2 for heatmaps because each sample column needs its own colour scale and legend, rows split by region group, a profile annotation on top, and rasterisation at 43k-region scale, all of which it provides. Reading the matrix directly costs about 5 s and 2.2 GB peak for a 43k × 2,160 matrix, the same order as deeptools itself, and avoids a deeptools dump step per plot.
@@ -711,7 +787,7 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### Old deeptools plot flags are translated only once R draws that plot
 
-**Status**: profiles translated since phase 2 (`R_DRAWN_PLOT_FAMILIES = ("profiles",)`); heatmaps follow in phase 3. Review of #114 noted that the list was empty in phase 1, so the code was parked on branch `claude/r-plot-legacy-flags` (commit `fc1130c`). Phase 2 restored only the profiles half, for the same reason: the heatmaps half could not run before phase 3, so it stays on that branch until then. The phase 2 version also reads the `--flag=value` form, and the Snakefile prints the deprecation warning only from the main process, not from every cluster job. `profiles_plot_params` is gone from the shipped options file and the builder.
+**Status**: superseded by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": no old deeptools flag is translated. `heatmaps_plot_params` and `profiles_plot_params` stop the run, naming the theme keys that replace them (`REMOVED_PLOT_OPTIONS` in `config_validation.py`), and `legacy_plot_params()` and `R_DRAWN_PLOT_FAMILIES` are gone.
 
 **Decision**: `heatmaps_plot_params` and `profiles_plot_params` are translated onto plot-theme keys by `legacy_plot_params()` (`config_validation.py`), one family at a time.
 - **Translated flags:**
@@ -729,6 +805,8 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 **Alternatives considered**: (1) Translating everything in phase 1. Rejected: heatmaps would warn about flags that still take effect, and unknown flags would be refused while deeptools could still use them. (2) Accepting only colour lists in the theme. Rejected: a translated `--colorMap viridis` would then need a hand-copied ramp. (3) A hand-picked subset of maps. Rejected: deeptools accepts any matplotlib name, and the whole table is 18 KB.
 
 ### Heatmap and profile scales are ported to R before any plot moves
+
+**Status**: superseded in part. Under `heatmaps_scales: default` the heatmaps get one scale per data type, and the single shared range is `heatmaps_scales: shared` ("Heatmaps are drawn in R one sample column at a time", "Heatmap colours by mark, a shared-scale mode…"). The ±999999 sentinel quirk of `type` mode is not reproduced, and the default-mode `Profile_pergroup__` collapse was replaced ("Profiles are drawn in R from the matrix").
 
 **Decision**: `computing_matrix_scales` is ported to R as `workflow/scripts/plot_scales.R` in phase 1, before any heatmap or profile moves off deeptools.
 - **What the port provides:**
@@ -786,7 +864,7 @@ The joint ShortStack run that feeds it was keyed on the analysis name (its folde
 
 ### R heatmaps keep per-type interpolation, resampled in R; one heatmap holds every data type
 
-**Status**: implemented in phase 3 (user decisions during the review of #118, the second one widening the first from `heatmap_sort_mc_after_others: true` to every run). How it was built is the next-but-one entry, "Heatmaps are drawn in R one sample column at a time, at pixel size".
+**Status**: superseded in part by "Heatmap colours by mark, a shared-scale mode, and no translation of the old deeptools plot options": `--interpolationMethod` is not translated (`heatmaps_plot_params` stops the run), and `heatmap_sort_mc_after_others` stops the run instead of warning and being ignored (`REMOVED_PLOT_OPTIONS`). The rest, decided by the user during the review of #118, was built in phase 3 (see "Heatmaps are drawn in R one sample column at a time, at pixel size").
 
 **Decision**:
 - **Interpolation per data type.** A theme key `heatmap_interpolation`, shaped like `heatmap_colors` (an open map from data type to `bilinear` | `nearest`, same fallbacks), defaults to `bilinear` for continuous tracks and `nearest` for mC, matching deeptools today. `--interpolationMethod` in `heatmaps_plot_params` is translated onto it rather than dropped. Other matplotlib values map to the closer of the two with a warning (`none` → `nearest`; `bicubic`, `lanczos`, `antialiased`, … → `bilinear`). A value matplotlib would not accept is an error.
@@ -968,6 +1046,8 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### Configurable intermediate file retention with tiered presets
 
+**Status**: superseded in part: `standard` keeps bisulfite CX reports (`keep_cx_reports` is true by default), and a sixth category, `keep_dmc_intermediates`, keeps dmC's aligned modBAM and pileup links ("Bisulfite mC joins the sample cache", "dmC joins the sample cache").
+
 **Decision**: The `keep_intermediates` options key accepts four tiers: `none`, `standard`, `all`, and `custom`. The default is `standard`, which keeps per-replicate final BAMs and deletes trimmed FASTQs, merged BAMs, ATAC shifted BAMs, and bisulfite CX reports. A `maybe_temp()` helper in the Snakefile conditionally wraps output paths with Snakemake's `temp()` based on the resolved tier.
 
 **Rationale**: Large intermediate files (trimmed FASTQs can reach 50 GB each; merged BAMs are also substantial) accumulate quickly in multi-sample experiments. Snakemake's `temp()` mechanism handles automatic deletion after downstream rules consume the file, but it was previously all-or-nothing. Users running on NFS-backed HPC storage have strong incentives to minimize disk footprint, while users doing exploratory analysis may want to retain intermediates for inspection. Tiered presets provide sensible defaults without requiring per-file configuration.
@@ -989,6 +1069,8 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### SAM-to-disk eliminated in ChIP and ATAC mapping
 
+**Status**: current as a principle; the pipe is now the sample cache's `align_chip`: bowtie2 or chromap, then `samtools view | fixmate | view -q | sort` for paired-end reads or `samtools view -q | sort` for single-end reads, then `markdup`. It replaced `bowtie2_map` / `filter_chip_*`.
+
 **Decision**: The `bowtie2_map` and `filter_chip` rules were merged into single piped shell commands. Bowtie2 writes to stdout, which is piped through `samtools view`, `samtools fixmate`, and `samtools sort` before producing the first BAM written to disk.
 
 **Rationale**: SAM format is uncompressed and roughly 3-5x larger than an equivalent BAM. Writing a SAM to NFS storage and immediately reading it back for conversion is wasteful in both I/O and disk space. On high-latency NFS mounts, eliminating this round-trip provides a measurable speedup. The piped approach also reduces the number of intermediate BAMs from three to one.
@@ -1007,6 +1089,8 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### S. pombe as the primary integration test organism
 
+**Status**: current, with 17 samples: 10 ChIP, 4 RNA-seq and 3 sRNA (`test_samples_pombe.tsv`).
+
 **Decision**: A full multi-assay integration test uses publicly available S. pombe data (18 samples: ChIP-seq H3K9me2/me3/H3K4me3, RNA-seq, sRNA-seq) rather than a synthetic or downsampled A. thaliana dataset.
 
 **Rationale**: S. pombe has a small genome (~12.5 Mb, 3 chromosomes) that makes full end-to-end pipeline runs practical on a laptop or single workstation in approximately 70 minutes. Using real published data from established labs (Kim et al. 2024 GSE156069, Ekwall lab GSE280066, Chang et al. 2017 GSE97746, Martienssen 2025 GSE278839) ensures the test exercises realistic data characteristics — mapping rates, peak shapes, differential expression patterns — rather than idealized synthetic data.
@@ -1015,11 +1099,15 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### Three-tier test structure: unit / dry-run / post-run
 
+**Status**: current; the dry-run tier now also holds per-assay dry-runs on mock sheets (`test_{ATAC,CUT,ChIP,RNA,sRNA,mC}_dryrun.py`) and the sample-cache tests, and the post-run tier `test_colcen_postrun.py` (`tests/README.md`).
+
 **Decision**: Tests are organized into unit tests (`tests/unit/`), integration dry-run tests (`tests/integration/test_pombe_dryrun.py`), and post-run validation tests (`tests/integration/test_pombe_postrun.py`). Post-run tests are marked `@slow` and auto-skip when no completed pipeline run is present.
 
 **Rationale**: Dry-run tests (Snakemake DAG resolution without executing rules) catch the majority of configuration and wiring errors quickly without requiring compute resources or data downloads. Unit tests for `sample_sheet.py` functions catch logic errors in the parsing and validation layer without invoking Snakemake. Post-run tests verify output file existence, format integrity, and expected content after a real execution. Separating these tiers allows rapid iteration during development while preserving thorough validation for release.
 
 ### Rule command tests use synthetic SAM data
+
+**Status**: current; the shells under test are now `align_chip` (PE and SE) and `align_rna`'s sort, index and flagstat, which replaced `filter_chip_pe`, `filter_chip_se` and `filter_rna_se`.
 
 **Decision**: `tests/unit/test_rule_commands.py` constructs minimal synthetic SAM records in memory, runs the actual samtools pipeline commands extracted from rule shell blocks, and validates the BAM output.
 

@@ -45,7 +45,7 @@ VALID_PEAK_TYPES = {"broad", "narrow"}
 
 # Internal combined tokens, produced from (Assay, Peak_type) by
 # combine_assay_peaktype and written back over the Assay column in
-# add_compat_columns. Downstream naming and the env/peaktype lookups below key
+# add_derived_columns. Downstream naming and the env/peaktype lookups below key
 # on these, so they are part of the internal vocabulary — they are NOT accepted
 # in a sample sheet's Assay column.
 _COMBINED_PEAK_ASSAYS = [
@@ -55,7 +55,7 @@ _COMBINED_PEAK_ASSAYS = [
 ]
 
 # Accepted in the Assay column. Validation (check_table) runs on this list
-# before add_compat_columns folds in the peak type.
+# before add_derived_columns folds in the peak type.
 VALID_ASSAYS = [
     "ChIP", "CUT_RUN", "CUT_TAG",
     "ATAC",
@@ -67,7 +67,7 @@ VALID_ASSAYS = [
 # Assays that pull down a target via antibody and call peaks against an
 # (Input/WCE/IgG) control. They share the ChIP env, peak-type machinery, and
 # IP_target/Control sample-sheet semantics. Holds the separated and combined
-# forms both: add_compat_columns overwrites Assay with the combined token, so
+# forms both: add_derived_columns overwrites Assay with the combined token, so
 # membership tests run against either form depending on the caller.
 IP_PEAK_ASSAYS = {
     "ChIP", "CUT_RUN", "CUT_TAG",
@@ -214,7 +214,7 @@ def sample_id_parts(row):
 
     assay = _get("Assay")
     # Accept the internal combined token too ('ChIP_broad' -> 'ChIP'), so the
-    # name is the same before and after add_compat_columns folds Peak_type in:
+    # name is the same before and after add_derived_columns folds Peak_type in:
     # peak type is an analysis parameter, not part of the library's name.
     for base in PEAK_TYPE_ASSAYS:
         if assay in (f"{base}_{pt}" for pt in VALID_PEAK_TYPES):
@@ -389,10 +389,10 @@ def _url_basename(url):
 
 
 def get_seq_id_and_path(read_files_str, read_layout):
-    """Bridge function: derive old-style seq_id and fastq_path from Read_files.
+    """The (seq_id, path) pair the download scripts take, from Read_files.
 
-    Returns (seq_id, fastq_path) for backward compatibility with existing
-    download rules that use these fields.
+    fetch_reads.sh (via UID_SOURCE) and the dmC fetch read the input from
+    these two values; ``read_source(row)`` gives them for a sample-sheet row.
 
     Read_files formats handled:
     - SRA accession(s): "SRR111" or "SRR111+SRR222" → seq_id="SRR111,SRR222", path="SRA"
@@ -531,7 +531,7 @@ def explode_genomes(df):
 
     ``Sample_ID`` is deliberately NOT made unique per genome: it identifies the
     library, not the alignment. Post-alignment paths are disambiguated by the
-    separate ``mapped_name`` token (see add_compat_columns).
+    separate ``mapped_name`` token (see add_derived_columns).
     """
     if not len(df):
         return df
@@ -600,19 +600,146 @@ def build_analysis_name(row):
 
 
 def build_control_merge_key(row):
-    """Build a merge-key for control samples that ignores Assay.
+    """Build the merge key of a control sample (Input/WCE/IgG).
 
-    Returns a tuple: (levels_label, IP_target, Genome). Used to group
-    control-sample rows (Input/WCE/IgG) into one merged-replicate group
-    when they represent the same biological control material, regardless
-    of which Assay the rows happen to be labeled with. A single Input
-    that serves as control for both broad and narrow ChIP IPs merges
-    correctly as long as Levels, IP_target, and Genome match — even if
-    rep1 is labeled ChIP_broad and rep2 ChIP_narrow.
+    Returns a tuple: (assay, levels_label, IP_target, Genome), the assay
+    without its peak type. Control rows with the same key are replicates of
+    one control and are merged together. The peak type is left out, so one
+    Input serving both broad and narrow ChIP IPs merges even if rep1 is
+    labeled broad and rep2 narrow; the assay is kept, so a CUT&RUN IgG and a
+    CUT&Tag IgG of the same Levels stay two controls (different experiments).
     """
     levels_label = levels_to_label(row["Levels"])
     ip_target = row.get("IP_target", "") or ""
-    return (levels_label, ip_target, row["Genome"])
+    assay = _strip_peak_type(str(row.get("Assay", "") or ""))
+    return (assay, levels_label, ip_target, row["Genome"])
+
+
+def build_control_group_name(row):
+    """Name of the merge group a control row belongs to.
+
+    The merge key joined with '__' (``ChIP__Col0_leaf__Input__ColCEN``): the assay has
+    no peak type, so it never equals the analysis name of a peak-called
+    pulldown sample (``ChIP_broad__...``), and it names no replicate, so a
+    merged control is never called after one of its replicates.
+    """
+    return "__".join(part for part in build_control_merge_key(row) if part)
+
+
+def _pulldown_control_rows(df):
+    """Rows some Control column names that are pulldown controls.
+
+    RAMPAGE rows name an RNA-seq row as Control; those are no merge group
+    (their group name would be the RNA-seq analysis name).
+    """
+    controls = identify_control_samples(df)
+    rows = df[df["Sample_ID"].isin(controls)]
+    if not len(rows):
+        return rows
+    assays = rows["Assay"].fillna("").astype(str).map(_strip_peak_type)
+    return rows[assays.isin(PEAK_TYPE_ASSAYS)]
+
+
+def control_group_name(control_name, df):
+    """Name of the merged control of the control sample ``control_name``.
+
+    ``control_name`` is a Sample_ID or mapped_name some pulldown row names in
+    its Control column; None when it names no such control. Usually the merge
+    group's name (``build_control_group_name``). For a dual-role control (it
+    is peak-called itself) whose analysis group holds the same replicates,
+    it is that analysis name, so the merged BAM and its pseudo-replicates
+    are made once.
+    """
+    match = match_sample_rows(_pulldown_control_rows(df), control_name)
+    if match.empty:
+        return None
+    row = match.iloc[0]
+    group = build_control_group_name(row)
+    if is_peak_call_target(row):
+        analysis = build_analysis_name(row)
+        if set(get_replicate_sample_ids(analysis, df)) == \
+                set(get_replicate_sample_ids(group, df)):
+            return analysis
+    return group
+
+
+# Suffix of the merged control of a merged sample whose replicates name a set
+# of controls that is no whole merge group: '<analysis name>__controls'.
+NAMED_CONTROLS_SUFFIX = "__controls"
+
+
+def _named_controls(analysis_name, df):
+    """The distinct controls the replicates of ``analysis_name`` name, in
+    replicate order (mapped names). Raises ValueError when one has no row
+    for that replicate's genome."""
+    controls = _pulldown_control_rows(df)
+    named = []
+    for sid in get_replicate_sample_ids(analysis_name, df):
+        ctrl = get_control_sample_id(sid, df)
+        if not ctrl:
+            continue
+        match = match_sample_rows(controls, ctrl)
+        if match.empty and not match_sample_rows(df, ctrl).empty:
+            raise ValueError(
+                f"The control of {sid}, {ctrl}, is not a ChIP, CUT&RUN or "
+                f"CUT&Tag sample; name an Input, WCE or IgG row of the same "
+                f"assay family as its Control.")
+        if match.empty:
+            raise ValueError(
+                f"The control of {sid}, {ctrl}, has no row in the sample sheet "
+                f"for that genome; map the control to every genome its samples "
+                f"are mapped to.")
+        name = match.iloc[0].get("mapped_name", match.iloc[0]["Sample_ID"])
+        if name not in named:
+            named.append(name)
+    return named
+
+
+def analysis_control_group(analysis_name, df):
+    """Name of the merged control of the merged sample ``analysis_name``.
+
+    The merged control holds exactly the controls its replicates name, and
+    no other. When they name one control replicate, it is that replicate's
+    mapped name: its final BAM is the control, with no merge job or copy.
+    When those are one whole merge group, it is that group's
+    merged control (``control_group_name``), shared with every sample that
+    names the same controls; otherwise (some replicates of a group, or
+    controls of several groups) it is ``<owner>__controls``, owner being the
+    first, in name order, of the samples whose replicates name that same set,
+    so they share one merged control; ``get_replicate_sample_ids`` resolves
+    it to those controls. Raises
+    ValueError when no replicate has a control, or one has no row for the
+    genome.
+    """
+    named = _named_controls(analysis_name, df)
+    if not named:
+        raise ValueError(f"No control found for {analysis_name}")
+    if len(named) == 1:
+        # One control replicate: that replicate itself, no merged copy of it
+        return named[0]
+    group = build_control_group_name(
+        match_sample_rows(_pulldown_control_rows(df), named[0]).iloc[0])
+    if set(get_replicate_sample_ids(group, df)) == set(named):
+        return control_group_name(named[0], df)
+    return _named_controls_owner(analysis_name, set(named), df) + NAMED_CONTROLS_SUFFIX
+
+
+def _named_controls_owner(analysis_name, named, df):
+    """First, in name order, of the pulldown samples whose replicates name
+    exactly the controls ``named`` (``analysis_name`` among them)."""
+    owners = {analysis_name}
+    for _, row in peak_callable_rows(df).iterrows():
+        if row.get("Assay") not in IP_PEAK_ASSAYS:
+            continue
+        other = build_analysis_name(row)
+        if other in owners:
+            continue
+        try:
+            if set(_named_controls(other, df)) == named:
+                owners.add(other)
+        except ValueError:
+            continue
+    return min(owners)
 
 
 def build_analysis_to_replicates(df):
@@ -637,24 +764,24 @@ def get_replicate_sample_ids(analysis_name, df):
 
     Returns ``mapped_name`` values ('{Sample_ID}__{Genome}'), not bare
     Sample_IDs: every caller uses these to build post-alignment paths, where the
-    reference is part of the file's identity. The *lookup key* is still a bare
-    analysis name or control Sample_ID.
-
+    reference is part of the file's identity.
 
     The analysis_name can be:
     - An analysis name like "ChIP_broad__WT_cell__H3K9me2__Spombe"
-    - A control Sample_ID like "WT_cell_Input_rep1" (for merging controls)
+    - A merged-control name like "ChIP__WT_cell__Input__Spombe"
+      (``build_control_group_name``), for merging controls
+    - "<analysis name>__controls": the controls that analysis's replicates
+      name (``analysis_control_group``)
 
-    Returns the list of Sample_IDs that belong to that analysis group.
+    Returns [] for any other name.
     """
-    controls = identify_control_samples(df)
     # Analysable rows (dual-role samples included — see build_analysis_to_replicates).
     # A dual-role sample is reachable BOTH ways: by its analysis name here, and
-    # by its Sample_ID through the control-merge fallback below. The two lookups
-    # use different key formats, so they cannot collide.
+    # by its merge-group name below. The analysis name of a peak-called
+    # pulldown row carries its peak type and a pulldown merge-group name does
+    # not, so the two cannot collide.
     non_control = peak_callable_rows(df)
 
-    # Try matching non-control analysis names first
     result = []
     for _, row in non_control.iterrows():
         if build_analysis_name(row) == analysis_name:
@@ -662,22 +789,19 @@ def get_replicate_sample_ids(analysis_name, df):
     if result:
         return result
 
-    # If no match, check whether the key names a control sample and collect
-    # every control in the same merge group. build_control_merge_key is
-    # Assay-agnostic, so one biological Input/IgG/WCE merges across reps whose
-    # Levels/IP_target/Genome match regardless of each row's Assay label.
-    #
-    # match_sample_rows, not a bare ==: the key arrives genome-qualified here
-    # (merging is post-alignment) while identify_control_samples yields bare
-    # Sample_IDs. It also pins one (Sample_ID, Genome) row, and the merge key
-    # includes Genome, so multi-genome sheets never mix references.
-    control_df = df[df["Sample_ID"].isin(controls)]
-    match = match_sample_rows(control_df, analysis_name)
-    if not match.empty:
-        ctrl_key = build_control_merge_key(match.iloc[0])
-        for _, row in control_df.iterrows():
-            if build_control_merge_key(row) == ctrl_key:
-                result.append(row.get("mapped_name", row["Sample_ID"]))
+    # Merged control of a merged sample whose replicates name no whole merge
+    # group: exactly the controls they name (analysis_control_group).
+    if analysis_name.endswith(NAMED_CONTROLS_SUFFIX):
+        sample = analysis_name[:-len(NAMED_CONTROLS_SUFFIX)]
+        if get_replicate_sample_ids(sample, df):
+            return _named_controls(sample, df)
+
+    # Merged control: every pulldown control row (a row some Control column
+    # names) of that merge group. The group name includes the Genome, so
+    # multi-genome sheets never mix references.
+    for _, row in _pulldown_control_rows(df).iterrows():
+        if build_control_group_name(row) == analysis_name:
+            result.append(row.get("mapped_name", row["Sample_ID"]))
 
     return result
 
@@ -1074,17 +1198,22 @@ def check_unique_labels(labels, where):
 
 
 # ---------------------------------------------------------------------------
-# Backward-compatibility bridge columns
+# Columns derived from the sample sheet
 # ---------------------------------------------------------------------------
 
-def add_compat_columns(df):
-    """Add backward-compatible columns derived from new-format fields.
+def read_source(row):
+    """(seq_id, path) of a sample-sheet row's input (get_seq_id_and_path)."""
+    return get_seq_id_and_path(row["Read_files"], row["Read_layout"])
 
-    These columns bridge the gap during rule migration, allowing rules
-    that still reference old column names to work with new-format data.
 
-    Adds: data_type, ref_genome, replicate, paired, line, tissue,
-          sample_type, extra_info, levels_label, env, sample_name
+def add_derived_columns(df):
+    """Fold Peak_type into Assay and add the columns the rules key on.
+
+    Assay becomes the combined token (``ChIP_broad``); adds data_type,
+    ref_genome, replicate, paired, line (the first Levels value, the Group
+    column of the stats tables), sample_type (the mark: IP_target for a
+    pulldown, else the Assay), levels_label, env, sample_name and
+    mapped_name.
     """
     df = df.copy()
 
@@ -1105,16 +1234,12 @@ def add_compat_columns(df):
     df["replicate"] = df["Replicate_ID"]
     df["paired"] = df["Read_layout"]
 
-    # Levels → line (1st factor value) and tissue (2nd factor value)
-    def _extract_level(levels_str, index):
-        parsed = parse_levels(levels_str)
-        vals = list(parsed.values())
-        if index < len(vals):
-            return vals[index]
-        return ""
+    # line: the first Levels value
+    def _first_level(levels_str):
+        vals = list(parse_levels(levels_str).values())
+        return vals[0] if vals else ""
 
-    df["line"] = df["Levels"].apply(lambda x: _extract_level(x, 0))
-    df["tissue"] = df["Levels"].apply(lambda x: _extract_level(x, 1))
+    df["line"] = df["Levels"].apply(_first_level)
 
     # sample_type: IP_target for IP-with-peaks assays, else Assay
     def _derive_sample_type(row):
@@ -1124,18 +1249,8 @@ def add_compat_columns(df):
 
     df["sample_type"] = _row_apply(df, _derive_sample_type)
 
-    # extra_info: IP_target or "N/A"
-    df["extra_info"] = df["IP_target"].apply(
-        lambda x: x if x else "N/A"
-    )
-
-    # levels_label
     df["levels_label"] = df["Levels"].apply(levels_to_label)
-
-    # env
     df["env"] = df["Assay"].map(ASSAY_TO_ENV)
-
-    # sample_name = Sample_ID (the key bridge)
     df["sample_name"] = df["Sample_ID"]
 
     # Post-alignment identity: pre-alignment paths keep the bare sample_name
@@ -1144,17 +1259,5 @@ def add_compat_columns(df):
     # the reserved delimiter and both halves are validated to exclude it, so
     # rsplit('__', 1) recovers the pair unambiguously.
     df["mapped_name"] = df["Sample_ID"].astype(str) + "__" + df["ref_genome"].astype(str)
-
-    # Derive seq_id and fastq_path from Read_files
-    def _derive_seq_id(row):
-        seq_id, _ = get_seq_id_and_path(row["Read_files"], row["Read_layout"])
-        return seq_id
-
-    def _derive_fastq_path(row):
-        _, fq_path = get_seq_id_and_path(row["Read_files"], row["Read_layout"])
-        return fq_path
-
-    df["seq_id"] = _row_apply(df, _derive_seq_id)
-    df["fastq_path"] = _row_apply(df, _derive_fastq_path)
 
     return df

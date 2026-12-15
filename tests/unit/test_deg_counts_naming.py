@@ -17,7 +17,7 @@ _SRNA_SMK = os.path.join(_REPO_ROOT, "workflow", "rules", "smallRNA.smk")
 
 sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow"))
 from scripts.sample_sheet import (  # noqa: E402
-    add_compat_columns, read_sample_sheet,
+    add_derived_columns, read_sample_sheet,
 )
 
 
@@ -72,7 +72,7 @@ class TestNamesActuallyDiffer:
     def test_mapped_name_carries_the_genome(self):
         sheet = os.path.join(_REPO_ROOT, "tests", "integration", "data",
                              "test_samples_pombe.tsv")
-        df = add_compat_columns(read_sample_sheet(sheet))
+        df = add_derived_columns(read_sample_sheet(sheet))
         rna = df[df["Assay"] == "RNAseq"]
         assert not rna.empty, "no RNAseq rows in the pombe fixture"
         for _, row in rna.iterrows():

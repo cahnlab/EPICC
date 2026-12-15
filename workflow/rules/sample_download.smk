@@ -9,12 +9,21 @@ FETCH_READS = os.path.join(REPO_FOLDER, "workflow", "scripts", "fetch_reads.sh")
 TRIM_READS = os.path.join(REPO_FOLDER, "workflow", "scripts", "trim_reads.sh")
 ENA_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "ena_download.sh")
 
+def _bam_source(sample_name):
+    """(seq_id, path) of an aligned_bams sample's input (read_source)."""
+    rows = samples.loc[(samples["sample_name"] == sample_name)
+                       | (samples["mapped_name"] == sample_name)]
+    if rows.empty:
+        raise ValueError(f"copied__{sample_name}.bam: no sample of the sheet is named "
+                         f"{sample_name}")
+    return read_source(rows.iloc[0])
+
 rule get_available_bam:
     output: 
         bam = temp(f"{RESULTS_DIR}/{{data_type}}/mapped/copied__{{sample_name}}.bam")
     params:
-        seq_id = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, "seq_id"),
-        bam_path = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, "fastq_path"),
+        seq_id = lambda wildcards: _bam_source(wildcards.sample_name)[0],
+        bam_path = lambda wildcards: _bam_source(wildcards.sample_name)[1],
         sample_name = lambda wildcards: wildcards.sample_name,
         data_type = lambda wildcards: wildcards.data_type,
         aligned_bams = config['aligned_bams'],

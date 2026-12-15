@@ -277,27 +277,82 @@ rule prep_region_file:
 # Rfam rule writes to a file (-o).
 RFAM_CURL = f"curl -fsSL --connect-timeout 30 {CURL_RETRY}"
 
+# A lock held by another run (this one takes its own only after planning):
+# the Rfam and JASPAR release records are left alone, its jobs re-read them.
+_locks = os.path.join(os.getcwd(), ".snakemake", "locks")
+try:
+    _RUN_LOCKED = os.path.isdir(_locks) and any(os.scandir(_locks))
+except OSError:
+    _RUN_LOCKED = False
+
+# The Rfam release (workflow/scripts/rfam_release.py): pinned, or with
+# rfam_pin_release: false the current one, resolved by the main process and
+# recorded for the cluster jobs. It is in the download paths, the paths of
+# what is built from them (structural_RNAs/<genome>/rfam_<release>/: cmscan,
+# class selection, bowtie2 index) and the sRNA depletion digest
+# (_srna_settings), so a new release reruns those and the sRNA steps
+# downstream, and nothing else; a release already built is reused.
+from scripts import rfam_release as _rfam_release
+
+
+def _structural_rnas_from_rfam(genome):
+    """True unless the genome gives its own structural_rna_fafile."""
+    override = config["genomes"].get(genome, {}).get("structural_rna_fafile", "<auto>")
+    return not override or override == "<auto>"
+
+
+_rfam_needed = STRUCTURAL_RNA_DEPLETION and any(
+    _structural_rnas_from_rfam(g)
+    for g in samples.loc[samples["env"] == "sRNA", "ref_genome"].unique())
+try:
+    RFAM_RELEASE, _rfam_release_warnings = _rfam_release.release_settings(
+        config, f"{RESULTS_DIR}/.epicc", main=workflow.is_main_process,
+        needed=_rfam_needed, frozen=_RUN_LOCKED)
+except ValueError as e:
+    sys.exit(f"ERROR: {e}")
+if workflow.is_main_process:
+    for _w in _rfam_release_warnings:
+        print(f"WARNING: {_w}", file=sys.stderr)
+RFAM_FTP = _rfam_release.RFAM_FTP
+
+
+def structural_rna_source(genome):
+    """Where a genome's structural RNAs come from, as a folder name under
+    structural_RNAs/<genome>/: `fafile` (its own structural_rna_fafile) or
+    `rfam_<release>` (cmscan with this run's Rfam release). Each release keeps
+    its cmscan, class selection and index, so analyses that share the genome
+    folder on different releases never rebuild each other's files."""
+    return f"rfam_{RFAM_RELEASE}" if _structural_rnas_from_rfam(genome) else "fafile"
+
+
+def structural_rna_index(genome):
+    """The bowtie2 index sRNA depletion aligns to (deplete_structural_rnas)."""
+    return f"{GENOMES_DIR}/structural_RNAs/{genome}/{structural_rna_source(genome)}/structural_rnas_bt2_index"
+
+
 rule download_rfam:
     output:
-        cm = f"{GENOMES_DIR}/rfam/Rfam.cm",
-        clanin = f"{GENOMES_DIR}/rfam/Rfam.clanin",
-        pressed = touch(f"{GENOMES_DIR}/rfam/Rfam.cm.pressed")
+        cm = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm",
+        clanin = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.clanin",
+        pressed = touch(f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm.pressed")
+    wildcard_constraints:
+        rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","download_rfam.log")
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
         {{
-        printf "Downloading Rfam covariance models and clan file\\n"
-        mkdir -p {config[genome_dir]}/rfam
+        printf "Downloading Rfam {wildcards.rfam_release} covariance models and clan file\\n"
+        mkdir -p "$(dirname {output.cm})"
         # Downloaded to a file and then decompressed, not piped, so a retried
         # transfer starts the file again; the trap removes it however the job
         # ends (this block is a subshell, so the shell prefix's trap stays).
         cm_gz=$(mktemp {output.cm}.XXXXXX.gz)
         trap 'rm -f "$cm_gz"' EXIT
-        {RFAM_CURL} -o "$cm_gz" https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.cm.gz
+        {RFAM_CURL} -o "$cm_gz" {RFAM_FTP}/{wildcards.rfam_release}/Rfam.cm.gz
         pigz -dc "$cm_gz" > {output.cm}
-        {RFAM_CURL} -o {output.clanin} https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.clanin
+        {RFAM_CURL} -o {output.clanin} {RFAM_FTP}/{wildcards.rfam_release}/Rfam.clanin
 
         printf "Pressing covariance model database\\n"
         cmpress -F {output.cm}
@@ -308,17 +363,20 @@ rule build_structural_rna_db:
     input:
         fasta = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa",
         fai = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa.fai",
-        rfam_cm = f"{GENOMES_DIR}/rfam/Rfam.cm",
-        rfam_clanin = f"{GENOMES_DIR}/rfam/Rfam.clanin",
-        rfam_pressed = f"{GENOMES_DIR}/rfam/Rfam.cm.pressed"
+        rfam_cm = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm",
+        rfam_clanin = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.clanin",
+        rfam_pressed = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm.pressed"
     output:
-        structural_fa = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/structural_rnas.fa",
-        tblout = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/infernal.tblout"
+        structural_fa = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/rfam_{{rfam_release}}/structural_rnas.fa",
+        tblout = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/rfam_{{rfam_release}}/infernal.tblout"
+    wildcard_constraints:
+        ref_genome = "[^/]+",
+        rfam_release = r"\d+\.\d+"
     params:
         threshold = config.get("infernal_threshold", "ga"),
         bin_size_bp = 1000000
     log:
-        return_log_env("{ref_genome}", "structural_rna")
+        return_log_env("{ref_genome}", "structural_rna_rfam{rfam_release}")
     conda: CONDA_ENV
     shell:
         """
@@ -434,16 +492,18 @@ rule build_structural_rna_db:
 
 rule download_rfam_family_table:
     output:
-        family = f"{GENOMES_DIR}/rfam/family.txt.gz"
+        family = f"{GENOMES_DIR}/rfam/{{rfam_release}}/family.txt.gz"
+    wildcard_constraints:
+        rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_family_table.log")
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_family_table_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
         {{
-        printf "Downloading Rfam family table (family class annotations)\\n"
-        mkdir -p {config[genome_dir]}/rfam
-        {RFAM_CURL} -o {output.family} https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/database_files/family.txt.gz
+        printf "Downloading Rfam {wildcards.rfam_release} family table (family class annotations)\\n"
+        mkdir -p "$(dirname {output.family})"
+        {RFAM_CURL} -o {output.family} {RFAM_FTP}/{wildcards.rfam_release}/database_files/family.txt.gz
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -451,16 +511,19 @@ rule select_structural_rna_classes:
     input:
         fasta = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa",
         fai = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa.fai",
-        tblout = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/infernal.tblout",
-        family = f"{GENOMES_DIR}/rfam/family.txt.gz"
+        tblout = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/rfam_{{rfam_release}}/infernal.tblout",
+        family = f"{GENOMES_DIR}/rfam/{{rfam_release}}/family.txt.gz"
     output:
-        bed = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/structural_rnas_selected.bed",
-        structural_fa = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/structural_rnas_selected.fa"
+        bed = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/rfam_{{rfam_release}}/structural_rnas_selected.bed",
+        structural_fa = f"{GENOMES_DIR}/structural_RNAs/{{ref_genome}}/rfam_{{rfam_release}}/structural_rnas_selected.fa"
+    wildcard_constraints:
+        ref_genome = "[^/]+",
+        rfam_release = r"\d+\.\d+"
     params:
         selection = STRUCTURAL_RNA_SELECTION,
         script = os.path.join(REPO_FOLDER, "workflow", "scripts", "rfam_classes.py")
     log:
-        return_log_env("{ref_genome}", "structural_rna_select")
+        return_log_env("{ref_genome}", "structural_rna_select_rfam{rfam_release}")
     conda: CONDA_ENV
     shell:
         """
@@ -612,18 +675,11 @@ from scripts import jaspar as _jaspar
 
 # a boolean (motif_switches in the Snakefile); motifs_allreps only adds to it
 _motifs_on = config["motifs"]
-# A lock held by another run (this one takes its own only after planning):
-# leave the recorded release alone, its jobs re-read it.
-_locks = os.path.join(os.getcwd(), ".snakemake", "locks")
-try:
-    _jaspar_frozen = os.path.isdir(_locks) and any(os.scandir(_locks))
-except OSError:
-    _jaspar_frozen = False
 try:
     JASPAR_DBS, _jaspar_warnings = _jaspar.genome_settings(config, strict=_motifs_on)
     JASPAR_RELEASE, _jaspar_release_warnings = _jaspar.release_settings(
         config, f"{RESULTS_DIR}/.epicc", main=workflow.is_main_process,
-        needed=_motifs_on, frozen=_jaspar_frozen)
+        needed=_motifs_on, frozen=_RUN_LOCKED)
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 if workflow.is_main_process:

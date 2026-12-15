@@ -34,10 +34,9 @@ def test_command_line_strings():
     assert settings["streme_nmotifs"] is None
 
 
-def test_n_motifs_is_ignored_with_a_warning():
-    settings, warnings = motif_settings({"motif_params": {"n_motifs": 10}})
-    assert settings == MOTIF_DEFAULTS
-    assert len(warnings) == 1 and "n_motifs is no longer used" in warnings[0]
+def test_n_motifs_stops_naming_its_replacements():
+    with pytest.raises(ValueError, match="n_motifs was replaced by motif_params.meme_nmotifs"):
+        motif_settings({"motif_params": {"n_motifs": 10}})
 
 
 def test_unknown_key_warns():
