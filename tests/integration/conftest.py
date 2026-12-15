@@ -249,3 +249,37 @@ def run_snakemake_dag(repo_root, options_file, target=None, timeout=120):
         repo_root, options_file, target,
         timeout=timeout,
     )
+
+
+def control_plan(output):
+    """Which BAMs the merge, pseudo-replicate and MACS2 jobs of a dry-run
+    (``--printshellcmds``) read, by file name.
+
+    Returns (merges, splits, calls, matched): ``merges`` maps a merged BAM to
+    the BAMs merged into it, ``splits`` a pseudo-replicate pair's name
+    (``pseudo1__X``) to the BAM it is split from, ``calls`` is the set of
+    (IP, control) pairs of the MACS2 commands, and ``matched`` maps each
+    depth-matched control (``matchedctrl_pseudo1__X.bam``) to the (IP,
+    control) pair it is sampled for and from.
+    """
+    base = os.path.basename
+    merges = {
+        base(m.group(2)): sorted(base(p) for p in m.group(1).split())
+        for m in re.finditer(
+            r"samtools merge -u -@ \S+ - (.*?) \| samtools sort .*? -o (\S+)", output)
+    }
+    splits = {
+        base(m.group(1)).replace("temp_", "").removesuffix(".bam"): base(m.group(2))
+        for m in re.finditer(
+            r"samtools view -b -h -s 1\.5 \S+ \S+ -U \S+ -o (\S+) (\S+)", output)
+    }
+    calls = {
+        (base(m.group(1)), base(m.group(2)))
+        for m in re.finditer(r"macs2 callpeak -t (\S+) -c (\S+)", output)
+    }
+    matched = {
+        base(m.group(3)): (base(m.group(1)), base(m.group(2)))
+        for m in re.finditer(
+            r"match_control_depth\.sh (\S+) (\S+) (\S+) \d+", output)
+    }
+    return merges, splits, calls, matched

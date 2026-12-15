@@ -105,6 +105,13 @@ class TestBuilderSource:
             assert f"{key}: configState.cut_{key}" in html
             assert f"cfg.cut_callpeaks.{key} != null" in html
 
+    def test_pseudorep_control_round_trips(self, html):
+        assert 'buildSelectRow("Pseudo-replicate control:", "pseudorep_control"' in html
+        assert '[["matched", "matched (same number of reads)"], ["halves", "halves"], ["full", "full (ENCODE)"]]' in html
+        assert "cfg.pseudorep_control = configState.pseudorep_control;" in html
+        assert "if (cfg.pseudorep_control != null) configState.pseudorep_control" in html
+        assert '"pseudorep_control"' in html  # a known key, not kept as unknown
+
     def test_structural_rna_classes_are_checkboxes(self, html):
         assert 'buildClassChecklist("Remove:", "structural_rna_filter")' in html
         assert 'buildClassChecklist("Exempt:", "structural_rna_keep")' in html
@@ -180,6 +187,18 @@ class TestBuilderWording:
         assert 'href: "https://jaspar.elixir.no/downloads/"' in html
         assert 'rel: "noopener"' in html
 
+    def test_rfam_pin_toggle(self, html):
+        """rfam_pin_release: a toggle in the sRNA section, exported only when
+        off, imported (as jaspar_pin_release) with the pipeline's values only."""
+        assert 'buildToggleRow("Pin the Rfam release (15.1)", "rfam_pin_release"' in html
+        assert "rfam_pin_release: true," in html
+        assert 'releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);' in html
+        assert '["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {' in html
+        assert '"infernal_threshold","rfam_pin_release",' in html
+        form = html[html.index("function buildConfigForm()"):]
+        assert form.index('"infernal_threshold"') < form.index('"rfam_pin_release"') \
+            < form.index('"shortstack_params"')
+
     def test_jaspar_is_per_genome_with_a_pin_toggle(self, html):
         # No global database path any more: each genome has its menu, and the
         # Motifs section only pins the release.
@@ -188,7 +207,7 @@ class TestBuilderWording:
             '"data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"', "")
         assert "body.appendChild(buildJasparRow(g));" in html
         assert 'buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release"' in html
-        assert "if (configState.jaspar_pin_release === false) cfg.jaspar_pin_release = false;" in html
+        assert 'releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);' in html
         assert "if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;" in html
         # The old top-level key reaches only genomes that set nothing, as in the
         # pipeline: an explicit auto stays auto.

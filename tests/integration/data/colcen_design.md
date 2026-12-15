@@ -2,11 +2,12 @@
 
 ## Objective
 
-A multi-omics Arabidopsis test case covering 6 assay types: ChIP_broad
-(CenH3, H3K9me2), ATAC, EMseq, PBAT, and dmC. Uses the full Col-CEN v1.2
-reference genome (~133 Mbp T2T assembly). All inputs are publicly downloadable:
-genome from GitHub, ChIP/ATAC from SRA, EMseq from SRA, PBAT from DDBJ,
-dmC modBAMs from the CSHL Martienssen lab share (labshare.cshl.edu).
+A multi-omics Arabidopsis test case of 40 samples covering 9 assays: ChIP
+(broad: CenH3, H3K9me2; narrow: SUVH1), CUT_RUN, ATAC, RNAseq, sRNA, WGBS,
+EMseq, PBAT, and dmC. Uses the full Col-CEN v1.2 reference genome (~133 Mbp
+T2T assembly). All inputs are publicly downloadable: genome from GitHub,
+ChIP/ATAC/RNA-seq/sRNA/WGBS/EMseq/CUT&RUN from SRA, PBAT from DDBJ, dmC
+modBAMs from the CSHL Martienssen lab share (labshare.cshl.edu).
 
 ## Reference Genome
 
@@ -194,17 +195,26 @@ than per IP replicate.
 
 ## Assay Coverage Matrix
 
+The active (uncommented) rows of `test_samples_colcen.tsv`. Rows trimmed on
+2026-05-29 (ddm1rdr12 CenH3, rdr126ddm1hp5 H3K9me2, three dmC groups, rdr6
+EMseq, tarp1tarp2 PBAT, nrpd1 ATAC) stay commented out at the bottom of the
+sheet; the dataset sections above describe the full sets they come from.
+
 | Assay | Genotypes | Tissue | Layout | Reps | Samples | Source |
 |-------|-----------|--------|--------|------|---------|--------|
-| ChIP_broad (CenH3) | WT, rdr126, ddm1rdr12 | leaf | PE | 2 | 12 | SRA (GSE132005) |
-| ChIP_broad (H3K9me2) | rdr126ddm1, rdr126ddm1hp5 | leaf | SE | 2 | 8 | SRA (GSE132005) |
-| dmC (ONT modBAM) | rdr126ddm1, rdr126ddm1het, rdr126ddm1hp5, rdr126ddm1hethp5 | leaf | SE | 1 | 4 | labshare.cshl.edu URLs |
-| EMseq | WT, rdr6 | flower | PE | 2 | 4 | SRA (PRJNA1111825) |
-| PBAT | WT, tarp1tarp2 | seedling | PE | 2 | 4 | DDBJ (PRJDB14218) |
-| ATAC | WT, ddm1, nrpd1 | leaf | PE | 2 | 6 | SRA (GSE155023) |
-| CUT_RUN_broad (H3K27me3) | WT | endosperm | PE | 2 + 1 IgG | 3 | SRA (GSE123602) |
+| ChIP broad (CenH3 + Input) | Col0, rdr126 | leaf | PE | 2 | 8 | SRA (GSE132005) |
+| ChIP broad (H3K9me2 + Input) | rdr126ddm1 | leaf | SE | 2 | 4 | SRA (GSE132005) |
+| ChIP narrow (SUVH1 + Input) | Col0 | seedling | SE | 2 | 4 | SRA (SRR27821931, SRR27821933-35; not yet described above) |
+| CUT_RUN broad (H3K27me3 + IgG) | Col0 | endosperm | PE | 2 + 1 IgG | 3 | SRA (GSE123602) |
+| ATAC | Col0, ddm1 | leaf | PE | 2 | 4 | SRA (GSE155023) |
+| RNAseq | Col0, suvh13 | seedling | PE | 3 | 6 | SRA (SRR27821838-40, SRR27821918, SRR27821966-67; not yet described above) |
+| sRNA | Col0 (1 rep), ddm1 | inflorescence | SE | 1-2 | 3 | SRA (SRR8792538-40; not yet described above) |
+| WGBS | Col0, suvh1 (1 rep) | seedling | SE, PE | 1-2 | 3 | SRA (SRR27821907, SRR27821959, SRR35564203; not yet described above) |
+| EMseq | Col0 | flower | PE | 2 | 2 | SRA (PRJNA1111825) |
+| PBAT | Col0 | seedling | PE | 2 | 2 | DDBJ (PRJDB14218) |
+| dmC (ONT modBAM) | rdr126ddm1 | leaf | SE | 1 | 1 | labshare.cshl.edu URL |
 
-**Total**: 41 samples across 7 assay types.
+**Total**: 40 samples across 9 assays.
 
 ## Known Design Considerations
 

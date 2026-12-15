@@ -283,6 +283,16 @@ cut_callpeaks:
   # Drosophila for CUT&Tag) and CUT&RUN fragment-size splitting
   # (TF <120bp / histone >150bp).
 
+# Control of the pseudo-replicate peak calls of ChIP-seq, CUT&RUN and CUT&Tag
+# (the two random halves of a sample's reads that check its peaks; a merged
+# sample's control is the merged control of its replicates' controls):
+#   matched (default): a random sample of that control with as many reads as
+#                      the IP pseudo-replicate (a read pair counts once), or
+#                      all of it when it has fewer
+#   halves:            the control split in two as the IP is
+#   full:              the whole control, as the ENCODE pipeline does
+pseudorep_control: "matched"
+
 atac_callpeaks:
   peaktype: "narrow"
   params: "--keep-dup all --nomodel --shift 75 --extsize 150"
@@ -514,6 +524,8 @@ nextflex_v3_deduplication: false # additional deduplication if nextflex v3 kit w
 structural_rna_classes:
   filter: ["rRNA", "tRNA", "snRNA"]
   keep: []
+rfam_pin_release: true # annotate structural RNAs with Rfam 15.1 (downloaded once into <genome_dir>/rfam/15.1/). false: the current
+                       # Rfam release, read from Rfam at each start; a new release reruns cmscan, depletion and ShortStack.
 infernal_threshold: "ga" # threshold for Infernal structural RNA annotation: "ga" (Rfam gathering threshold, recommended) or a numeric E-value (e.g. 1e-5 for more aggressive filtering). Only used when structural_rna_fafile is auto-derived.
 shortstack_params: "--mmap u --dicermin 21 --dicermax 24" # passed to ShortStack for each sample (replaces srna_mapping_params, now refused). Its --dicermin/--dicermax (ShortStack default 21/24) also set the joint ShortStack run and the cluster size classes of the UpSet plots. Consider adding --known_miRNAs KNOWN_MIRNAS.fa (fetching miRNAs sequences from miRBase)
 shortstack_dn_mirna: true # enable ShortStack de novo miRNA discovery; set false when libraries lack true small RNA size profiles (e.g. rRNA-depleted total RNA)

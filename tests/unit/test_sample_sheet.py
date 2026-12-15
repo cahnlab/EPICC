@@ -27,6 +27,8 @@ from sample_sheet import (
     build_analysis_key,
     build_analysis_name,
     build_control_merge_key,
+    build_control_group_name,
+    control_group_name,
     build_analysis_to_replicates,
     get_replicate_sample_ids,
     identify_control_samples,
@@ -317,9 +319,11 @@ class TestGetControlSampleId:
 
 class TestControlMergeAcrossAssay:
     """Control rows that represent the same biological material (Input/WCE/IgG)
-    should merge into one replicate group even if individual rep rows are
-    labeled with different Assay values (e.g. one ChIP_broad, one ChIP_narrow).
-    See build_control_merge_key — Assay is intentionally not part of the key.
+    merge into one replicate group even if individual rep rows are labeled
+    with different peak types (one ChIP_broad, one ChIP_narrow), but not
+    across assays: a CUT&RUN and a CUT&Tag IgG are different experiments.
+    See build_control_merge_key. The merged control is named after its group
+    (build_control_group_name), never after one of its replicates.
     """
 
     @pytest.fixture
@@ -348,51 +352,86 @@ class TestControlMergeAcrossAssay:
             ],
         })
 
-    def test_merge_key_drops_assay(self, mixed_assay_df):
+    def test_merge_key_drops_peak_type(self, mixed_assay_df):
         rep1_key = build_control_merge_key(mixed_assay_df.iloc[2])
         rep2_key = build_control_merge_key(mixed_assay_df.iloc[3])
-        assert rep1_key == rep2_key == ("WT_leaf", "Input", "ColCEN")
+        assert rep1_key == rep2_key == ("ChIP", "WT_leaf", "Input", "ColCEN")
 
     def test_merge_key_differs_from_full_analysis_key(self, mixed_assay_df):
-        # build_analysis_key still distinguishes Assay — only the
+        # build_analysis_key still distinguishes the peak type — only the
         # control-merge variant strips it.
         rep1_full = build_analysis_key(mixed_assay_df.iloc[2])
         rep2_full = build_analysis_key(mixed_assay_df.iloc[3])
         assert rep1_full != rep2_full
 
-    def test_get_replicate_sample_ids_merges_across_assay(self, mixed_assay_df):
-        # Asking for replicates of EITHER Input rep returns BOTH — they
-        # share the biological-control merge group.
+    def test_group_name_names_no_replicate(self, mixed_assay_df):
+        for i in (2, 3):
+            assert build_control_group_name(mixed_assay_df.iloc[i]) == \
+                "ChIP__WT_leaf__Input__ColCEN"
+
+    def test_either_replicate_names_the_same_group(self, mixed_assay_df):
         for ctrl in ("WT_leaf_Input_rep1", "WT_leaf_Input_rep2"):
-            reps = get_replicate_sample_ids(ctrl, mixed_assay_df)
-            assert set(reps) == {"WT_leaf_Input_rep1", "WT_leaf_Input_rep2"}, (
-                f"Expected both Input reps in the merge group for {ctrl}, got {reps}"
-            )
+            assert control_group_name(ctrl, mixed_assay_df) == \
+                "ChIP__WT_leaf__Input__ColCEN"
+
+    def test_group_holds_both_replicates(self, mixed_assay_df):
+        reps = get_replicate_sample_ids("ChIP__WT_leaf__Input__ColCEN", mixed_assay_df)
+        assert set(reps) == {"WT_leaf_Input_rep1", "WT_leaf_Input_rep2"}
+
+    def test_a_replicate_name_is_no_group(self, mixed_assay_df):
+        # The merged control is reached by its group name only.
+        assert get_replicate_sample_ids("WT_leaf_Input_rep1", mixed_assay_df) == []
+
+    def test_not_a_control_has_no_group(self, mixed_assay_df):
+        assert control_group_name("WT_leaf_H3K9me2_rep1", mixed_assay_df) is None
+
+    def _with(self, df, rows):
+        return pd.concat([df, pd.DataFrame(rows)], ignore_index=True)
 
     def test_different_ip_target_does_not_merge(self, mixed_assay_df):
         # A separate IgG control with the same Levels/Genome but different
         # IP_target must NOT merge with the Input group.
-        igg_row = pd.DataFrame({
-            "Sample_ID": ["WT_leaf_IgG_rep1"], "Assay": ["ChIP_broad"],
-            "Genome": ["ColCEN"], "Levels": ["genotype:WT,tissue:leaf"],
-            "Replicate_ID": ["rep1"], "Read_files": ["SRR5"],
-            "Read_layout": ["PE"], "IP_target": ["IgG"],
-            "Control": [""],
+        df = self._with(mixed_assay_df, {
+            "Sample_ID": ["WT_leaf_IgG_rep1", "WT_leaf_TF_rep1"],
+            "Assay": ["ChIP_broad", "ChIP_narrow"],
+            "Genome": ["ColCEN"] * 2, "Levels": ["genotype:WT,tissue:leaf"] * 2,
+            "Replicate_ID": ["rep1"] * 2, "Read_files": ["SRR5", "SRR6"],
+            "Read_layout": ["PE"] * 2, "IP_target": ["IgG", "TF1"],
+            "Control": ["", "WT_leaf_IgG_rep1"],
         })
-        df_extended = pd.concat([mixed_assay_df, igg_row], ignore_index=True)
-        # Add an IP that references the IgG so it shows up in identify_control_samples
-        df_extended = pd.concat([df_extended, pd.DataFrame({
-            "Sample_ID": ["WT_leaf_TF_rep1"], "Assay": ["ChIP_narrow"],
-            "Genome": ["ColCEN"], "Levels": ["genotype:WT,tissue:leaf"],
-            "Replicate_ID": ["rep1"], "Read_files": ["SRR6"],
-            "Read_layout": ["PE"], "IP_target": ["TF1"],
-            "Control": ["WT_leaf_IgG_rep1"],
-        })], ignore_index=True)
+        assert control_group_name("WT_leaf_IgG_rep1", df) == "ChIP__WT_leaf__IgG__ColCEN"
+        assert get_replicate_sample_ids("ChIP__WT_leaf__IgG__ColCEN", df) == ["WT_leaf_IgG_rep1"]
+        assert "WT_leaf_IgG_rep1" not in get_replicate_sample_ids(
+            "ChIP__WT_leaf__Input__ColCEN", df)
 
-        input_reps = get_replicate_sample_ids("WT_leaf_Input_rep1", df_extended)
-        igg_reps = get_replicate_sample_ids("WT_leaf_IgG_rep1", df_extended)
-        assert "WT_leaf_IgG_rep1" not in input_reps
-        assert "WT_leaf_Input_rep1" not in igg_reps
+    def test_cut_run_and_cut_tag_controls_do_not_merge(self):
+        # Same Levels, IP_target and Genome, both rep1: two experiments.
+        df = pd.DataFrame({
+            "Sample_ID": ["WT_CR_H3K27me3_rep1", "WT_CR_IgG_rep1",
+                          "WT_CT_H3K27me3_rep1", "WT_CT_IgG_rep1"],
+            "Assay": ["CUT_RUN_broad", "CUT_RUN", "CUT_TAG_broad", "CUT_TAG"],
+            "Genome": ["G"] * 4, "Levels": ["genotype:WT"] * 4,
+            "Replicate_ID": ["rep1"] * 4, "Read_files": ["a", "b", "c", "d"],
+            "Read_layout": ["PE"] * 4,
+            "IP_target": ["H3K27me3", "IgG", "H3K27me3", "IgG"],
+            "Control": ["WT_CR_IgG_rep1", "", "WT_CT_IgG_rep1", ""],
+        })
+        assert control_group_name("WT_CR_IgG_rep1", df) == "CUT_RUN__WT__IgG__G"
+        assert control_group_name("WT_CT_IgG_rep1", df) == "CUT_TAG__WT__IgG__G"
+        assert get_replicate_sample_ids("CUT_RUN__WT__IgG__G", df) == ["WT_CR_IgG_rep1"]
+        assert get_replicate_sample_ids("CUT_TAG__WT__IgG__G", df) == ["WT_CT_IgG_rep1"]
+
+    def test_unnamed_control_replicate_is_not_merged(self, mixed_assay_df):
+        # One IP row names one control: a control replicate no row names is
+        # not part of the merged control.
+        df = self._with(mixed_assay_df, {
+            "Sample_ID": ["WT_leaf_Input_rep3"], "Assay": ["ChIP"],
+            "Genome": ["ColCEN"], "Levels": ["genotype:WT,tissue:leaf"],
+            "Replicate_ID": ["rep3"], "Read_files": ["SRR7"],
+            "Read_layout": ["PE"], "IP_target": ["Input"], "Control": [""],
+        })
+        assert set(get_replicate_sample_ids("ChIP__WT_leaf__Input__ColCEN", df)) == \
+            {"WT_leaf_Input_rep1", "WT_leaf_Input_rep2"}
 
 
 # ---------------------------------------------------------------------------

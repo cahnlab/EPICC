@@ -77,7 +77,7 @@ def fake_cache(tmp_path, out, temp=TEMP):
             continue
         path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
         path.parent.mkdir(parents=True, exist_ok=True)
-        if path.name.endswith("_bt2_index"):
+        if path.name == "structural_rnas_bt2_index":
             path.mkdir(exist_ok=True)
         else:
             path.write_text("x")
