@@ -625,7 +625,7 @@ rule select_structural_rna_classes:
             bedtools getfasta -fi {input.fasta} -bed {output.bed} \
                 -s -name -fo {output.structural_fa}
         else
-            printf "WARNING: no Rfam hits selected for {wildcards.ref_genome}. Creating empty FASTA.\\n" >&2
+            printf "WARNING: no Rfam hit selected for {wildcards.ref_genome}: its FASTA is empty, and its sRNA reads will not be depleted.\\n" >&2
             : > {output.structural_fa}
         fi
         }} 2>&1 | tee -a "{log}"

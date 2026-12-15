@@ -19,8 +19,9 @@
 # Running one cmscan per thread gives every chunk one thread, the largest
 # chromosome's included, so the scan waits on it at 1x; running fewer gives
 # the large chunks more threads but idles cores once the queue is empty.
-# Which wins depends on the sizes, so each count is tried; a few seconds at
-# most, for 20,000 chunks of 1 Mb or more and 64 threads.
+# Which wins depends on the sizes, so each count is tried. The cost grows
+# with the threads squared times the chunks: 0.01 s or less for the usual
+# genomes, about 17 s for 20,000 chunks of 1 Mb or more and 64 threads.
 function speed(c) {
     if (c <= 1) return c
     if (c <= 4) return 1 + (c - 1) * 1.8 / 3

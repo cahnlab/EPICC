@@ -197,6 +197,17 @@ def test_unconfined_count_comes_from_the_model(tmp_path):
     assert "Running up to 3 cmscan jobs at once, 2-3 threads each" in log
 
 
+@pytest.mark.skipif(CPUS < 8, reason="needs more CPUs than the job's 7 threads")
+def test_unconfined_threads_follow_the_count_the_model_picks(tmp_path):
+    """4 GB: with 4 cmscan at once each could take 1 thread, but the model
+    runs 3, which memory allows 3 threads each, so the chromosomes get 3, 2
+    and 2 (the largest taking the remainder), not 1."""
+    fa = _genome(tmp_path)
+    rows, log = _run(tmp_path, fa, threads=7, mem_mb=4000)
+    assert {r[0]: r[1] for r in rows} == {"chrA.fa": "3", "chrB.fa": "2", ".chrX.fa": "2", "bin_0.fa": "2"}, log
+    assert "Running up to 3 cmscan jobs at once, 2-3 threads each" in log
+
+
 @pytest.mark.skipif(shutil.which("bedtools") is None, reason="bedtools not on PATH")
 def test_every_chunks_hits_are_merged(tmp_path):
     """The dot-named chunk's hit too: the merge lists tblouts with find, as a
