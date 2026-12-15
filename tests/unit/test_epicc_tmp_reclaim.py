@@ -10,6 +10,7 @@ tests pin both safety gates. The `epicc` script has no .py extension, so we
 load it via importlib (same pattern as test_epicc_placeholders.py).
 """
 
+import errno
 import importlib.util
 import os
 import subprocess
@@ -167,6 +168,18 @@ class TestSweepSafety:
     def test_this_process_counts_as_alive(self):
         assert epicc._process_alive(str(os.getpid()))
         assert epicc._process_alive("1")   # init: another user's, still alive
+
+    def test_no_such_process_counts_as_gone(self):
+        assert not epicc._process_alive(DEAD)
+        assert not epicc._process_alive("9" * 30)   # beyond a C int
+
+    def test_unexpected_error_keeps_the_dir(self, monkeypatch):
+        # The gate guards a live job's scratch: an error that says nothing
+        # about the process must not read as "gone".
+        def kill(pid, sig):
+            raise OSError(errno.EINVAL, "Invalid argument")
+        monkeypatch.setattr(epicc.os, "kill", kill)
+        assert epicc._process_alive("4242")
 
 
 # ---------------------------------------------------------------------------

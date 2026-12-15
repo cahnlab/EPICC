@@ -178,16 +178,16 @@ def parse_tmp_dir_name(name):
 
 
 def _process_alive(pid):
-    """Whether a process with this PID runs on this host (one owned by
-    another user counts: it may be the job's)."""
+    """Whether a process with this PID may still run on this host. Only a
+    clear "no such process" counts as gone: one owned by another user (EPERM)
+    may be the job's, and any other error keeps the folder too, since this
+    gate guards against deleting a live job's scratch."""
     try:
         os.kill(int(pid), 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError, ValueError):
         return False
-    except PermissionError:
+    except OSError:
         return True
-    except (OverflowError, ValueError, OSError):
-        return False
     return True
 
 
