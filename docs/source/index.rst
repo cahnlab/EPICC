@@ -40,7 +40,7 @@ Features
 
 - **Flexible Configuration**:
 
-  - Local HTML builder (``tools/epicc-builder.html``) to build and validate sample sheets and options files — open directly in a browser (runs locally; loads its table and YAML libraries from a CDN)
+  - Local HTML builder (``tools/epicc-builder.html``) to build and validate sample files and options files — open directly in a browser (runs locally; loads its table and YAML libraries from a CDN)
   - Customizable mapping parameters
   - Configurable analysis options
   - Resource management

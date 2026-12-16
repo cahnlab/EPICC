@@ -17,7 +17,7 @@ Output Structure
 	│	├── slurm/		# Template to run the pipeline on a SLURM cluster
 	│	└── uge/		# Template to run the pipeline on a UGE cluster (qsub)
 	├── tools/
-	│	└── epicc-builder.html	# Self-contained HTML5 sample sheet and options builder
+	│	└── epicc-builder.html	# Self-contained HTML5 sample file and options file builder
 	├── workflow/
 	│	├── envs/		# Conda environment YAML files per analysis type
 	│	├── rules/		# Snakemake rule files by data type
@@ -280,7 +280,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 	results/RNA/DEG/DEG_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # only DEGs
 
   Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
-  sample sheet ``Levels`` column (e.g. ``Col0__seedling`` for
+  sample file ``Levels`` column (e.g. ``Col0__seedling`` for
   ``genotype:Col0,tissue:seedling``).
 
 - Output summary tables of DEGs for all pairwise comparisons:: 

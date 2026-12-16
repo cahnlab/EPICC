@@ -51,7 +51,7 @@ also install the corresponding Snakemake executor plugin (`executor plugin optio
 
 This checks the installation on the small *S. pombe* test set shipped with
 EPICC (ChIP-seq, RNA-seq and small RNA samples): it validates the options file
-and sample sheet, runs a Snakemake dry-run, then creates the rule-specific conda
+and sample file, runs a Snakemake dry-run, then creates the rule-specific conda
 environments defined in ``workflow/envs/``. It needs internet access, to look up
 the test samples' SRA accessions and to download the packages, but downloads no
 reads. It builds five of the six environments; only the methylation environment
@@ -106,11 +106,11 @@ Per-rule memory and run times are set in ``profiles/default/config.yaml`` and
 apply everywhere; settings in your cluster profile take precedence. See
 :ref:`Resources and Profiles <ref-resources-profiles>` for all options.
 
-5. Prepare your sample sheet and options file (see :ref:`Configuration
+5. Prepare your sample file and options file (see :ref:`Configuration
    <configuration>`).
 
 The `EPICC builder`_ is the recommended way to write both files. It runs in
-your browser, checks the sample sheet and options as the pipeline does, and
+your browser, checks the sample file and options file as the pipeline does, and
 exports files ready for ``epicc run``. The same page is in your EPICC folder as
 ``epicc-builder.html``, and can be opened directly from there.
 

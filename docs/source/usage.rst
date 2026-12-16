@@ -71,8 +71,8 @@ of the available cores.
 
 4. Key ``epicc run`` flags:
 
-   - ``--options FILE`` — path to the options YAML file (default: ``config/epicc-options.yaml``)
-   - ``--samples FILE`` — path to the sample sheet TSV (overrides the value in the options file)
+   - ``--options FILE`` — path to the options file (default: ``config/epicc-options.yaml``)
+   - ``--samples FILE`` — path to the sample file (overrides the value in the options file)
    - ``--cores N`` — number of cores for local execution (default: half of available CPUs)
    - ``--profile DIR`` — cluster (execution) profile directory or name
    - ``--workflow-profile DIR`` — workflow profile with per-rule resources and threads (default: ``profiles/default``)
@@ -80,7 +80,7 @@ of the available cores.
    - ``--genome-dir DIR`` — genome directory prefix (default: ``genomes``)
    - ``--analysis-name NAME`` — override ``analysis_name`` (also accepted by ``epicc validate`` and ``epicc output``). It names the run's combined outputs, so it must not contain ``__``, ``/``, whitespace or shell-special characters, or start or end with ``_``
    - ``--keep-intermediates TIER`` — intermediate file retention: ``none``, ``standard`` (default), ``custom``, ``all``. Every tier except ``all`` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned. If you may add a reference genome or change alignment settings in a later run, use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``; otherwise that run downloads, trims and realigns every sample again
-   - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample sheet are skipped and need no entry in the options file
+   - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample file are skipped and need no entry in the options file
    - ``--te-file PATH`` — TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, local or URL) used instead of ``genomes.<GENOME>.te_file`` for this run. It applies to ``--ref-genome``, or to the sheet's genome when there is only one. Its outputs carry a tag taken from the file name, so the options-file TE file and its results are left alone and nothing reruns when you switch back. Combine with ``--te-analysis``
    - ``--registration {on,offline,off}`` — sample registration mode (see :ref:`Sample registration <ref-sample-registration>`)
    - ``--use-node-tmpdir`` — skip the workflow's TMPDIR override and inherit the cluster's default (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
@@ -122,7 +122,7 @@ of the available cores.
    epicc validate --samples config/my_samples.tsv --dag dag.png
    epicc validate --samples config/my_samples.tsv --rulegraph rules.png
 
-``epicc validate`` checks the options file and sample sheet, then runs a
+``epicc validate`` checks the options file and sample file, then runs a
 Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or
 rule-level graph (format from the file extension; ``png``/``svg``/``pdf``
 need Graphviz ``dot``).
@@ -726,7 +726,7 @@ See :ref:`Example output <fig-browser-plot>`.
 Rerunning a specific analysis
 -----------------------------
 
-Changing parameters in the options file or sample sheet will trigger a rerun of
+Changing parameters in the options file or sample file will trigger a rerun of
 affected outputs. To force Snakemake to recreate a specific target:
 
 .. code-block:: bash

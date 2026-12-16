@@ -87,7 +87,7 @@ How to create the GO database for use in the EPICC pipeline.
 Preexisting database
 ++++++++++++++++++++
 
-- If you already have a database from AnnotationForge to use, copy the file in the `genomes/<ref_genome>/GO/` directory for the analysis to work automatically. If you have not run EPICC yet, you will need to create these folders, where `ref_genome` is the name used in the ``Genome`` column of your sample sheet.
+- If you already have a database from AnnotationForge to use, copy the file in the `genomes/<ref_genome>/GO/` directory for the analysis to work automatically. If you have not run EPICC yet, you will need to create these folders, where `ref_genome` is the name used in the ``Genome`` column of your sample file.
 
 - For some species, an annotation package can be created with AnnotationForge makeOrgPackageFromNCBI(). For help:
   https://bioconductor.org/packages/release/bioc/vignettes/AnnotationForge/inst/doc/MakingNewOrganismPackages.html
@@ -110,7 +110,7 @@ Importantly, this file should be tab separated have gene IDs in the first column
 
 If you do not want to edit the file itself, you can instead edit the scripts ``R_build_GO_database.R`` and ``R_GO_analysis`` in ``workflow/scripts/`` for the fGO table to select the right columns.
 
-Add this file to the corresponding reference genome ``gaf_file`` in the config file::
+Add this file to the corresponding reference genome ``gaf_file`` in the options file::
 
   B73_v5:
     gaf_file: data/B73_v5_infoGO.tab
@@ -126,7 +126,7 @@ For example (for B73_v5)::
   printf "Chr\tStart\tEnd\tGID\tType\tDescription\n" > data/B73_v5_genes_info.tab
   awk -v OFS="\t" '$3=="gene" {print $1,$4-1,$5,$9,".",$7}' genomes/B73_v5/B73_v5.gff | awk -F"[:;=]" -v OFS="\t" '{print $1,$2,$4,$6}' | awk -v OFS="\t" '{print   $1,$2,$3,$5,$6,$7}' >> data/B73_v5_genes_info.tab
 
-Add this file to the corresponding reference genome ``gene_info_file`` in the config file::
+Add this file to the corresponding reference genome ``gene_info_file`` in the options file::
 
   B73_v5:
     gene_info_file: data/B73_v5_genes_info.tab
@@ -157,7 +157,7 @@ Run the script ``workflow/scripts/R_build_GO_database.R`` with the following arg
    script="workflow/scripts/R_build_GO_database.R"
    infofile="B73_v5_infoGO.tab"        # replace with appropriate gaf_file from STEP 1
    genefile="B73_v5_genes_info.tab"    # replace with appropriate gene_info_file from STEP 2
-   ref_genome="B73_v5"                 # must match the Genome column in the sample sheet
+   ref_genome="B73_v5"                 # must match the Genome column in the sample file
    genus="Zea"                         # first letter capitalized
    species="mays"                      # lowercase
    ncbiID="4577"                       # NCBI taxonomy ID for the species

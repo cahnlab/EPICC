@@ -4,8 +4,8 @@
 Configuration
 =============
 
-Two files are necessary to run EPICC: an options file (passed with ``--options FILE.yaml``)
-and a sample file (passed with ``--samples FILE.tsv``, or named in the options file).
+Two files are necessary to run EPICC: an options file, in YAML format (passed with ``--options FILE.yaml``),
+and a sample file, in TSV format (passed with ``--samples FILE.tsv``, or named in the options file).
 To create these files, it is recommended to use the EPICC builder tool.
 
 .. _ref-epicc-builder:
@@ -13,127 +13,155 @@ To create these files, it is recommended to use the EPICC builder tool.
 EPICC builder
 =============
 
-For new users, it is recommended to use the `EPICC builder`_ to build and validate your sample metadata file and choose analysis options.
+For new users, it is recommended to use the `EPICC builder`_ to build and validate your sample file and choose analysis options.
 It is online, and also ships with EPICC as ``tools/epicc-builder.html``.
 Open the local file directly in a browser; the page needs internet access.
 
 .. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
 
-This tool guides users with plain-language help and exports a validated sample sheet and an
-options YAML ready to pass to ``epicc run``. It can also import sample sheets or options files
+This tool guides users with plain-language help and exports a validated sample file and an
+options file ready to pass to ``epicc run``. It can also import sample files or options files
 previously created to be edited for new runs.
 
-It contains 3 pages: Reference Genomes, Samples and Options. It is recommended to fill
-them in this order, since the input information is shared between the different pages.
+It contains 3 pages: :ref:`"Reference Genomes" <ref-builder-genomes>`, :ref:`"Samples" <ref-builder-samples>` and :ref:`"Options" <ref-builder-options>`.
+It is recommended to fill them in this order, since the input information is shared between the different pages.
+
+.. _ref-builder-genomes:
 
 Reference Genomes
 -----------------
 
 The "Reference Genomes" page records details about the files to use for the alignments.
-Multiple genomes can be created and used in the same sample file, and the same reads can be
-mapped on multiple genomes in parallel. The name of the reference chosen
+
+**Multiple genomes**: multiple genomes can be created and used in the same sample file, and the same reads can be
+mapped on multiple genomes in parallel.
+See :ref:`Mapping one sample to several genomes <ref-multi-genome>` for how the genome then appears in file names.
+
+**Genome names**: the name of the reference chosen
 (e.g. ColCEN, B73_v4, hg38) must be identical in the sample file and will be used to identify
 output files.
 
-To create a new reference, add its name in the text box and click on the '+ Add' button.
+**New genome**: to create a new reference, add its name in the text box and click on the '+ Add' button.
 For each new reference, you need to provide some information, such as species name and
 where to find the sequence and annotation files. More details about the reference genome
 files below:
 :ref:`Reference genome files <ref-reference-genomes>`.
 
-The Reference Genomes information will be exported with the rest of the
-configuration in the Options page (``Export YAML``).
+**Export**: the "Reference Genomes" information will be exported with the rest of the
+options file from the "Options" page (``Export YAML``).
+
+.. _ref-builder-samples:
 
 Samples
 -------
 
-The "Samples" page helps you build the table containing the samples metadata. Each row
+The "Samples" page helps you build the table containing the samples metadata.
+
+**Rows**: each row
 of this table should describe a single sequencing library. Several replicates
 (biological or technical) should be listed individually, while reads coming from
 resequencing the same library can be given in the same row to be merged prior to any
 processing (see the Read_files column in the :ref:`sample file description <ref-sample-file>` below).
 
-You can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
+**Editing rows**: you can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
 selecting the rows with the tick boxes on the left-hand side and clicking the corresponding
 button; and reorder rows by dragging them.
 
-Help for each column appears above the table when you click its title or one of its cells.
-Genome entries created
-in the Reference Genomes page will be available automatically. New Genome entries can also
-be created directly in the table, which will inversely be found in the Reference Genomes page
+**Column help**: hover over a column title to see its description above the table.
+Clicking a column title sorts the table by that column.
+
+**Genomes**: genome entries created
+in the "Reference Genomes" page will be available automatically. New Genome entries can also
+be created directly in the table, which will inversely be found in the "Reference Genomes" page
 to be populated with details about the genome files.
 
-The Sample ID column is not editable. It is automatically derived from the information present
+**Sample ID**: the Sample ID column is not editable. It is automatically derived from the information present
 in the other columns, and is only shown as a preview of the names given to each sample.
 See :ref:`Derived Sample_ID <ref-derived-sample-id>` for more details about the names. It is not
 exported in the sample file, and is rebuilt internally during a run.
 
-Of special importance, the "Factors" entries allow you to customize the names of the different
+**Factors**: the "Factors" entries allow you to customize the names of the different
 levels that matter for your experimental design. By default, the factors are "genotype" and
 "tissue"; they can be deleted, reordered, and others can be added with the '+ Add' button.
-These factors will be used to identify the output files, and to know how to process the samples:
+At least one factor is required.
+Each factor is a column of the table, where you enter only the level (e.g. ``WT`` in the "genotype" column).
+The exported sample file stores them in a single ``Levels`` column, as ``factor:level`` pairs (e.g. ``genotype:WT,tissue:leaf``).
+Without any factor, the table shows that ``Levels`` column instead, to fill with the pairs.
+
+**Use of factors**: these factors will be used to identify the output files, and to know how to process the samples:
 
 - replicates must have the same levels and different Replicate IDs;
-- pairwise comparisons (such as Differential Gene Expression, or Differentially
-  Methylated Regions) are performed between every combination of levels.
+- pairwise comparisons (such as differential gene expression, or differentially
+  methylated regions) are performed between every combination of levels.
   For example, in a simple design with 2 factors with 2 levels each (genotype: WT and mut; tissue: leaf and roots), there are 6 pairs:
   WT_leaf vs WT_roots; WT_leaf vs mut_leaf; WT_leaf vs mut_roots; WT_roots vs mut_leaf; WT_roots vs mut_roots; mut_leaf vs mut_roots.
 
 More details about the different columns can also be found below:
-:ref:`Metadata sample file <ref-sample-file>`.
+:ref:`Sample file <ref-sample-file>`.
 
-The sample file is checked as it is being filled, with descriptive warnings or errors appearing
-at the bottom of the page. Once completed, the file can be exported as a ``.tsv`` file
-(upper right-hand corner ``Export TSV``) to pass to the pipeline. A file with errors cannot be exported since
+**Checks**: the sample file is checked as it is being filled, with descriptive warnings or errors appearing
+at the bottom of the page. A file with errors cannot be exported since
 it would fail in a real run. The same checks are applied before export as at the beginning of
-an epicc run. The command to be pasted in the command line to directly write the file can be
+an epicc run.
+
+**Export**: once completed, the sample file can be exported
+(upper right-hand corner ``Export TSV``) to pass to the pipeline.
+The command to be pasted in the command line to directly write the file can be
 copied instead (upper right-hand corner ``Copy as command``).
 
-A sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited,
-commented or deleted, or for addition of new samples. You can safely change the names of your factors
+**Import**: a sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited,
+commented or deleted, or for addition of new samples.
+
+**Renaming factors**: you can safely change the names of your factors
 even after running the pipeline on some samples, to correct a mistake or after adding new samples
 that require a different factor (e.g. to compare your data with a different study so you need to
 add the new factor "site"). Per-sample processing (trimming, mapping, ...) will not be repeated for
 existing data; only the new samples will be processed, and the resulting new analysis will be performed.
 See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
 
+.. _ref-builder-options:
+
 Options
 -------
 
-The "Options" page holds the configuration details of your run. Some parameters are required:
-the name of the analysis (default: "epicc") and the name and path of the sample file created
-previously (automatically updated from the name given in the Samples page).
-A relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
+The "Options" page holds the configuration details of your run.
+
+**Required options**: the name of the analysis (default: "epicc") and the name and path of the sample file created
+previously (automatically updated from the name given in the "Samples" page).
+
+**Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
 A file passed through the
 command-line with ``--samples FILE.tsv`` takes priority over the file named here.
 
-The other parameters are optional, which means that the pipeline will run with some default
-parameters. These defaults should be adapted to the specifics of your analysis. Advanced
+**Optional options**: the other parameters are optional, which means that the pipeline will run with some
+:ref:`default parameters <ref-default-parameters>`. These defaults should be adapted to the specifics of your analysis. Advanced
 options per data type can also be edited, as well as plot appearance options.
-Plain help text below each option details what it does, and can change when you
+
+**Help text**: plain help text below each option details what it does, and can change when you
 change an option from its default. A good rule to follow is that if you don't know what a
 setting does, do not change it.
 
-The options file can then be exported as a ``.yaml`` file (upper right-hand corner ``Export YAML``) to pass to the
+**Export**: the options file can then be exported (upper right-hand corner ``Export YAML``) to pass to the
 pipeline with ``--options FILE.yaml``.
-Options left out of your file keep the values of the default options file, ``config/epicc-options.yaml``, which ``epicc`` uses alone when ``--options`` is not given.
 
-The builder does not have a field for every option.
+**Defaults**: options left out of your file keep the values of the default options file, ``config/epicc-options.yaml``, which ``epicc`` uses alone when ``--options`` is not given.
+
+**YAML-only options**: the builder does not have a field for every option.
 Options without a field must be added to the exported file by hand, and an options file imported into the builder loses them on its next export.
 The :ref:`Full list of options <ref-full-options>` says which options are "YAML only".
 
 More details can also be found below:
-:ref:`Configuration file <ref-configuration-file>`.
+:ref:`Options file <ref-configuration-file>`.
 
 .. _ref-sample-file:
 
-Metadata sample file
-====================
+Sample file
+===========
 
 Summary
 -------
 
-Prepare your sample metadata file (start from the documented template at
+Prepare your sample file (start from the documented template at
 ``config/example_samples.tsv``). It is a tab-separated file (TSV) with a header
 row and 10 columns; each row defines one sample. Pass it to the pipeline via
 ``epicc run --samples your_samples.tsv``.
@@ -160,7 +188,7 @@ whitespace on any field is stripped.
   ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
   Whether peaks are called as broad or narrow is set separately in
   ``Peak_type``; combined values such as ``ChIP_broad`` are not accepted in the
-  sample sheet.
+  sample file.
 
 - **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match
   an entry under ``genomes:`` in the options file and must not contain ``__``.
@@ -175,6 +203,8 @@ whitespace on any field is stripped.
   ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``).
   Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels
   determine how samples are grouped.
+  At least one ``factor:level`` pair is required.
+  In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the "genotype" column); the builder writes the pairs (see :ref:`"Samples" <ref-builder-samples>`).
 
 - **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``rep2``). All
   samples sharing the same Assay, Levels, IP_target, and Genome are merged
@@ -426,7 +456,8 @@ Direct Methylation from Long-Read Sequencing (dmC)
 Derived Sample_ID
 -----------------
 
-There is no ``Sample_ID`` column. EPICC derives each sample's ID from its row:
+The sample file has no ``Sample_ID`` column; the builder only shows one, read-only, as a preview.
+EPICC derives each sample's ID from its row:
 
 - For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
   ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
@@ -470,13 +501,13 @@ Analysis-level (merged-replicate) files use a derived name,
 ``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined
 with the peak type for pulldown assays (e.g.
 ``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in
-output paths; it is not a valid sample-sheet value.
+output paths; it is not a valid sample file value.
 
 
 .. _ref-configuration-file:
 
-Configuration file
-==================
+Options file
+============
 
 Summary
 -------
@@ -499,10 +530,10 @@ Analysis name
 
 ``analysis_name`` labels combined output files (e.g. matrices, plots, reports).
 
-Sample file
-^^^^^^^^^^^
+Sample file path
+^^^^^^^^^^^^^^^^
 
-The path to the sample metadata file. Either set ``sample_file:`` in the
+The path to the sample file. Either set ``sample_file:`` in the
 options file or pass ``epicc run --samples FILE`` on the command line (the CLI
 flag takes precedence).
 
@@ -587,6 +618,8 @@ Three more genome fields are optional:
 
 Output options
 --------------
+
+.. _ref-default-parameters:
 
 Default parameters
 ^^^^^^^^^^^^^^^^^^
@@ -790,7 +823,7 @@ Intermediate input formats
   raw FASTQs. Set to ``true`` if pre-trimmed FASTQs are provided.
 
 - ``aligned_bams``: When ``true``, the pipeline expects pre-aligned BAM/SAM
-  files in the ``Read_files`` column of the sample sheet rather than FASTQs.
+  files in the ``Read_files`` column of the sample file rather than FASTQs.
   Currently supported for ChIP-seq assays only. No mapping-stats plot is
   available in this mode. Default is ``false``.
 
@@ -799,7 +832,7 @@ Intermediate input formats
 
   1. Run once for the samples starting from raw data (optionally with
      ``full_analysis: false`` for less output).
-  2. Add the samples with existing intermediate files to the sample sheet and
+  2. Add the samples with existing intermediate files to the sample file and
      update the corresponding options.
   3. Run normally again.
 
@@ -853,7 +886,7 @@ Peak calling
 
 ChIP peaks are called with MACS2; ``chip_callpeaks.params`` (default
 ``--keep-dup all --nomodel``, or ``--chip-callpeaks-params``) sets its
-parameters. Whether peaks are broad or narrow comes from the ``Peak_type`` column of the sample sheet.
+parameters. Whether peaks are broad or narrow comes from the ``Peak_type`` column of the sample file.
 ``chip_callpeaks.peaktype``, a list of marks with their usual peak type, is not read by the pipeline; the builder uses a similar list to warn when a ``Peak_type`` looks unusual. CUT&RUN and CUT&Tag use peak-shape-aware defaults: epic2 for ``broad``
 and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
 ``cut_callpeaks.broad_caller`` (``epic2``, ``seacr``, ``macs2``) and
@@ -1181,7 +1214,7 @@ as it is); the fields it gives replace those of the options file:
      --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
 
 In the builder, the Plotting Options have a Browser colors block: the palette,
-genes and TEs, then, folded, a row per data type and per mark of the sample sheet,
+genes and TEs, then, folded, a row per data type and per mark of the sample file,
 each with a drawing of the track. Two buttons push colours between the heatmap
 and browser blocks: a heatmap's top colour (or the first one below it that shows)
 becomes a browser line, and a browser line (or its fill) a ``white:<colour>``
@@ -1369,7 +1402,7 @@ override the options file: ``--chip-aligner``, ``--atac-aligner``,
 ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*``
 equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``,
 ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary
-merged config file, so sibling keys not given on the command line keep the
+merged options file, so sibling keys not given on the command line keep the
 values from the options file.
 
 Any other configuration option can be overridden by passing it after ``--`` to
@@ -1387,14 +1420,14 @@ Full list of options
 
 This list follows ``config/epicc-options.yaml``, section by section.
 Each option gives its default, what it does, and where to set it in the :ref:`EPICC builder <ref-epicc-builder>`.
-Builder locations read as tier › section › field, with the tier and section names the Options page shows.
+Builder locations read as tier › section › field, with the tier and section names the "Options" page shows.
 **YAML only** means the builder has no field for the option: add it to your options file by hand.
 The builder does not keep YAML-only options: an options file imported into the builder loses them on export.
 
 Nested options are written with dots: ``deg_options.fdr`` is the ``fdr`` key of the ``deg_options`` block.
 ``<GENOME>`` stands for a genome name under ``genomes:``, and ``<TYPE>`` for a data type (``ChIP``, ``RNA``, ``mC``, ``sRNA``, ``ATAC``).
 
-Run and sample sheet
+Run and sample file
 --------------------
 
 ``repo_folder``
@@ -1411,7 +1444,7 @@ Run and sample sheet
 
 ``sample_file``
    Default: none.
-   The path to the sample sheet. ``--samples`` takes precedence. See `Sample file`_.
+   The path to the sample file. ``--samples`` takes precedence. See `Sample file path`_.
 
    **Builder:** Required › Sample file path
 
@@ -1436,7 +1469,7 @@ Run and sample sheet
 Reference genomes
 -----------------
 
-All genome fields are set on the builder's Reference Genomes page, one block per genome.
+All genome fields are set on the builder's "Reference Genomes" page, one block per genome.
 Fields marked "Optional files" are in its folded block "Optional files, Gene Ontology, motifs & methylation QC".
 See `Reference genome files`_.
 
