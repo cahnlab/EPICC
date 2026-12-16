@@ -663,6 +663,9 @@ nothing to ship.
   bioconda release): its ChIP/ATAC/RNA/bisulfite mC samples realign once.
 - **Names in cached text.** fastp reports and BAM `@PG` lines record the command
   line, and therefore the paths, of the run that made them. Tree paths carry no
-  sample name, so new outputs name only the UID and digests.
+  sample name, so new outputs name only the UID and digests. The reports a
+  reader opens are copied into `results/` with the UID replaced by the
+  Sample_ID (`name_report.py`; see design-decisions.md, "Reports from the
+  sample cache are copied into results/ with the sample's names in").
 - **`epicc cache status`** is the reporting of §11.3: size per UID, the samples
   that have used it, and each digest's settings. Nothing is evicted.

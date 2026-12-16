@@ -68,10 +68,16 @@ TEMP = ("/raw__R0.fastq.gz", "/trim__R0.fastq.gz", "/nextflex/deduplicated.fastq
         "/filtered.fastq.gz")
 
 
+def logs(out):
+    return [p.strip() for line in re.findall(r"^\s+log: (.*)$", out, flags=re.M)
+            for p in line.split(",")]
+
+
 def fake_cache(tmp_path, out, temp=TEMP):
-    """Fake every kept cache output and genome file of a plan; temp reads
-    and the results side stay absent, as after a real run."""
-    for p in outputs(out):
+    """Fake every kept cache output, cache log and genome file of a plan;
+    temp reads and the results side stay absent, as after a real run. The
+    cache's logs are kept, and dispatch_srna_alignment reads ShortStack's."""
+    for p in outputs(out) + logs(out):
         if any(t in p for t in temp) or (
                 "/results/" in p and "/results/sample_cache/" not in p):
             continue
@@ -265,7 +271,7 @@ def test_dedup_and_depletion_fastqc_are_linked(tmp_path):
     out = plan(tmp_path, SHEET, f"{reports}/deduplicated__{SID}__R0_fastqc.html",
                f"{reports}/filtered__{SID}__{G}__R0_fastqc.html",
                config=("nextflex_v3_deduplication=True",))
-    assert "fastqc_srna_reads" in jobs(out) and "link_read_qc" in jobs(out)
+    assert "fastqc_srna_reads" in jobs(out) and "copy_read_qc" in jobs(out)
     html = [p for p in outputs(out) if p.endswith("_fastqc.html") and "/sample_cache/" in p]
     assert any(p.endswith("/nextflex/qc/deduplicated_fastqc.html") for p in html)
     assert any(re.search(rf"/{G}/d{B32}/qc/filtered_fastqc\.html$", p) for p in html)
@@ -277,7 +283,7 @@ def test_fastp_reports_are_linked_into_results(tmp_path):
     out = plan(tmp_path, SHEET, f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done")
     reports = [p for p in outputs(out) if "/results/sRNA/reports/trim_se__" in p]
     assert {p.rsplit("/", 1)[1] for p in reports} >= {f"trim_se__{SID}.json", f"trim_se__{SID}.html"}
-    assert "link_trim_report" in jobs(out)
+    assert "copy_trim_report" in jobs(out)
 
 
 def test_paired_end_srna_is_refused(tmp_path):
@@ -302,7 +308,7 @@ def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
     set's report in the cache and links it into results/sRNA/reports."""
     done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
     out = plan(tmp_path, SHEET, done)
-    assert {"fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "link_read_qc"} <= jobs(out)
+    assert {"fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "copy_read_qc"} <= jobs(out)
     links = {p.rsplit("/", 1)[1] for p in outputs(out) if "/results/sRNA/reports/" in p}
     assert {f"raw__{SID}__R0_fastqc.html", f"trim__{SID}__R0_fastqc.html",
             f"filtered__{SID}__{G}__R0_fastqc.html"} <= links

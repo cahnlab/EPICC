@@ -690,7 +690,8 @@ rule make_mapping_stats_pe:
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
         replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -720,7 +721,8 @@ rule make_mapping_stats_pe:
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
         """
 
 rule make_mapping_stats_se:
@@ -741,7 +743,8 @@ rule make_mapping_stats_se:
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
         replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -767,7 +770,8 @@ rule make_mapping_stats_se:
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
         """
 
 def final_bam_source(wildcards):

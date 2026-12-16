@@ -261,8 +261,9 @@ rule make_bismark_indices:
         """
 
 def mc_stats_inputs(wildcards, layout):
-    """A bisulfite replicate's trimming report (linked), its CX report (the
-    results link), and the Bismark reports in the sample cache."""
+    """A bisulfite replicate's trimming report (copied with its name in,
+    copy_trim_report), its CX report (the results link), and the Bismark
+    reports in the sample cache."""
     mname = wildcards.sample_name
     adir, xdir = tree_align_dir(mname), tree_extract_dir(mname)
     return {
@@ -324,6 +325,13 @@ rule link_mc_bam:
         touch "{params.marker}"
         """
 
+def _bismark_report_names(wildcards, input):
+    """name_report.py's arguments for a replicate's Bismark reports: the UID
+    of the cache paths they give by the Sample_ID, and the BAM the
+    extractor read (final.bam) by its results name."""
+    m = wildcards.sample_name
+    return report_names(m, input.metrics_map, extra=[("final.bam", f"final__{m}.bam")])
+
 MC_STATS_SHELL = """
         {{
         printf "\\nMaking mapping statistics summary\\n"
@@ -341,12 +349,16 @@ MC_STATS_SHELL = """
         # reach it through the environment, matched exactly on column 1.
         zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
 
+        # The Bismark reports with the sample's names in (name_report.py),
+        # under the names they had before the sample cache, and the html
+        # report made from them
+        python3 "{NAME_REPORT}" "{input.metrics_map}" "{output.map_report}" {params.names}
+        python3 "{NAME_REPORT}" "{input.splitting_report}" "{output.splitting_copy}" {params.names}
+        python3 "{NAME_REPORT}" "{input.mbias_report}" "{output.mbias_copy}" {params.names}
+        python3 "{NAME_REPORT}" "{input.metrics_dedup}" "$TMPDIR/dedup.txt" {params.names}
+        python3 "{NAME_REPORT}" "{input.nucleotide_stats}" "$TMPDIR/nucleotide_stats.txt" {params.names}
         printf "\\nMaking final html report for {params.sample_name}\\n"
-        bismark2report -o "$(basename {output.reportfile})" --dir {config[output_dir]}/mC/reports/ --alignment_report {input.metrics_map} --dedup_report {input.metrics_dedup} --splitting_report {input.splitting_report} --mbias_report {input.mbias_report} --nucleotide_report {input.nucleotide_stats}
-        # The reports under the names they had before the sample cache
-        cp "{input.metrics_map}" "{output.map_report}"
-        cp "{input.splitting_report}" "{output.splitting_copy}"
-        cp "{input.mbias_report}" "{output.mbias_copy}"
+        bismark2report -o "$(basename {output.reportfile})" --dir {config[output_dir]}/mC/reports/ --alignment_report "{output.map_report}" --dedup_report "$TMPDIR/dedup.txt" --splitting_report "{output.splitting_copy}" --mbias_report "{output.mbias_copy}" --nucleotide_report "$TMPDIR/nucleotide_stats.txt"
         }} 2>&1 | tee "{log}"
         """
 
@@ -369,6 +381,7 @@ rule make_mc_stats_pe:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        names = _bismark_report_names,
         fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
         trimmed_fastq = config['trimmed_fastqs'],
         reads_per_fragment = 2,
@@ -402,6 +415,7 @@ rule make_mc_stats_se:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        names = _bismark_report_names,
         fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
         trimmed_fastq = config['trimmed_fastqs'],
         reads_per_fragment = 1,

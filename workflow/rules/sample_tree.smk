@@ -941,8 +941,8 @@ rule map_srna:
         """
 
 rule fastqc_srna_reads:
-    # FastQC of the deduplicated or depleted reads (read_qc), linked by
-    # link_read_qc.
+    # FastQC of the deduplicated or depleted reads (read_qc), copied with
+    # the sample's name by copy_read_qc.
     input:
         f"{SAMPLES_DIR}/{{rdir}}/{{kind}}.fastq.gz"
     output:
@@ -957,13 +957,27 @@ rule fastqc_srna_reads:
         fastqc --outdir "$(dirname {output})" "{input}"
         """
 
-# --- links from the results tree ---------------------------------------------
+# --- named copies in the results tree -------------------------------------
+#
+# The reports a reader opens are copied, not linked, with the sample's names
+# in (name_report.py, report_names): the cache knows a sample only by its UID
+# and names its files generically, so a FastQC page there is titled
+# trim__R1.fastq.gz for every replicate, and fastp's report and the
+# alignment reports give cache paths. A copy's path holds the name, so a
+# renamed sample gets new copies and reruns nothing in the cache.
 
-# reports/<kind>_<pe|se>__<mapped_name>.txt -> the align directory's file
+# reports/<kind>_<pe|se>__<mapped_name>.txt <- the align directory's file
 ALIGN_REPORTS = {"bt2": "align", "star": "align", "markdup": "markdup",
                  "flagstat": "flagstat"}
 
-rule link_read_qc:
+def _qc_read_name(wildcards, input):
+    """The read file a FastQC page names (trim__R1.fastq.gz,
+    deduplicated.fastq.gz), and the name it had before the cache."""
+    cached = os.path.basename(input[0])[:-len("_fastqc.html")] + ".fastq.gz"
+    named = f"{wildcards.step}__{wildcards.sample_name}__{wildcards.read}.fastq.gz"
+    return report_names(wildcards.sample_name, input[0], extra=[(cached, named)])
+
+rule copy_read_qc:
     input:
         lambda wildcards: tree_read_qc(wildcards.sample_name, wildcards.step, wildcards.read)
     output:
@@ -972,14 +986,14 @@ rule link_read_qc:
         env = TREE_ENV_PATTERN,
         step = "raw|trim|deduplicated|filtered"
     params:
-        target = _rel_link
+        names = _qc_read_name
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """
 
-rule link_trim_report:
+rule copy_trim_report:
     input:
         lambda wildcards: f"{tree_trim_dir(wildcards.sample_name)}/trim_{wildcards.layout}.{wildcards.ext}"
     output:
@@ -989,14 +1003,14 @@ rule link_trim_report:
         layout = "pe|se",
         ext = "json|html"
     params:
-        target = _rel_link
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input[0])
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """
 
-rule link_align_report:
+rule copy_align_report:
     input:
         lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/{ALIGN_REPORTS[wildcards.kind]}.txt"
     output:
@@ -1006,9 +1020,9 @@ rule link_align_report:
         kind = "bt2|star|markdup|flagstat",
         layout = "pe|se"
     params:
-        target = _rel_link
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input[0])
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """

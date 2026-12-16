@@ -220,7 +220,8 @@ RNA_STATS_SHELL = """
         allmap=$((multi+single))
         printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\n" > {output.stat_file}
         awk -v OFS="\\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
         """
 
 rule make_rna_stats_pe:
@@ -236,6 +237,7 @@ rule make_rna_stats_pe:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 2
     shell:
         RNA_STATS_SHELL
@@ -253,6 +255,7 @@ rule make_rna_stats_se:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 1
     shell:
         RNA_STATS_SHELL

@@ -115,6 +115,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication) and the size stats |
 | `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the results-side rules they replace |
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
+| `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
 | `test_download_retries.py` | Download retries: `ena_download.sh` against a local server, and `CURL_RETRY` |
 | `test_rule_commands.py` | samtools pipelines of `align_chip` and `align_rna` on synthetic SAM data |
