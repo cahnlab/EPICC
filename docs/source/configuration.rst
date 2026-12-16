@@ -4,8 +4,8 @@
 Configuration
 =============
 
-Two files are necessary to run EPICC: an options file (passed with --options FILE.yaml) 
-and a sample file (passed with `--samples FILE.tsv`, or named in the options file). 
+Two files are necessary to run EPICC: an options file (passed with ``--options FILE.yaml``) 
+and a sample file (passed with ``--samples FILE.tsv``, or named in the options file). 
 To create these files, it is recommended to use the EPICC builder tool.
 
 .. _ref-epicc-builder:
@@ -25,20 +25,21 @@ options YAML ready to pass to ``epicc run``. It can also import sample sheets or
 previously created to be edited for new runs. 
 
 It contains 3 pages: Reference Genomes, Samples and Options. It is recommended to fill 
-them in this order, since the input information is shared between the different pages: 
+them in this order, since the input information is shared between the different pages.
 
 Reference Genomes
 -----------------
 
 The "Reference Genomes" page records details about the files to use for the alignments. 
 Multiple genomes can be created and used in the same sample file, and the same reads can be
-mapped on mutltiple genomes as well. The name of the reference chosen 
-(e.g. ColCEN, B73_v4, hg38) will be directly named in the sample file and used to identify 
+mapped on mutltiple genomes in parallel. The name of the reference chosen 
+(e.g. ColCEN, B73_v4, hg38) must be identical in the sample file and will be used to identify 
 output files.
 
 To create a new reference, add its name in the text box and click on the '+Add' button.
 For each new reference, you need to provide some information, such as species name and
-where to find the sequence and annotation files. More details below: 
+where to find the sequence and annotation files. More details about the reference genome
+files below: 
 :ref:`Reference Genomes <ref-reference-genomes>`.
 
 The Reference Genomes information will be exported with the rest of the 
@@ -48,21 +49,74 @@ Samples
 -------
 
 The "Samples" page helps you build the table containing the samples metadata. Each row
-of this table should describe a single library for the same biological samples. Several
-replicates (biological or technical) should be listed individually, while reads coming from 
-resequencing the same library can be merged into the same sample.
-You can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
-selecting the rows with the tick boxes on the left and clicking the corresponding button; and
-reorder rows by dragging them.
+of this table should describe a single sequencing library. Several replicates 
+(biological or technical) should be listed individually, while reads coming from 
+resequencing the same library can be given in the same row to be merged prior to any 
+processing (see Read files column in :ref:`sample file description <ref-sample-file>` below).
 
-Help to fill each column appears when hovering over the column title. Of specific importance, the 
-"Factors" allows you to customize the names of the different factors that matter for your experimental
-design. By default, the factors are "genotype" and "tissue", they canbe deleted, reordered, and others 
-can be added with the '+ Add' button.
+You can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
+selecting the rows with the tick boxes on the left-hand side and clicking the corresponding 
+button; and reorder rows by dragging them.
+
+Help to fill each column appears when hovering over the column title. Genome entries created 
+in the Reference Genomes page will be available automatically. New Genome entries can also 
+be created directly in the table, which will inversely be found in the Reference Genomes page 
+to be populated with details about the genome files.
+
+The Sample ID column is non editable. It is automatically derived from the information present
+in the other columns, and is only shown as a preview of the names given to each sample.
+See :ref:`Derived Sample_ID <ref-derived-sample-id>` for more details about the names. It is not
+exported in the sample file, and is rebuilt internally during a run.
+
+Of special importance, the "Factors" entries allow you to customize the names of the different 
+levels that matter for your experimental design. By default, the factors are "genotype" and 
+"tissue"; they can be deleted, reordered, and others can be added with the '+ Add' button. 
+These factors will be used to identify the output files, and to know how to process the samples:
+- replicates must have the same levels and different Replicate ID; 
+- pairwise comparisons analyses (such as Differential Gene Expression, or Differentially 
+Methylated Regions) are performed on all combination of levels. for example, in a simple design 
+with 2 factors with 2 levels each e.g. genotype: WT and mut; tissue: leaf, roots, the pairs 
+will be : WT_leaf vs WT_roots; WT_leaf vs mut_leaf; WT_roots vs mut_leaf; mut_leaf vs mut_roots.
+
+You can change the names of your factors even after running the pipeline, if there was a mistake, 
+or if you want to add new samples that require a different factor (e.g. you want to compare 
+your data with results from a different lab so you need to add the new factor "site"). 
+Sample processing (trimming, mapping) will not be repeated for existing data, only the new samples
+will be processed and the resulting new analysis will be performed. See 
+:ref:`Sample Cache <ref-sample-cache-uid>` for why that is the case.
+
+The sample file is checked as it is being filled, with descriptive warnings or errors appearing 
+at the bottom of the page. Once completed, the file can be exported as a ``.tsv`` file 
+(upper right-hand corner) to pass to the pipeline. A file with errors cannot be exported since 
+it would fail in a real run. The same checks are applied before export than at the beginning of 
+an epicc run. The command to be pasted in the command line to directly write the file can be 
+copied instead. 
+
+More details about the different columns can also be found below: 
+:ref:`Metadata sample file <ref-sample-file>`.
+
+Options
+-------
+
+The "Options" page holds the configuration details of your run. Some parameters are required: 
+the name of the analysis (default: "epicc") and the name and path of the sample file created 
+previously (automatically updated from the name given in the Samples page). The sample file path
+is relative to the folder where the EPICC pipeline will be launched. A file passed through the 
+command-line with ``--samples FILE.tsv`` takes priority over the file named here.
+
+The other parameters are optional, which means that the pipeline will run with some default 
+parameters. These defaults should be adapted to the specifics of your analysis. Advanced 
+options per data type can also be edited, as well as aesthetics plotting options. 
+Plain help text below each option details what it does, and can be updated when the user 
+change from default parameters. A good rule to follow is that if you don't know what a 
+settings would do, do not change it. 
+
+The option file can then be exported as a ``.yaml`` file (upper right-hand corner) to pass to the 
+pipeline. The file will complement and takes priority over the default option file used by epicc
+if ``--options FILE.yaml`` is not given.
 
 More details can also be found below:
-:ref:`Reference Genomes <ref-sample-file>`.
-
+:ref:`Configuration file <ref-configuration-file>`.
 
 Metadata sample file
 ====================
@@ -183,58 +237,6 @@ whitespace on any field is stripped.
   2026-03; higher duplication than rep2``). Never read by the pipeline and
   never part of analysis names or output paths. The column may be omitted
   entirely.
-
-.. _ref-derived-sample-id:
-
-Derived Sample_ID
------------------
-
-There is no ``Sample_ID`` column. EPICC derives each sample's ID from its row:
-
-- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
-  ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
-  ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same
-  rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``,
-  ``WT_leaf_CR_IgG_rep1``.
-- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the
-  assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``,
-  ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example:
-  ``WT_leaf_RNA_rep1``.
-
-``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and
-``Comments`` never contribute to the ID.
-
-Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They
-must not contain whitespace, ``/`` or shell metacharacters, must not contain
-``__``, and must not start or end with ``_``. Two rows must not derive the same
-ID for the same genome: give different libraries different ``Replicate_ID``
-values (or ``IP_target`` values), and list several sequencing runs of one
-library in one row with ``+``.
-
-A sheet that still has a ``Sample_ID`` column is rejected. Remove the column
-and set each ``Control`` to the derived ID of its control row. The builder
-shows the derived IDs read-only and updates ``Control`` values when you change
-a row.
-
-.. _ref-multi-genome:
-
-Mapping one sample to several genomes
--------------------------------------
-
-A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed
-reference. Reads are downloaded and trimmed once, and then aligned to each
-reference. From alignment onward every file name carries the genome as
-``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the
-analyses for different references never collide. Each genome needs its own
-entry under ``genomes:`` in the options file and may not appear twice in the
-list.
-
-Analysis-level (merged-replicate) files use a derived name,
-``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined
-with the peak type for pulldown assays (e.g.
-``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in
-output paths; it is not a valid sample-sheet value.
-
 
 Columns specific to each assay type
 ------------------------------------
@@ -412,6 +414,59 @@ Direct Methylation from Long-Read Sequencing (dmC)
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
 
+.. _ref-derived-sample-id:
+
+Derived Sample_ID
+-----------------
+
+There is no ``Sample_ID`` column. EPICC derives each sample's ID from its row:
+
+- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
+  ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
+  ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same
+  rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``,
+  ``WT_leaf_CR_IgG_rep1``.
+- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the
+  assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``,
+  ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example:
+  ``WT_leaf_RNA_rep1``.
+
+``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and
+``Comments`` never contribute to the ID.
+
+Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They
+must not contain whitespace, ``/`` or shell metacharacters, must not contain
+``__``, and must not start or end with ``_``. Two rows must not derive the same
+ID for the same genome: give different libraries different ``Replicate_ID``
+values (or ``IP_target`` values), and list several sequencing runs of one
+library in one row with ``+``.
+
+A sheet that still has a ``Sample_ID`` column is rejected. Remove the column
+and set each ``Control`` to the derived ID of its control row. The builder
+shows the derived IDs read-only and updates ``Control`` values when you change
+a row.
+
+.. _ref-multi-genome:
+
+Mapping one sample to several genomes
+-------------------------------------
+
+A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed
+reference. Reads are downloaded and trimmed once, and then aligned to each
+reference. From alignment onward every file name carries the genome as
+``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the
+analyses for different references never collide. Each genome needs its own
+entry under ``genomes:`` in the options file and may not appear twice in the
+list.
+
+Analysis-level (merged-replicate) files use a derived name,
+``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined
+with the peak type for pulldown assays (e.g.
+``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in
+output paths; it is not a valid sample-sheet value.
+
+
+.. _ref-configuration-file:
 
 Configuration file
 ==================
@@ -497,131 +552,6 @@ are commented inline) and in the epicc-builder tools. The most commonly tuned
 settings can also be overridden per run with named ``epicc run`` flags (see
 :ref:`Named overrides <ref-named-overrides>`); a flag takes precedence over the
 options file.
-
-
-.. _ref-resources-profiles:
-
-Resources and Profiles
-======================
-
-Summary
--------
-
-Resources are pre-defined based on conservative values for optimal
-time/resource requirements. Review and adjust them to your system before
-running:
-
-- Rule-specific resource requirements: in ``profiles/default/config.yaml``
-  (the workflow profile, passed automatically; override with
-  ``epicc run --workflow-profile DIR``)
-- Cluster execution settings: in the profile for your scheduler
-  (e.g. ``profiles/slurm/config.yaml`` for SLURM)
-
-Rule-specific resource requirements
-------------------------------------
-
-Each rule is bound to a resource tier in the ``set-resources:`` block of
-``profiles/default/config.yaml``, with thread counts under ``set-threads:``.
-A tier defines memory (in MB) and a runtime, for example:
-
-.. code-block:: yaml
-
-   low_resources: &low
-     mem_mb: 1000
-     runtime: "1h"
-
-   heavy_resources: &heavy
-     mem_mb: 16000
-     runtime: "8h"
-
-   max_resources: &max
-     mem_mb: 32000
-     runtime: "2d"
-
-Cluster profiles override these values: ``set-resources:`` and
-``set-threads:`` in a cluster profile take precedence over the workflow
-profile, so site-specific tuning is additive.
-
-Profiles
---------
-
-The following profiles are included under ``profiles/``:
-
-- ``default/`` — workflow-level per-rule resource and thread defaults (used automatically)
-- ``slurm/`` — SLURM cluster (sbatch) template
-- ``uge/`` — UGE/SGE cluster (qsub) template
-
-Pass the cluster profile via ``epicc run --profile profiles/slurm``. If
-``--profile`` and ``--cores`` are both omitted, ``epicc`` uses
-``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on
-half of the available cores.
-
-To keep a site profile outside the repository (the usual choice for
-conda-installed copies, and for sharing one profile across projects), install
-a template with ``epicc init-profile``:
-
-.. code-block:: bash
-
-   epicc init-profile slurm my-cluster    # SLURM
-   epicc init-profile uge my-cluster      # UGE/SGE
-
-This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``.
-The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones
-your cluster needs (the SLURM account, if your cluster requires one), adjust
-per-rule resources if needed, and run with ``--profile my-cluster``. Use
-``--force`` to overwrite an existing profile. A placeholder left in a commented
-line does nothing; ``epicc`` only stops, before submitting anything, if you
-uncomment a line without replacing its ``<your-...>`` value.
-
-The shipped SLURM profile sets:
-
-- ``jobs: 16`` — number of concurrent cluster jobs
-- ``retries: 1`` — absorbs transient SLURM control-plane glitches and rare
-  port collisions in the pooled-fallback DMR path. Keep ``retries`` at 1 or
-  higher in site profiles derived from it.
-- ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's
-  requeue, so the plugin keeps tracking the job under its original ID. Without
-  it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a
-  failure and ``retries`` submits a second copy while SLURM's requeued one
-  runs; the two overwrite each other's outputs. Do not use
-  ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits
-  on it indefinitely.
-- ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a
-  rule that does not declare its own. Rules override it with their own
-  ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if
-  your cluster has tighter limits or longer jobs.
-
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other
-site-specific sbatch flags for specific rules, add
-``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in
-``set-resources:`` within the profile.
-
-Run ``epicc run`` from a login or development node, not from inside an
-``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm``
-deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and
-on clusters where that variable is the only route to ``slurm.conf`` every
-submitted job then fails with ``srun: fatal: Could not establish a
-configuration source``. If submitting from within a job is unavoidable, restore
-the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the
-profile. A second, independent cause is
-``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF``
-inside the job wherever the run was launched; ``config/epicc-env.txt`` pins the
-plugin below that release. To fix an existing environment:
-
-.. code-block:: bash
-
-   conda install -n epicc 'snakemake-executor-plugin-slurm-jobstep<0.6.1'
-
-If conda environment creation fails inside allocations on your cluster, build
-the environments first from the login node (see :ref:`Pre-building
-environments <ref-build-envs>`) and then launch from the login node as well.
-
-For schedulers not covered by the included profiles, copy the closest existing
-profile, adapt it for your site, and install the corresponding Snakemake
-executor plugin (see `executor plugin catalog <https://snakemake.github.io/snakemake-plugin-catalog/index.html>`__).
-
-Temporary files are routed to the project filesystem by default; see
-:ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
 
 Output options
@@ -845,6 +775,24 @@ Intermediate input formats
      update the corresponding options.
   3. Run normally again.
 
+Trimming
+^^^^^^^^
+
+``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and
+``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also
+covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter
+set to ``"auto"`` is detected by fastp. Each block can also name an assay
+(``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies
+to that assay's samples, and the others keep their data type's value. For
+example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from
+ChIP-seq's:
+
+.. code-block:: yaml
+
+   adapter1:
+     ChIP: "auto"
+     CUT_TAG: "CTGTCTCTTATACACATCT"
+
 ChIP Mapping Parameters
 ^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -856,6 +804,82 @@ Set via ``chip_mapping_strategy`` in the options file or
 - ``repeat``: Centromere-specific mapping (more sensitive; forces Bowtie2 regardless of ``chip_aligner``)
 - ``repeatall``: Centromere mapping with relaxed MAPQ (forces Bowtie2)
 - ``all``: Relaxed mapping parameters
+
+Peak calling
+^^^^^^^^^^^^
+
+ChIP peaks are called with MACS2; ``chip_callpeaks.params`` (default
+``--keep-dup all --nomodel``, or ``--chip-callpeaks-params``) sets its
+parameters, and ``chip_callpeaks.peaktype`` maps IP targets to a default peak
+type. CUT&RUN and CUT&Tag use peak-shape-aware defaults: epic2 for ``broad``
+and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
+``cut_callpeaks.broad_caller`` (``epic2``, ``seacr``, ``macs2``) and
+``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or
+``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds
+the per-caller parameters (``epic2_params``, ``seacr_norm``,
+``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales
+the control to the target by default (``seacr_norm: "norm"``, which SEACR
+recommends unless the two are already normalised to each other, for example by
+spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
+Changing one caller's settings reruns only that caller's peak calls.
+
+Differential peaks
+^^^^^^^^^^^^^^^^^^
+
+Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and
+peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options. A
+pair where both samples are paired-end always runs with ``--pe`` (fragment
+centres). A paired-end and single-end pair is compared as single-end reads (the
+first mates of the paired-end sample). Each data type gets a summary,
+``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``,
+with the peaks higher in each sample and the unbiased peaks for every pair. A
+pair that MAnorm skipped is listed with the reason.
+
+Motifs
+^^^^^^
+
+``motifs`` (default ``true``) and ``motifs_allreps`` turn motif analysis on.
+``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see
+:ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets
+``meme-chip``:
+
+- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a
+  time, so each one adds minutes per peak file.
+- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value
+  of 0 for either count skips that finder.
+- ``min_region_size``, ``min_width``, ``max_width``.
+
+Differential expression
+^^^^^^^^^^^^^^^^^^^^^^^
+
+``deg_options`` sets how edgeR calls differentially expressed genes between
+every pair of sample groups:
+
+.. code-block:: yaml
+
+   deg_options:
+     test: "qlf"        # qlf | treat | exact
+     fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
+     min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
+     prior_count: 2     # shrinkage for the fold change on volcano plots
+
+- ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
+- ``treat``: tests against the fold-change cutoff itself, so the FDR already
+  accounts for it. It gives fewer, firmer DEGs.
+- ``exact``: the classic ``exactTest``, the method EPICC used before.
+
+A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold
+change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its
+x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the
+tested fold change. Every test needs replicates: at least one sample group must
+have two libraries, since edgeR estimates its dispersions from them, and the run
+stops otherwise.
+
+``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key
+it leaves out follows ``deg_options``. On the command line (``epicc run``,
+``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``,
+``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``,
+``--srna-deg-min-log2fc``.
 
 DMRs parameters
 ^^^^^^^^^^^^^^^
@@ -948,102 +972,134 @@ A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true``
 in the options file to use it (``workflow/scripts/R_call_DMRs_custom.R``; slower
 and more resource intensive).
 
-Peak calling
-^^^^^^^^^^^^
 
-ChIP peaks are called with MACS2; ``chip_callpeaks.params`` (default
-``--keep-dup all --nomodel``, or ``--chip-callpeaks-params``) sets its
-parameters, and ``chip_callpeaks.peaktype`` maps IP targets to a default peak
-type. CUT&RUN and CUT&Tag use peak-shape-aware defaults: epic2 for ``broad``
-and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
-``cut_callpeaks.broad_caller`` (``epic2``, ``seacr``, ``macs2``) and
-``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or
-``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds
-the per-caller parameters (``epic2_params``, ``seacr_norm``,
-``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales
-the control to the target by default (``seacr_norm: "norm"``, which SEACR
-recommends unless the two are already normalised to each other, for example by
-spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
-Changing one caller's settings reruns only that caller's peak calls.
+.. _ref-resources-profiles:
 
-Differential peaks
-^^^^^^^^^^^^^^^^^^
+Resources and Profiles
+======================
 
-Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and
-peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options. A
-pair where both samples are paired-end always runs with ``--pe`` (fragment
-centres). A paired-end and single-end pair is compared as single-end reads (the
-first mates of the paired-end sample). Each data type gets a summary,
-``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``,
-with the peaks higher in each sample and the unbiased peaks for every pair. A
-pair that MAnorm skipped is listed with the reason.
+Summary
+-------
 
-Motifs
-^^^^^^
+Resources are pre-defined based on conservative values for optimal
+time/resource requirements. Review and adjust them to your system before
+running:
 
-``motifs`` (default ``true``) and ``motifs_allreps`` turn motif analysis on.
-``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see
-:ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets
-``meme-chip``:
+- Rule-specific resource requirements: in ``profiles/default/config.yaml``
+  (the workflow profile, passed automatically; override with
+  ``epicc run --workflow-profile DIR``)
+- Cluster execution settings: in the profile for your scheduler
+  (e.g. ``profiles/slurm/config.yaml`` for SLURM)
 
-- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a
-  time, so each one adds minutes per peak file.
-- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value
-  of 0 for either count skips that finder.
-- ``min_region_size``, ``min_width``, ``max_width``.
+Rule-specific resource requirements
+------------------------------------
 
-Trimming
-^^^^^^^^
-
-``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and
-``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also
-covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter
-set to ``"auto"`` is detected by fastp. Each block can also name an assay
-(``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies
-to that assay's samples, and the others keep their data type's value. For
-example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from
-ChIP-seq's:
+Each rule is bound to a resource tier in the ``set-resources:`` block of
+``profiles/default/config.yaml``, with thread counts under ``set-threads:``.
+A tier defines memory (in MB) and a runtime, for example:
 
 .. code-block:: yaml
 
-   adapter1:
-     ChIP: "auto"
-     CUT_TAG: "CTGTCTCTTATACACATCT"
+   low_resources: &low
+     mem_mb: 1000
+     runtime: "1h"
 
-Differential expression
-^^^^^^^^^^^^^^^^^^^^^^^
+   heavy_resources: &heavy
+     mem_mb: 16000
+     runtime: "8h"
 
-``deg_options`` sets how edgeR calls differentially expressed genes between
-every pair of sample groups:
+   max_resources: &max
+     mem_mb: 32000
+     runtime: "2d"
 
-.. code-block:: yaml
+Cluster profiles override these values: ``set-resources:`` and
+``set-threads:`` in a cluster profile take precedence over the workflow
+profile, so site-specific tuning is additive.
 
-   deg_options:
-     test: "qlf"        # qlf | treat | exact
-     fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
-     min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
-     prior_count: 2     # shrinkage for the fold change on volcano plots
+Profiles
+--------
 
-- ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
-- ``treat``: tests against the fold-change cutoff itself, so the FDR already
-  accounts for it. It gives fewer, firmer DEGs.
-- ``exact``: the classic ``exactTest``, the method EPICC used before.
+The following profiles are included under ``profiles/``:
 
-A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold
-change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its
-x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the
-tested fold change. Every test needs replicates: at least one sample group must
-have two libraries, since edgeR estimates its dispersions from them, and the run
-stops otherwise.
+- ``default/`` — workflow-level per-rule resource and thread defaults (used automatically)
+- ``slurm/`` — SLURM cluster (sbatch) template
+- ``uge/`` — UGE/SGE cluster (qsub) template
 
-``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key
-it leaves out follows ``deg_options``. On the command line (``epicc run``,
-``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``,
-``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``,
-``--srna-deg-min-log2fc``.
+Pass the cluster profile via ``epicc run --profile profiles/slurm``. If
+``--profile`` and ``--cores`` are both omitted, ``epicc`` uses
+``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on
+half of the available cores.
+
+To keep a site profile outside the repository (the usual choice for
+conda-installed copies, and for sharing one profile across projects), install
+a template with ``epicc init-profile``:
+
+.. code-block:: bash
+
+   epicc init-profile slurm my-cluster    # SLURM
+   epicc init-profile uge my-cluster      # UGE/SGE
+
+This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``.
+The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones
+your cluster needs (the SLURM account, if your cluster requires one), adjust
+per-rule resources if needed, and run with ``--profile my-cluster``. Use
+``--force`` to overwrite an existing profile. A placeholder left in a commented
+line does nothing; ``epicc`` only stops, before submitting anything, if you
+uncomment a line without replacing its ``<your-...>`` value.
+
+The shipped SLURM profile sets:
+
+- ``jobs: 16`` — number of concurrent cluster jobs
+- ``retries: 1`` — absorbs transient SLURM control-plane glitches and rare
+  port collisions in the pooled-fallback DMR path. Keep ``retries`` at 1 or
+  higher in site profiles derived from it.
+- ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's
+  requeue, so the plugin keeps tracking the job under its original ID. Without
+  it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a
+  failure and ``retries`` submits a second copy while SLURM's requeued one
+  runs; the two overwrite each other's outputs. Do not use
+  ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits
+  on it indefinitely.
+- ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a
+  rule that does not declare its own. Rules override it with their own
+  ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if
+  your cluster has tighter limits or longer jobs.
+
+Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other
+site-specific sbatch flags for specific rules, add
+``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in
+``set-resources:`` within the profile.
+
+Run ``epicc run`` from a login or development node, not from inside an
+``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm``
+deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and
+on clusters where that variable is the only route to ``slurm.conf`` every
+submitted job then fails with ``srun: fatal: Could not establish a
+configuration source``. If submitting from within a job is unavoidable, restore
+the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the
+profile. A second, independent cause is
+``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF``
+inside the job wherever the run was launched; ``config/epicc-env.txt`` pins the
+plugin below that release. To fix an existing environment:
+
+.. code-block:: bash
+
+   conda install -n epicc 'snakemake-executor-plugin-slurm-jobstep<0.6.1'
+
+If conda environment creation fails inside allocations on your cluster, build
+the environments first from the login node (see :ref:`Pre-building
+environments <ref-build-envs>`) and then launch from the login node as well.
+
+For schedulers not covered by the included profiles, copy the closest existing
+profile, adapt it for your site, and install the corresponding Snakemake
+executor plugin (see `executor plugin catalog <https://snakemake.github.io/snakemake-plugin-catalog/index.html>`__).
+
+Temporary files are routed to the project filesystem by default; see
+:ref:`TMPDIR routing <ref-tmpdir-routing>`.
+
 
 In-line customization
-^^^^^^^^^^^^^^^^^^^^^
+======================
 
 .. _ref-named-overrides:
 
