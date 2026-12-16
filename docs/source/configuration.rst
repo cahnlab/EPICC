@@ -78,22 +78,23 @@ Methylated Regions) are performed on all combination of levels. for example, in 
 with 2 factors with 2 levels each e.g. genotype: WT and mut; tissue: leaf, roots, the pairs 
 will be : WT_leaf vs WT_roots; WT_leaf vs mut_leaf; WT_roots vs mut_leaf; mut_leaf vs mut_roots.
 
-You can change the names of your factors even after running the pipeline, if there was a mistake, 
-or if you want to add new samples that require a different factor (e.g. you want to compare 
-your data with results from a different lab so you need to add the new factor "site"). 
-Sample processing (trimming, mapping) will not be repeated for existing data, only the new samples
-will be processed and the resulting new analysis will be performed. See 
-:ref:`Sample Cache <ref-sample-cache-uid>` for why that is the case.
+More details about the different columns can also be found below: 
+:ref:`Metadata sample file <ref-sample-file>`.
 
 The sample file is checked as it is being filled, with descriptive warnings or errors appearing 
 at the bottom of the page. Once completed, the file can be exported as a ``.tsv`` file 
-(upper right-hand corner) to pass to the pipeline. A file with errors cannot be exported since 
+(upper right-hand corner ``Export TSV``) to pass to the pipeline. A file with errors cannot be exported since 
 it would fail in a real run. The same checks are applied before export than at the beginning of 
 an epicc run. The command to be pasted in the command line to directly write the file can be 
-copied instead. 
+copied instead (upper right-hand corner ``Copy as command``). 
 
-More details about the different columns can also be found below: 
-:ref:`Metadata sample file <ref-sample-file>`.
+A sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited, 
+commented or deleted, or for addition of new samples. You can safely change the names of your factors 
+even after running the pipeline on some samples, to correct a mistake or after adding new samples 
+that require a different factor (e.g. to compare your data with a different study so you need to 
+add the new factor "site"). Per-sample processing (trimming, mapping, ...) will not be repeated for 
+existing data; only the new samples will be processed, and the resulting new analysis will be performed. 
+See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
 
 Options
 -------
