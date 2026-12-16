@@ -592,8 +592,8 @@ with a handful of these is still treated as stranded. Disable with
 ``stranded_heatmaps: false`` in the options file.
 
 Window sizes (``before``, ``after``, scaled-region ``middle``) and bin size
-(``binsize``) are configurable in ``heatmaps`` per matrix type in the options
-file. See :ref:`Plot appearance <ref-plot-appearance>` for colours and column
+(``bs``, and ``bs_mc`` for mC) are configurable in ``heatmaps`` per matrix type in the options
+file (see :ref:`Heatmaps and metaplots <ref-heatmap-options>`). See :ref:`Plot appearance <ref-plot-appearance>` for colours and column
 order.
 
 See :ref:`Example output <fig-heatmap-deeptools>`.
@@ -653,119 +653,14 @@ the options file (same settings as heatmap).
 See :ref:`Example output <fig-metaplot-deeptools>`.
 
 
-.. _ref-plot-appearance:
-
 Plot appearance
 ---------------
 
-These settings apply to heatmaps, metaplots and browsers, in a full run and in
-``epicc output``. They change only the plots: nothing is recomputed.
-
-**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE
-included) and ``Oranges`` for mC. Continuous tracks are smoothed
-(``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data
-type, or per mark, with ``plot_theme_overrides`` in the options file
-(``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A
-mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins
-over its data type's. RNA-seq and RAMPAGE are data types of their own, named as
-their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the
-other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the
-new ones. A list whose colours are all white or nearly so is refused. For one run:
-
-.. code-block:: bash
-
-   epicc output --plot-type heatmap ... \
-     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNAseq=white:darkgreen
-
-An entry is a matplotlib colour-map name or colours joined by ``:``. An entry
-that names no data type or mark of the run gets a warning at startup. The
-``plot_theme`` option picks a built-in look (``default`` or ``presentation``,
-which has larger text and heavier lines); ``plot_theme_overrides`` replaces
-single keys, and an unknown key is an error.
-
-**Browser colours.** Each mark gets its own line colour, taken in turn from a
-palette (``Set2_Dark2``: Set2, then Dark2, 16 colours), and keeps that colour in
-every browser of the run. The fills are lighter shades of the line. Genes are grey
-with a black outline, TEs light green, and the track titles keep the sample
-colours. To change them, set ``browser_colors`` in the options file:
-
-.. code-block:: yaml
-
-   browser_colors:
-     default: tab10                    # another palette (tab10, Set1, Paired, ...) or a list of colours
-     H3K9me2: darkred                  # one colour: the line; the fills are made lighter from it
-     RNAseq: {fill: steelblue}         # only the fill; the line keeps its palette colour
-     mCHH: {line: "#d95f02", fill_below: grey80}   # quote a hex colour
-     ChIP: navy                        # a data type: every ChIP mark without its own entry, all drawn alike
-     genes: {line: black, fill: grey80}
-     TEs: darkolivegreen3              # one colour for genes or TEs: the fill
-
-A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``,
-``RAMPAGE``, ``sRNA_24nt``, ``mCG``, ...), a data type (``ChIP``, ``sRNA``,
-``mC``), ``genes``, ``TEs`` or ``default``; a mark's entry replaces its data
-type's. A data track takes ``line``, ``fill`` (above the baseline) and
-``fill_below`` (fold-change dips, the minus strand of RNA and sRNA); genes and TEs
-take ``line`` and ``fill``. Colours are hex or R colour names (``darkgreen``,
-``grey60``). A misspelt colour, or a track too light to see on white (a near-white
-line with no fill that shows), stops the run at startup. The palettes are
-matplotlib's qualitative ones; their colours too light to see on white (Set1's
-yellow, some of Set3, Paired, Accent, Pastel1 and Pastel2) are skipped, with a
-warning at startup, and a list of colours with one is refused. Only the browsers
-are redrawn when colours change. For one run, ``--browser-colors`` sets the same
-entries, fields given by position as ``LINE:FILL:FILL_BELOW`` (an empty one left
-as it is); the fields it gives replace those of the options file:
-
-.. code-block:: bash
-
-   epicc output --plot-type browser ... \
-     --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
-
-In the builder, the Plotting Options have a Browser colors block: the palette,
-genes and TEs, then, folded, a row per data type and per mark of the sample sheet,
-each with a drawing of the track. Two buttons push colours between the heatmap
-and browser blocks: a heatmap's top colour (or the first one below it that shows)
-becomes a browser line, and a browser line (or its fill) a ``white:<colour>``
-heatmap ramp.
-
-**Column order.** By default, heatmap and profile columns and browser tracks are
-grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC),
-with samples in alphabetical order. ``plot_order`` in the options file changes
-that:
-
-.. code-block:: yaml
-
-   plot_order:
-     group_by: "sample"      # mark (default) | sample
-     samples: {genotype: [WT, met1, ddm1], tissue: [leaf, root]}
-     marks: [H3K9me2, ATAC, RNAseq, mC]
-
-- ``group_by: sample`` puts every mark of one sample (its Levels) side by side.
-- ``samples`` is ``alphabetical`` (default), ``sheet`` (the order of the sample
-  sheet), or a list of levels per factor, first factor first. Levels you leave
-  out come last, alphabetically.
-- ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``,
-  ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order,
-  and marks no sample has are ignored.
-
-For one run: ``--plot-group-by sample --sample-order genotype=WT:met1
---mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or
-booleans (``"01"``, ``"yes"``).
-
-**Colours of samples.** A sample keeps one colour in every plot of a run (up to
-20 levels per genome; past that, each plot is coloured on its own). With
-``plot_allreps: true``, a genome of up to 10 samples gives each sample its own
-hue and each replicate a shade of it. Otherwise replicates share their sample's
-colour and are told apart by dash pattern.
-
-**Labels.** Sample labels on combined plots show only what tells the samples of
-that plot apart: each Levels value, the mark, the assay and, when replicates are
-plotted separately, the replicate. A part that is the same for every plotted
-sample is left off. Two samples that still match get their Sample_ID appended.
-A plot of one sample is labelled by its full Levels. Changing labels reruns only
-the plots.
-
-The builder has the same settings in its plotting section, including a preview
-of the column order.
+Colours, themes, sample colours and the column order of heatmaps, metaplots and
+browsers are options of the options file. See :ref:`Plot appearance
+<ref-plot-appearance>` in the Configuration page. For one run, ``epicc output``
+also takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``,
+``--sample-order`` and ``--mark-order``.
 
 
 Plotting browser screenshots on target regions
