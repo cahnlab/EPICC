@@ -106,7 +106,7 @@ class TestRecords:
         _write_record(meta, "results/ChIP/other.txt", {"input": ["results/x"]})
         inc = tmp_path / ".snakemake" / "incomplete"
         _write_record(inc, "results/sample_cache/sabc/t1/trim.fq.gz", {"external_jobid": None})
-        count, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})
+        count, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"}, "results")
         assert count == 3 and notes == []
         keys = {ur._record_key(str(meta), os.path.join(r, f))
                 for r, _, fs in os.walk(meta) for f in fs}
@@ -120,23 +120,55 @@ class TestRecords:
         # the long key's old chunk directories are gone
         old_dir = os.path.dirname(ur._record_path(str(meta), long_key))
         assert not os.path.exists(old_dir)
-        assert ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})[0] == 0
+        assert ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"}, "results")[0] == 0
 
     def test_database_backend_is_named(self, tmp_path):
         (tmp_path / ".snakemake").mkdir()
         (tmp_path / ".snakemake" / "metadata.db").write_text("")
-        _, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})
+        _, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"}, "results")
         assert notes and "metadata.db" in notes[0]
+
+    def test_only_this_output_directorys_records(self, tmp_path):
+        # Projects share the working directory's .snakemake, and one input has
+        # one UID in each: the other project's folders keep their names.
+        meta = tmp_path / ".snakemake" / "metadata"
+        rec = {"input": ["{d}/sample_cache/sabc/t1/final.bam"],
+               "params": ["../../sample_cache/sabc/t1/final.bam"]}
+        for d in ("results_a", "results_b", str(tmp_path / "abs_out")):
+            _write_record(meta, f"{d}/ChIP/mapped/final__a.bam",
+                          {k: [v.format(d=d) for v in vs] for k, vs in rec.items()})
+        count, _ = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"}, "results_a")
+        assert count == 1
+        read = lambda d: json.loads(Path(ur._record_path(
+            str(meta), f"{d}/ChIP/mapped/final__a.bam")).read_text())
+        assert read("results_a")["input"] == ["results_a/sample_cache/sabcde/t1/final.bam"]
+        assert read("results_b")["input"] == ["results_b/sample_cache/sabc/t1/final.bam"]
+        # an absolute output directory matches absolute keys
+        out = str(tmp_path / "abs_out")
+        assert ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"}, out)[0] == 1
+        assert "sabcde" in read(out)["params"][0]
 
 
 class TestRenameUids:
     def test_nothing_to_do(self, tmp_path):
         assert ur.rename_uids(str(tmp_path), {}, str(tmp_path)) == []
 
-    def test_lock_matters_only_with_folders(self, tmp_path):
+    def test_lock_matters_only_with_a_tree(self, tmp_path):
         (tmp_path / ".snakemake" / "locks").mkdir(parents=True)
         (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text("x")
         assert ur.rename_uids(str(tmp_path / "out"), {"sabc": "sabcde"}, str(tmp_path)) == []
         (tmp_path / "out" / "sample_cache" / "sabc").mkdir(parents=True)
         with pytest.raises(ur.RenameError, match="holds a lock"):
             ur.rename_uids(str(tmp_path / "out"), {"sabc": "sabcde"}, str(tmp_path))
+
+    def test_resumed_rename_checks_the_lock(self, tmp_path):
+        # Folders renamed, links and records not yet: a run now holding a
+        # lock must not have its records rewritten.
+        out = tmp_path / "out"
+        link = _tree(out, "sabc")[0]
+        ur.rename_folders(str(out), {"sabc": "sabcde"})
+        (tmp_path / ".snakemake" / "locks").mkdir(parents=True)
+        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text("x")
+        with pytest.raises(ur.RenameError, match="holds a lock"):
+            ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
+        assert "sabcde" not in os.readlink(link)

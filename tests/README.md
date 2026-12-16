@@ -242,7 +242,7 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 | File | What it validates |
 |------|-------------------|
 | `test_sample_registration.py` | Registration in the Snakefile's main process: `on`, `offline`, `off` |
-| `test_uid_prefix_rename.py` | A new `uid_prefix_length` renames the UID tree with nothing rerun: a small workflow run for real, and a pombe dry-run |
+| `test_uid_prefix_rename.py` | A new `uid_prefix_length` renames the UID tree with nothing rerun (a small workflow run for real); a pombe dry-run only reports it; the network hint only on probe errors |
 | `test_sample_tree.py` | ChIP and RNA work in the UID tree; a renamed sample plans only link jobs |
 | `test_mc_sample_cache.py` | Bisulfite alignment and extraction as two cache jobs; `keep_cx_reports: false` |
 | `test_dmc_sample_cache.py` | dmC input fetched once per UID, then modBAM / bedMethyl, pileup and CX report per digest |

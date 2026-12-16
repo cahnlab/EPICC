@@ -161,9 +161,23 @@ def _prune_empty(path, stop):
         d = os.path.dirname(d)
 
 
-def rewrite_records(workdir, plan):
+def _under(key, workdir, output_dir):
+    """Whether a record's key (an output path, relative to workdir or
+    absolute) lies in output_dir."""
+    path = os.path.abspath(os.path.join(workdir, key))
+    root = os.path.abspath(os.path.join(workdir, output_dir))
+    return path == root or path.startswith(root + os.sep)
+
+
+def rewrite_records(workdir, plan, output_dir):
     """Rename and rewrite Snakemake's records (metadata/ and incomplete/ in
-    workdir/.snakemake) that name an old UID. Returns (count, notes)."""
+    workdir/.snakemake) of jobs whose output lies in output_dir and that name
+    an old UID. Returns (count, notes).
+
+    Only output_dir's records: several output directories may share one
+    working directory (epicc runs every project from the repo), and one input
+    has one UID in each of them; another project's records name its own,
+    unrenamed folders."""
     base = os.path.join(workdir, ".snakemake")
     notes = []
     if os.path.exists(os.path.join(base, "metadata.db")):
@@ -180,7 +194,7 @@ def rewrite_records(workdir, plan):
             for f in files:
                 path = os.path.join(root, f)
                 key = _record_key(subject, path)
-                if key is None:
+                if key is None or not _under(key, workdir, output_dir):
                     continue
                 new_key = substitute(key, plan)
                 with open(path) as fh:
@@ -206,22 +220,31 @@ def rewrite_records(workdir, plan):
     return count, notes
 
 
+def pending(output_dir, plan):
+    """The old folders of plan still in the tree."""
+    root = os.path.join(output_dir, TREE)
+    return sorted(o for o in plan if os.path.lexists(os.path.join(root, o)))
+
+
 def rename_uids(output_dir, plan, workdir):
     """Rename the UID tree's folders, the links into it and Snakemake's
     records. Raises RenameError (changing nothing) while a run holds a lock
-    in workdir, or when an old and a new folder both exist. Returns notes."""
+    in workdir and the tree exists, or when an old and a new folder both
+    exist. Returns notes."""
     if not plan:
         return []
     root = os.path.join(output_dir, TREE)
-    present = [o for o in plan if os.path.lexists(os.path.join(root, o))]
-    if present and run_locked(workdir):
+    # Checked whenever there is a tree, not only while an old folder is left:
+    # a rename stopped after its folders still has links and records to do.
+    if os.path.isdir(root) and run_locked(workdir):
         raise RenameError(
-            f"uid_prefix_length changed, which renames {len(present)} folder(s) in "
-            f"{root}, but a Snakemake run in {workdir} holds a lock. Let it finish "
-            "(or, if it was killed, run epicc unlock), then start again.")
+            f"uid_prefix_length changed, which renames the folders of {root}, the "
+            f"links into them and Snakemake's records, but a Snakemake run in "
+            f"{workdir} holds a lock. Let it finish (or, if it was killed, run "
+            "epicc unlock), then start again.")
     renamed = rename_folders(output_dir, plan)
     links = relink(output_dir, plan)
-    records, notes = rewrite_records(workdir, plan)
+    records, notes = rewrite_records(workdir, plan, output_dir)
     out = []
     if renamed or links or records:
         out.append(f"uid_prefix_length changed: renamed {len(renamed)} folder(s) in "

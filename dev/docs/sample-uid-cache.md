@@ -713,8 +713,11 @@ nothing to ship.
      UID, keeping the link's own times;
   3. renames Snakemake's records of jobs whose output names an old UID
      (`.snakemake/metadata/` and `incomplete/` in the working directory, filed by
-     the base64 of the output path) and rewrites the old UID in every record's
-     inputs, params, input checksums and shell command;
+     the base64 of the output path) and rewrites the old UID in the inputs,
+     params, input checksums and shell command of each record whose output lies
+     in this output directory: projects share the working directory (`epicc`
+     runs them all from the repo), and one input has one UID in each, so another
+     project's records name its own, unrenamed folders;
   4. moves `uid_samples` to the new UIDs, records `former_uids` (new UID to the
      old ones), and writes the new length last.
 
@@ -724,9 +727,14 @@ nothing to ship.
   downstream, would rerun. A UID is replaced only as a whole word, since the old
   UID is the start of the new one when the length grows. Every step can be
   repeated, so a rename stopped part-way finishes next time. It is refused while
-  `.snakemake/locks` holds a lock, or when an old and a new folder both exist.
-  Dry-runs rename too, so `epicc validate` does not show every sample redone;
-  setting the old length back renames the tree back. Snakemake's database backend
+  `.snakemake/locks` holds a lock and the tree exists (also when its folders were
+  already renamed by a stopped attempt: links and records may be left), or when
+  an old and a new folder both exist. Runs that execute nothing (`-n`,
+  `--dry-run`, `--dag`, `--summary`, …; `NO_EXEC` in the Snakefile) rename
+  nothing, since `epicc validate` runs beside live runs: they plan with the
+  current UIDs, keep the manifest's length, and say how many folders the next
+  run renames (with the new UIDs, writing nothing, when the current ones
+  collide). Setting the old length back renames the tree back. Snakemake's database backend
   (`metadata.db`) is not rewritten: a note says the link jobs run once more.
   Files ShortStack names after the UID, and its condensed read names, keep the
   old UID (`former_uids` names it).

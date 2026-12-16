@@ -7,8 +7,8 @@ the results tree by a relative path (a param, as dispatch_final_bam has), and a
 job reading the link. It is run for real; after the rename, a dry-run with the
 new UID has nothing to do. Without the rewrite of Snakemake's records the
 link job and everything after it would run again, which the control checks.
-Then the pipeline itself: a pombe dry-run at a new uid_prefix_length renames
-the folders the old one made.
+Then the pipeline itself: a pombe dry-run at a new uid_prefix_length only
+reports the rename, which the next real run does.
 """
 
 import json
@@ -88,7 +88,9 @@ def test_control_without_the_records_the_links_rerun(ran):
     assert "link" in out and "count" in out
 
 
-def test_pipeline_dryrun_renames_the_tree(tmp_path):
+def test_pipeline_dryrun_reports_the_rename(tmp_path):
+    """A dry-run (as epicc validate runs, beside live runs) renames nothing:
+    it plans with the current UIDs and says what the next run renames."""
     sheet, _ = local_sheet(tmp_path)
     out = tmp_path / "results"
 
@@ -103,15 +105,23 @@ def test_pipeline_dryrun_renames_the_tree(tmp_path):
     res = dryrun(8)
     assert res.returncode == 0, res.stderr[-3000:]
     manifest = out / ".epicc" / "manifest.json"
-    samples = json.loads(manifest.read_text())["samples"]
-    old = sorted({e["uid"] for e in samples.values()})
+    old = sorted({e["uid"] for e in json.loads(manifest.read_text())["samples"].values()})
     for uid in old:
         (out / "sample_cache" / uid / "t1").mkdir(parents=True)
     res = dryrun(10)
     assert res.returncode == 0, res.stderr[-3000:]
-    assert f"renamed {len(old)} folder(s)" in res.stderr
-    m = json.loads(manifest.read_text())
-    new = sorted({e["uid"] for e in m["samples"].values()})
-    assert m["uid_prefix_length"] == 10 and all(len(u) == 11 for u in new)
-    assert sorted(os.listdir(out / "sample_cache")) == new
-    assert sorted(o for olds in m["former_uids"].values() for o in olds) == old
+    assert f"renames {len(old)} folder(s)" in res.stderr
+    assert json.loads(manifest.read_text())["uid_prefix_length"] == 8
+    assert sorted(os.listdir(out / "sample_cache")) == old
+
+
+def test_bad_hash_setting_has_no_network_hint(tmp_path):
+    sheet, _ = local_sheet(tmp_path)
+    res = subprocess.run(
+        ["snakemake", "--dry-run", "--nolock", "--configfile", OPTIONS, "--config",
+         f"output_dir={tmp_path / 'results'}", f"genome_dir={tmp_path / 'genomes'}",
+         f"sample_file={sheet}", "hash_local_inputs=sometimes", "--cores", "1"],
+        cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
+    assert res.returncode != 0
+    assert "hash_local_inputs must be true or false" in res.stderr
+    assert "sample_registration: off uses no network" not in res.stderr

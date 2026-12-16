@@ -49,7 +49,8 @@ from scripts.te_files import (
     te_suffix_from_target,
 )
 from scripts.sample_registry import (
-    RegistrationError, hash_setting, registration_settings, register, sheet_rows,
+    ProbeError, RegistrationError, hash_setting, registration_settings, register,
+    sheet_rows,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
 from scripts.sample_sheet import (
@@ -340,6 +341,12 @@ analysis_name = config["analysis_name"]
 # which lets the rule modules parse (their module-level sample lookups are
 # empty-safe) and skip sample validation entirely.
 UNLOCKING = "--unlock" in sys.argv
+# Runs that execute no job (a dry-run, a DAG or summary): registration then
+# renames no UID folder (uid_rename.py), since they run beside live runs.
+_NO_EXEC_FLAGS = {"--dry-run", "--dryrun", "--just-print", "--dag", "--rulegraph",
+                  "--filegraph", "--d3dag", "--summary", "--detailed-summary"}
+NO_EXEC = any(a in _NO_EXEC_FLAGS or re.fullmatch(r"-[A-Za-z]*n[A-Za-z]*", a)
+              for a in sys.argv[1:])
 
 if not config.get("sample_file"):
     if not UNLOCKING:
@@ -377,10 +384,13 @@ else:
             _uids, _reg_notes = register(
                 sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix,
                 write=workflow.is_main_process, hash_local=hash_setting(config),
-                log=lambda m: print(f"EPICC: {m}", file=sys.stderr, flush=True))
-        except RegistrationError as e:
+                log=lambda m: print(f"EPICC: {m}", file=sys.stderr, flush=True),
+                rename=not NO_EXEC)
+        except ProbeError as e:
             sys.exit(f"Error: {e}\n(sample_registration: off uses no network; a URL "
                      "or S3 input not registered yet is then keyed on its string.)")
+        except RegistrationError as e:
+            sys.exit(f"Error: {e}")
         for _note in _reg_notes:
             print(f"EPICC: {_note}", file=sys.stderr)
         samples["uid"] = samples["Sample_ID"].map(_uids)

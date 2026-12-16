@@ -261,7 +261,7 @@ class TestFailures:
             register([("a", str(tmp_path / "nope.fq.gz"), "SE")], tmp_path)
 
     def test_every_failure_is_listed(self, tmp_path):
-        with pytest.raises(RegistrationError) as e:
+        with pytest.raises(reg.ProbeError) as e:
             register([("a", "SRR9", "PE"), ("b", "https://h/x.fq.gz", "SE"),
                       ("c", "SRR1", "PE")], tmp_path, probe_fn=fake_probe(SRA))
         assert "SRR9" in str(e.value) and "https://h/x.fq.gz" in str(e.value)
@@ -657,6 +657,37 @@ class TestPrefixRename:
         new, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out, prefix=10,
                           probe_fn=p, workdir=tmp_path)
         assert sorted(os.listdir(out / "sample_cache")) == sorted(new.values())
+
+    def test_dry_runs_only_report_the_rename(self, tmp_path):
+        out, wd = tmp_path / "out", tmp_path / "wd"
+        (wd / ".snakemake" / "locks").mkdir(parents=True)
+        (wd / ".snakemake" / "locks" / "0.input.lock").write_text("x")   # a live run
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        dry, notes = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out, prefix=10,
+                              probe_fn=p, workdir=wd, rename=False)
+        assert dry["a"] == old["a"] and len(dry["b"]) == 9       # the current names
+        assert any("renames 1 folder(s)" in n and "current names" in n for n in notes)
+        m = manifest(out)
+        assert m["uid_prefix_length"] == 8 and "b" in m["samples"]   # probes kept
+        assert os.listdir(out / "sample_cache") == [old["a"]]
+        # the real run then renames
+        (wd / ".snakemake" / "locks" / "0.input.lock").unlink()
+        new, _ = register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
+        assert os.listdir(out / "sample_cache") == [new["a"]]
+
+    def test_dry_run_with_colliding_current_names(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(reg, "sample_digest", lambda keys: "SAMEPREFIX" + keys[0][0][-1])
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        before = (out / ".epicc" / "manifest.json").read_text()
+        dry, notes = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out, prefix=11,
+                              probe_fn=p, workdir=tmp_path, rename=False)
+        assert dry == {"a": "sSAMEPREFIX1", "b": "sSAMEPREFIX2"}
+        assert any("current ones collide" in n for n in notes)
+        assert (out / ".epicc" / "manifest.json").read_text() == before
 
     def test_cluster_jobs_never_rename(self, tmp_path):
         out = tmp_path / "out"

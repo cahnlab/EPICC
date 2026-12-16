@@ -48,10 +48,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 try:                                    # as scripts.sample_registry (Snakefile)
     from .sample_sheet import SRA_ACCESSION, s3_uri_to_https
-    from .uid_rename import RenameError, rename_plan, rename_uids
+    from .uid_rename import RenameError, pending, rename_plan, rename_uids
 except ImportError:                     # by path (epicc register, tests)
     from sample_sheet import SRA_ACCESSION, s3_uri_to_https
-    from uid_rename import RenameError, rename_plan, rename_uids
+    from uid_rename import RenameError, pending, rename_plan, rename_uids
 
 SCHEMA = 1
 KEY_VERSION = 1
@@ -76,6 +76,11 @@ NCBI_URL = ("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 
 class RegistrationError(Exception):
     """Registration cannot finish; the message lists every cause."""
+
+
+class ProbeError(RegistrationError):
+    """An input could not be probed, or (offline) was never probed: the
+    failures sample_registration: off would get past."""
 
 
 # --- settings -----------------------------------------------------------------
@@ -354,7 +359,7 @@ def probe_declared(token):
 
 
 def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe,
-             write=True, hash_local=True, workdir=None, log=None):
+             write=True, hash_local=True, workdir=None, log=None, rename=True):
     """Register the samples of a sheet in output_dir's manifest.
 
     sheet: (Sample_ID, Read_files, Read_layout) tuples, one per sample.
@@ -375,7 +380,11 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
 
     A uid_prefix_length other than the manifest's renames the UID tree, the
     links into it and Snakemake's records in workdir (default: the current
-    directory) before the new length is written (uid_rename.py).
+    directory) before the new length is written (uid_rename.py). With
+    rename=False (dry-runs, which run beside live runs) nothing is renamed:
+    a note says what the next run renames, and the UIDs, and the length
+    written, stay the manifest's, unless they collide, when the new UIDs are
+    returned and the manifest is not written.
 
     write=False (cluster jobs, which parse the Snakefile again) returns the
     UIDs the main process stored, without looking at any input, so a job can
@@ -410,7 +419,7 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     errors, notes, probes = [], [], {}
     remote = [t for t in todo if kind(t) != "local"]
     if mode == "offline" and remote:
-        raise RegistrationError(
+        raise ProbeError(
             "sample_registration is offline, but these inputs were never registered:\n"
             + "\n".join(f"  {t}" for t in remote)
             + "\nRegister them where the network is reachable (epicc register), "
@@ -447,7 +456,7 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
             rec["probed"] = _now()
             probes[loc] = rec
     if errors:
-        raise RegistrationError("Sample inputs could not be registered:\n"
+        raise ProbeError("Sample inputs could not be registered:\n"
                                 + "\n".join(f"  {e}" for e in sorted(errors)))
     if hash_local:
         _hash_locals(probes, known, notes, log)
@@ -480,7 +489,8 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         before = dict(current["samples"])
         old_prefix = current.get("uid_prefix_length")
         current["sources"].update(probes)
-        changed = bool(probes) or old_prefix != prefix
+        changed = bool(probes)
+        keep_file = False                   # a dry-run whose current UIDs collide
         for sid, e in entries.items():
             old = current["samples"].get(sid)
             same = old is not None and old["digest"] == e["digest"]
@@ -493,18 +503,34 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         lines = collisions(current["samples"], prefix)
         if lines:
             raise RegistrationError("\n".join(lines))
+        use = prefix
         if old_prefix is not None and old_prefix != prefix:
             try:
                 plan = rename_plan(before, old_prefix, prefix, UID_LETTER)
-                notes += rename_uids(output_dir, plan, workdir or os.getcwd())
+                if rename:
+                    notes += rename_uids(output_dir, plan, workdir or os.getcwd())
             except (RenameError, OSError) as e:
                 raise RegistrationError(str(e))
-            _rekey_uids(current, plan)
+            if rename:
+                _rekey_uids(current, plan)
+            else:
+                left = len(pending(output_dir, plan))
+                if collisions(current["samples"], old_prefix):
+                    keep_file = True        # write nothing the run must redo
+                    how = "the new names (the current ones collide)"
+                else:
+                    use = old_prefix
+                    how = "the current names"
+                notes.append(
+                    f"uid_prefix_length is {prefix}, the UID tree's {old_prefix}: the "
+                    f"next run that is not a dry-run (or epicc register) renames "
+                    f"{left} folder(s) in {os.path.join(output_dir, 'sample_cache')}; "
+                    f"this one plans with {how}.")
         for e in current["samples"].values():
-            e["uid"] = uid_for(e["digest"], prefix)
-        current["uid_prefix_length"] = prefix
+            e["uid"] = uid_for(e["digest"], use)
+        current["uid_prefix_length"] = use
         current["schema"] = SCHEMA
-        if changed:
+        if (changed or use != old_prefix) and not keep_file:
             _write_atomic(path, current)
     new = sorted(loc for loc in probes if loc not in known)
     if new:
