@@ -69,15 +69,18 @@ class TestUid:
                         probe_fn=fake_probe(SRA))
         assert u["a"] != u["b"]
 
-    def test_local_key_is_real_path_and_size(self, tmp_path):
+    def test_local_key_without_hashing_is_real_path_and_size(self, tmp_path):
         f = tmp_path / "reads.fq.gz"
         f.write_text("abc")
         link = tmp_path / "link.fq.gz"
         link.symlink_to(f)
-        u, _ = register([("a", str(f), "SE"), ("b", str(link), "SE")], tmp_path / "o")
-        assert u["a"] == u["b"]
+        copy = tmp_path / "copy.fq.gz"
+        copy.write_text("abc")
+        u, _ = register([("a", str(f), "SE"), ("b", str(link), "SE"),
+                         ("c", str(copy), "SE")], tmp_path / "o", hash_local=False)
+        assert u["a"] == u["b"] != u["c"]
         f.write_text("abcd")                       # new size: new UID
-        u2, notes = register([("a", str(f), "SE")], tmp_path / "o")
+        u2, notes = register([("a", str(f), "SE")], tmp_path / "o", hash_local=False)
         assert u2["a"] != u["a"]
         assert any("new UID" in n for n in notes)
 
@@ -138,12 +141,21 @@ class TestManifest:
         register([("b", "SRR2", "PE")], tmp_path, probe_fn=p)
         assert set(manifest(tmp_path)["samples"]) == {"a", "b"}
 
-    def test_local_mtime_change_is_reported_not_keyed(self, tmp_path):
+    def test_local_mtime_change_with_same_content(self, tmp_path):
         f = tmp_path / "r.fq"
         f.write_text("x")
         u, _ = register([("a", str(f), "SE")], tmp_path)
         os.utime(f, (1, 1))
         u2, notes = register([("a", str(f), "SE")], tmp_path)
+        assert u == u2 and notes == []          # the hash settles it
+        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime"] == 1
+
+    def test_local_mtime_change_is_reported_without_hashing(self, tmp_path):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        u, _ = register([("a", str(f), "SE")], tmp_path, hash_local=False)
+        os.utime(f, (1, 1))
+        u2, notes = register([("a", str(f), "SE")], tmp_path, hash_local=False)
         assert u == u2
         assert any("modified since it was registered" in n for n in notes)
         assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime"] == 1
@@ -450,3 +462,208 @@ def test_sheet_rows_collapse_genomes():
     df = pd.DataFrame({"Sample_ID": ["a", "a", "b"], "Read_files": ["SRR1"] * 2 + ["SRR2"],
                        "Read_layout": ["PE", "PE", "SE"], "Genome": ["G1", "G2", "G1"]})
     assert sorted(reg.sheet_rows(df)) == [("a", "SRR1", "PE"), ("b", "SRR2", "SE")]
+
+
+# --- tier-2 content hashing of local inputs -------------------------------------------
+
+class TestContentHash:
+    def test_key_is_the_content(self, tmp_path):
+        f = tmp_path / "a" / "reads.fq.gz"
+        f.parent.mkdir()
+        f.write_bytes(b"@r\nACGT\n+\nIIII\n")
+        moved = tmp_path / "b" / "elsewhere.fq.gz"
+        moved.parent.mkdir()
+        moved.write_bytes(f.read_bytes())
+        u, _ = register([("a", str(f), "SE"), ("b", str(moved), "SE")], tmp_path / "o")
+        assert u["a"] == u["b"]                    # same data, any path
+        rec = manifest(tmp_path / "o")["sources"][str(f.resolve())]
+        assert rec["hash_algorithm"] == "blake2b"
+        assert rec["key"] == f"local:blake2b:{rec['content_hash']}"
+        import hashlib
+        assert rec["content_hash"] == hashlib.blake2b(f.read_bytes(), digest_size=32).hexdigest()
+
+    def test_same_size_new_content_gets_a_new_uid(self, tmp_path):
+        f = tmp_path / "r.fq"
+        f.write_text("ACGT")
+        u, _ = register([("a", str(f), "SE")], tmp_path)
+        st = f.stat()
+        f.write_text("TTTT")
+        os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+        u2, notes = register([("a", str(f), "SE")], tmp_path)
+        assert u2 != u
+        assert any("has new content" in n for n in notes)
+        assert any("new UID" in n for n in notes)
+
+    def test_unchanged_file_is_not_read_again(self, tmp_path, monkeypatch):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        register([("a", str(f), "SE")], tmp_path)
+        monkeypatch.setattr(reg, "hash_file", lambda p: pytest.fail("hashed again"))
+        u, notes = register([("renamed", str(f), "SE")], tmp_path)
+        assert notes == []
+
+    def test_moved_mtime_reads_it_again(self, tmp_path, monkeypatch):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        register([("a", str(f), "SE")], tmp_path)
+        seen = []
+        real = reg.hash_file
+        monkeypatch.setattr(reg, "hash_file", lambda p: seen.append(p) or real(p))
+        os.utime(f, (5, 5))
+        register([("a", str(f), "SE")], tmp_path)
+        assert seen == [str(f.resolve())]
+
+    def test_switching_hashing_rekeys(self, tmp_path):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        off, _ = register([("a", str(f), "SE")], tmp_path, hash_local=False)
+        on, notes = register([("a", str(f), "SE")], tmp_path)
+        assert on != off and any("new UID" in n for n in notes)
+        assert "content_hash" in manifest(tmp_path)["sources"][str(f.resolve())]
+
+    def test_every_mode_hashes_without_the_network(self, tmp_path):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        on, _ = register([("a", str(f), "SE")], tmp_path / "on")
+        off, _ = register([("a", str(f), "SE")], tmp_path / "off", mode="off")
+        offline, _ = register([("a", str(f), "SE")], tmp_path / "x", mode="offline")
+        assert on == off == offline
+
+    def test_cluster_jobs_do_not_hash(self, tmp_path, monkeypatch):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+        main, _ = register([("a", str(f), "SE")], tmp_path)
+        monkeypatch.setattr(reg, "hash_file", lambda p: pytest.fail("a job hashed"))
+        # a sample the manifest lacks, on a file it holds: the stored key is used
+        job, _ = register([("a", str(f), "SE"), ("b", str(f), "SE")], tmp_path, write=False)
+        assert job == {"a": main["a"], "b": main["a"]}
+
+    def test_large_batch_is_announced(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(reg, "HASH_NOTE_BYTES", 3)
+        f = tmp_path / "r.fq"
+        f.write_text("ACGT")
+        said = []
+        register([("a", str(f), "SE")], tmp_path, log=said.append)
+        assert said and "Hashing 1 local input" in said[0]
+
+    def test_unreadable_file(self, tmp_path, monkeypatch):
+        f = tmp_path / "r.fq"
+        f.write_text("x")
+
+        def denied(p):
+            raise PermissionError(13, "Permission denied")
+        monkeypatch.setattr(reg, "hash_file", denied)
+        with pytest.raises(RegistrationError, match="could not be read"):
+            register([("a", str(f), "SE")], tmp_path)
+
+    @pytest.mark.parametrize("value,expected", [
+        (None, True), (True, True), (False, False), ("off", False), ("yes", True)])
+    def test_setting(self, value, expected):
+        cfg = {} if value is None else {"hash_local_inputs": value}
+        assert reg.hash_setting(cfg) is expected
+
+    def test_bad_setting(self):
+        with pytest.raises(RegistrationError, match="hash_local_inputs"):
+            reg.hash_setting({"hash_local_inputs": "sometimes"})
+
+
+# --- a changed uid_prefix_length renames the UID tree -----------------------------------
+
+def _tree_with_link(out, uid):
+    """A cached BAM for uid and a results link into it, as dispatch_final_bam makes."""
+    bam = out / "sample_cache" / uid / "tabc" / "G" / "adef" / "final.bam"
+    bam.parent.mkdir(parents=True)
+    bam.write_text("bam")
+    link = out / "ChIP" / "mapped" / "final__a__G.bam"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(os.path.relpath(bam, link.parent))
+    return link
+
+
+class TestPrefixRename:
+    def test_raise_and_lower(self, tmp_path):
+        out, wd = tmp_path / "out", tmp_path / "wd"
+        wd.mkdir()
+        p = fake_probe(SRA)
+        u8, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
+        link = _tree_with_link(out, u8["a"])
+        os.utime(link, ns=(10**9, 10**9), follow_symlinks=False)
+        u12, notes = register([("a", "SRR1", "PE")], out, prefix=12, probe_fn=p, workdir=wd)
+        assert u12["a"].startswith(u8["a"]) and len(u12["a"]) == 13
+        assert not (out / "sample_cache" / u8["a"]).exists()
+        assert link.read_text() == "bam"            # the link follows
+        assert u12["a"] in os.readlink(link)
+        assert os.lstat(link).st_mtime_ns == 10**9   # with its own time
+        assert any("renamed 1 folder(s)" in n for n in notes)
+        m = manifest(out)
+        assert m["uid_prefix_length"] == 12 and m["samples"]["a"]["uid"] == u12["a"]
+        assert m["former_uids"] == {u12["a"]: [u8["a"]]}
+        # and back
+        back, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
+        assert back == u8 and link.read_text() == "bam"
+        assert manifest(out)["former_uids"] == {u8["a"]: [u12["a"]]}
+
+    def test_samples_not_in_the_sheet_are_renamed_too(self, tmp_path):
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        register([("b", "SRR2", "PE")], out, prefix=10, probe_fn=p, workdir=tmp_path)
+        assert os.listdir(out / "sample_cache") == [manifest(out)["samples"]["a"]["uid"]]
+
+    def test_uid_samples_follow(self, tmp_path):
+        import sample_cache
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        sample_cache.record_digests(str(out), {}, {old["a"]: ["a"]})
+        new, _ = register([("a", "SRR1", "PE")], out, prefix=9, probe_fn=p, workdir=tmp_path)
+        assert manifest(out)["uid_samples"] == {new["a"]: ["a"]}
+
+    def test_refused_while_a_run_holds_a_lock(self, tmp_path):
+        out, wd = tmp_path / "out", tmp_path / "wd"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        (wd / ".snakemake" / "locks").mkdir(parents=True)
+        (wd / ".snakemake" / "locks" / "0.input.lock").write_text("x")
+        with pytest.raises(RegistrationError, match="holds a lock"):
+            register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
+        assert (out / "sample_cache" / old["a"]).is_dir()
+        assert manifest(out)["uid_prefix_length"] == 8
+
+    def test_refused_when_both_folders_exist(self, tmp_path):
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        digest = manifest(out)["samples"]["a"]["digest"]
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        (out / "sample_cache" / ("s" + digest[:10])).mkdir()
+        with pytest.raises(RegistrationError, match="Both the old and the new folder"):
+            register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=tmp_path)
+        assert manifest(out)["uid_prefix_length"] == 8
+
+    def test_a_stopped_rename_finishes_next_time(self, tmp_path):
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out,
+                          probe_fn=p, workdir=tmp_path)
+        m = manifest(out)
+        for sid in "ab":
+            (out / "sample_cache" / old[sid]).mkdir(parents=True, exist_ok=True)
+        # as if stopped after renaming a's folder, before the manifest was written
+        (out / "sample_cache" / old["a"]).rename(
+            out / "sample_cache" / ("s" + m["samples"]["a"]["digest"][:10]))
+        new, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out, prefix=10,
+                          probe_fn=p, workdir=tmp_path)
+        assert sorted(os.listdir(out / "sample_cache")) == sorted(new.values())
+
+    def test_cluster_jobs_never_rename(self, tmp_path):
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        job, _ = register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p,
+                          workdir=tmp_path, write=False)
+        assert len(job["a"]) == 11
+        assert os.listdir(out / "sample_cache") == [old["a"]]

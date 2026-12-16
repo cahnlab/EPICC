@@ -29,7 +29,7 @@
 ### Per-sample caching (Evan)
 
 * [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152), sRNA (#156, follow-ups in #161) and per-replicate bigwigs for every env (#158, #160: ChIP and ATAC coverage, RNA stranded and unstranded, sRNA per size, mC per context; fold-change and merged-replicate tracks stay in `results/`). Left, in order:
-  * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
+  * [x] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1). **Done**: local inputs are keyed on their BLAKE2b content hash (`hash_local_inputs`, default on), and a new `uid_prefix_length` renames the tree, the links into it and Snakemake's job records (`uid_rename.py`; §15 of the design doc).
   * [ ] Name-substituted copies of the reports written inside the cache. Steps there know a sample only by its UID, so their own logs and tables name the UID or nothing (ShortStack's logs, its `Results.txt` and condensed read names, Bismark's reports, the FastQC pages). Produce copies in `results/` with the UID replaced by the pipeline's sample names (from the manifest's `uid_samples`), rather than links, where a reader would otherwise see only a UID.
 * [ ] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it.
       
@@ -149,7 +149,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
   - Keep file times (`cp -p`), or copied outputs come out newer than what was built from them and rerun.
   - Leave out the source's `linked` markers, or `onsuccess` (`release_cached`) could delete a merged BAM or CX report before this run has linked it.
   - Temp reads deleted in the source aren't there to copy. Nothing reruns for that, but a later setting change that needs them downloads them again.
-  - Merging sources with a different `uid_prefix_length` needs the in-place rename (§11.2) first; until then, refuse.
+  - Merging sources with a different `uid_prefix_length`: rename the source's tree to this one's length first (`uid_rename.py`), or refuse.
 
 ### Performance/Resource Usage
 

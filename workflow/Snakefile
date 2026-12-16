@@ -49,7 +49,7 @@ from scripts.te_files import (
     te_suffix_from_target,
 )
 from scripts.sample_registry import (
-    RegistrationError, registration_settings, register, sheet_rows,
+    RegistrationError, hash_setting, registration_settings, register, sheet_rows,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
 from scripts.sample_sheet import (
@@ -376,7 +376,8 @@ else:
             _reg_mode, _uid_prefix = registration_settings(config)
             _uids, _reg_notes = register(
                 sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix,
-                write=workflow.is_main_process)
+                write=workflow.is_main_process, hash_local=hash_setting(config),
+                log=lambda m: print(f"EPICC: {m}", file=sys.stderr, flush=True))
         except RegistrationError as e:
             sys.exit(f"Error: {e}\n(sample_registration: off uses no network; a URL "
                      "or S3 input not registered yet is then keyed on its string.)")

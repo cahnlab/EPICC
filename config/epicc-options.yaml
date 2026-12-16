@@ -159,8 +159,15 @@ use_node_tmpdir: false
 # (see dev/docs/sample-uid-cache.md).
 sample_registration: "on"
 # UID length: characters after the leading "s" (6-52). Raise it only if registration reports two
-# samples sharing a UID.
+# samples sharing a UID. A change renames the existing folders of
+# <output_dir>/sample_cache/, the links into them and Snakemake's records of
+# their jobs, so nothing reruns; it is refused while another run holds a lock.
 uid_prefix_length: 8
+# Key local input files on their content: each is read once to hash it
+# (BLAKE2b), and again only when its path, size or mtime changes, so a moved
+# or copied file keeps its UID and changed content gets a new one. false keys
+# them on real path and size (no read; their UIDs then differ from true's).
+hash_local_inputs: true
 
 # Trimming and processing parameters (fastp), by data type: ChIP (which also
 # covers CUT&RUN and CUT&Tag), RNA, mC, sRNA, ATAC. Any block may also name an

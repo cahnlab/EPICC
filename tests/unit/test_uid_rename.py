@@ -1,0 +1,142 @@
+"""Renaming the UID tree when uid_prefix_length changes (uid_rename.py, §11.2
+of dev/docs/sample-uid-cache.md): the plan, whole-word substitution, links
+and Snakemake's job records."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "workflow" / "scripts"))
+
+import uid_rename as ur  # noqa: E402
+
+
+class TestPlan:
+    def test_from_digests(self):
+        samples = {"a": {"digest": "abcdefghjk"}, "b": {"digest": "abcdefghjk"},
+                   "c": {"digest": "zzzzzzzzzz"}}
+        assert ur.rename_plan(samples, 6, 8) == {"sabcdef": "sabcdefgh", "szzzzzz": "szzzzzzzz"}
+        assert ur.rename_plan(samples, 8, 6) == {"sabcdefgh": "sabcdef", "szzzzzzzz": "szzzzzz"}
+        assert ur.rename_plan(samples, 8, 8) == {}
+
+    def test_shared_old_uid(self):
+        with pytest.raises(ur.RenameError, match="shared"):
+            ur.rename_plan({"a": {"digest": "abcdefgh1"}, "b": {"digest": "abcdefgh2"}}, 8, 9)
+
+
+class TestSubstitute:
+    def test_whole_words_only(self):
+        plan = {"sabc": "sabcde"}
+        assert ur.substitute("../sample_cache/sabc/t1/final.bam", plan) == \
+            "../sample_cache/sabcde/t1/final.bam"
+        assert ur.substitute("sabc_Cd1 sabcde xsabc sabcx", plan) == "sabcde_Cd1 sabcde xsabc sabcx"
+
+    def test_is_idempotent_when_growing(self):
+        plan = {"sabc": "sabcde"}
+        once = ur.substitute("sample_cache/sabc/x", plan)
+        assert ur.substitute(once, plan) == once
+
+
+def _tree(out, uid):
+    bam = out / "sample_cache" / uid / "t1" / "G" / "a1" / "final.bam"
+    bam.parent.mkdir(parents=True)
+    bam.write_text("bam")
+    shortstack = out / "sample_cache" / uid / "t1" / "G" / "k1" / "shortstack"
+    shortstack.mkdir(parents=True)
+    links = []
+    for rel, target in (("ChIP/mapped/final__a__G.bam", bam),
+                        ("sRNA/mapped/a__G/shortstack", shortstack)):
+        link = out / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(os.path.relpath(target, link.parent))
+        links.append(link)
+    other = out / "ChIP" / "mapped" / "elsewhere.bam"
+    other.symlink_to("/somewhere/sabc0/x.bam")
+    return links
+
+
+class TestRelink:
+    def test_links_follow_and_keep_their_time(self, tmp_path):
+        out = tmp_path / "out"
+        links = _tree(out, "sabc")
+        for link in links:
+            os.utime(link, ns=(5, 5), follow_symlinks=False)
+        ur.rename_folders(str(out), {"sabc": "sabcde"})
+        done = ur.relink(str(out), {"sabc": "sabcde"})
+        assert sorted(done) == sorted(str(p) for p in links)
+        assert links[0].read_text() == "bam" and links[1].is_dir()
+        assert all(os.lstat(p).st_mtime_ns == 5 for p in links)
+        assert os.readlink(out / "ChIP" / "mapped" / "elsewhere.bam") == "/somewhere/sabc0/x.bam"
+        assert ur.relink(str(out), {"sabc": "sabcde"}) == []
+
+
+def _write_record(subject, key, record):
+    """A record as snakemake.persistence.file writes it."""
+    os.makedirs(subject, exist_ok=True)
+    path = ur._record_path(str(subject), key)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        json.dump(record, fh)
+    return path
+
+
+class TestRecords:
+    def test_record_path_matches_snakemake(self, tmp_path):
+        pytest.importorskip("snakemake")
+        from snakemake.persistence.file import FilePersistence
+        key = "results/sample_cache/sabc/" + "t1/" * 200 + "final.bam"
+        fp = FilePersistence.__new__(FilePersistence)
+        fp._max_len = None
+        assert ur._record_path(str(tmp_path), key) == fp._record_path(str(tmp_path), key)
+        assert ur._record_key(str(tmp_path), ur._record_path(str(tmp_path), key)) == key
+
+    def test_rewrites_keys_inputs_and_params(self, tmp_path):
+        meta = tmp_path / ".snakemake" / "metadata"
+        long_key = "results/sample_cache/sabc/" + "t1/" * 200 + "final.bam"
+        _write_record(meta, long_key, {"rule": "align", "input": []})
+        _write_record(meta, "results/ChIP/mapped/final__a__G.bam", {
+            "rule": "dispatch_final_bam",
+            "input": ["results/sample_cache/sabc/t1/G/a1/final.bam"],
+            "params": ["../../sample_cache/sabc/t1/G/a1/final.bam"],
+            "input_checksums": {"results/sample_cache/sabc/t1/G/a1/final.bam": "x"}})
+        _write_record(meta, "results/ChIP/other.txt", {"input": ["results/x"]})
+        inc = tmp_path / ".snakemake" / "incomplete"
+        _write_record(inc, "results/sample_cache/sabc/t1/trim.fq.gz", {"external_jobid": None})
+        count, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})
+        assert count == 3 and notes == []
+        keys = {ur._record_key(str(meta), os.path.join(r, f))
+                for r, _, fs in os.walk(meta) for f in fs}
+        assert keys == {long_key.replace("sabc", "sabcde"), "results/ChIP/mapped/final__a__G.bam",
+                        "results/ChIP/other.txt"}
+        rec = json.loads(Path(ur._record_path(str(meta), "results/ChIP/mapped/final__a__G.bam")).read_text())
+        assert rec["input"] == ["results/sample_cache/sabcde/t1/G/a1/final.bam"]
+        assert rec["params"] == ["../../sample_cache/sabcde/t1/G/a1/final.bam"]
+        assert list(rec["input_checksums"]) == ["results/sample_cache/sabcde/t1/G/a1/final.bam"]
+        assert os.path.exists(ur._record_path(str(inc), "results/sample_cache/sabcde/t1/trim.fq.gz"))
+        # the long key's old chunk directories are gone
+        old_dir = os.path.dirname(ur._record_path(str(meta), long_key))
+        assert not os.path.exists(old_dir)
+        assert ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})[0] == 0
+
+    def test_database_backend_is_named(self, tmp_path):
+        (tmp_path / ".snakemake").mkdir()
+        (tmp_path / ".snakemake" / "metadata.db").write_text("")
+        _, notes = ur.rewrite_records(str(tmp_path), {"sabc": "sabcde"})
+        assert notes and "metadata.db" in notes[0]
+
+
+class TestRenameUids:
+    def test_nothing_to_do(self, tmp_path):
+        assert ur.rename_uids(str(tmp_path), {}, str(tmp_path)) == []
+
+    def test_lock_matters_only_with_folders(self, tmp_path):
+        (tmp_path / ".snakemake" / "locks").mkdir(parents=True)
+        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text("x")
+        assert ur.rename_uids(str(tmp_path / "out"), {"sabc": "sabcde"}, str(tmp_path)) == []
+        (tmp_path / "out" / "sample_cache" / "sabc").mkdir(parents=True)
+        with pytest.raises(ur.RenameError, match="holds a lock"):
+            ur.rename_uids(str(tmp_path / "out"), {"sabc": "sabcde"}, str(tmp_path))

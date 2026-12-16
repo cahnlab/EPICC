@@ -214,7 +214,7 @@ Note that this routing trades cluster `/tmp` pressure for metadata load on the p
 
 ### Sample registration
 
-At startup, `epicc run`, `validate` and `output` register each sample's inputs: an SRA run is looked up at ENA (falling back to NCBI), a URL or public S3 object is asked for its size and ETag, and a local file is checked with `stat`. Nothing is downloaded. Each sample gets a short UID derived from its input data, never from its name, and the results go to `<output_dir>/.epicc/manifest.json`. An input is probed once; later runs only look at new inputs (and re-check local files, which costs nothing), so a dry-run or a rerun makes no network requests for a sheet already registered.
+At startup, `epicc run`, `validate` and `output` register each sample's inputs: an SRA run is looked up at ENA (falling back to NCBI), a URL or public S3 object is asked for its size and ETag, and a local file is read once to hash its content. Nothing is downloaded. Each sample gets a short UID derived from its input data, never from its name, and the results go to `<output_dir>/.epicc/manifest.json`. An input is probed once; later runs only look at new inputs (and `stat` local files, which costs nothing, hashing one again only when its path, size or modification time changed), so a dry-run or a rerun makes no network requests for a sheet already registered. Because a local file is keyed on its content, moving or copying your FASTQs keeps the UID and everything cached for it; edited content gets a new UID. The first registration of large local files reads each once (roughly 750 MB/s per file, eight files at a time); `--no-hash-local-inputs` (`hash_local_inputs: false`) keys them on path and size instead, which gives them different UIDs.
 
 An unreachable URL or an accession neither ENA nor NCBI knows stops the run before any job starts, with every failing input listed. Where compute nodes have no outbound network, register from a node that has it, then run without the network:
 
@@ -224,6 +224,8 @@ epicc run --samples your_samples.tsv --registration offline
 ```
 
 `--registration off` (or `sample_registration: off` in the options file) uses no network: an SRA run or a local file gets the same UID as under `on`, but a URL or S3 object not registered yet is keyed on its string alone, so its UID differs from the one `on` gives (a later run under `on` probes it). A local input that was registered and has since been deleted keeps its registered record, so removing raw FASTQs after a run does not stop later ones.
+
+If registration reports two samples sharing a UID, raise `uid_prefix_length` in the options file. The next run renames the existing folders in `sample_cache/`, the links into them and Snakemake's records of their jobs, so nothing is redone. It is refused while another run in the same working directory holds a lock.
 
 ### The per-sample cache (`sample_cache/`)
 
