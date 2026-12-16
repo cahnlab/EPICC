@@ -500,8 +500,17 @@ flag takes precedence).
 
 .. _ref-reference-genomes:
 
+Analysis parameters
+^^^^^^^^^^^^^^^^^^^
+
+Full documentation is available in ``config/epicc-options.yaml`` (all options
+are commented inline) and in the epicc-builder tools. The most commonly tuned
+settings can also be overridden per run with named ``epicc run`` flags (see
+:ref:`Named overrides <ref-named-overrides>`); a flag takes precedence over the
+options file.
+
 Reference genome files
-^^^^^^^^^^^^^^^^^^^^^^
+----------------------
 
 For each reference genome name used in the ``Genome`` column of the sample
 file, add an entry under the ``genomes:`` namespace in the options file. The
@@ -545,21 +554,12 @@ The GO database for each genome is auto-derived as
 and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when
 multiple genomes of the same species are configured (e.g. ColCEN and TAIR10).
 
-Analysis parameters
-^^^^^^^^^^^^^^^^^^^
-
-Full documentation is available in ``config/epicc-options.yaml`` (all options
-are commented inline) and in the epicc-builder tools. The most commonly tuned
-settings can also be overridden per run with named ``epicc run`` flags (see
-:ref:`Named overrides <ref-named-overrides>`); a flag takes precedence over the
-options file.
-
 
 Output options
-==============
+--------------
 
 Default parameters
-------------------
+^^^^^^^^^^^^^^^^^^
 
 - **Full analysis**:
   When ``false``, only mapping and bigwig generation occur. When ``true``
@@ -683,9 +683,6 @@ Default parameters
   The run stops at startup if any of these fails. Mapping reads shorter than
   15 nt is not advisable: they align to too many places in the genome.
 
-
-Configuration Options
----------------------
 
 Main output options
 ^^^^^^^^^^^^^^^^^^^
@@ -973,6 +970,9 @@ A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true``
 in the options file to use it (``workflow/scripts/R_call_DMRs_custom.R``; slower
 and more resource intensive).
 
+Plotting options
+----------------
+
 
 .. _ref-resources-profiles:
 
@@ -1124,3 +1124,9 @@ Any other configuration option can be overridden by passing it after ``--`` to
 .. code-block:: bash
 
    epicc run --samples config/my_samples.tsv -- --config chip_mapping_strategy="repeatall"
+
+
+Full list of options
+====================
+
+- 
