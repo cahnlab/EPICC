@@ -262,7 +262,8 @@ def probe(token):
         except OSError as e:
             raise RegistrationError(f"{token}: {e.strerror}")
         return {"kind": k, "method": "stat", "path": path, "size": st.st_size,
-                "mtime": int(st.st_mtime), "key": f"local:{path}:{st.st_size}"}
+                "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns,
+                "key": f"local:{path}:{st.st_size}"}
     if k == "sra":
         rec = probe_sra(token)
         return {"kind": k, **rec, "key": f"sra:{token}"}
@@ -380,7 +381,9 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
 
     A uid_prefix_length other than the manifest's renames the UID tree, the
     links into it and Snakemake's records in workdir (default: the current
-    directory) before the new length is written (uid_rename.py). With
+    directory) and every working directory the manifest lists (workdirs: each
+    run that may rename records its own) before the new length is written
+    (uid_rename.py); a lock in any of them stops it. With
     rename=False (dry-runs, which run beside live runs) nothing is renamed:
     a note says what the next run renames, and the UIDs, and the length
     written, stay the manifest's, unless they collide, when the new UIDs are
@@ -445,10 +448,13 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
                 errors.append(err)
                 continue
             if old and old.get("kind") == "local":
-                same = (old.get("size"), old.get("mtime")) == (rec["size"], rec["mtime"])
+                # Nanoseconds: a rewrite within the second it was registered
+                # in must still be hashed again.
+                same = (old.get("size"), old.get("mtime_ns")) == (rec["size"], rec["mtime_ns"])
                 if same and _hashed(old) == hash_local:
                     continue                     # unchanged: nothing to record
-                if not hash_local and not same and old.get("size") == rec["size"]:
+                if (not hash_local and not same and old.get("size") == rec["size"]
+                        and old.get("mtime_ns") is not None):
                     notes.append(f"{loc} was modified since it was registered "
                                  "(same size, new mtime); its UID is unchanged "
                                  "(hash_local_inputs is off, so its content was "
@@ -487,6 +493,7 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         fcntl.lockf(lock, fcntl.LOCK_EX)
         current = load_manifest(path)      # another run may have written since
         before = dict(current["samples"])
+        here = os.path.abspath(workdir or os.getcwd())
         old_prefix = current.get("uid_prefix_length")
         current["sources"].update(probes)
         changed = bool(probes)
@@ -508,7 +515,8 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
             try:
                 plan = rename_plan(before, old_prefix, prefix, UID_LETTER)
                 if rename:
-                    notes += rename_uids(output_dir, plan, workdir or os.getcwd())
+                    notes += rename_uids(output_dir, plan, here,
+                                         current.get("workdirs", []))
             except (RenameError, OSError) as e:
                 raise RegistrationError(str(e))
             if rename:
@@ -530,6 +538,11 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
             e["uid"] = uid_for(e["digest"], use)
         current["uid_prefix_length"] = use
         current["schema"] = SCHEMA
+        # The working directories whose Snakemake records name this tree, for
+        # a later rename's lock check and record rewrite.
+        if rename and here not in current.get("workdirs", []):
+            current["workdirs"] = sorted(current.get("workdirs", []) + [here])
+            changed = True
         if (changed or use != old_prefix) and not keep_file:
             _write_atomic(path, current)
     new = sorted(loc for loc in probes if loc not in known)

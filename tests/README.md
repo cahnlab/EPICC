@@ -110,7 +110,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_sample_registry.py` | Sample UIDs from input data, the manifest, probes and their failures (no network) |
-| `test_uid_rename.py` | Renaming the UID tree on a new `uid_prefix_length`: the plan, whole-word substitution, links and Snakemake's job records |
+| `test_uid_rename.py` | Renaming the UID tree on a new `uid_prefix_length`: the plan, whole-word substitution, links, Snakemake's job records (other working directories too), locks, `no_exec` flags, `repoint` |
 | `test_sample_cache.py` | The UID tree's digests, the `epicc cache status` report, and `release_cached` (BAMs and CX reports released once no link points at them) |
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication) and the size stats |
@@ -242,7 +242,7 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 | File | What it validates |
 |------|-------------------|
 | `test_sample_registration.py` | Registration in the Snakefile's main process: `on`, `offline`, `off` |
-| `test_uid_prefix_rename.py` | A new `uid_prefix_length` renames the UID tree with nothing rerun (a small workflow run for real); a pombe dry-run only reports it; the network hint only on probe errors |
+| `test_uid_prefix_rename.py` | A new `uid_prefix_length` renames the UID tree with nothing rerun (a small workflow run for real); a pombe dry-run or listing only reports it, a real pombe run does it; a moved dmC input's kept link is repointed; the network hint only on probe errors |
 | `test_sample_tree.py` | ChIP and RNA work in the UID tree; a renamed sample plans only link jobs |
 | `test_mc_sample_cache.py` | Bisulfite alignment and extraction as two cache jobs; `keep_cx_reports: false` |
 | `test_dmc_sample_cache.py` | dmC input fetched once per UID, then modBAM / bedMethyl, pileup and CX report per digest |

@@ -6,6 +6,7 @@ vocabularies, environment mappings, and helper functions live here.
 """
 
 import io
+import os
 import re
 from collections import Counter, OrderedDict
 import pandas as pd
@@ -1204,6 +1205,15 @@ def check_unique_labels(labels, where):
 def read_source(row):
     """(seq_id, path) of a sample-sheet row's input (get_seq_id_and_path)."""
     return get_seq_id_and_path(row["Read_files"], row["Read_layout"])
+
+
+def source_present(path):
+    """False when a local file of a read_source path ("SRA", a file or URL,
+    or files joined by '+' and ',') is missing; remote inputs count as there."""
+    if path == "SRA":
+        return True
+    return all(_is_remote(p) or os.path.exists(p)
+               for p in re.split(r"[+,]", path) if p)
 
 
 def add_derived_columns(df):

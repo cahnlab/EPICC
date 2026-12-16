@@ -494,6 +494,18 @@ class TestContentHash:
         assert any("has new content" in n for n in notes)
         assert any("new UID" in n for n in notes)
 
+    def test_rewrite_within_the_second_is_hashed_again(self, tmp_path):
+        """Times are compared in nanoseconds: new content of the same size
+        written within the second the file was registered in is seen."""
+        f = tmp_path / "r.fq"
+        f.write_text("ACGT")
+        os.utime(f, ns=(5 * 10**9, 5 * 10**9 + 100))
+        u, _ = register([("a", str(f), "SE")], tmp_path)
+        f.write_text("TTTT")
+        os.utime(f, ns=(5 * 10**9, 5 * 10**9 + 200))
+        u2, _ = register([("a", str(f), "SE")], tmp_path)
+        assert u2 != u
+
     def test_unchanged_file_is_not_read_again(self, tmp_path, monkeypatch):
         f = tmp_path / "r.fq"
         f.write_text("x")
@@ -631,6 +643,26 @@ class TestPrefixRename:
             register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
         assert (out / "sample_cache" / old["a"]).is_dir()
         assert manifest(out)["uid_prefix_length"] == 8
+
+    def test_refused_while_another_workdir_holds_a_lock(self, tmp_path):
+        """A run on the same output directory from another working directory
+        (installed epicc runs from the caller's) is seen through workdirs."""
+        out, wd, other = tmp_path / "out", tmp_path / "wd", tmp_path / "other"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=other)
+        assert manifest(out)["workdirs"] == [str(other)]
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        (other / ".snakemake" / "locks").mkdir(parents=True)
+        (other / ".snakemake" / "locks" / "0.input.lock").write_text("x")
+        with pytest.raises(RegistrationError, match=f"lock in {other}"):
+            register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
+        assert (out / "sample_cache" / old["a"]).is_dir()
+
+    def test_dry_runs_record_no_workdir(self, tmp_path):
+        out = tmp_path / "out"
+        register([("a", "SRR1", "PE")], out, probe_fn=fake_probe(SRA),
+                 workdir=tmp_path, rename=False)
+        assert "workdirs" not in manifest(out)
 
     def test_refused_when_both_folders_exist(self, tmp_path):
         out = tmp_path / "out"

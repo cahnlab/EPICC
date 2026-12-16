@@ -19,6 +19,15 @@ def manifest(out):
     return json.loads((Path(out) / ".epicc" / "manifest.json").read_text())
 
 
+def registered(out, *uids):
+    """A manifest holding samples with these UIDs (record_digests records
+    users only of UIDs the manifest holds)."""
+    path = Path(out) / ".epicc" / "manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"schema": 1, "samples": {f"x{i}": {"uid": u}
+                                            for i, u in enumerate(uids)}}))
+
+
 class TestDigest:
     def test_form(self):
         d = cache.settings_digest("t", TRIM)
@@ -36,6 +45,7 @@ class TestDigest:
 
 class TestRecord:
     def test_records_settings_and_users(self, tmp_path):
+        registered(tmp_path, "s1")
         d = cache.settings_digest("t", TRIM)
         cache.record_digests(tmp_path, {d: TRIM}, {"s1": {"WT_rep1"}})
         cache.record_digests(tmp_path, {}, {"s1": {"mut_rep1"}})
@@ -44,12 +54,20 @@ class TestRecord:
         assert m["uid_samples"] == {"s1": ["WT_rep1", "mut_rep1"]}
 
     def test_unchanged_does_not_write(self, tmp_path):
+        registered(tmp_path, "s1")
         d = cache.settings_digest("t", TRIM)
         cache.record_digests(tmp_path, {d: TRIM}, {"s1": {"a"}})
         path = tmp_path / ".epicc" / "manifest.json"
         before = path.stat().st_mtime_ns
         cache.record_digests(tmp_path, {d: TRIM}, {"s1": {"a"}})
         assert path.stat().st_mtime_ns == before
+
+    def test_users_only_of_registered_uids(self, tmp_path):
+        """A dry-run planning with UIDs of a length not written yet (its
+        current ones collide) records no users under them."""
+        registered(tmp_path, "s1")
+        cache.record_digests(tmp_path, {}, {"s1": {"a"}, "s1x": {"a"}})
+        assert manifest(tmp_path)["uid_samples"] == {"s1": ["a"]}
 
     def test_two_settings_under_one_digest(self, tmp_path):
         cache.record_digests(tmp_path, {"tdup": TRIM})
@@ -62,6 +80,7 @@ class TestStatus:
         assert "does not exist" in cache.status(tmp_path)[0]
 
     def test_report(self, tmp_path):
+        registered(tmp_path, "sabc")
         d = cache.settings_digest("t", TRIM)
         cache.record_digests(tmp_path, {d: TRIM}, {"sabc": {"WT_rep1"}})
         tdir = tmp_path / "sample_cache" / "sabc" / d

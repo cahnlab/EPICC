@@ -53,11 +53,12 @@ from scripts.sample_registry import (
     sheet_rows,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
+from scripts.uid_rename import no_exec, repoint
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
     parse_levels, levels_to_label, levels_to_factors,
-    parse_read_files, get_seq_id_and_path, read_source,
+    parse_read_files, get_seq_id_and_path, read_source, source_present,
     read_sample_sheet, restrict_to_genome, trimming_setting, sample_set_digest,
     build_analysis_key, build_analysis_name,
     build_analysis_to_replicates, get_replicate_sample_ids,
@@ -341,12 +342,10 @@ analysis_name = config["analysis_name"]
 # which lets the rule modules parse (their module-level sample lookups are
 # empty-safe) and skip sample validation entirely.
 UNLOCKING = "--unlock" in sys.argv
-# Runs that execute no job (a dry-run, a DAG or summary): registration then
-# renames no UID folder (uid_rename.py), since they run beside live runs.
-_NO_EXEC_FLAGS = {"--dry-run", "--dryrun", "--just-print", "--dag", "--rulegraph",
-                  "--filegraph", "--d3dag", "--summary", "--detailed-summary"}
-NO_EXEC = any(a in _NO_EXEC_FLAGS or re.fullmatch(r"-[A-Za-z]*n[A-Za-z]*", a)
-              for a in sys.argv[1:])
+# Runs that execute no job (a dry-run, a DAG, summary or listing, building
+# conda envs): registration then renames no UID folder (uid_rename.py), since
+# they run beside live runs.
+NO_EXEC = no_exec(sys.argv[1:])
 
 if not config.get("sample_file"):
     if not UNLOCKING:
@@ -949,6 +948,7 @@ def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
 UID_SOURCE = {}     # uid -> (seq_id, path) of its input (read_source), for the download rules
+_UID_SOURCES = {}   # uid -> every row's (seq_id, path): copies of one file share a UID
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
 TREE_DIGESTS = {}   # digest -> its settings
 TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
@@ -965,7 +965,7 @@ TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
 TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
-    UID_SOURCE.setdefault(_uid, read_source(_row))
+    _UID_SOURCES.setdefault(_uid, []).append(read_source(_row))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
     if _row["Assay"] in DIRECT_ASSAYS:
         _m, _g = _row["mapped_name"], _row["ref_genome"]
@@ -1019,6 +1019,21 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
         EXTRACT_BUFFER.setdefault(TREE_EXTRACT[_row["mapped_name"]], _extract_options(_row)[1])
         TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
             f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
+# Rows whose inputs are copies of one file share its UID; the download rules
+# read the first copy still there, so deleting one copy breaks no rerun.
+UID_SOURCE.update({_u: next((_s for _s in _srcs if source_present(_s[1])), _srcs[0])
+                   for _u, _srcs in _UID_SOURCES.items()})
+# A kept dmC input (keep_dmc_inputs) is a link to the user's file. A file
+# moved since keeps its UID (its content), so its link is pointed at the new
+# place, its own times kept: otherwise the dangling link would refetch it and
+# rerun the sample's whole dmC chain.
+if workflow.is_main_process and not UNLOCKING:
+    for _u, _k in DMC_KIND.items():
+        _link = f"{SAMPLES_DIR}/{_u}/input.{'bam' if _k == 'modBAM' else 'bedmethyl.gz'}"
+        _src = UID_SOURCE[_u][1]
+        if (os.path.islink(_link) and not os.path.exists(_link)
+                and "://" not in _src and os.path.isfile(_src)):
+            repoint(_link, os.path.realpath(_src))
 # Per-replicate tracks, under the directory each reads. ChIP and ATAC under
 # aligned_bams read the copied BAM, not the cache, so they stay in results/.
 for _, _row in samples[in_sample_cache(samples)].iterrows():

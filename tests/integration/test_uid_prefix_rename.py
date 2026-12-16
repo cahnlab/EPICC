@@ -125,3 +125,85 @@ def test_bad_hash_setting_has_no_network_hint(tmp_path):
     assert res.returncode != 0
     assert "hash_local_inputs must be true or false" in res.stderr
     assert "sample_registration: off uses no network" not in res.stderr
+
+
+def test_real_run_renames_through_the_snakefile(tmp_path):
+    """A run that executes (here one with nothing to do) renames the tree
+    when uid_prefix_length changes, and records its working directory."""
+    sheet, _ = local_sheet(tmp_path)
+    out, wd = tmp_path / "results", tmp_path / "wd"
+    wd.mkdir()
+    # check_fasta's output, made beforehand: a run with nothing to do
+    fasta = tmp_path / "genomes" / "Spombe" / "Spombe.fa"
+    fasta.parent.mkdir(parents=True)
+    fasta.write_text(">I\nACGT\n")
+
+    def run(prefix, *flags):
+        return subprocess.run(
+            ["snakemake", *flags, "--nolock", "--quiet", "progress",
+             "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+             "--directory", str(wd), "--configfile", OPTIONS,
+             "--config", f"output_dir={out}", f"genome_dir={tmp_path / 'genomes'}",
+             f"sample_file={sheet}", f"repo_folder={REPO_ROOT}",
+             "sample_registration=on", f"uid_prefix_length={prefix}",
+             "--cores", "1", "--", str(fasta)],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
+
+    res = run(8)
+    assert res.returncode == 0, res.stderr[-3000:]
+    manifest = out / ".epicc" / "manifest.json"
+    m = json.loads(manifest.read_text())
+    assert m["workdirs"] == [str(wd)]
+    old = {e["digest"]: e["uid"] for e in m["samples"].values()}
+    for uid in old.values():
+        (out / "sample_cache" / uid / "t1").mkdir(parents=True)
+    res = run(10, "--list-rules")              # lists only: renames nothing
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert sorted(os.listdir(out / "sample_cache")) == sorted(old.values())
+    res = run(10)
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "uid_prefix_length changed: renamed" in res.stderr
+    m = json.loads(manifest.read_text())
+    assert m["uid_prefix_length"] == 10
+    assert sorted(os.listdir(out / "sample_cache")) == sorted("s" + d[:10] for d in old)
+
+
+def test_moved_dmc_input_keeps_its_link(tmp_path):
+    """A kept dmC input link left dangling by a moved file is pointed at the
+    file's new place (same content, same UID), its own times kept."""
+    import csv
+    src = REPO_ROOT / "tests/integration/data/mock_inputs/bedmethyl_sample1.bed.gz"
+    moved = tmp_path / "moved.bed.gz"
+    shutil.copyfile(src, moved)
+    with open(REPO_ROOT / "tests/integration/data/test_samples_mC.tsv") as fh:
+        rows = [r for r in csv.DictReader(fh, delimiter="\t")
+                if r["Read_files"].endswith("bedmethyl_sample1.bed.gz")]
+    rows[0]["Read_files"] = str(moved)
+    sheet = tmp_path / "sheet.tsv"
+    with open(sheet, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t")
+        w.writeheader()
+        w.writerows(rows)
+    out = tmp_path / "results"
+    options = str(REPO_ROOT / "tests/integration/data/test_options_mC.yaml")
+
+    def dryrun():
+        return subprocess.run(
+            ["snakemake", "--dry-run", "--quiet", "progress", "--nolock",
+             "--configfile", options, "--config", f"output_dir={out}",
+             f"genome_dir={tmp_path / 'genomes'}", f"sample_file={sheet}",
+             "sample_registration=on", "--cores", "1"],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
+
+    res = dryrun()
+    assert res.returncode == 0, res.stderr[-3000:]
+    uid = next(iter(json.loads((out / ".epicc" / "manifest.json").read_text())
+                    ["samples"].values()))["uid"]
+    link = out / "sample_cache" / uid / "input.bedmethyl.gz"
+    link.parent.mkdir(parents=True)
+    os.symlink(str(tmp_path / "gone.bed.gz"), link)
+    os.utime(link, ns=(1_000_000_000, 1_000_000_000), follow_symlinks=False)
+    res = dryrun()
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert os.readlink(link) == os.path.realpath(moved)
+    assert os.lstat(link).st_mtime_ns == 1_000_000_000

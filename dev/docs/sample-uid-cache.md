@@ -686,11 +686,13 @@ nothing to ship.
   keyed on their content").
 - **When a file is read.** In the main process only, in every registration mode
   (no network is needed), when the manifest has no record for its real path, or
-  its size or mtime differs from the record, or the record is a path key. Up to
+  its size or mtime (in nanoseconds, so a rewrite within the second of
+  registration is seen) differs from the record, or the record is a path key. Up to
   eight files at once; past 1 GB in one batch registration says so first. A moved
   mtime with the same hash updates the record silently; a new hash gives a note
   and the samples reading the file a new UID. Two files with identical bytes are
-  one input with one UID, wherever they sit; the integration tests' placeholder
+  one input with one UID, wherever they sit (the download rules read the first
+  copy still there, so deleting one breaks no rerun); the integration tests' placeholder
   inputs, once all empty, therefore hold their own paths. A cluster job neither hashes nor
   looks at a file the manifest holds; one it reaches under another path (a
   different mount) is hashed, and the content key gives the main process's UID.
@@ -729,12 +731,20 @@ nothing to ship.
   repeated, so a rename stopped part-way finishes next time. It is refused while
   `.snakemake/locks` holds a lock and the tree exists (also when its folders were
   already renamed by a stopped attempt: links and records may be left), or when
-  an old and a new folder both exist. Runs that execute nothing (`-n`,
-  `--dry-run`, `--dag`, `--summary`, …; `NO_EXEC` in the Snakefile) rename
-  nothing, since `epicc validate` runs beside live runs: they plan with the
+  an old and a new folder both exist. The working directory is not the only one:
+  installed `epicc` runs from the caller's directory, so each run that may rename
+  records its own in the manifest (`workdirs`), and the lock check and record
+  rewrite (step 3) cover all of them. Runs that execute nothing (`-n`, `-S`,
+  `-D`, `-l`, `--dry-run`, `--dag`, `--summary`, the `--list-*` flags, `--lint`,
+  `--conda-create-envs-only`, …; `no_exec` in `uid_rename.py`; a dry-run set in
+  a profile is not seen) rename nothing, since `epicc validate` runs beside live runs: they plan with the
   current UIDs, keep the manifest's length, and say how many folders the next
   run renames (with the new UIDs, writing nothing, when the current ones
   collide). Setting the old length back renames the tree back. Snakemake's database backend
   (`metadata.db`) is not rewritten: a note says the link jobs run once more.
   Files ShortStack names after the UID, and its condensed read names, keep the
   old UID (`former_uids` names it).
+- **Moved dmC inputs.** `fetch_dmc_input` reads where its input is from the
+  `source` resource, not a param (a param change would refetch it), and under
+  `keep_dmc_inputs` the main process points the kept `input.*` link, left
+  dangling by a moved file, at its new place with the link's times kept.

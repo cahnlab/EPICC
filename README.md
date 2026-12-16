@@ -225,7 +225,7 @@ epicc run --samples your_samples.tsv --registration offline
 
 `--registration off` (or `sample_registration: off` in the options file) uses no network: an SRA run or a local file gets the same UID as under `on`, but a URL or S3 object not registered yet is keyed on its string alone, so its UID differs from the one `on` gives (a later run under `on` probes it). A local input that was registered and has since been deleted keeps its registered record, so removing raw FASTQs after a run does not stop later ones.
 
-If registration reports two samples sharing a UID, raise `uid_prefix_length` in the options file. The next run renames the existing folders in `sample_cache/`, the links into them and Snakemake's records of their jobs, so nothing is redone. It is refused while another run in the same working directory holds a lock. `epicc validate` and other dry-runs rename nothing: they say how many folders the next run will rename.
+If registration reports two samples sharing a UID, raise `uid_prefix_length` in the options file. The next run renames the existing folders in `sample_cache/`, the links into them and Snakemake's records of their jobs, so nothing is redone. It is refused while another run on the same output directory holds a lock, from whichever directory it was started. `epicc validate` and other dry-runs rename nothing: they say how many folders the next run will rename.
 
 ### The per-sample cache (`sample_cache/`)
 

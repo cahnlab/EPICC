@@ -8,8 +8,10 @@ things name a UID besides the folder, and each is rewritten with it:
 
   the links into the tree   relative symlinks under <output_dir> (final__ BAMs,
                             CX reports, tracks, ShortStack folders, ...);
-  Snakemake's job records   .snakemake/metadata (and incomplete/) in the
-                            working directory, filed by output path, holding
+  Snakemake's job records   .snakemake/metadata (and incomplete/) in every
+                            working directory that has run on the output
+                            directory (the manifest's workdirs), filed by
+                            output path, holding
                             each job's input paths and params; left alone,
                             the link jobs would see changed inputs and params
                             and rerun, and everything downstream with them;
@@ -68,6 +70,34 @@ def substitute(text, plan):
     return pattern.sub(lambda m: plan[m.group(1)], text)
 
 
+# Command-line flags of Snakemake runs that execute no job: registration then
+# renames nothing, since such runs (epicc validate) run beside live ones. A
+# dry-run set in a profile is not seen here (profiles are read after parsing).
+NO_EXEC_FLAGS = {
+    "--dry-run", "--dryrun", "--just-print", "--dag", "--rulegraph", "--filegraph",
+    "--d3dag", "--summary", "--detailed-summary", "--list-rules", "--list",
+    "--list-target-rules", "--lt", "--list-changes", "--lc", "--li", "--lp",
+    "--list-input-changes", "--list-params-changes", "--list-code-changes",
+    "--list-version-changes", "--list-untracked", "--lu", "--lint",
+    "--generate-unit-tests", "--containerize", "--export-cwl", "--archive",
+    "--cleanup-metadata", "--cm", "--cleanup-shadow", "--print-compilation",
+    "--conda-create-envs-only", "--delete-all-output", "--delete-temp-output",
+    "--report"}
+NO_EXEC_SHORT = "nSDl"     # -n, -S, -D, -l, alone or joined (-np)
+
+
+def no_exec(argv):
+    """True when a Snakemake command line (argv without the program) runs no
+    job: one of NO_EXEC_FLAGS (with or without =value), or a group of short
+    flags holding one of NO_EXEC_SHORT."""
+    for a in argv:
+        if a.split("=", 1)[0] in NO_EXEC_FLAGS:
+            return True
+        if re.fullmatch(r"-[A-Za-z]+", a) and set(a[1:]) & set(NO_EXEC_SHORT):
+            return True
+    return False
+
+
 def run_locked(workdir):
     """True when a Snakemake run in workdir holds a lock (another run, or
     one that was killed: neither can be told apart from a lock file)."""
@@ -79,7 +109,8 @@ def run_locked(workdir):
 
 
 def rename_folders(output_dir, plan):
-    """Rename sample_cache/<old> to <new>. Returns (renamed, notes)."""
+    """Rename sample_cache/<old> to <new>. Returns the (old, new) pairs
+    renamed."""
     root = os.path.join(output_dir, TREE)
     clashes = [(o, n) for o, n in sorted(plan.items())
                if os.path.lexists(os.path.join(root, o))
@@ -114,17 +145,22 @@ def relink(output_dir, plan):
             new = substitute(target, plan)
             if new == target:
                 continue
-            st = os.lstat(path)
-            tmp = f"{path}.epicc-relink.{os.getpid()}"
-            os.symlink(new, tmp)
-            os.replace(tmp, path)
-            try:
-                os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns),
-                         follow_symlinks=False)
-            except (NotImplementedError, OSError):
-                pass
+            repoint(path, new)
             done.append(path)
     return done
+
+
+def repoint(path, target):
+    """Point the symlink path at target, keeping the link's own times (which
+    Snakemake reads for a link output, so nothing downstream reruns)."""
+    st = os.lstat(path)
+    tmp = f"{path}.epicc-relink.{os.getpid()}"
+    os.symlink(target, tmp)
+    os.replace(tmp, path)
+    try:
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
+    except (NotImplementedError, OSError):
+        pass
 
 
 # --- Snakemake's job records ----------------------------------------------------
@@ -226,25 +262,32 @@ def pending(output_dir, plan):
     return sorted(o for o in plan if os.path.lexists(os.path.join(root, o)))
 
 
-def rename_uids(output_dir, plan, workdir):
+def rename_uids(output_dir, plan, workdir, others=()):
     """Rename the UID tree's folders, the links into it and Snakemake's
-    records. Raises RenameError (changing nothing) while a run holds a lock
-    in workdir and the tree exists, or when an old and a new folder both
-    exist. Returns notes."""
+    records in workdir and the other working directories that have run on
+    output_dir (others). Raises RenameError (changing nothing) while a run
+    holds a lock in any of them and the tree exists, or when an old and a new
+    folder both exist. Returns notes."""
     if not plan:
         return []
     root = os.path.join(output_dir, TREE)
+    workdirs = list(dict.fromkeys([workdir, *others]))
     # Checked whenever there is a tree, not only while an old folder is left:
     # a rename stopped after its folders still has links and records to do.
-    if os.path.isdir(root) and run_locked(workdir):
+    locked = [w for w in workdirs if run_locked(w)] if os.path.isdir(root) else []
+    if locked:
         raise RenameError(
             f"uid_prefix_length changed, which renames the folders of {root}, the "
-            f"links into them and Snakemake's records, but a Snakemake run in "
-            f"{workdir} holds a lock. Let it finish (or, if it was killed, run "
-            "epicc unlock), then start again.")
+            f"links into them and Snakemake's records, but a Snakemake run holds a "
+            f"lock in {', '.join(locked)}. Let it finish (or, if it was killed, run "
+            "epicc unlock there), then start again.")
     renamed = rename_folders(output_dir, plan)
     links = relink(output_dir, plan)
-    records, notes = rewrite_records(workdir, plan, output_dir)
+    records, notes = 0, []
+    for w in workdirs:     # output_dir is relative to this process, not to w
+        n, more = rewrite_records(w, plan, os.path.abspath(output_dir))
+        records += n
+        notes += more
     out = []
     if renamed or links or records:
         out.append(f"uid_prefix_length changed: renamed {len(renamed)} folder(s) in "

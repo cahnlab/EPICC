@@ -572,8 +572,12 @@ rule fetch_dmc_input:
     wildcard_constraints:
         ext = r"bam|bedmethyl\.gz"
     params:
-        source = lambda wildcards: UID_SOURCE[wildcards.uid][1],
         kind = lambda wildcards: DMC_KIND[wildcards.uid]
+    resources:
+        # Where the input is read from, as a resource, not a param: a file
+        # moved (or a copy deleted, UID_SOURCE) keeps its UID, and a changed
+        # param would refetch it and rerun the sample's dmC chain.
+        source = lambda wildcards: UID_SOURCE[wildcards.uid][1]
     log:
         f"{SAMPLES_DIR}/{{uid}}/logs/fetch_dmc.{{ext}}.log"
     conda: CONDA_ENV_MC
@@ -581,7 +585,7 @@ rule fetch_dmc_input:
     shell:
         """
         {{
-        src="{params.source}"
+        src="{resources.source}"
         if [[ "$src" == http://* || "$src" == https://* ]]; then
             printf 'Downloading the dmC input from %s\n' "$src"
             # CURL_RETRY (environment_setup.smk): refused connections, cut

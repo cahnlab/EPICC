@@ -172,3 +172,58 @@ class TestRenameUids:
         with pytest.raises(ur.RenameError, match="holds a lock"):
             ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
         assert "sabcde" not in os.readlink(link)
+
+
+    def test_records_of_other_workdirs(self, tmp_path, monkeypatch):
+        """Records in another working directory that ran on the output
+        directory are rewritten too; the output directory is taken as this
+        process sees it, not relative to the other directory."""
+        here, other = tmp_path / "here", tmp_path / "other"
+        here.mkdir()
+        monkeypatch.chdir(here)
+        _tree(here / "results", "sabc")
+        meta = other / ".snakemake" / "metadata"
+        key = str(here / "results" / "ChIP" / "mapped" / "final__a__G.bam")
+        _write_record(meta, key, {"input": [str(here / "results/sample_cache/sabc/x")]})
+        (other / ".snakemake" / "locks").mkdir()
+        notes = ur.rename_uids("results", {"sabc": "sabcde"}, str(here), [str(other)])
+        assert "1 Snakemake record(s)" in notes[0]
+        rec = json.loads(Path(ur._record_path(str(meta), key)).read_text())
+        assert rec["input"] == [str(here / "results/sample_cache/sabcde/x")]
+
+    def test_lock_in_another_workdir(self, tmp_path):
+        out = tmp_path / "out"
+        (out / "sample_cache" / "sabc").mkdir(parents=True)
+        locks = tmp_path / "other" / ".snakemake" / "locks"
+        locks.mkdir(parents=True)
+        (locks / "0.output.lock").write_text("x")
+        with pytest.raises(ur.RenameError, match="other"):
+            ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path), [str(tmp_path / "other")])
+        assert (out / "sample_cache" / "sabc").is_dir()
+
+
+class TestNoExec:
+    @pytest.mark.parametrize("argv", [
+        ["--dry-run"], ["-n"], ["-np"], ["-pn"], ["-S"], ["-D"], ["-l"],
+        ["--summary"], ["--list-rules"], ["--lc"], ["--list-changes=input"],
+        ["--lint"], ["--lint=json"], ["--conda-create-envs-only"], ["--dag"],
+        ["--cores", "4", "--rulegraph"]])
+    def test_runs_no_job(self, argv):
+        assert ur.no_exec(argv)
+
+    @pytest.mark.parametrize("argv", [
+        [], ["--cores", "4"], ["-p"], ["--nolock"], ["-j4"], ["--touch"],
+        ["--", "results/ChIP/x.bam"], ["-s/path/Snakefile"],
+        ["--config", "analysis_name=-n"]])
+    def test_runs_jobs(self, argv):
+        assert not ur.no_exec(argv)
+
+
+class TestRepoint:
+    def test_keeps_the_link_times(self, tmp_path):
+        link = tmp_path / "input.bam"
+        os.symlink("/gone/x.bam", link)
+        os.utime(link, ns=(10**9, 2 * 10**9), follow_symlinks=False)
+        ur.repoint(str(link), str(tmp_path / "x.bam"))
+        assert os.readlink(link) == str(tmp_path / "x.bam")
+        assert os.lstat(link).st_mtime_ns == 2 * 10**9
