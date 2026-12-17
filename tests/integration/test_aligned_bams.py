@@ -356,3 +356,49 @@ def test_release_removes_the_cache_link_never_the_input(tmp_path):
     assert out.returncode == 0, out.stderr[-3000:]
     assert "track_coverage" in jobs(out) and not jobs(out) & READ_JOBS
     assert re.search(r"sample_cache/s[0-9a-z]+/Spombe/g[0-9a-z]+/w[0-9a-z]+/coverage\.bw", out.stdout)
+
+
+def test_a_moved_bam_is_not_imported_again(tmp_path):
+    """A coordinate-sorted BAM is imported as a link to the user's file. Once
+    the file is moved (the sheet updated), its content keeps the UID, and the
+    links it left dangling are pointed at its new place: nothing is imported
+    again. Runs fetch_aligned_input, import_bam and dispatch_final_bam for
+    real, on faked genome files."""
+    sheet = bam_sheet(tmp_path, "pombe")
+    sid = "WT_ChIP_Input_rep1"
+    checkpoint = f"{tmp_path}/results/ChIP/chkpts/map_ChIP__{sid}__Spombe.done"
+    out = plan(tmp_path, "pombe", sheet, checkpoint, "--printshellcmds")
+    assert out.returncode == 0, out.stderr[-3000:]
+    for line in re.findall(r"^\s+output: (.*)$", out.stdout, re.M):
+        for p in (q.strip() for q in line.split(",")):
+            if "/sample_cache/" in p or "/results/" in p:
+                continue
+            path = tmp_path / p.split(str(tmp_path) + "/", 1)[1]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x")
+    fai = tmp_path / "genomes" / "Spombe" / "Spombe.fa.fai"
+    fai.write_text("".join(f"{n}\t{ln}\t0\t60\t61\n" for n, ln in REFS["Spombe"]))
+
+    def run(sheet_path, *args):
+        cmd = ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
+               "--nolock", "--cores", "1", *args, checkpoint,
+               "--configfile", str(DATA / "test_options_pombe.yaml"),
+               "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
+               "sample_registration=off", f"sample_file={sheet_path}"]
+        return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
+
+    res = run(sheet)
+    assert res.returncode == 0, res.stderr[-3000:]
+    imported = next((tmp_path / "results" / "sample_cache").glob("s*/Spombe/g*/final.bam"))
+    assert imported.is_symlink() and imported.resolve().parent == tmp_path / "inputs"
+
+    moved = tmp_path / "moved"
+    (tmp_path / "inputs").rename(moved)
+    text = sheet.read_text().replace(f"{tmp_path}/inputs/", f"{moved}/")
+    sheet2 = tmp_path / "moved.tsv"
+    sheet2.write_text(text)
+    assert not imported.exists()                       # dangling
+    res = run(sheet2, "-n")
+    assert res.returncode == 0, res.stderr[-3000:]
+    assert "Nothing to be done" in res.stdout + res.stderr, res.stdout[-3000:]
+    assert imported.resolve().parent == moved

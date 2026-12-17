@@ -110,7 +110,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_sample_registry.py` | Sample UIDs from input data, the manifest, probes and their failures (no network) |
-| `test_uid_rename.py` | Renaming the UID tree on a new `uid_prefix_length`: the plan, whole-word substitution, links, Snakemake's job records (other working directories too), locks, `no_exec` flags, `repoint` |
+| `test_uid_rename.py` | Renaming the UID tree on a new `uid_prefix_length`: the plan, whole-word substitution, links, Snakemake's job records (other working directories too), locks (only those naming the output directory), paths reached through links, write access checked first, folders left with a note, `no_exec` flags and abbreviations, `repoint`, `repoint_moved` |
 | `test_sample_cache.py` | The UID tree's digests, the `epicc cache status` report, and `release_cached` (BAMs and CX reports released once no link points at them) |
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication, depletion of a genome without structural RNA) and the size stats |

@@ -540,7 +540,8 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         current["schema"] = SCHEMA
         # The working directories whose Snakemake records name this tree, for
         # a later rename's lock check and record rewrite.
-        if rename and here not in current.get("workdirs", []):
+        if rename and os.path.realpath(here) not in {
+                os.path.realpath(w) for w in current.get("workdirs", [])}:
             current["workdirs"] = sorted(current.get("workdirs", []) + [here])
             changed = True
         if (changed or use != old_prefix) and not keep_file:

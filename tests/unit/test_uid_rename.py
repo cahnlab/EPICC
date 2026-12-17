@@ -155,7 +155,7 @@ class TestRenameUids:
 
     def test_lock_matters_only_with_a_tree(self, tmp_path):
         (tmp_path / ".snakemake" / "locks").mkdir(parents=True)
-        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text("x")
+        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text(str(tmp_path / "out" / "x"))
         assert ur.rename_uids(str(tmp_path / "out"), {"sabc": "sabcde"}, str(tmp_path)) == []
         (tmp_path / "out" / "sample_cache" / "sabc").mkdir(parents=True)
         with pytest.raises(ur.RenameError, match="holds a lock"):
@@ -168,7 +168,7 @@ class TestRenameUids:
         link = _tree(out, "sabc")[0]
         ur.rename_folders(str(out), {"sabc": "sabcde"})
         (tmp_path / ".snakemake" / "locks").mkdir(parents=True)
-        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text("x")
+        (tmp_path / ".snakemake" / "locks" / "0.output.lock").write_text(str(tmp_path / "out" / "x"))
         with pytest.raises(ur.RenameError, match="holds a lock"):
             ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
         assert "sabcde" not in os.readlink(link)
@@ -196,7 +196,7 @@ class TestRenameUids:
         (out / "sample_cache" / "sabc").mkdir(parents=True)
         locks = tmp_path / "other" / ".snakemake" / "locks"
         locks.mkdir(parents=True)
-        (locks / "0.output.lock").write_text("x")
+        (locks / "0.output.lock").write_text(str(tmp_path / "out" / "x"))
         with pytest.raises(ur.RenameError, match="other"):
             ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path), [str(tmp_path / "other")])
         assert (out / "sample_cache" / "sabc").is_dir()
@@ -227,3 +227,105 @@ class TestRepoint:
         ur.repoint(str(link), str(tmp_path / "x.bam"))
         assert os.readlink(link) == str(tmp_path / "x.bam")
         assert os.lstat(link).st_mtime_ns == 2 * 10**9
+
+
+class TestReviewFixes:
+    def test_lock_of_another_output_dir_does_not_block(self, tmp_path):
+        out = tmp_path / "out"
+        (out / "sample_cache" / "sabc").mkdir(parents=True)
+        locks = tmp_path / ".snakemake" / "locks"
+        locks.mkdir(parents=True)
+        (locks / "0.output.lock").write_text(f"{tmp_path}/other_project/x.bam\n")
+        ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
+        assert (out / "sample_cache" / "sabcde").is_dir()
+
+    def test_relative_lock_path_counts(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "results" / "sample_cache" / "sabc").mkdir(parents=True)
+        locks = tmp_path / ".snakemake" / "locks"
+        locks.mkdir(parents=True)
+        (locks / "0.input.lock").write_text("results/ChIP/x.bam\n")
+        with pytest.raises(ur.RenameError, match="holds a lock"):
+            ur.rename_uids("results", {"sabc": "sabcde"}, str(tmp_path))
+
+    def test_records_reached_through_another_path(self, tmp_path):
+        """The output directory reached through a link: its records are
+        still this output directory's."""
+        real = tmp_path / "real"
+        _tree(real / "results", "sabc")
+        alias = tmp_path / "alias"
+        alias.symlink_to(real)
+        meta = tmp_path / "wd" / ".snakemake" / "metadata"
+        key = str(alias / "results" / "ChIP" / "mapped" / "final__a__G.bam")
+        _write_record(meta, key, {"input": [str(alias / "results/sample_cache/sabc/x")]})
+        count, _ = ur.rewrite_records(str(tmp_path / "wd"), {"sabc": "sabcde"},
+                                      str(real / "results"))
+        assert count == 1
+
+    def test_record_key_linking_outside_is_still_under(self, tmp_path):
+        """An import's final.bam is a link to the user's file: the key is
+        judged by its directory, not where the link points."""
+        out = tmp_path / "out"
+        d = out / "sample_cache" / "sabc" / "G" / "g1"
+        d.mkdir(parents=True)
+        (d / "final.bam").symlink_to(tmp_path / "user.bam")
+        assert ur._under(str(d / "final.bam"), str(tmp_path), str(out))
+
+    def test_workdirs_deduped_by_realpath(self, tmp_path):
+        (tmp_path / "wd").mkdir()
+        (tmp_path / "wd2").symlink_to(tmp_path / "wd")
+        meta = tmp_path / "wd" / ".snakemake" / "metadata"
+        out = tmp_path / "out"
+        _tree(out, "sabc")
+        _write_record(meta, str(out / "ChIP/mapped/final__a__G.bam"),
+                      {"input": [str(out / "sample_cache/sabc/x")]})
+        notes = ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path / "wd"),
+                               [str(tmp_path / "wd2")])
+        assert "1 Snakemake record(s)" in notes[0]
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root writes anywhere")
+    def test_unwritable_record_refuses_before_any_change(self, tmp_path):
+        out = tmp_path / "out"
+        _tree(out, "sabc")
+        other = tmp_path / "other"
+        meta = other / ".snakemake" / "metadata"
+        path = _write_record(meta, str(out / "ChIP/mapped/final__a__G.bam"),
+                             {"input": [str(out / "sample_cache/sabc/x")]})
+        d = os.path.dirname(path)
+        os.chmod(d, 0o555)
+        try:
+            with pytest.raises(ur.RenameError, match="cannot write") as e:
+                ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path), [str(other)])
+            assert "workdirs" in str(e.value) and str(other) in str(e.value)
+            assert (out / "sample_cache" / "sabc").is_dir()        # nothing renamed
+        finally:
+            os.chmod(d, 0o755)
+
+    def test_unaccounted_folders_are_named(self, tmp_path):
+        out = tmp_path / "out"
+        (out / "sample_cache" / "sabc").mkdir(parents=True)
+        (out / "sample_cache" / "sold1234").mkdir()
+        notes = ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
+        assert any("1 folder(s)" in n and "sold1234" in n for n in notes)
+
+    def test_prefix_of_a_no_exec_flag(self):
+        opts = lambda: ["--dry-run", "--dryrun", "--dag", "--directory", "--cores"]
+        assert ur.no_exec(["--dry-r"], opts)
+        assert not ur.no_exec(["--d"], opts)                  # ambiguous
+        assert not ur.no_exec(["--dry-r"])                    # no option list
+        assert ur.no_exec(["--list-conda-envs"]) and ur.no_exec(["--conda-cleanup-envs"])
+
+    def test_repoint_moved(self, tmp_path):
+        uid = tmp_path / "sample_cache" / "sabc"
+        (uid / "G" / "g1").mkdir(parents=True)
+        target = tmp_path / "moved.bam"
+        target.write_text("bam")
+        for p in (uid / "aligned_input.bam", uid / "G" / "g1" / "final.bam"):
+            p.symlink_to(tmp_path / "gone.bam")
+        (uid / "G" / "g1" / "ok.bam").symlink_to(target)          # not dangling
+        (uid / "G" / "g1" / "rel").symlink_to("../missing")       # relative: left
+        done = ur.repoint_moved(str(uid), str(target))
+        assert sorted(done) == sorted(str(p) for p in (uid / "aligned_input.bam",
+                                                       uid / "G" / "g1" / "final.bam"))
+        assert (uid / "G" / "g1" / "final.bam").read_text() == "bam"
+        assert os.readlink(uid / "G" / "g1" / "rel") == "../missing"

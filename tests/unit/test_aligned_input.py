@@ -251,7 +251,7 @@ def _fai(tmp_path):
 def _fetch(tmp_path, source):
     out = tmp_path / "cache" / "aligned_input.bam"
     out.parent.mkdir(exist_ok=True)
-    ns = dict(output=out, params=SimpleNamespace(source=Q(source)),
+    ns = dict(output=out, resources=SimpleNamespace(source=Q(source)),
               log=tmp_path / "fetch.log", CURL_RETRY=CURL_RETRY)
     return _run(_shell("fetch_aligned_input").format(**ns), tmp_path), out
 

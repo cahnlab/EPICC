@@ -734,14 +734,22 @@ nothing to ship.
   downstream, would rerun. A UID is replaced only as a whole word, since the old
   UID is the start of the new one when the length grows. Every step can be
   repeated, so a rename stopped part-way finishes next time. It is refused while
-  `.snakemake/locks` holds a lock and the tree exists (also when its folders were
+  `.snakemake/locks` holds a lock naming a path in this output directory and the
+  tree exists (also when its folders were
   already renamed by a stopped attempt: links and records may be left), or when
   an old and a new folder both exist. The working directory is not the only one:
   installed `epicc` runs from the caller's directory, so each run that may rename
   records its own in the manifest (`workdirs`), and the lock check and record
-  rewrite (step 3) cover all of them. Runs that execute nothing (`-n`, `-S`,
+  rewrite (step 3) cover all of them, each compared by real path, so a directory
+  reached through a mount and through a link to it is one. Before anything is
+  renamed, every folder, link and record to change is checked for write access:
+  one that can't be changed (another user's records in a shared working
+  directory) refuses the rename, naming it and the `workdirs` entry to drop,
+  rather than leaving it half done. Folders of no sample in the manifest (inputs
+  changed before the rename) keep their names, with a note listing them. Runs that execute nothing (`-n`, `-S`,
   `-D`, `-l`, `--dry-run`, `--dag`, `--summary`, the `--list-*` flags, `--lint`,
-  `--conda-create-envs-only`, …; `no_exec` in `uid_rename.py`; a dry-run set in
+  `--conda-create-envs-only`, `--list-conda-envs`, `--conda-cleanup-envs`, …, or
+  one of them cut short as argparse takes it (`--dry-r`); `no_exec` in `uid_rename.py`; a dry-run set in
   a profile is not seen) rename nothing, since `epicc validate` runs beside live runs: they plan with the
   current UIDs, keep the manifest's length, and say how many folders the next
   run renames (with the new UIDs, writing nothing, when the current ones
@@ -752,7 +760,11 @@ nothing to ship.
   (`name_report.py`) replace a UID's `former_uids` along with it, read from
   the manifest beside the cache, so a log written before the rename names the
   sample too.
-- **Moved dmC inputs.** `fetch_dmc_input` reads where its input is from the
-  `source` resource, not a param (a param change would refetch it), and under
-  `keep_dmc_inputs` the main process points the kept `input.*` link, left
-  dangling by a moved file, at its new place with the link's times kept.
+- **Moved inputs.** The fetch rules (`fetch_reads_*`, `fetch_aligned_input`,
+  `fetch_dmc_input`) read where their input is from resources, not params (a
+  param change would fetch again and rerun the sample). The cache places a local
+  input as a link to its real path: a kept `input.*`, and a BAM or bedMethyl
+  used as it is (`final.bam` of `import_bam` / `import_bismark_bam`,
+  `aligned.bam`, `pileup.bedmethyl.gz`). The main process points every such
+  link a moved file left dangling at its new place, the link's times kept
+  (`repoint_moved`), dry-runs included, so that they plan what the run does.

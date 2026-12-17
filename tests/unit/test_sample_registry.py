@@ -638,7 +638,7 @@ class TestPrefixRename:
         old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
         (out / "sample_cache" / old["a"]).mkdir(parents=True)
         (wd / ".snakemake" / "locks").mkdir(parents=True)
-        (wd / ".snakemake" / "locks" / "0.input.lock").write_text("x")
+        (wd / ".snakemake" / "locks" / "0.input.lock").write_text(str(out / "x"))
         with pytest.raises(RegistrationError, match="holds a lock"):
             register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
         assert (out / "sample_cache" / old["a"]).is_dir()
@@ -653,7 +653,7 @@ class TestPrefixRename:
         assert manifest(out)["workdirs"] == [str(other)]
         (out / "sample_cache" / old["a"]).mkdir(parents=True)
         (other / ".snakemake" / "locks").mkdir(parents=True)
-        (other / ".snakemake" / "locks" / "0.input.lock").write_text("x")
+        (other / ".snakemake" / "locks" / "0.input.lock").write_text(str(out / "x"))
         with pytest.raises(RegistrationError, match=f"lock in {other}"):
             register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=wd)
         assert (out / "sample_cache" / old["a"]).is_dir()
@@ -693,7 +693,7 @@ class TestPrefixRename:
     def test_dry_runs_only_report_the_rename(self, tmp_path):
         out, wd = tmp_path / "out", tmp_path / "wd"
         (wd / ".snakemake" / "locks").mkdir(parents=True)
-        (wd / ".snakemake" / "locks" / "0.input.lock").write_text("x")   # a live run
+        (wd / ".snakemake" / "locks" / "0.input.lock").write_text(str(out / "x"))   # a live run
         p = fake_probe(SRA)
         old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=wd)
         (out / "sample_cache" / old["a"]).mkdir(parents=True)

@@ -77,16 +77,20 @@ rule fetch_reads_pe:
         fastq1 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R1.fastq.gz"),
         fastq2 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R2.fastq.gz")
     params:
-        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
-        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1],
         scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
+    resources:
+        # Where the reads are, as resources, not params: a file moved (or a
+        # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
+        # fetch again, and then trim, align and so on.
+        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
+        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1]
     log:
         f"{SAMPLES_DIR}/{{uid}}/logs/fetch_pe.log"
     conda: CONDA_ENV
     retries: 3
     shell:
         """
-        bash {FETCH_READS} PE "{params.seq_id}" "{params.fastq_path}" {threads} \\
+        bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
             "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
             "{output.fastq1}" "{output.fastq2}" 2>&1 | tee -a "{log}"
         rmdir "{params.scratch}" 2>/dev/null || true
@@ -96,16 +100,20 @@ rule fetch_reads_se:
     output:
         fastq0 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R0.fastq.gz")
     params:
-        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
-        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1],
         scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
+    resources:
+        # Where the reads are, as resources, not params: a file moved (or a
+        # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
+        # fetch again, and then trim, align and so on.
+        seq_id = lambda wildcards: UID_SOURCE[wildcards.uid][0],
+        fastq_path = lambda wildcards: UID_SOURCE[wildcards.uid][1]
     log:
         f"{SAMPLES_DIR}/{{uid}}/logs/fetch_se.log"
     conda: CONDA_ENV
     retries: 3
     shell:
         """
-        bash {FETCH_READS} SE "{params.seq_id}" "{params.fastq_path}" {threads} \\
+        bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
             "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
             "{output.fastq0}" 2>&1 | tee -a "{log}"
         rmdir "{params.scratch}" 2>/dev/null || true
@@ -1012,7 +1020,9 @@ rule fetch_aligned_input:
     # an unaligned BAM is intact, and the import says why it is refused.
     output:
         temp(ALIGNED_INPUT_BAM)
-    params:
+    resources:
+        # As a resource, not a param: a moved file keeps its UID (its
+        # content), and a changed param would import it again.
         source = lambda wildcards: UID_SOURCE[wildcards.uid][1]
     log:
         f"{SAMPLES_DIR}/{{uid}}/logs/fetch_aligned.log"
@@ -1021,7 +1031,7 @@ rule fetch_aligned_input:
     shell:
         """
         {{
-        src={params.source:q}
+        src={resources.source:q}
         if [[ "$src" == http://* || "$src" == https://* ]]; then
             printf 'Downloading the aligned input from %s\n' "$src"
             # CURL_RETRY (environment_setup.smk): refused connections, cut

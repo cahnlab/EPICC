@@ -81,31 +81,60 @@ NO_EXEC_FLAGS = {
     "--list-version-changes", "--list-untracked", "--lu", "--lint",
     "--generate-unit-tests", "--containerize", "--export-cwl", "--archive",
     "--cleanup-metadata", "--cm", "--cleanup-shadow", "--print-compilation",
-    "--conda-create-envs-only", "--delete-all-output", "--delete-temp-output",
+    "--conda-create-envs-only", "--list-conda-envs", "--conda-cleanup-envs",
+    "--conda-cleanup-pkgs", "--delete-all-output", "--delete-temp-output",
     "--report"}
 NO_EXEC_SHORT = "nSDl"     # -n, -S, -D, -l, alone or joined (-np)
 
 
-def no_exec(argv):
+def no_exec(argv, options=None):
     """True when a Snakemake command line (argv without the program) runs no
     job: one of NO_EXEC_FLAGS (with or without =value), or a group of short
-    flags holding one of NO_EXEC_SHORT."""
+    flags holding one of NO_EXEC_SHORT. argparse also takes a long option
+    cut short when only one option starts so (--dry-r): options, a callable
+    giving every long option of Snakemake's parser, is asked only for a
+    token that starts a no-exec flag without being one."""
     for a in argv:
-        if a.split("=", 1)[0] in NO_EXEC_FLAGS:
+        if a == "--":
+            break                        # targets follow
+        flag = a.split("=", 1)[0]
+        if flag in NO_EXEC_FLAGS:
             return True
         if re.fullmatch(r"-[A-Za-z]+", a) and set(a[1:]) & set(NO_EXEC_SHORT):
             return True
+        if (options and flag.startswith("--") and len(flag) > 2
+                and any(f.startswith(flag) for f in NO_EXEC_FLAGS)):
+            known = list(options())
+            if flag not in known:
+                hits = [o for o in known if o.startswith(flag)]
+                if len(hits) == 1 and hits[0] in NO_EXEC_FLAGS:
+                    return True
     return False
 
 
-def run_locked(workdir):
+def run_locked(workdir, output_dir=None):
     """True when a Snakemake run in workdir holds a lock (another run, or
-    one that was killed: neither can be told apart from a lock file)."""
+    one that was killed: neither can be told apart from a lock file). With
+    output_dir, only a lock naming a path in output_dir counts: Snakemake's
+    lock files list the run's input and output paths, and other projects run
+    from the same working directory. A lock file that cannot be read
+    counts."""
     locks = os.path.join(workdir, ".snakemake", "locks")
     try:
-        return any(os.scandir(locks))
+        entries = list(os.scandir(locks))
     except OSError:
         return False
+    if output_dir is None:
+        return bool(entries)
+    for e in entries:
+        try:
+            with open(e.path) as fh:
+                paths = [line.strip() for line in fh if line.strip()]
+        except OSError:
+            return True
+        if any(_under(p, workdir, output_dir) for p in paths):
+            return True
+    return False
 
 
 def rename_folders(output_dir, plan):
@@ -128,9 +157,10 @@ def rename_folders(output_dir, plan):
     return renamed
 
 
-def relink(output_dir, plan):
+def relink(output_dir, plan, dry=False):
     """Point every symlink under output_dir that names an old UID at the
-    new one, keeping the link's own times. Returns the links rewritten."""
+    new one, keeping the link's own times. Returns the links rewritten (with
+    dry, the links it would rewrite, changing nothing)."""
     if not plan:
         return []
     done = []
@@ -145,7 +175,8 @@ def relink(output_dir, plan):
             new = substitute(target, plan)
             if new == target:
                 continue
-            repoint(path, new)
+            if not dry:
+                repoint(path, new)
             done.append(path)
     return done
 
@@ -161,6 +192,32 @@ def repoint(path, target):
         os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns), follow_symlinks=False)
     except (NotImplementedError, OSError):
         pass
+
+
+def repoint_moved(uid_dir, target, depth=3):
+    """Point every symlink under uid_dir (to `depth` levels) left dangling
+    by a moved input at target, its own times kept (repoint). The cache
+    places a local input as a link to its real path (fetch_dmc_input,
+    fetch_aligned_input, and DMC_PLACE's copy of that link: prepare_modbam,
+    import_bedmethyl, import_bam, import_bismark_bam); the content key keeps
+    a moved file's UID, so those links are all it takes. Only dangling links
+    to an absolute path outside the sample cache are touched. Returns them."""
+    done = []
+    root = os.path.realpath(uid_dir)
+    cache = os.path.dirname(root)
+    for here, dirs, files in os.walk(uid_dir):
+        if os.path.relpath(here, uid_dir).count(os.sep) + (here != uid_dir) >= depth:
+            dirs[:] = []
+        for name in files + dirs:
+            path = os.path.join(here, name)
+            if not os.path.islink(path) or os.path.exists(path):
+                continue
+            old = os.readlink(path)
+            if not os.path.isabs(old) or old == target or old.startswith(cache + os.sep):
+                continue
+            repoint(path, target)
+            done.append(path)
+    return done
 
 
 # --- Snakemake's job records ----------------------------------------------------
@@ -199,16 +256,20 @@ def _prune_empty(path, stop):
 
 def _under(key, workdir, output_dir):
     """Whether a record's key (an output path, relative to workdir or
-    absolute) lies in output_dir."""
-    path = os.path.abspath(os.path.join(workdir, key))
-    root = os.path.abspath(os.path.join(workdir, output_dir))
+    absolute) lies in output_dir, however either was reached (a mount and a
+    link to it): its directory is resolved, never the file itself, which
+    may be a link to an input outside output_dir."""
+    full = os.path.join(workdir, key)
+    path = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
+    root = os.path.realpath(os.path.join(workdir, output_dir))
     return path == root or path.startswith(root + os.sep)
 
 
-def rewrite_records(workdir, plan, output_dir):
+def rewrite_records(workdir, plan, output_dir, dry=False):
     """Rename and rewrite Snakemake's records (metadata/ and incomplete/ in
     workdir/.snakemake) of jobs whose output lies in output_dir and that name
-    an old UID. Returns (count, notes).
+    an old UID. Returns (count, notes); with dry, ([(record, its new path)],
+    notes), changing nothing.
 
     Only output_dir's records: several output directories may share one
     working directory (epicc runs every project from the repo), and one input
@@ -219,9 +280,9 @@ def rewrite_records(workdir, plan, output_dir):
     if os.path.exists(os.path.join(base, "metadata.db")):
         notes.append(f"{base}/metadata.db (Snakemake's database backend) was not "
                      "rewritten: the jobs linking renamed folders run once more.")
-    count = 0
+    count, todo = 0, []
     if not plan:
-        return count, notes
+        return (todo if dry else count), notes
     for sub in ("metadata", "incomplete"):
         subject = os.path.join(base, sub)
         if not os.path.isdir(subject):
@@ -243,6 +304,9 @@ def rewrite_records(workdir, plan, output_dir):
                 except ValueError:
                     continue                  # a record being written: leave it
                 dest = _record_path(subject, new_key)
+                if dry:
+                    todo.append((path, dest))
+                    continue
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 tmp = f"{dest}.epicc-rename.{os.getpid()}"
                 with open(tmp, "w") as fh:
@@ -253,7 +317,44 @@ def rewrite_records(workdir, plan, output_dir):
                     os.remove(path)
                     _prune_empty(path, subject)
                 count += 1
-    return count, notes
+    return (todo if dry else count), notes
+
+
+def _writable_dir(path):
+    """Whether entries can be made and removed in the directory path, or,
+    when it does not exist yet, in the nearest directory above it that does."""
+    while not os.path.isdir(path):
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+    return os.access(path, os.W_OK | os.X_OK)
+
+
+def unwritable(output_dir, plan, workdirs):
+    """What the rename would have to change but cannot: (path, workdir) for
+    each directory holding a folder, link or record to rename in which this
+    user cannot write (workdir: the working directory of a record, else
+    None). Looks only; changes nothing."""
+    found = {}
+    root = os.path.join(output_dir, TREE)
+    if pending(output_dir, plan) and not _writable_dir(root):
+        found[root] = None
+    for link in relink(output_dir, plan, dry=True):
+        d = os.path.dirname(link)
+        if not _writable_dir(d):
+            found.setdefault(d, None)
+    for w in workdirs:
+        try:
+            todo = rewrite_records(w, plan, os.path.abspath(output_dir), dry=True)[0]
+        except OSError:                  # a record this user cannot read
+            found.setdefault(os.path.join(w, ".snakemake"), w)
+            continue
+        for path, dest in todo:
+            for d in {os.path.dirname(path), os.path.dirname(dest)}:
+                if not _writable_dir(d):
+                    found.setdefault(d, w)
+    return sorted(found.items())
 
 
 def pending(output_dir, plan):
@@ -271,16 +372,36 @@ def rename_uids(output_dir, plan, workdir, others=()):
     if not plan:
         return []
     root = os.path.join(output_dir, TREE)
-    workdirs = list(dict.fromkeys([workdir, *others]))
+    # One directory reached by two paths (a mount and a link to it) is one.
+    workdirs, seen = [], set()
+    for w in [workdir, *others]:
+        if os.path.realpath(w) not in seen:
+            seen.add(os.path.realpath(w))
+            workdirs.append(w)
     # Checked whenever there is a tree, not only while an old folder is left:
     # a rename stopped after its folders still has links and records to do.
-    locked = [w for w in workdirs if run_locked(w)] if os.path.isdir(root) else []
+    out_abs = os.path.abspath(output_dir)
+    locked = ([w for w in workdirs if run_locked(w, out_abs)]
+              if os.path.isdir(root) else [])
     if locked:
         raise RenameError(
             f"uid_prefix_length changed, which renames the folders of {root}, the "
-            f"links into them and Snakemake's records, but a Snakemake run holds a "
-            f"lock in {', '.join(locked)}. Let it finish (or, if it was killed, run "
+            f"links into them and Snakemake's records, but a Snakemake run on "
+            f"{output_dir} holds a lock in {', '.join(locked)}. Let it finish (or, if it was killed, run "
             "epicc unlock there), then start again.")
+    # Every folder, link and record is checked first: one that cannot be
+    # changed after the folders were renamed would leave the tree half done.
+    blocked = unwritable(output_dir, plan, workdirs)
+    if blocked:
+        lines = [f"  {p}" + (f"  (Snakemake records of {w})" if w else "") for p, w in blocked]
+        others_ = sorted({w for _, w in blocked if w and w != workdir})
+        hint = ("" if not others_ else
+                "\nA working directory no longer used can be dropped from \"workdirs\" in "
+                f"{os.path.join(output_dir, '.epicc', 'manifest.json')}: "
+                + ", ".join(others_) + ".")
+        raise RenameError(
+            "uid_prefix_length changed, but the rename cannot write in:\n"
+            + "\n".join(lines) + "\nNothing was renamed." + hint)
     renamed = rename_folders(output_dir, plan)
     links = relink(output_dir, plan)
     records, notes = 0, []
@@ -292,4 +413,16 @@ def rename_uids(output_dir, plan, workdir, others=()):
     if renamed or links or records:
         out.append(f"uid_prefix_length changed: renamed {len(renamed)} folder(s) in "
                    f"{root}, {len(links)} link(s) and {records} Snakemake record(s).")
+    # Folders of no sample the manifest holds (one whose inputs changed, or
+    # that left the sheets, before the rename) have no digest to rename by.
+    try:
+        left = sorted(d for d in os.listdir(root)
+                      if d not in plan.values() and os.path.isdir(os.path.join(root, d)))
+    except OSError:
+        left = []
+    if left:
+        shown = ", ".join(left[:10]) + (", ..." if len(left) > 10 else "")
+        out.append(f"{len(left)} folder(s) in {root} belong to no sample of the manifest "
+                   f"and keep their names: {shown}. `epicc cache status` lists them; "
+                   "remove them when no longer wanted.")
     return out + notes

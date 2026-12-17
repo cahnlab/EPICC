@@ -59,7 +59,7 @@ from scripts.aligned_input import (
     is_remote, load_kinds, read_local_header, read_remote_header, save_kinds, sheet_errors,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
-from scripts.uid_rename import no_exec, repoint
+from scripts.uid_rename import no_exec, repoint_moved
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
@@ -358,7 +358,11 @@ UNLOCKING = "--unlock" in sys.argv
 # Runs that execute no job (a dry-run, a DAG, summary or listing, building
 # conda envs): registration then renames no UID folder (uid_rename.py), since
 # they run beside live runs.
-NO_EXEC = no_exec(sys.argv[1:])
+def _snakemake_long_options():
+    from snakemake.cli import get_argument_parser
+    return [o for a in get_argument_parser()._actions for o in a.option_strings
+            if o.startswith("--")]
+NO_EXEC = no_exec(sys.argv[1:], _snakemake_long_options)
 
 if not config.get("sample_file"):
     if not UNLOCKING:
@@ -1175,17 +1179,21 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
 # read the first copy still there, so deleting one copy breaks no rerun.
 UID_SOURCE.update({_u: next((_s for _s in _srcs if source_present(_s[1])), _srcs[0])
                    for _u, _srcs in _UID_SOURCES.items()})
-# A kept dmC input (keep_dmc_inputs) is a link to the user's file. A file
-# moved since keeps its UID (its content), so its link is pointed at the new
-# place, its own times kept: otherwise the dangling link would refetch it and
-# rerun the sample's whole dmC chain.
+# The cache places a local input as a link to its real path (the fetched
+# input, and an import or modBAM claimed as it is: DMC_PLACE). A file moved
+# since keeps its UID (its content), so links it left dangling are pointed
+# at its new place, their own times kept: otherwise the import, and
+# everything after it, would run again. Dry-runs too, so that they plan
+# what the run will do; nothing a run reads is a dangling link.
 if workflow.is_main_process and not UNLOCKING:
-    for _u, _k in DMC_KIND.items():
-        _link = f"{SAMPLES_DIR}/{_u}/input.{'bam' if _k == 'modBAM' else 'bedmethyl.gz'}"
-        _src = UID_SOURCE[_u][1]
-        if (os.path.islink(_link) and not os.path.exists(_link)
-                and "://" not in _src and os.path.isfile(_src)):
-            repoint(_link, os.path.realpath(_src))
+    _moved = []
+    for _u, (_, _src) in sorted(UID_SOURCE.items()):
+        if (_src != "SRA" and not re.search(r"[+,]|://", _src)
+                and os.path.isfile(_src) and os.path.isdir(f"{SAMPLES_DIR}/{_u}")):
+            _moved += repoint_moved(f"{SAMPLES_DIR}/{_u}", os.path.realpath(_src))
+    if _moved:
+        print(f"EPICC: {len(_moved)} link(s) in {SAMPLES_DIR} to inputs moved since "
+              "they were made point at their new place.", file=sys.stderr)
 # Per-replicate tracks, under the directory each reads.
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _m = _row["mapped_name"]
