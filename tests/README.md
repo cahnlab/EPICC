@@ -113,9 +113,10 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_uid_rename.py` | Renaming the UID tree on a new `uid_prefix_length`: the plan, whole-word substitution, links, Snakemake's job records (other working directories too), locks, `no_exec` flags, `repoint` |
 | `test_sample_cache.py` | The UID tree's digests, the `epicc cache status` report, and `release_cached` (BAMs and CX reports released once no link points at them) |
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
-| `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication) and the size stats |
+| `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication, depletion of a genome without structural RNA) and the size stats |
 | `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the results-side rules they replace |
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
+| `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
 | `test_download_retries.py` | Download retries: `ena_download.sh` against a local server, and `CURL_RETRY` |
 | `test_rule_commands.py` | samtools pipelines of `align_chip` and `align_rna` on synthetic SAM data |
@@ -127,6 +128,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_jaspar.py` | `jaspar.py`: each genome's JASPAR database (auto, group, URL, path) and the release pin |
 | `test_rfam_classes.py` | Rfam class selection for structural-RNA depletion |
 | `test_rfam_release.py` | `rfam_release.py`: the pinned or recorded Rfam release, and the rules that use it |
+| `test_cmscan_split.py` | `build_structural_rna_db`'s cmscan runs (stub cmscan): order, threads within memory and the job's cores, `cmscan_slots.awk`, merged hits |
 | `test_te_files.py` | `te_files.py`: an alternative TE annotation never shares files with `te_file` |
 | `test_motif_settings.py` | `motif_params` and the `motifs` / `motifs_allreps` switches |
 | `test_motif_target_file.py` | `define_chipseq_target_file`: a motif input known only by the names the pipeline gives |
@@ -166,6 +168,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_bedmethyl_to_cx_report.py` | A dmC sample with no call in a listed context stops at conversion |
 | `test_mc_stats.py` | `mc_stats.awk` and the conversion-control chromosomes |
 | `test_merge_cx_reports.py` | `merge_cx_reports.sh`: side-by-side sum and its sort + bedtools fallback |
+| `test_cache_mc_context.py` | `R_cache_mc_replicate_for_context.R` writes `readBismark`'s object byte for byte |
 | `test_bedgraph_to_bigwig.py` | `bedgraph_to_bigwig.sh`: block ordering, sort fallback, zero padding |
 
 ### Matrices and target regions
@@ -205,15 +208,16 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | Tool | Tests that skip without it |
 |------|----------------------------|
-| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py` |
+| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py` |
 | `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
 | deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
-| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py` |
+| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
 | `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
 | `seqkit` | `test_srna_cache_rules.py` (NEXTflex deduplication) |
 | a conda env with MAnorm under `.snakemake/conda/` | `test_diffpeaks.py::test_manorm_counts_paired_reads_only_with_pe` |
+| a conda env with DMRcaller and pigz under `.snakemake/conda/`, here or in the main checkout (`workflow/envs/epibutton_mc.yaml`) | `test_cache_mc_context.py` |
 
 ## Integration Tests
 

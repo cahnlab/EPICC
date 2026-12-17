@@ -13,8 +13,12 @@ analysisname<-args[2]
 outputfile<-args[3]
 
 plot.mapping.stats<-function(stattable, name) {
-	  table<-read.delim(stattable, header = TRUE, sep="\t") %>%  
-    mutate(Label=paste(Levels,Sample,Rep)) %>%
+	  table<-read.delim(stattable, header = TRUE, sep="\t")
+  # Input (prepping_mapping_stats): a BAM used as it is is marked with "*"
+  if (!"Input" %in% colnames(table)) table$Input<-"reads"
+  prealigned<-any(table$Input == "pre-aligned BAM", na.rm = TRUE)
+  table<-table %>%
+    mutate(Label=paste0(paste(Levels,Sample,Rep), ifelse(Input == "pre-aligned BAM", " *", ""))) %>%
     separate(Passing_filtering, into=c("filt","temp1"), sep=" ") %>%
     separate(All_mapped_reads, into=c("all","temp2"), sep=" ") %>%
     separate(Uniquely_mapped_reads, into=c("unique","temp3"), sep=" ") %>%
@@ -36,7 +40,9 @@ plot.mapping.stats<-function(stattable, name) {
     return(invisible(NULL))
   }
 
-  table<-table %>% mutate(Filtered=Total_reads-filt, unmapped=Total_reads-all, multi=all-unique) %>%
+  # unmapped among the reads that passed filtering: the filtered ones are
+  # their own part (Total_reads - all counted them twice)
+  table<-table %>% mutate(Filtered=Total_reads-filt, unmapped=filt-all, multi=all-unique) %>%
     select(-filt, -all) %>%
     gather(key="Read_type",value="Count", Filtered, unmapped, multi, unique) %>%
     group_by(Group,Levels,Sample,Rep,Read_type)
@@ -63,10 +69,12 @@ plot.mapping.stats<-function(stattable, name) {
           strip.background = element_blank(),
           strip.text = element_text(size=12))
   
-  ymax<-ceiling(max(table$Total_reads) / 1e7) * 1e7
+  # the axis ends just above the largest library (pretty breaks), not at
+  # the next multiple of 10 million, which left small libraries a sliver
+  ybreaks<-pretty(c(0, max(table$Total_reads)))
+  ymax<-max(ybreaks)
   ylims<-c(0, ymax)
-  ybreaks<-seq(0, ymax, length.out=5)
-  ylabels<-c(round(ybreaks/1e6, 1))
+  ylabels<-c(round(ybreaks/1e6, 2))
   smax<-max(table$Total_reads)
   smin<-min(table$Total_reads)
   sbreaks<-c(smin,smax)
@@ -95,7 +103,12 @@ plot.mapping.stats<-function(stattable, name) {
   
   title<-ggdraw() +
     draw_label(paste("Mapping statistics for",name,"samples"), 
-               size = 12, fontface="bold")
+               size = 12, fontface="bold", y = if (prealigned) 0.65 else 0.5)
+  if (prealigned) {
+    title<-title + draw_label(paste("* pre-aligned sample: its BAM is used as it is;",
+                                    "every read it holds counts as passing filtering"),
+                              size = 9, y = 0.2)
+  }
   
   plot_grid(title, plot1, plot2, ncol=1, align="v", axis="lr", rel_heights = c(0.2,1,2.5))
 }  

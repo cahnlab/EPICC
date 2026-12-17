@@ -74,10 +74,14 @@ def define_final_srna_output(ref_genome):
         sname = row['sample_name']
         mname = row['mapped_name']
         # Size stats are computed from the ALIGNED condensed BAM, not the FASTQ,
-        # so they are genome-specific despite sitting beside the QC reports.
+        # so they are genome-specific despite sitting beside the QC reports
+        # (a BAM used as it is: its mapped reads only,
+        # make_srna_size_stats_imported).
         map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
-        # fastp's trimming report, linked from the sample cache (link_trim_report)
-        map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
+        # fastp's trimming report, copied from the sample cache with its
+        # name in (copy_trim_report), which a BAM used as it is has none of
+        if not bam_input(row):
+            map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
         
         for size in SRNA_TRACK_SIZES:
@@ -147,9 +151,19 @@ rule make_bt2_indices_for_structural_RNAs:
             printf "Fasta of structural RNAs for {wildcards.ref_genome} is unzipped file: {input.fasta}\n"
             cp {input.fasta} {output.temp_fasta}
         fi
-        printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
         mkdir -p "{output.indices}"
-        bowtie2-build --threads {threads} "{output.temp_fasta}" "{output.indices}/{wildcards.ref_genome}"
+        # No sequence line (cmscan found no structural RNA, the class
+        # selection kept none, or the genome's own FASTA has none):
+        # bowtie2-build fails on such a FASTA, so the index is a marker that
+        # deplete_structural_rnas reads as "nothing to deplete". This log is
+        # temp; each depletion job's kept log repeats the warning.
+        if ! grep -q '^[^>[:space:]]' "{output.temp_fasta}"; then
+            printf "WARNING: no structural RNA sequence for {wildcards.ref_genome} in {input.fasta}: its sRNA reads will not be depleted.\n" >&2
+            touch "{output.indices}/{NO_STRUCTURAL_RNAS}"
+        else
+            printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
+            bowtie2-build --threads {threads} "{output.temp_fasta}" "{output.indices}/{wildcards.ref_genome}"
+        fi
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -197,14 +211,19 @@ rule dispatch_srna_alignment:
     input:
         bam = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam",
         csi = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam.csi",
-        results = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/Results.txt"
+        results = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/Results.txt",
+        log = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/logs/shortstack.log"
     output:
         bam = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
         csi = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi",
         results = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/Results.txt",
+        # ShortStack's log, which names its files after the UID, copied with
+        # the sample's name in (name_report.py)
+        log = f"{RESULTS_DIR}/sRNA/logs/shortstack__{{sample_name}}.log",
         touch_file = f"{RESULTS_DIR}/sRNA/chkpts/map_sRNA__{{sample_name}}.done"
     params:
         target = _rel_link,
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input.log),
         shortstack = lambda wildcards, output: os.path.relpath(
             f"{srna_dirs(wildcards.sample_name)['kdir']}/shortstack",
             os.path.dirname(output.results))
@@ -216,6 +235,7 @@ rule dispatch_srna_alignment:
         ln -sfn "${{targets[1]}}" "{output.csi}"
         ln -sfn "${{targets[2]}}" "{output.results}"
         ln -sfn "{params.shortstack}" "$(dirname "{output.results}")/shortstack"
+        python3 "{NAME_REPORT}" "{input.log}" "{output.log}" {params.names}
         touch "{output.touch_file}"
         """
 
@@ -263,6 +283,10 @@ rule make_srna_size_stats:
         baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
     output:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
+    wildcard_constraints:
+        # a BAM used as it is has no read-length tables
+        # (make_srna_size_stats_imported)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         nextflex = "true" if NEXTFLEX_DEDUP else "false",
@@ -300,6 +324,39 @@ rule make_srna_size_stats:
             label filtered < "{params.filtered}" >> "{output.report}"
         fi
         samtools view {input.bamfile} | awk '$2==0 || $2==16 {{print length($10)"_"$1}}' | sort -u | awk -F'_' '{{print $1,$NF}}' | sort -n | awk -v OFS="\t" -v n={params.sample_name} '{{sum[$1]+=$2}} END {{for (i in sum) print n,"mapped",i,sum[i]}}' >> "{output.report}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule make_srna_size_stats_imported:
+    # The size stats of an sRNA replicate whose BAM is used as it is: its
+    # reads by size, every primary record (unmapped ones included) as
+    # "trimmed", the reads it went in with, and the mapped ones as "mapped",
+    # so the plot shows its unmapped reads. Reads are counted as
+    # make_srna_size_stats counts them: one per record of the tagged import,
+    # or a ShortStack BAM's counts through its _Cd<n>_<count> names.
+    # prepping_srna_sizes_stats marks the sample pre-aligned.
+    input:
+        bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
+        baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
+    output:
+        report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
+    wildcard_constraints:
+        sample_name = IMPORTED_NAME_WC
+    params:
+        sample_name = lambda wildcards: wildcards.sample_name
+    log:
+        temp(return_log_smallrna("{sample_name}", "make_srna_stats", "all"))
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        printf "Sample\tType\tSize\tCount\n" > {output.report}
+        # size_unmapped(0/1)_name, once per read placed several times; the
+        # count is the name's last field
+        samtools view -F 0x900 {input.bamfile} | awk '{{print length($10) "_" int($2 / 4) % 2 "_" $1}}' | sort -u \
+            | awk -F'_' -v OFS="\t" -v n={params.sample_name} '{{all[$1] += $NF; if ($2 == 0) mapped[$1] += $NF}}
+                  END {{for (i in all) print n, "trimmed", i, all[i]; for (i in mapped) print n, "mapped", i, mapped[i]}}' \
+            | sort -k2,2 -k3,3n >> "{output.report}"
         }} 2>&1 | tee -a "{log}"
         """
 

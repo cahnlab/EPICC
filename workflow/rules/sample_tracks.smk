@@ -3,6 +3,7 @@
 # track digest (w…, _track_settings in the Snakefile):
 #
 #   {uid}/{tdig}/{genome}/{adig}/{wdig}/coverage.bw        ChIP; ATAC (Tn5-shifted)
+#   (an imported BAM's tracks sit under its import directory the same way)
 #   {uid}/{tdig}/{genome}/{rdig}/{wdig}/plus.bw, minus.bw, unstranded.bw   RNA
 #   {uid}/{tdig}/{genome}/{kdig}/{wdig}/{size}nt__plus.bw, __minus.bw       sRNA
 #   {cx dir}/{wdig}/CG.bw, CG__plus.bw, CG__minus.bw, ... mC (bisulfite or dmC)
@@ -12,12 +13,10 @@
 # analysis, then needs only links: not its BAM, which keep_final_bams: false
 # releases, nor its CX report, which keep_cx_reports: false releases.
 # Merged-replicate and fold-change tracks stay in results/ (they depend on an
-# analysis or a control), made by the rules in the env files, which still make
-# a replicate's tracks where it is not in the cache (ChIP and ATAC under
-# aligned_bams). Those rules are constrained to the names they still make
-# (MERGED_TRACK_NAME, REPLICATE_TRACKS_IN_RESULTS), and the links match only
-# the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is included after
-# the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
+# analysis or a control), made by the rules in the env files. Those rules are
+# constrained to the names they still make (MERGED_TRACK_NAME), and the links
+# match only the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is
+# included after the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
 # losing candidate job in the DAG and then calls the two ambiguous.)
 #
 # Like the other cache rules, these take their settings from TREE_DIGESTS only
@@ -34,7 +33,7 @@ BG2BW = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh"
 
 # A bisulfite extraction directory, or a dmC CX conversion directory.
 MC_CX_DIR_PATTERN = (
-    f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{BISMARK_DIGEST_PATTERN}/{EXTRACT_DIGEST_PATTERN}"
+    f"(?:{BISMARK_BAM_DIR_PATTERN})/{EXTRACT_DIGEST_PATTERN}"
     f"|{UID_PATTERN}/[^/]+/(?:{MODBAM_DIGEST_PATTERN}/{PILEUP_DIGEST_PATTERN}"
     f"|{IMPORT_DIGEST_PATTERN})/{CX_DIGEST_PATTERN}")
 
@@ -45,16 +44,18 @@ rule track_coverage:
     # bamCoverage on the replicate's BAM: ChIP, and ATAC after the Tn5 shift
     # (the shifted BAM is scratch here; peak calling shifts its own).
     input:
-        bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam",
-        bai = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam.bai"
+        bam = f"{SAMPLES_DIR}/{{chipdir}}/final.bam",
+        bai = f"{SAMPLES_DIR}/{{chipdir}}/final.bam.bai"
     output:
-        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/{{wdig}}/coverage.bw"
+        f"{SAMPLES_DIR}/{{chipdir}}/{{wdig}}/coverage.bw"
+    wildcard_constraints:
+        chipdir = CHIP_BAM_DIR_PATTERN
     params:
         shift = lambda wildcards: "true" if "shift" in TREE_DIGESTS[wildcards.wdig] else "false",
         binsize = lambda wildcards: _settings(wildcards.wdig, "binsize"),
         extra = lambda wildcards: TREE_DIGESTS[wildcards.wdig].get("params", "")
     log:
-        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/{{wdig}}/logs/coverage.log"
+        f"{SAMPLES_DIR}/{{chipdir}}/{{wdig}}/logs/coverage.log"
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -90,17 +91,19 @@ def _rna_track_params(key):
 
 rule track_rna_stranded:
     input:
-        bam = f"{RNA_ALIGN_DIR}/final.bam",
+        bam = f"{RNA_BAM_DIR}/final.bam",
         chrom_sizes = _track_chrom_sizes
     output:
-        plus = f"{RNA_ALIGN_DIR}/{{wdig}}/plus.bw",
-        minus = f"{RNA_ALIGN_DIR}/{{wdig}}/minus.bw"
+        plus = f"{RNA_BAM_DIR}/{{wdig}}/plus.bw",
+        minus = f"{RNA_BAM_DIR}/{{wdig}}/minus.bw"
+    wildcard_constraints:
+        rnadir = RNA_BAM_DIR_PATTERN
     params:
         param_bg = _rna_track_params("param_bg"),
         strandedness = _rna_track_params("strandedness"),
         multimap = _rna_track_params("multimap")
     log:
-        f"{RNA_ALIGN_DIR}/{{wdig}}/logs/stranded.log"
+        f"{RNA_BAM_DIR}/{{wdig}}/logs/stranded.log"
     conda: CONDA_ENV_RNA
     shell:
         """
@@ -131,15 +134,17 @@ rule track_rna_stranded:
 
 rule track_rna_unstranded:
     input:
-        bam = f"{RNA_ALIGN_DIR}/final.bam",
+        bam = f"{RNA_BAM_DIR}/final.bam",
         chrom_sizes = _track_chrom_sizes
     output:
-        f"{RNA_ALIGN_DIR}/{{wdig}}/unstranded.bw"
+        f"{RNA_BAM_DIR}/{{wdig}}/unstranded.bw"
+    wildcard_constraints:
+        rnadir = RNA_BAM_DIR_PATTERN
     params:
         param_bg = _rna_track_params("param_bg"),
         multimap = _rna_track_params("multimap")
     log:
-        f"{RNA_ALIGN_DIR}/{{wdig}}/logs/unstranded.log"
+        f"{RNA_BAM_DIR}/{{wdig}}/logs/unstranded.log"
     conda: CONDA_ENV_RNA
     shell:
         """
@@ -164,15 +169,16 @@ rule track_srna:
     # minus-strand values made positive. A strand with no reads at the size
     # gets an all-zero track.
     input:
-        bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/condensed.bam",
+        bam = f"{SAMPLES_DIR}/{{kdir}}/condensed.bam",
         chrom_sizes = _track_chrom_sizes
     output:
-        plus = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/{{wdig}}/{{size}}nt__plus.bw",
-        minus = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/{{wdig}}/{{size}}nt__minus.bw"
+        plus = f"{SAMPLES_DIR}/{{kdir}}/{{wdig}}/{{size}}nt__plus.bw",
+        minus = f"{SAMPLES_DIR}/{{kdir}}/{{wdig}}/{{size}}nt__minus.bw"
     wildcard_constraints:
-        size = r"\d+"
+        size = r"\d+",
+        kdir = SRNA_KDIR_PATTERN
     log:
-        f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/{{wdig}}/logs/{{size}}nt.log"
+        f"{SAMPLES_DIR}/{{kdir}}/{{wdig}}/logs/{{size}}nt.log"
     conda: CONDA_ENV_SRNA
     shell:
         """

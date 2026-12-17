@@ -307,6 +307,13 @@ def check_table(tab, check_paths=True):
             # Each component is either an SRA ID or file path(s)
             files_in_comp = [f.strip() for f in comp.split(",")]
             first = files_in_comp[0]
+            if any(f.split("?")[0].split("#")[0].lower().endswith(".sam") for f in files_in_comp):
+                # Alignments come as BAM only (any assay; dmC's modBAM)
+                errors.append(
+                    f"[X] Row #{i} '{sid}': SAM files are not accepted; convert "
+                    f"to BAM (samtools view -b -o file.bam file.sam)"
+                )
+                continue
             if _SRA_REGEX.match(first):
                 # SRA: all parts should be SRA IDs
                 for f in files_in_comp:
@@ -316,7 +323,7 @@ def check_table(tab, check_paths=True):
                         )
             else:
                 # Local paths: validate PE has comma-separated pair
-                if layout == "PE" and len(files_in_comp) == 1 and not first.endswith(".bam"):
+                if layout == "PE" and len(files_in_comp) == 1 and _merge_component_kind(first) != "bam":
                     errors.append(
                         f"[X] Row #{i} '{sid}': Read_layout is PE but Read_files "
                         f"has only one path (expected comma-separated pair)"

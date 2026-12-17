@@ -231,7 +231,7 @@ def test_rna_alignment_is_in_the_uid_tree(tmp_path, rna_sheets):
                rna_counts(tmp_path, RNA_OLD))
     assert {"fetch_reads_se", "trim_reads_se", "align_rna", "count_rna",
             "dispatch_rna_alignment", "link_rna_counts"} <= jobs(out)
-    assert not jobs(out) & {"get_available_bam"}
+    assert not jobs(out) & {"fetch_aligned_input", "import_bam"}
     bam = [p for p in outputs(out) if p.endswith("/final.bam")]
     assert len(bam) == 1
     # STAR's digest letter is r, so align_chip never claims this directory
@@ -307,18 +307,17 @@ def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
     assert rampage.index("samtools sort") < rampage.index("--bamRemoveDuplicatesType")
 
 
-def test_rna_bam_is_released_with_aligned_bams_on(tmp_path, rna_sheets):
-    """aligned_bams only changes ChIP/ATAC (they copy the sheet's BAMs, and
-    leave no LINKED marker); RNA always aligns in the cache, so under
-    keep_final_bams: false its cache BAM is released all the same."""
+def test_rna_bam_is_released(tmp_path, rna_sheets):
+    """Under keep_final_bams: false an RNA cache BAM is released as a ChIP
+    one is: dispatch_rna_alignment leaves the LINKED marker, and the gene
+    counts beside the BAM stay."""
     a, _ = rna_sheets
     out = plan(tmp_path, a, rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD))
     fake_tree(tmp_path, out)
     bam = next(p for p in outputs(out) if p.endswith("/final.bam"))
     tree_bam = tmp_path / bam.split(str(tmp_path) + "/", 1)[1]
-    config = (*NOKEEP, "aligned_bams=True")
     res = snakemake(tmp_path, a, "--", rna_checkpoint(tmp_path, RNA_OLD), rna_counts(tmp_path, RNA_OLD),
-                    config=config)
+                    config=NOKEEP)
     assert res.returncode == 0, res.stderr[-3000:]
     link = tmp_path / "results" / "RNA" / "mapped" / f"final__{RNA_OLD}__Spombe.bam"
     assert link.is_symlink() and (tree_bam.parent / "linked").exists()
@@ -326,7 +325,7 @@ def test_rna_bam_is_released_with_aligned_bams_on(tmp_path, rna_sheets):
     link.with_name(link.name + ".bai").unlink()
 
     report = f"{tmp_path}/results/RNA/reports/star_se__{RNA_OLD}__Spombe.txt"
-    res = snakemake(tmp_path, a, "--", report, config=config)
+    res = snakemake(tmp_path, a, "--", report, config=NOKEEP)
     assert res.returncode == 0, res.stderr[-3000:]
     assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
     assert not tree_bam.exists()

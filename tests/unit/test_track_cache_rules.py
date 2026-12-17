@@ -1,8 +1,9 @@
 """Per-replicate track rules in the sample cache (sample_tracks.smk), run from
 the shipped shell text against the results-side rules they replace for
 replicates (track_merged_mc; filter_size_srna_sample and
-track_merged_srna; track_merged_rna_*; track_copied_chip, and
-atac_shift_bam then track_merged_atac): on the same input, the same tracks.
+track_merged_srna; track_merged_rna_*; for ChIP, the bamCoverage call the
+results-side rule ran before the cache, and atac_shift_bam then
+track_merged_atac): on the same input, the same tracks.
 
 The tools come from the pipeline's conda envs; each test runs when they
 are on PATH (bedGraphToBigWig and bigWigToBedGraph for mC, ShortTracks,
@@ -259,7 +260,6 @@ def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
 need_deeptools = pytest.mark.skipif(not all(shutil.which(t) for t in
                                             ("bamCoverage", "alignmentSieve", "samtools", "bigWigToBedGraph")),
                                     reason="deeptools, samtools or bigWigToBedGraph not on PATH")
-CHIP = (RULES / "ChIPseq.smk").read_text()
 ATAC = (RULES / "ATACseq.smk").read_text()
 
 
@@ -278,8 +278,9 @@ def _coverage_bam(tmp_path):
 @need_deeptools
 @pytest.mark.parametrize("env", ["ChIP", "ATAC"])
 def test_coverage_track_matches_the_results_rules(tmp_path, env):
-    """track_coverage: ChIP's bamCoverage as track_copied_chip runs it, and
-    ATAC's after the Tn5 shift, as atac_shift_bam then track_merged_atac."""
+    """track_coverage: ChIP's bamCoverage as the results-side rule ran it
+    (make_coverage_chip, then track_copied_chip, both gone), and ATAC's
+    after the Tn5 shift, as atac_shift_bam then track_merged_atac."""
     bam = _coverage_bam(tmp_path)
     extra = "--normalizeUsing RPKM" if env == "ATAC" else ""
     wdir = tmp_path / "w"
@@ -294,9 +295,7 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
     old = tmp_path / "old"
     old.mkdir()
     if env == "ChIP":
-        ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(bigwigcov=old / "c.bw"),
-                  params=SimpleNamespace(binsize=10), threads=1)
-        res = _run(_shell(CHIP, "track_copied_chip").format(**ns), tmp_path)
+        res = _run(f'bamCoverage -b "{bam}" -o "{old / "c.bw"}" -bs 10 -p 1', tmp_path)
     else:
         shifted = old / "shifted.bam"
         ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(shifted_bam=shifted),

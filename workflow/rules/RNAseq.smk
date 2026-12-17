@@ -85,10 +85,11 @@ def define_final_rna_output(ref_genome):
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
-        if paired == "PE":
-            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{mname}.log")
-        elif paired == "SE":
-            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{mname}.log")
+        # mapping stats come from the trimming and STAR reports, which an
+        # aligned BAM has none of
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/RNA/logs/process_rna_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
         # the BAM link (and its LINKED marker, which keep_final_bams: false
         # needs to release the cached BAM): tracks and counts read the cache,
         # so nothing else asks for it unless the replicate is merged
@@ -220,7 +221,8 @@ RNA_STATS_SHELL = """
         allmap=$((multi+single))
         printf "Group\\tLevels\\tSample\\tRep\\tReference_genome\\tTotal_reads\\tPassing_filtering\\tAll_mapped_reads\\tUniquely_mapped_reads\\n" > {output.stat_file}
         awk -v OFS="\\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
         """
 
 rule make_rna_stats_pe:
@@ -229,6 +231,10 @@ rule make_rna_stats_pe:
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_pe_sample__{{sample_name}}.log"
+    wildcard_constraints:
+        # a BAM used as it is has no trimming or STAR report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
@@ -236,6 +242,7 @@ rule make_rna_stats_pe:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 2
     shell:
         RNA_STATS_SHELL
@@ -246,6 +253,10 @@ rule make_rna_stats_se:
     output:
         stat_file = f"{RESULTS_DIR}/RNA/reports/summary_RNA_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/RNA/logs/process_rna_se_sample__{{sample_name}}.log"
+    wildcard_constraints:
+        # a BAM used as it is has no trimming or STAR report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
@@ -253,6 +264,7 @@ rule make_rna_stats_se:
         replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
         ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 1
     shell:
         RNA_STATS_SHELL

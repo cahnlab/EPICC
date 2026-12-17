@@ -15,6 +15,9 @@
 #   {SAMPLES_DIR}/{uid}/{genome}/{mdig}/{pdig}/pileup.bedmethyl.gz   modkit pileup
 #   {SAMPLES_DIR}/{uid}/{genome}/{idig}/pileup.bedmethyl.gz  dmC bedMethyl input
 #   {SAMPLES_DIR}/{uid}/{genome}/.../{cdig}/CX_report.txt.gz dmC CX report
+#   {SAMPLES_DIR}/{uid}/{genome}/{gdig}/final.bam            aligned BAM input,
+#   {SAMPLES_DIR}/{uid}/{genome}/{edig}/final.bam            imported (used as it is;
+#                                                            see that section below)
 #
 # These rules know a sample only by its UID and digests: their params come
 # from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
@@ -39,12 +42,30 @@ wildcard_constraints:
     cdig = CX_DIGEST_PATTERN,
     ddig = DEPLETE_DIGEST_PATTERN,
     kdig = SHORTSTACK_DIGEST_PATTERN,
+    gdig = BAM_IMPORT_DIGEST_PATTERN,
+    edig = BISMARK_IMPORT_DIGEST_PATTERN,
     # a dmC pileup directory: modBAM alignment and pileup, or bedMethyl import
     pdir = (f"{UID_PATTERN}/[^/]+/(?:{MODBAM_DIGEST_PATTERN}/{PILEUP_DIGEST_PATTERN}"
             f"|{IMPORT_DIGEST_PATTERN})")
 
 def _settings(digest, key):
     return TREE_DIGESTS[digest][key]
+
+# Directories the steps after alignment read final.bam from: an alignment in
+# the cache, or a BAM of the sheet imported there (used as it is). Each is a
+# single wildcard; its last component is the digest that holds its settings.
+_IMPORTED = f"{UID_PATTERN}/[^/]+/{BAM_IMPORT_DIGEST_PATTERN}"
+CHIP_BAM_DIR_PATTERN = f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{ALIGN_DIGEST_PATTERN}|{_IMPORTED}"
+RNA_BAM_DIR_PATTERN = f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{RNA_ALIGN_DIGEST_PATTERN}|{_IMPORTED}"
+BISMARK_BAM_DIR_PATTERN = (f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{BISMARK_DIGEST_PATTERN}"
+                           f"|{UID_PATTERN}/[^/]+/{BISMARK_IMPORT_DIGEST_PATTERN}")
+SRNA_KDIR_PATTERN = (f"{UID_PATTERN}/{TRIM_DIGEST_PATTERN}/[^/]+/{SHORTSTACK_DIGEST_PATTERN}"
+                     f"|{_IMPORTED}/{SHORTSTACK_DIGEST_PATTERN}")
+RNA_BAM_DIR = f"{SAMPLES_DIR}/{{rnadir}}"
+
+def _dir_settings(directory, key):
+    """A setting of the digest that names a cache directory (its last part)."""
+    return _settings(os.path.basename(directory), key)
 
 def _rel_link(wildcards, input, output):
     """The relative target of each output link, for `ln -s` (paths that do
@@ -381,14 +402,16 @@ rule count_rna:
     # featureCounts' Length, its exons with overlaps merged. N_ rows have "."
     # there.
     input:
-        bam = f"{RNA_ALIGN_DIR}/final.bam",
-        gtf = f"{GENOMES_DIR}/{{genome}}/{{genome}}.gtf"
+        bam = f"{RNA_BAM_DIR}/final.bam",
+        gtf = lambda wildcards: "{0}/{1}/{1}.gtf".format(GENOMES_DIR, _dir_settings(wildcards.rnadir, "genome"))
     output:
-        counts = f"{RNA_ALIGN_DIR}/counts.tab"
+        counts = f"{RNA_BAM_DIR}/counts.tab"
+    wildcard_constraints:
+        rnadir = RNA_BAM_DIR_PATTERN
     params:
-        options = lambda wildcards: _settings(wildcards.rdig, "counts")
+        options = lambda wildcards: _dir_settings(wildcards.rnadir, "counts")
     log:
-        f"{RNA_ALIGN_DIR}/logs/counts.log"
+        f"{RNA_BAM_DIR}/logs/counts.log"
     conda: CONDA_ENV_RNA
     shell:
         """
@@ -491,7 +514,10 @@ rule align_bismark:
         }} 2>&1 | tee -a "{log}"
         """
 
-EXTRACT_DIR = f"{BISMARK_DIR}/{{xdig}}"
+EXTRACT_DIR = f"{SAMPLES_DIR}/{{bisdir}}/{{xdig}}"
+
+def _bisulfite_index(wildcards):
+    return f"{GENOMES_DIR}/{_settings(wildcards.xdig, 'genome')}/Bisulfite_Genome"
 
 rule extract_bismark:
     # Methylation calls from the deduplicated BAM: the genome-wide CX report
@@ -499,12 +525,14 @@ rule extract_bismark:
     # bismark2report reads. The other extractor outputs (per-context call
     # files, coverage, bedGraph) go with the work directory.
     input:
-        bam = f"{BISMARK_DIR}/final.bam",
-        index = f"{GENOMES_DIR}/{{genome}}/Bisulfite_Genome"
+        bam = f"{SAMPLES_DIR}/{{bisdir}}/final.bam",
+        index = _bisulfite_index
     output:
         cx_report = f"{EXTRACT_DIR}/CX_report.txt.gz",
         splitting_report = f"{EXTRACT_DIR}/splitting.txt",
         mbias_report = f"{EXTRACT_DIR}/mbias.txt"
+    wildcard_constraints:
+        bisdir = BISMARK_BAM_DIR_PATTERN
     params:
         layout = lambda wildcards: _settings(wildcards.xdig, "layout"),
         options = lambda wildcards: _settings(wildcards.xdig, "options"),
@@ -514,8 +542,7 @@ rule extract_bismark:
         # Not a param: a param change reruns the job, and the buffer sets
         # memory, not output.
         extract_buffer = lambda wildcards: EXTRACT_BUFFER.get(
-            f"{SAMPLES_DIR}/{wildcards.uid}/{wildcards.tdig}/{wildcards.genome}/"
-            f"{wildcards.bdig}/{wildcards.xdig}", "none")
+            f"{SAMPLES_DIR}/{wildcards.bisdir}/{wildcards.xdig}", "none")
     log:
         f"{EXTRACT_DIR}/logs/extract.log"
     conda: CONDA_ENV_MC
@@ -880,8 +907,15 @@ rule deplete_structural_rnas:
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
-        bowtie2 --very-sensitive -p {threads} -x "{input.index}/{wildcards.genome}" -U "{input.reads}" \\
-            | samtools view -@ {threads} -f 0x4 | samtools fastq -@ {threads} > "$work/filtered.fastq"
+        if [[ -e "{input.index}/{NO_STRUCTURAL_RNAS}" ]]; then
+            # The genome has no structural RNA sequence (no Rfam hit, or none
+            # of the classes selected): nothing to deplete.
+            printf "WARNING: no structural RNA sequence for {wildcards.genome}: reads of %s not depleted.\\n" "{wildcards.uid}" >&2
+            pigz -dcf "{input.reads}" > "$work/filtered.fastq"
+        else
+            bowtie2 --very-sensitive -p {threads} -x "{input.index}/{wildcards.genome}" -U "{input.reads}" \\
+                | samtools view -@ {threads} -f 0x4 | samtools fastq -@ {threads} > "$work/filtered.fastq"
+        fi
         cat "$work/filtered.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/filtered.fastq" > "{output.reads}"
         }} 2>&1 | tee -a "{log}"
@@ -944,9 +978,221 @@ rule map_srna:
         }} 2>&1 | tee -a "{log}"
         """
 
+# --- a BAM of the sheet, used as it is ----------------------------------------
+#
+# A BAM sample (dmC aside) on the "import" route (BAM_ROUTE; aligned_input.py:
+# how the route is chosen, what is checked, and where) is fetched once per
+# UID, then imported per genome into an import directory that the steps after
+# alignment read as they read an alignment directory. On the "reads" route,
+# fetch_reads_pe/se take its reads out of the BAM instead, and it goes through
+# trimming and alignment as FASTQs do.
+#
+#   {uid}/aligned_input.bam                  the input: a link or a download (temp)
+#   {uid}/{genome}/{gdig}/final.bam(.bai)    ChIP, ATAC, RNA (counts.tab, tracks
+#                                            beside it) and sRNA (tagged for
+#                                            ShortStack), coordinate-sorted
+#   {uid}/{genome}/{gdig}/{kdig}/condensed.bam   sRNA clusters (cluster_srna_bam)
+#   {uid}/{genome}/{edig}/final.bam          mC: a Bismark BAM, name-grouped when
+#                                            paired, then extract_bismark
+#
+# The BAM is taken as it is: no MAPQ filter, duplicate marking or removal,
+# structural-RNA depletion, nor realignment. The import checks it against the
+# genome (header) and the sample (layout, Bismark's tags), so a mismatch stops
+# there, before any step reads it.
+
+ALIGNED_INPUT = os.path.join(REPO_FOLDER, "workflow", "scripts", "aligned_input.py")
+BAM_IMPORT_DIR = f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{gdig}}"
+BISMARK_IMPORT_DIR = f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{edig}}"
+
+ALIGNED_INPUT_BAM = f"{SAMPLES_DIR}/{{uid}}/aligned_input.bam"
+
+rule fetch_aligned_input:
+    # The aligned BAM: downloaded (URL, public S3), or a link to the user's
+    # file. Temp: the import keeps what the later steps read. quickcheck -u:
+    # an unaligned BAM is intact, and the import says why it is refused.
+    output:
+        temp(ALIGNED_INPUT_BAM)
+    params:
+        source = lambda wildcards: UID_SOURCE[wildcards.uid][1]
+    log:
+        f"{SAMPLES_DIR}/{{uid}}/logs/fetch_aligned.log"
+    conda: CONDA_ENV
+    retries: 3
+    shell:
+        """
+        {{
+        src={params.source:q}
+        if [[ "$src" == http://* || "$src" == https://* ]]; then
+            printf 'Downloading the aligned input from %s\n' "$src"
+            # CURL_RETRY (environment_setup.smk): refused connections, cut
+            # and stalled transfers are retried, ten times 10 s apart.
+            curl --fail --show-error --location --max-redirs 5 {CURL_RETRY} \
+                 --connect-timeout 30 --proto '=https,http' \
+                 -o "{output}" "$src"
+        elif [[ -f "$src" ]]; then
+            ln -sfn "$(realpath "$src")" "{output}"
+        else
+            printf 'Error: aligned input not found: %s\n' "$src"
+            exit 1
+        fi
+        samtools quickcheck -u -v "{output}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+# The checks every import makes (aligned_input.py): the file is an intact BAM
+# (-u: an unaligned one passes here, to be refused by the next check with the
+# reason), its @SQ lines are the reference's, and its first mapped primary
+# records agree with the layout (and carry Bismark's tags, for mC). The script
+# reads those records from samtools itself and stops it: no pipe into head,
+# whose SIGPIPE pipefail would take for a failure where SIGPIPE is ignored.
+IMPORT_CHECKS = """
+        samtools quickcheck -u -v "$in"
+        samtools view -H "$in" | python3 "{ALIGNED_INPUT}" header "{input.fai}" "{wildcards.uid}"
+        python3 "{ALIGNED_INPUT}" records "{params.layout}" "{params.kind}" "{wildcards.uid}" "$in"
+        sorted_by=$(samtools view -H "$in" | awk -F'\\t' '$1 == "@HD" {{for (i = 2; i <= NF; i++) if ($i ~ /^SO:/) print substr($i, 4)}}')
+"""
+
+rule import_bam:
+    # ChIP, ATAC, RNA and sRNA: the BAM, coordinate-sorted and indexed. A
+    # BAM already sorted is placed as it is (DMC_PLACE: a link to the user's
+    # file, or the download hard-linked); an unsorted BAM or an sRNA BAM is
+    # written into the cache. An sRNA BAM gets XW:i:1 on every record and _Cd<n>_1 on every
+    # name unless it already has them (a ShortStack BAM): ShortStack and
+    # ShortTracks read that as one read per alignment, as they read the BAM
+    # without them, while a merge of such BAMs with ShortStack's condensed
+    # ones, which the joint run makes, is read as condensed throughout.
+    input:
+        bam = ALIGNED_INPUT_BAM,
+        fai = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa.fai"
+    output:
+        bam = f"{BAM_IMPORT_DIR}/final.bam",
+        bai = f"{BAM_IMPORT_DIR}/final.bam.bai",
+        metrics_flag = f"{BAM_IMPORT_DIR}/flagstat.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        kind = lambda wildcards: _settings(wildcards.gdig, "kind"),
+        layout = lambda wildcards: _settings(wildcards.gdig, "layout")
+    log:
+        f"{BAM_IMPORT_DIR}/logs/import.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.bam}")
+        rm -rf "$dir"/work.*
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        in="{input.bam}"
+        """ + IMPORT_CHECKS + """
+        if [[ "{params.kind}" == srna ]]; then
+            printf "Tagging the alignments for ShortStack (XW:i:1, one read each)\\n"
+            samtools view -h "$in" \\
+                | awk -v OFS='\\t' '/^@/ || /\\tXW:i:/ {{print; next}} {{$1 = $1 "_Cd" NR "_1"; print $0, "XW:i:1"}}' \\
+                | samtools sort -@ {threads} -T "$work/sort" -o "$work/final.bam" -
+            mv "$work/final.bam" "{output.bam}"
+        elif [[ "$sorted_by" == coordinate ]]; then
+            printf "Aligned to {wildcards.genome} and coordinate-sorted: used as it is\\n"
+            src="$in" dst="{output.bam}"
+            {DMC_PLACE}
+        else
+            printf "Sorting by coordinate (was: %s)\\n" "${{sorted_by:-unsorted}}"
+            samtools sort -@ {threads} -T "$work/sort" -o "$work/final.bam" "$in"
+            mv "$work/final.bam" "{output.bam}"
+        fi
+        samtools index -@ {threads} "{output.bam}" "{output.bai}"
+        samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule import_bismark_bam:
+    # mC: a Bismark BAM, which the methylation extractor reads with its
+    # mates next to each other, so a paired coordinate-sorted one is sorted
+    # by name (the extractor refuses it otherwise, and gives the same calls
+    # once it is); any other BAM is placed as it is.
+    input:
+        bam = ALIGNED_INPUT_BAM,
+        fai = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa.fai"
+    output:
+        bam = f"{BISMARK_IMPORT_DIR}/final.bam",
+        metrics_flag = f"{BISMARK_IMPORT_DIR}/flagstat.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        kind = lambda wildcards: _settings(wildcards.edig, "kind"),
+        layout = lambda wildcards: _settings(wildcards.edig, "layout")
+    log:
+        f"{BISMARK_IMPORT_DIR}/logs/import.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.bam}")
+        rm -rf "$dir"/work.*
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        in="{input.bam}"
+        """ + IMPORT_CHECKS + """
+        if [[ "{params.layout}" == PE && "$sorted_by" == coordinate ]]; then
+            printf "Paired and coordinate-sorted: sorting by name for the extractor\\n"
+            samtools sort -n -@ {threads} -T "$work/sort" -o "$work/final.bam" "$in"
+            mv "$work/final.bam" "{output.bam}"
+        else
+            printf "A Bismark BAM of {wildcards.genome}: used as it is\\n"
+            src="$in" dst="{output.bam}"
+            {DMC_PLACE}
+        fi
+        samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
+rule cluster_srna_bam:
+    # ShortStack's clusters of an imported sRNA BAM: map_srna's second
+    # call, on the import instead of ShortStack's own alignment. The BAM is
+    # linked under the UID (ShortStack names its files after it and indexes
+    # it in place); the import itself is the condensed BAM the later steps
+    # read (hard-linked: same file system), so dispatch_srna_alignment links
+    # it as it links map_srna's.
+    input:
+        bam = f"{BAM_IMPORT_DIR}/final.bam",
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
+        indices = lambda wildcards: bt1_indices(wildcards.genome)
+    output:
+        bam = f"{BAM_IMPORT_DIR}/{{kdig}}/condensed.bam",
+        csi = f"{BAM_IMPORT_DIR}/{{kdig}}/condensed.bam.csi",
+        results = f"{BAM_IMPORT_DIR}/{{kdig}}/Results.txt"
+    wildcard_constraints:
+        genome = "[^/]+"
+    params:
+        options = lambda wildcards: _settings(wildcards.kdig, "options"),
+        dn_mirna = lambda wildcards: "--dn_mirna" if _settings(wildcards.kdig, "dn_mirna") else ""
+    log:
+        f"{BAM_IMPORT_DIR}/{{kdig}}/logs/shortstack.log"
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        dir=$(dirname "{output.bam}")
+        rm -rf "$dir"/work.* "$dir/shortstack"
+        work=$(mktemp -d "$dir/work.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        ln -s "$(realpath "{input.bam}")" "$work/{wildcards.uid}.bam"
+        printf "\\nClustering on {wildcards.genome} with ShortStack version:\\n"
+        ShortStack --version
+        # the cluster cutoff as map_srna sets it (shortstack_mincov.py)
+        mincov=$(python3 "{SHORTSTACK_MINCOV}" {params.options:q} "$work/{wildcards.uid}.bam")
+        ShortStack --bamfile "$work/{wildcards.uid}.bam" --genomefile "{input.fasta}" \\
+            --threads {threads} {params.options} {params.dn_mirna} --mincov "$mincov" --outdir "$work/out"
+        ln -f "{input.bam}" "{output.bam}" 2>/dev/null || cp "{input.bam}" "{output.bam}"
+        samtools index -c "{output.bam}" -o "{output.csi}"
+        mv "$work/out/Results.txt" "{output.results}"
+        mv "$work/out" "$dir/shortstack"
+        }} 2>&1 | tee -a "{log}"
+        """
+
 rule fastqc_srna_reads:
-    # FastQC of the deduplicated or depleted reads (read_qc), linked by
-    # link_read_qc.
+    # FastQC of the deduplicated or depleted reads (read_qc), copied with
+    # the sample's name by copy_read_qc.
     input:
         f"{SAMPLES_DIR}/{{rdir}}/{{kind}}.fastq.gz"
     output:
@@ -961,13 +1207,27 @@ rule fastqc_srna_reads:
         fastqc --outdir "$(dirname {output})" "{input}"
         """
 
-# --- links from the results tree ---------------------------------------------
+# --- named copies in the results tree -------------------------------------
+#
+# The reports a reader opens are copied, not linked, with the sample's names
+# in (name_report.py, report_names): the cache knows a sample only by its UID
+# and names its files generically, so a FastQC page there is titled
+# trim__R1.fastq.gz for every replicate, and fastp's report and the
+# alignment reports give cache paths. A copy's path holds the name, so a
+# renamed sample gets new copies and reruns nothing in the cache.
 
-# reports/<kind>_<pe|se>__<mapped_name>.txt -> the align directory's file
+# reports/<kind>_<pe|se>__<mapped_name>.txt <- the align directory's file
 ALIGN_REPORTS = {"bt2": "align", "star": "align", "markdup": "markdup",
                  "flagstat": "flagstat"}
 
-rule link_read_qc:
+def _qc_read_name(wildcards, input):
+    """The read file a FastQC page names (trim__R1.fastq.gz,
+    deduplicated.fastq.gz), and the name it had before the cache."""
+    cached = os.path.basename(input[0])[:-len("_fastqc.html")] + ".fastq.gz"
+    named = f"{wildcards.step}__{wildcards.sample_name}__{wildcards.read}.fastq.gz"
+    return report_names(wildcards.sample_name, input[0], extra=[(cached, named)])
+
+rule copy_read_qc:
     input:
         lambda wildcards: tree_read_qc(wildcards.sample_name, wildcards.step, wildcards.read)
     output:
@@ -976,14 +1236,14 @@ rule link_read_qc:
         env = TREE_ENV_PATTERN,
         step = "raw|trim|deduplicated|filtered"
     params:
-        target = _rel_link
+        names = _qc_read_name
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """
 
-rule link_trim_report:
+rule copy_trim_report:
     input:
         lambda wildcards: f"{tree_trim_dir(wildcards.sample_name)}/trim_{wildcards.layout}.{wildcards.ext}"
     output:
@@ -993,14 +1253,14 @@ rule link_trim_report:
         layout = "pe|se",
         ext = "json|html"
     params:
-        target = _rel_link
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input[0])
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """
 
-rule link_align_report:
+rule copy_align_report:
     input:
         lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/{ALIGN_REPORTS[wildcards.kind]}.txt"
     output:
@@ -1010,9 +1270,9 @@ rule link_align_report:
         kind = "bt2|star|markdup|flagstat",
         layout = "pe|se"
     params:
-        target = _rel_link
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input[0])
     localrule: True
     shell:
         """
-        ln -sfn "{params.target}" "{output}"
+        python3 "{NAME_REPORT}" "{input}" "{output}" {params.names}
         """

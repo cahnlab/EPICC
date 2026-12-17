@@ -169,7 +169,6 @@ def assign_mapping_paired(wildcards, rulename, outputfile):
     sname = wildcards.sample_name
     env = get_sample_info_from_name(sname, samples, 'env')
     paired = get_sample_info_from_name(sname, samples, 'paired')
-    aligned_bams = config['aligned_bams']
     if paired == "PE":
         rule_obj = getattr(rules, f"{rulename}_pe")
     elif paired == "SE":
@@ -480,10 +479,10 @@ def define_logs_final_input(wildcards):
         rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'paired')
         log_files.append(return_log_chip(env, sid, f"final__{peaktype}peak_calling", rep_paired))
         # ATAC's replicate coverage is made in the sample cache (track_coverage),
-        # with its log there, unless aligned_bams; ChIP's is the fold-change track
-        if env != "ATAC" or REPLICATE_TRACKS_IN_RESULTS:
-            log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
+        # with its log there, and ATAC has no fingerprint; ChIP's bigwig log is
+        # the fold-change track's
         if env != "ATAC":
+            log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
             log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
 
     merged_paired = peakcall_paired if peakcall_paired is not None else paired
@@ -532,7 +531,6 @@ def define_final_chip_output(ref_genome):
     analysis = config['full_analysis']
     motifs = config['motifs']
     motifs_allreps = config['motifs_allreps']
-    aligned_bams = config['aligned_bams']
     map_files = []
     stat_files = []
     qc_files = []
@@ -549,10 +547,11 @@ def define_final_chip_output(ref_genome):
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
         env = row['env']
-        if paired == "PE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_pe_sample__{mname}.log")
-        elif paired == "SE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_se_sample__{mname}.log")
+        # mapping stats come from the trimming and alignment reports, which
+        # an aligned BAM has none of
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
 
     # Samples that get peak calls and FC bigwigs. The test is structural — a
     # pulldown row must declare a Control — rather than "is anyone using this row
@@ -683,14 +682,18 @@ rule make_mapping_stats_pe:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_PE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_pe_sample__{{sample_name}}.log"
     wildcard_constraints:
-        env = "ChIP|ATAC"
+        env = "ChIP|ATAC",
+        # a BAM used as it is has no trimming or alignment report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
         levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
         replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -720,7 +723,8 @@ rule make_mapping_stats_pe:
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
         """
 
 rule make_mapping_stats_se:
@@ -734,14 +738,18 @@ rule make_mapping_stats_se:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_SE_mapping_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/process_chip_se_sample__{{sample_name}}.log"
     wildcard_constraints:
-        env = "ChIP|ATAC"
+        env = "ChIP|ATAC",
+        # a BAM used as it is has no trimming or alignment report
+        # (make_imported_mapping_stats)
+        sample_name = NOT_IMPORTED_NAME_WC
     params:
         group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
         levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
         replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
-        trimmed_fastq = config['trimmed_fastqs']
+        trimmed_fastq = config['trimmed_fastqs'],
+        log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
@@ -767,14 +775,47 @@ rule make_mapping_stats_se:
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
         awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a=${{tot}} -v b=${{filt}} -v c=${{allmap}} -v d=${{single}} 'BEGIN {{print l,t,m,r,g,a,b" ("b/a*100"%)",c" ("c/a*100"%)",d" ("d/a*100"%)"}}' >> "{output.stat_file}"
-        cat {input.logs} > "{output.log}"
+        # the cache logs, with the sample's name for its UID
+        for f in {input.logs}; do python3 "{NAME_REPORT}" "$f" - {params.log_names}; done > "{output.log}"
+        """
+
+rule make_imported_mapping_stats:
+    # The stats row of a ChIP, ATAC or RNA replicate whose BAM is used as it
+    # is: no trimming or alignment report, so its reads are counted in the BAM
+    # (bam_read_counts.sh): every read passes filtering, mapped as the BAM
+    # says, multi-mapped by its flags (a secondary alignment or NH above 1).
+    # prepping_mapping_stats marks the row pre-aligned.
+    input:
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
+    output:
+        stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_{{layout}}_mapping_stats_{{sample_name}}.txt"
+    wildcard_constraints:
+        env = "ChIP|ATAC|RNA",
+        layout = "PE|SE",
+        sample_name = IMPORTED_NAME_WC
+    params:
+        group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
+        levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
+        sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome']
+    log:
+        f"{RESULTS_DIR}/{{env}}/logs/mapping_stats_{{layout}}__{{sample_name}}.log"
+    conda: CONDA_ENV
+    shell:
+        """
+        {{
+        printf "\nMaking mapping statistics summary of a BAM used as it is\n"
+        counts=$(bash "{BAM_READ_COUNTS}" "{input.bam}" "{wildcards.layout}")
+        read -r tot mapped multi <<< "$counts"
+        printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > "{output.stat_file}"
+        awk -v OFS="\t" -v l={params.group} -v t={params.levels} -v m={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v a="$tot" -v c="$mapped" -v d=$((mapped - multi)) 'function pct(n) {{ return a > 0 ? n / a * 100 : 0 }} BEGIN {{print l, t, m, r, g, a, a " (" pct(a) "%)", c " (" pct(c) "%)", d " (" pct(d) "%)"}}' >> "{output.stat_file}"
+        }} 2>&1 | tee "{log}"
         """
 
 def final_bam_source(wildcards):
-    """The replicate's BAM: its alignment in the UID tree, or with
-    aligned_bams the copy of the BAM the sample sheet gives."""
-    if config["aligned_bams"]:
-        return {"bam": f"{RESULTS_DIR}/{wildcards.env}/mapped/copied__{wildcards.sample_name}.bam"}
+    """The replicate's BAM in the UID tree: its alignment, or the aligned
+    BAM the sample sheet gives, imported (used as it is, import_bam)."""
     adir = tree_align_dir(wildcards.sample_name)
     return {"bam": f"{adir}/final.bam", "bai": f"{adir}/final.bam.bai"}
 
@@ -787,8 +828,8 @@ def tree_logs(mapped_name):
             f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
 
 rule dispatch_final_bam:
-    # A relative link into the UID tree, or with aligned_bams a copy of the
-    # sheet's BAM. Under keep_final_bams: false the outputs are temp files;
+    # A relative link into the UID tree (an imported BAM of the sheet
+    # too). Under keep_final_bams: false the outputs are temp files;
     # for a link Snakemake removes only the link, and the Snakefile's
     # onsuccess deletes the tree BAM behind it (release_cached), which
     # needs the LINKED marker this rule leaves. The tree BAM itself can't be
@@ -803,42 +844,16 @@ rule dispatch_final_bam:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        mode = "copy" if config["aligned_bams"] else "link",
         bam = lambda wildcards, input, output: os.path.relpath(input.bam, os.path.dirname(output.bam)),
-        bai = lambda wildcards, input, output: os.path.relpath(input.get("bai", input.bam), os.path.dirname(output.bai)),
+        bai = lambda wildcards, input, output: os.path.relpath(input.bai, os.path.dirname(output.bai)),
         marker = lambda wildcards, input: os.path.join(os.path.dirname(input.bam), LINKED)
-    localrule: not config["aligned_bams"]
-    conda: CONDA_ENV_CHIP
+    localrule: True
     shell:
         """
-        if [[ "{params.mode}" == copy ]]; then
-            cp {input.bam} {output.bam}
-            samtools index -@ {threads} "{output.bam}"
-        else
-            ln -sfn "{params.bam}" "{output.bam}"
-            ln -sfn "{params.bai}" "{output.bai}"
-            touch "{params.marker}"
-        fi
+        ln -sfn "{params.bam}" "{output.bam}"
+        ln -sfn "{params.bai}" "{output.bai}"
+        touch "{params.marker}"
         touch {output.touch}
-        """
-
-rule track_copied_chip:
-    input:
-        bamfile = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam",
-        bambai = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai"
-    output:
-        bigwigcov = f"{RESULTS_DIR}/{{env}}/tracks/coverage__{{sample_name}}.bw"
-    wildcard_constraints:
-        env = "ChIP",
-        # replicates only, and those under aligned_bams: the others are
-        # made in the sample cache (track_coverage) and linked
-        sample_name = "[^/]+" if REPLICATE_TRACKS_IN_RESULTS else "(?!)"
-    params:
-        binsize = config['chip_tracks']['binsize']
-    conda: CONDA_ENV_CHIP
-    shell:
-        """
-        bamCoverage -b {input.bamfile} -o {output.bigwigcov} -bs {params.binsize} -p {threads}
         """
 
 rule make_bigwig_chip:

@@ -609,10 +609,12 @@ nothing to ship.
   false` released its BAM or `keep_cx_reports: false` its CX report: Snakemake
   checks the inputs of a job only when the job has to run, and the track job's
   outputs exist. The env rules still make merged-replicate and fold-change
-  tracks (they depend on an analysis or a control), and ChIP and ATAC replicate
-  tracks under `aligned_bams` (whose BAM is copied, not cached), renamed for
-  that (`track_merged_*`, `track_copied_chip`; a profile entry for an old
-  name stops the run); they are constrained to those names (`MERGED_TRACK_NAME`, `REPLICATE_TRACKS_IN_RESULTS`),
+  tracks (they depend on an analysis or a control), renamed for that
+  (`track_merged_*`; a profile entry for an old name stops the run). An
+  aligned BAM of the sheet used as it is is imported into the cache
+  (`import_bam`, `import_bismark_bam`), so its tracks are made there too
+  (`track_copied_chip`, which made them from a results-side copy, is gone).
+  The env rules are constrained to the names they make (`MERGED_TRACK_NAME`),
   since with two rules able to make one file Snakemake keeps the losing
   candidate job in the DAG and calls the pair ambiguous, whatever `ruleorder`
   says. Tracks are small and always kept. ATAC's shifted BAM is scratch in the
@@ -669,7 +671,10 @@ nothing to ship.
   bioconda release): its ChIP/ATAC/RNA/bisulfite mC samples realign once.
 - **Names in cached text.** fastp reports and BAM `@PG` lines record the command
   line, and therefore the paths, of the run that made them. Tree paths carry no
-  sample name, so new outputs name only the UID and digests.
+  sample name, so new outputs name only the UID and digests. The reports a
+  reader opens are copied into `results/` with the UID replaced by the
+  Sample_ID (`name_report.py`; see design-decisions.md, "Reports from the
+  sample cache are copied into results/ with the sample's names in").
 - **`epicc cache status`** is the reporting of §11.3: size per UID, the samples
   that have used it, and each digest's settings. Nothing is evicted.
 
@@ -743,7 +748,10 @@ nothing to ship.
   collide). Setting the old length back renames the tree back. Snakemake's database backend
   (`metadata.db`) is not rewritten: a note says the link jobs run once more.
   Files ShortStack names after the UID, and its condensed read names, keep the
-  old UID (`former_uids` names it).
+  old UID (`former_uids` names it). The report copies in `results/`
+  (`name_report.py`) replace a UID's `former_uids` along with it, read from
+  the manifest beside the cache, so a log written before the rename names the
+  sample too.
 - **Moved dmC inputs.** `fetch_dmc_input` reads where its input is from the
   `source` resource, not a param (a param change would refetch it), and under
   `keep_dmc_inputs` the main process points the kept `input.*` link, left

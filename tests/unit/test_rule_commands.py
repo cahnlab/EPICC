@@ -375,7 +375,7 @@ class TestMakeCoverageChip:
 def _align_chip_stages():
     import re
     text = (Path(__file__).resolve().parents[2] / "workflow" / "rules" / "sample_tree.smk").read_text()
-    shell = text[text.index("rule align_chip:"):text.index("# --- links from the results tree")]
+    shell = text[text.index("rule align_chip:"):text.index("# --- named copies in the results tree")]
     pe = shell[shell.index('if [[ "$layout" == PE ]]; then\n            align'):shell.index("        else\n            align")]
     se = shell[shell.index("        else\n            align"):shell.index("samtools markdup")]
     stage = lambda block: [m.group(1) + m.group(2) for m in
