@@ -270,6 +270,16 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) Adding the packages to `epibutton.yaml`, as phase 1 first did. Rejected for the reruns above. (2) Moving every R-drawing rule (UpSet, stats, browser) to the new env now. Deferred: they need packages the new env doesn't have yet (ComplexUpset, Gviz, ...), and moving them gains nothing until they change.
 
+### seqtk dropped; read-length tables stay on awk
+
+**Decision**: seqtk is removed from `epibutton_rnaseq.yaml`: no rule has used it since NEXTflex deduplication moved to `seqkit rmdup` in `epibutton.yaml`. The read-length tables (`SRNA_LENGTHS`: `count_srna_trimmed_lengths`, `deduplicate_srna`, `deplete_structural_rnas`) stay an awk pass over the FASTQ. So do the other read counts: `fetch_reads.sh`'s `XW` expansion and dropped-read counts, `bam_read_counts.sh` (samtools, `sort -u` and `wc`), and the size stats (`make_srna_size_stats` reads the length tables; `make_srna_size_stats_imported` counts a BAM with `samtools view | awk`).
+
+**Rationale**: Changing `epibutton_rnaseq.yaml` reruns every job that uses it (Snakemake's software-env trigger). It is also `CONDA_ENV_SRNA`, so that is every RNA-seq, RAMPAGE and sRNA sample realigned in the sample cache (`align_rna`, `map_srna`), with `count_rna`, the tracks and the DEGs after them, and where the temp reads are gone they are downloaded and trimmed again. Before the release that is free; after it, it would not be, so the unused package goes now. Envs built ahead with `epicc validate --build-envs` no longer match and must be built again from a login node.
+
+seqkit has no command that writes exact counts per read length (`seqkit watch` draws binned histograms). `seqkit fx2tab -n -l` gives each read's length, and piped into the same awk count it made the same table in 1 min 11 s against 2 min 6 s for `zcat | awk`, on 124M reads (the hg38 sRNA test libraries, eight times over), with `-j 4`. The gain is seqkit decompressing on several threads (`pigz -dc | awk` took 2 min 9 s); sorted instead of counted (`fx2tab | sort -n | uniq -c`) it took 2 min 46 s. It is kept to awk because the gain is small where it applies: only `count_srna_trimmed_lengths` reads a compressed file (the other two read the uncompressed FASTQ their step writes), it runs on one thread with no conda env, and at 10 to 30M reads a library the saving is about 5 to 15 s per job, against giving it threads and an env. The `XW` expansion (one record written per condensed read) and the BAM counts have no seqkit equivalent.
+
+**Alternatives considered**: (1) `seqkit fx2tab | awk` for `count_srna_trimmed_lengths`, with threads and `CONDA_ENV`. Not taken: seconds a job, for an env and cores the job doesn't need now; worth revisiting if sRNA libraries grow by an order of magnitude. (2) `seqkit stats` for read counts. Rejected: it gives totals, not the per-length counts the size stats plot. (3) Keeping seqtk in case a later rule wants it. Rejected: seqkit, already in `epibutton.yaml`, covers what seqtk did.
+
 ---
 
 ## Reference Genomes and Annotations
