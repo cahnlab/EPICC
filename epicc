@@ -597,6 +597,120 @@ def detect_execution_mode(args):
     return None, cores
 
 
+def local_memory_mb(environ=None):
+    """The memory a local run may use, in MiB, for --resources mem_mb.
+
+    Inside a SLURM allocation (a local --cores run wrapped in sbatch) it is
+    the allocation's: SLURM_MEM_PER_NODE, else SLURM_MEM_PER_CPU times
+    SLURM_CPUS_ON_NODE, both in MiB. Otherwise the machine's physical
+    memory. None when neither can be read.
+    """
+    env = os.environ if environ is None else environ
+    try:
+        per_node = int(env.get("SLURM_MEM_PER_NODE", ""))
+        if per_node > 0:
+            return per_node
+    except ValueError:
+        pass
+    try:
+        per_cpu = int(env.get("SLURM_MEM_PER_CPU", ""))
+        cpus = int(env.get("SLURM_CPUS_ON_NODE", ""))
+        if per_cpu > 0 and cpus > 0:
+            return per_cpu * cpus
+    except ValueError:
+        pass
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**20
+    except (ValueError, OSError, AttributeError):
+        return None
+
+
+def _flag(token, name, shortest, alias=()):
+    """Whether a snakemake argument token is option `name`, as argparse reads
+    it: the full name, an alias, or an abbreviation at least as long as
+    `shortest` (Snakemake's parser allows abbreviations), each alone or with
+    `=value`."""
+    flag = token.split("=", 1)[0]
+    if flag in alias:
+        return True
+    return (len(flag) >= len(shortest) and name.startswith(flag)
+            and flag.startswith("--"))
+
+
+# Snakemake's --res is an alias of --resources, and --rest... is
+# --restart-times, so an abbreviation needs "--reso" at least. --exe is
+# --executor's shortest unique one.
+def _is_resources(token):
+    return _flag(token, "--resources", "--reso", alias=("--res",))
+
+
+def _is_executor(token):
+    return token == "-e" or (token.startswith("-e") and not token.startswith("--")) \
+        or _flag(token, "--executor", "--exe")
+
+
+LOCAL_EXECUTORS = ("local", "dryrun", "touch")
+
+
+def _passthrough_executor(tokens):
+    """The executor the passthrough names (the last one, as argparse keeps),
+    or None."""
+    executor = None
+    for i, t in enumerate(tokens):
+        if not _is_executor(t):
+            continue
+        if t.startswith("--") and "=" in t:
+            executor = t.split("=", 1)[1]
+        elif not t.startswith("--") and len(t) > 2:
+            executor = t[2:]
+        elif i + 1 < len(tokens):
+            executor = tokens[i + 1]
+    return executor
+
+
+def _with_local_memory(profile, extra_args):
+    """The passthrough arguments, with mem_mb=<local_memory_mb()> in their
+    --resources for a run on this machine.
+
+    A local run schedules by memory only when given --resources mem_mb:
+    without it, Snakemake neither keeps the jobs it runs at once within the
+    machine nor caps a job's mem_mb, and rules size their buffers from mem_mb
+    (align_chip's sort). With it, a job asking for more than the limit gets
+    the limit, and sees the capped value.
+
+    Nothing is added with a cluster profile, or when the passthrough names an
+    executor other than a local one (--executor slurm without a profile):
+    the machine's memory would cap every cluster job. Snakemake keeps only
+    the last --resources block, so when the passthrough has one, mem_mb goes
+    into that block unless it names mem_mb itself, and the user's other
+    resources stay.
+    """
+    tokens = list(extra_args)
+    if profile:
+        return tokens
+    executor = _passthrough_executor(tokens)
+    if executor is not None and executor not in LOCAL_EXECUTORS:
+        return tokens
+    blocks = [i for i, t in enumerate(tokens) if _is_resources(t)]
+    if blocks:
+        i = blocks[-1]
+        flag, eq, first = tokens[i].partition("=")
+        values = [first] if eq else []
+        j = i + 1
+        while j < len(tokens) and not tokens[j].startswith("-"):
+            values.append(tokens[j])
+            j += 1
+        if any(v.startswith("mem_mb=") for v in values):
+            return tokens
+    mem = local_memory_mb()
+    if not mem:
+        return tokens
+    if not blocks:
+        return tokens + ["--resources", f"mem_mb={mem}"]
+    # An =value form takes one value only, so the block is written out.
+    return tokens[:i] + [flag] + values + [f"mem_mb={mem}"] + tokens[j:]
+
+
 # Mirrors _UNSAFE_CHARS in workflow/scripts/samplefile_validation.py (which
 # can't be imported here: it pulls in pandas through scripts.sample_sheet).
 # tests/unit/test_epicc_analysis_name.py keeps the two patterns identical.
@@ -1491,8 +1605,7 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # mis-parsed as a key=value config entry and Snakemake aborts ("Config
     # entries have to be defined as name=value pairs"). Putting --config last
     # keeps its overrides self-contained.
-    if filtered_extra:
-        cmd += filtered_extra
+    cmd += _with_local_memory(profile, filtered_extra)
     if config_overrides:
         cmd += ["--config"] + config_overrides
 
@@ -2194,8 +2307,7 @@ def cmd_output(args, extra_args):
         cmd.append("--quiet")
     if args.dry_run:
         cmd.append("--dry-run")
-    if extra_args:
-        cmd += extra_args
+    cmd += _with_local_memory(profile, extra_args)
     # --config takes every key=value token that follows it, so it goes after
     # the other flags and is closed by the -- before the target.
     if config_overrides:

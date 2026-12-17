@@ -268,7 +268,7 @@ def test_rules_call_the_script_with_the_names_in_the_environment():
     calls = re.findall(r'MC_CONTROLS=\{params\.controls:q\} awk -v mode=(\w+)[^\n]*'
                        r'-v method=\{params\.fp_method:q\} -f "\{MC_STATS_AWK\}"', text)
     # MC_STATS_SHELL (make_mc_stats_pe/se), make_mc_stats_imported (a
-    # Bismark BAM under aligned_bams) and make_mc_stats_dmc
+    # Bismark BAM used as it is) and make_mc_stats_dmc
     assert sorted(calls) == ["bisulfite", "bisulfite", "dmc"]
     # Every stats rule has both params (the shell names them).
     for rule in ("make_mc_stats_pe", "make_mc_stats_se", "make_mc_stats_dmc",

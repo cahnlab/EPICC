@@ -39,6 +39,7 @@ from scripts.rfam_classes import (
     selection_label as rfam_selection_label,
 )
 from scripts.heatmap_memory import heatmap_mem_mb
+from scripts.sort_memory import align_sort_plan, sort_note
 from scripts.plot_order import plot_order_spec, plot_order_warnings
 from scripts.deg_options import deg_settings, deg_args
 from scripts.samplefile_validation import (
