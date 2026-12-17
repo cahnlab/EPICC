@@ -104,7 +104,14 @@ def no_exec(argv, options=None):
             return True
         if (options and flag.startswith("--") and len(flag) > 2
                 and any(f.startswith(flag) for f in NO_EXEC_FLAGS)):
-            known = list(options())
+            try:
+                known = list(options())
+            except Exception:
+                # Snakemake's parser out of reach (an API change): a token
+                # that starts a no-exec flag is taken as one, the safe side
+                # (a dry-run that renamed would be worse than a run that
+                # renames next time).
+                return True
             if flag not in known:
                 hits = [o for o in known if o.startswith(flag)]
                 if len(hits) == 1 and hits[0] in NO_EXEC_FLAGS:
@@ -217,6 +224,41 @@ def repoint_moved(uid_dir, target, depth=3):
                 continue
             repoint(path, target)
             done.append(path)
+    return done
+
+
+# Files under <output_dir>/.epicc keyed by UID, other than the manifest
+# (which register rekeys itself): bam_inputs.json, whether a BAM input is
+# aligned (aligned_input.py; read again only by the main process, and not at
+# all for a remote BAM without the network).
+UID_KEYED_FILES = ("bam_inputs.json",)
+
+
+def rekey_files(output_dir, plan):
+    """Rename the UID keys of UID_KEYED_FILES by plan (an entry already
+    under its new UID wins). Returns the files rewritten."""
+    done = []
+    for name in UID_KEYED_FILES:
+        path = os.path.join(output_dir, ".epicc", name)
+        try:
+            with open(path) as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not set(data) & set(plan):
+            continue
+        new = {}
+        for k, v in data.items():
+            if k not in plan:
+                new[k] = v
+        for k, v in data.items():
+            if k in plan:
+                new.setdefault(plan[k], v)
+        tmp = f"{path}.epicc-rename.{os.getpid()}"
+        with open(tmp, "w") as fh:
+            json.dump(new, fh, indent=1, sort_keys=True)
+        os.replace(tmp, path)
+        done.append(path)
     return done
 
 
@@ -340,6 +382,10 @@ def unwritable(output_dir, plan, workdirs):
     root = os.path.join(output_dir, TREE)
     if pending(output_dir, plan) and not _writable_dir(root):
         found[root] = None
+    epicc = os.path.join(output_dir, ".epicc")
+    for name in UID_KEYED_FILES:
+        if os.path.exists(os.path.join(epicc, name)) and not _writable_dir(epicc):
+            found.setdefault(epicc, None)
     for link in relink(output_dir, plan, dry=True):
         d = os.path.dirname(link)
         if not _writable_dir(d):
@@ -404,6 +450,7 @@ def rename_uids(output_dir, plan, workdir, others=()):
             + "\n".join(lines) + "\nNothing was renamed." + hint)
     renamed = rename_folders(output_dir, plan)
     links = relink(output_dir, plan)
+    rekey_files(output_dir, plan)
     records, notes = 0, []
     for w in workdirs:     # output_dir is relative to this process, not to w
         n, more = rewrite_records(w, plan, os.path.abspath(output_dir))

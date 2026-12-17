@@ -749,7 +749,9 @@ nothing to ship.
   changed before the rename) keep their names, with a note listing them. Runs that execute nothing (`-n`, `-S`,
   `-D`, `-l`, `--dry-run`, `--dag`, `--summary`, the `--list-*` flags, `--lint`,
   `--conda-create-envs-only`, `--list-conda-envs`, `--conda-cleanup-envs`, …, or
-  one of them cut short as argparse takes it (`--dry-r`); `no_exec` in `uid_rename.py`; a dry-run set in
+  one of them cut short as argparse takes it (`--dry-r`, taken as no-exec when
+  Snakemake's parser can't be reached); `.epicc/bam_inputs.json`, keyed by UID, is
+  rekeyed with the folders; `no_exec` in `uid_rename.py`; a dry-run set in
   a profile is not seen) rename nothing, since `epicc validate` runs beside live runs: they plan with the
   current UIDs, keep the manifest's length, and say how many folders the next
   run renames (with the new UIDs, writing nothing, when the current ones

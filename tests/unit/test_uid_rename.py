@@ -329,3 +329,29 @@ class TestReviewFixes:
                                                        uid / "G" / "g1" / "final.bam"))
         assert (uid / "G" / "g1" / "final.bam").read_text() == "bam"
         assert os.readlink(uid / "G" / "g1" / "rel") == "../missing"
+
+
+class TestRekeyFiles:
+    def test_bam_kinds_follow_the_rename(self, tmp_path):
+        """A BAM sample with no folder yet: its recorded kind (unaligned)
+        must survive the rename, or it would be taken as aligned offline."""
+        out = tmp_path / "out"
+        (out / "sample_cache").mkdir(parents=True)
+        (out / ".epicc").mkdir()
+        kinds = out / ".epicc" / "bam_inputs.json"
+        kinds.write_text(json.dumps({"sabc": False, "sother": True}))
+        ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
+        assert json.loads(kinds.read_text()) == {"sabcde": False, "sother": True}
+        # again (a stopped rename): nothing changes
+        assert ur.rekey_files(str(out), {"sabc": "sabcde"}) == []
+        assert json.loads(kinds.read_text()) == {"sabcde": False, "sother": True}
+
+    def test_no_kinds_file(self, tmp_path):
+        assert ur.rekey_files(str(tmp_path), {"sabc": "sabcde"}) == []
+
+
+def test_no_exec_when_the_parser_fails():
+    def broken():
+        raise AttributeError("no get_argument_parser")
+    assert ur.no_exec(["--dry-r"], broken)          # the safe side
+    assert not ur.no_exec(["--cores", "4"], broken)  # never asked
