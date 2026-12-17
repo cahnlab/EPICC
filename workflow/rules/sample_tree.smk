@@ -903,8 +903,15 @@ rule deplete_structural_rnas:
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
-        bowtie2 --very-sensitive -p {threads} -x "{input.index}/{wildcards.genome}" -U "{input.reads}" \\
-            | samtools view -@ {threads} -f 0x4 | samtools fastq -@ {threads} > "$work/filtered.fastq"
+        if [[ -e "{input.index}/{NO_STRUCTURAL_RNAS}" ]]; then
+            # The genome has no structural RNA sequence (no Rfam hit, or none
+            # of the classes selected): nothing to deplete.
+            printf "WARNING: no structural RNA sequence for {wildcards.genome}: reads of %s not depleted.\\n" "{wildcards.uid}" >&2
+            pigz -dcf "{input.reads}" > "$work/filtered.fastq"
+        else
+            bowtie2 --very-sensitive -p {threads} -x "{input.index}/{wildcards.genome}" -U "{input.reads}" \\
+                | samtools view -@ {threads} -f 0x4 | samtools fastq -@ {threads} > "$work/filtered.fastq"
+        fi
         cat "$work/filtered.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/filtered.fastq" > "{output.reads}"
         }} 2>&1 | tee -a "{log}"
