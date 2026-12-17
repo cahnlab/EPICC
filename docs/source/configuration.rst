@@ -127,7 +127,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
   Local paths must exist before the run starts, and the same file or accession must not appear in more than one sample.
 
-  MOVE TO FAQ: Download servers sometimes refuse connections or cut long transfers. EPICC retries a refused, cut or stalled URL download up to ten times, 10 seconds apart, before it fails, so a wrong URL takes about two minutes to report. An SRA accession is fetched from ENA, which is retried for about two minutes and resumed if a transfer is cut; if ENA still fails, EPICC falls back to ``fasterq-dump``. Inputs are also registered at startup, which stops the run on an unreachable URL or an unknown accession (see :ref:`Sample registration <ref-sample-registration>`).
+  If a download fails, see :ref:`faq-download-failed`.
 
 - **Read_layout**: ``PE`` for paired-end data or ``SE`` for single-end data. For SRA accessions this must match the run's real layout: the download rule checks what ``fasterq-dump`` produced and stops with the accession name if the two disagree, rather than carrying an empty FASTQ through mapping.
 
@@ -149,7 +149,7 @@ ChIP-seq — Histones and Transcription Factors
 
 - **Assay**: ``ChIP``.
 
-- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. Motifs analysis (when selected) are only performed on ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``. Some targets could profit from running both passes and comparing: RNA Pol II has sharp TSS peaks plus broader gene-body coverage, and H3K27me3 Polycomb domains can contain internal islands. 
+- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. Motifs analysis (when selected) are only performed on ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``. Some targets could profit from running both passes and comparing: RNA Pol II has sharp TSS peaks plus broader gene-body coverage, and H3K27me3 Polycomb domains can contain internal islands.
 
 - **IP_target**: Required for all ChIP samples including controls. The name of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``, ``WCE``, or ``IgG`` for controls).
 
@@ -315,12 +315,14 @@ Sample file path
 
 ``sample_file`` sets the path to the sample file. Passing ``epicc run --samples your_samples.tsv`` on the command line takes precedence.
 
+.. _ref-output-folders:
+
 Output folders
 ^^^^^^^^^^^^^^
 
-``output_dir`` (default ``results``) is where EPICC writes its results. 
+``output_dir`` (default ``results``) is where EPICC writes its results.
 
-``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended to keep a single genome directory accross multiple sessions of ``epicc`` to save computing resources, storage and time. 
+``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
 
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^
@@ -332,8 +334,7 @@ Full documentation is available in ``config/epicc-options.yaml`` (all options ar
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. The namespace is required; a missing ``genomes:`` block is a startup error. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``,
-``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. The namespace is required; a missing ``genomes:`` block is a startup error. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
 
 .. code-block:: yaml
 
@@ -398,136 +399,73 @@ Default parameters
        filter: ["rRNA", "tRNA", "snRNA"]
        keep: []
 
-  The default is to only perform *de novo* microRNA identification
-  (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs,
-  download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter
-  it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>``
-  to the ``shortstack_params`` entry in the options file (it replaces
-  ``srna_mapping_params``; the old key stops the run and names the new one).
+  The default is to only perform *de novo* microRNA identification (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs, download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>`` to the ``shortstack_params`` entry in the options file (it replaces ``srna_mapping_params``; the old key stops the run and names the new one).
 
-  The ``--dicermin`` and ``--dicermax`` in ``shortstack_params`` (ShortStack's
-  21 and 24 when absent) set the Dicer size range of every ShortStack run, and
-  the size classes of the sRNA UpSet plots.
+  The ``--dicermin`` and ``--dicermax`` in ``shortstack_params`` (ShortStack's 21 and 24 when absent) set the Dicer size range of every ShortStack run, and the size classes of the sRNA UpSet plots.
 
-  For small libraries, EPICC raises ShortStack's ``--mincov`` from
-  ``shortstack_params`` just enough that a cluster needs at least one read;
-  otherwise ShortStack would make each chromosome a single cluster.
+  For small libraries, EPICC raises ShortStack's ``--mincov`` from ``shortstack_params`` just enough that a cluster needs at least one read; otherwise ShortStack would make each chromosome a single cluster.
 
-  Read sizes for tracks and heatmaps are set separately. One bigwig track is
-  made for each size from ``srna_min_size`` to ``srna_max_size``, and
-  ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
+  Read sizes for tracks and heatmaps are set separately. One bigwig track is made for each size from ``srna_min_size`` to ``srna_max_size``, and ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
 
   - ``srna_max_size`` must be at least ``srna_min_size``.
-  - ``srna_min_size`` must be at least the sRNA ``min_read_length`` (unless
-    ``trimmed_fastqs`` is true, when it can go down to 1 nt).
+  - ``srna_min_size`` must be at least the sRNA ``min_read_length`` (unless ``trimmed_fastqs`` is true, when it can go down to 1 nt).
   - Each heatmap size must lie within the track sizes and be listed once.
 
-  The run stops at startup if any of these fails. Mapping reads shorter than
-  15 nt is not advisable: they align to too many places in the genome.
+  The run stops at startup if any of these fails. Mapping reads shorter than 15 nt is not advisable: they align to too many places in the genome.
 
+
+.. _ref-main-output-options:
 
 Main output options
 ^^^^^^^^^^^^^^^^^^^
 
-- ``full_analysis``: When ``false``, only mapping and bigwigs are produced.
-  When ``true`` (default), single-data and combined analyses are also run.
+- ``full_analysis``: When ``false``, only mapping and bigwigs are produced. When ``true`` (default), single-data and combined analyses are also run.
 
-- ``te_analysis``: When ``true``, generates additional heatmaps and metaplots
-  over the ``te_file`` annotation. The feature name (4th column of BED, or
-  ``ID=`` attribute for GFF3) must be unique. Default is ``false``.
+- ``te_analysis``: When ``true``, generates additional heatmaps and metaplots over the ``te_file`` annotation. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. Default is ``false``.
 
-- ``plot_allreps``: When ``true``, all individual replicates are shown on
-  heatmaps, metaplots, and browser shots. When ``false`` (default), each
-  sample is represented by its merged replicates track.
+- ``plot_allreps``: When ``true``, all individual replicates are shown on heatmaps, metaplots, and browser shots. When ``false`` (default), each sample is represented by its merged replicates track.
 
-- ``plot_theme``, ``plot_theme_overrides``, ``plot_order``,
-  ``heatmaps_scales``, ``heatmap_target_labels``, ``browser_colors``: the look and column order of
-  heatmaps, metaplots and browsers. See :ref:`Plot appearance
-  <ref-plot-appearance>`.
+- ``plot_theme``, ``plot_theme_overrides``, ``plot_order``, ``heatmaps_scales``, ``heatmap_target_labels``, ``browser_colors``: the look and column order of heatmaps, metaplots and browsers. See :ref:`Plot appearance <ref-plot-appearance>`.
 
-- ``upset_allreps`` (default ``false``): in the peak and TSS UpSet plots, one set
-  per replicate (``true``) or per sample from merged-replicate peaks (``false``).
+- ``upset_allreps`` (default ``false``): in the peak and TSS UpSet plots, one set per replicate (``true``) or per sample from merged-replicate peaks (``false``).
 
-- ``srna_upset_allreps`` (default ``true``): in the sRNA cluster UpSet plot, one
-  set per library (``true``) or per sample with its replicates pooled
-  (``false``). With ``false``, ``srna_upset_require_all_reps`` (default
-  ``false``) asks for a cluster to be found as that size class in every
-  replicate.
+- ``srna_upset_allreps`` (default ``true``): in the sRNA cluster UpSet plot, one set per library (``true``) or per sample with its replicates pooled (``false``). With ``false``, ``srna_upset_require_all_reps`` (default ``false``) asks for a cluster to be found as that size class in every replicate.
 
-- ``upset_n_intersections`` (default 30, 1 to 500): intersections drawn on each
-  UpSet page.
+- ``upset_n_intersections`` (default 30, 1 to 500): intersections drawn on each UpSet page.
 
-- ``plot_heatmaps`` / ``plot_profiles``: Which heatmaps and metaplots a full
-  run draws, by matrix kind: ``regions`` (scaled gene or TE bodies), ``tss`` and
-  ``tes``. The default is all three; ``[]`` turns a family off. They are drawn
-  on all genes, and on TEs when ``te_analysis`` is true. On large genomes the
-  matrices behind the plots are the slow part, and only the matrices for plots
-  you ask for are computed. Any single plot can still be made later with
-  ``epicc output``. On the command line: ``--heatmaps`` and ``--profiles`` with
-  ``all``, ``none`` or a comma list (``--heatmaps none --profiles tss``).
+- ``plot_heatmaps`` / ``plot_profiles``: Which heatmaps and metaplots a full run draws, by matrix kind: ``regions`` (scaled gene or TE bodies), ``tss`` and ``tes``. The default is all three; ``[]`` turns a family off. They are drawn on all genes, and on TEs when ``te_analysis`` is true. On large genomes the matrices behind the plots are the slow part, and only the matrices for plots you ask for are computed. Any single plot can still be made later with ``epicc output``. On the command line: ``--heatmaps`` and ``--profiles`` with ``all``, ``none`` or a comma list (``--heatmaps none --profiles tss``).
 
-- ``keep_intermediates``: Intermediate file retention after downstream rules
-  finish (also ``epicc run --keep-intermediates TIER``). Every tier except
-  ``all`` deletes the processed reads once they are aligned, so a later run that
-  adds a genome or changes alignment settings downloads and trims the reads
-  again. Use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``, if you
-  expect to do that.
+- ``keep_intermediates``: Intermediate file retention after downstream rules finish (also ``epicc run --keep-intermediates TIER``). Every tier except ``all`` deletes the processed reads once they are aligned, so a later run that adds a genome or changes alignment settings downloads and trims the reads again. Use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``, if you expect to do that.
 
-  - ``standard`` (default): keeps per-replicate final BAMs; removes trimmed
-    FASTQs, merged BAMs, and shifted BAMs.
+  - ``standard`` (default): keeps per-replicate final BAMs; removes trimmed FASTQs, merged BAMs, and shifted BAMs.
   - ``none``: removes all intermediates, including final BAMs (most aggressive).
   - ``all``: keeps everything (most disk usage).
-  - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``,
-    ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC
-    Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation
-    reports; default ``true``; ``false`` removes them from the sample cache at
-    the end of a successful run, so a renamed sample extracts again), and
-    ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl
-    pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned
-    modBAM after a successful run, and the pileup stays cached).
-    ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted
-    reads.
+  - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``, ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation reports; default ``true``; ``false`` removes them from the sample cache at the end of a successful run, so a renamed sample extracts again), and ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned modBAM after a successful run, and the pileup stays cached). ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted reads.
   - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
 
-- ``sample_registration``, ``uid_prefix_length``: see
-  :ref:`Sample registration <ref-sample-registration>`.
+- ``sample_registration``, ``uid_prefix_length``: see :ref:`Sample registration <ref-sample-registration>`.
 
-- ``use_node_tmpdir``: Default ``false``. See
-  :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+- ``use_node_tmpdir``: Default ``false``. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
 .. _ref-intermediate-input:
 
 Intermediate input formats
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- ``trimmed_fastqs``: When ``false`` (default), trimming is performed from
-  raw FASTQs. Set to ``true`` if pre-trimmed FASTQs are provided.
+- ``trimmed_fastqs``: When ``false`` (default), trimming is performed from raw FASTQs. Set to ``true`` if pre-trimmed FASTQs are provided.
 
-- ``aligned_bams``: When ``true``, the pipeline expects pre-aligned BAM/SAM
-  files in the ``Read_files`` column of the sample file rather than FASTQs.
-  Currently supported for ChIP-seq assays only. No mapping-stats plot is
-  available in this mode. Default is ``false``.
+- ``aligned_bams``: When ``true``, the pipeline expects pre-aligned BAM/SAM files in the ``Read_files`` column of the sample file rather than FASTQs. Currently supported for ChIP-seq assays only. No mapping-stats plot is available in this mode. Default is ``false``.
 
-  These settings apply to *all* samples in the analysis. If you have a mix of
-  raw data and intermediate files, run the pipeline in stages:
+  These settings apply to *all* samples in the analysis. If you have a mix of raw data and intermediate files, run the pipeline in stages:
 
-  1. Run once for the samples starting from raw data (optionally with
-     ``full_analysis: false`` for less output).
-  2. Add the samples with existing intermediate files to the sample file and
-     update the corresponding options.
+  1. Run once for the samples starting from raw data (optionally with ``full_analysis: false`` for less output).
+  2. Add the samples with existing intermediate files to the sample file and update the corresponding options.
   3. Run normally again.
 
 Trimming
 ^^^^^^^^
 
-``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and
-``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also
-covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter
-set to ``"auto"`` is detected by fastp. Each block can also name an assay
-(``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies
-to that assay's samples, and the others keep their data type's value. For
-example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from
-ChIP-seq's:
+``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and ``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter set to ``"auto"`` is detected by fastp. Each block can also name an assay (``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies to that assay's samples, and the others keep their data type's value. For example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from ChIP-seq's:
 
 .. code-block:: yaml
 
@@ -538,90 +476,50 @@ ChIP-seq's:
 ChIP Mapping Parameters
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-Set via ``chip_mapping_strategy`` in the options file or
-``--chip-mapping-strategy`` (``atac_mapping_strategy`` /
-``--atac-mapping-strategy`` for ATAC-seq):
+Set via ``chip_mapping_strategy`` in the options file or ``--chip-mapping-strategy`` (``atac_mapping_strategy`` / ``--atac-mapping-strategy`` for ATAC-seq):
 
 - ``default``: standard mapping; only reads that map uniquely (MAPQ 10 or more) are kept.
-- ``repeat``: more sensitive mapping that reports up to 100 alignments per read, for repeat-rich regions such as centromeres; reads are still filtered at MAPQ 10.
-  Forces Bowtie2 whatever ``chip_aligner`` says.
+- ``repeat``: more sensitive mapping that reports up to 100 alignments per read, for repeat-rich regions such as centromeres; reads are still filtered at MAPQ 10. Forces Bowtie2 whatever ``chip_aligner`` says.
 - ``repeatall``: as ``repeat``, without the MAPQ filter (forces Bowtie2).
 - ``all``: standard mapping without the MAPQ filter, so multi-mapping reads are kept.
 
-The Bowtie2 parameters of each strategy are in ``bt2_mapping_strategy``: ``map_pe`` and ``map_se`` for paired-end and single-end reads, and ``filter`` for the ``samtools view`` filter applied after mapping.
-Edit them only if you know Bowtie2 well.
+The Bowtie2 parameters of each strategy are in ``bt2_mapping_strategy``: ``map_pe`` and ``map_se`` for paired-end and single-end reads, and ``filter`` for the ``samtools view`` filter applied after mapping. Edit them only if you know Bowtie2 well.
 
 Coverage tracks
 ^^^^^^^^^^^^^^^
 
 Each sample gets bigwig coverage tracks.
 
-- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools ``bamCoverage`` options (``params``).
-  ChIP tracks are CPM-normalised with reads extended to 300 bp by default; ATAC tracks are CPM-normalised.
-- ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``).
-  The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE.
-  ``file_order`` and ``param_bg`` are internal; leave them as they are.
+- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools ``bamCoverage`` options (``params``). ChIP tracks are CPM-normalised with reads extended to 300 bp by default; ATAC tracks are CPM-normalised.
+- ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``). The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE. ``file_order`` and ``param_bg`` are internal; leave them as they are.
 
 Peak calling
 ^^^^^^^^^^^^
 
-ChIP peaks are called with MACS2; ``chip_callpeaks.params`` (default
-``--keep-dup all --nomodel``, or ``--chip-callpeaks-params``) sets its
-parameters. Whether peaks are broad or narrow comes from the ``Peak_type`` column of the sample file.
-``chip_callpeaks.peaktype``, a list of marks with their usual peak type, is not read by the pipeline; the builder uses a similar list to warn when a ``Peak_type`` looks unusual. CUT&RUN and CUT&Tag use peak-shape-aware defaults: epic2 for ``broad``
-and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with
-``cut_callpeaks.broad_caller`` (``epic2``, ``seacr``, ``macs2``) and
-``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or
-``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds
-the per-caller parameters (``epic2_params``, ``seacr_norm``,
-``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales
-the control to the target by default (``seacr_norm: "norm"``, which SEACR
-recommends unless the two are already normalised to each other, for example by
-spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``.
-Changing one caller's settings reruns only that caller's peak calls.
+ChIP peaks are called with MACS2; ``chip_callpeaks.params`` (default ``--keep-dup all --nomodel``, or ``--chip-callpeaks-params``) sets its parameters. Whether peaks are broad or narrow comes from the ``Peak_type`` column of the sample file. ``chip_callpeaks.peaktype``, a list of marks with their usual peak type, is not read by the pipeline; the builder uses a similar list to warn when a ``Peak_type`` looks unusual. CUT&RUN and CUT&Tag use peak-shape-aware defaults: epic2 for ``broad`` and SEACR for ``narrow``, with MACS2 as a fallback for either. Choose with ``cut_callpeaks.broad_caller`` (``epic2``, ``seacr``, ``macs2``) and ``cut_callpeaks.narrow_caller`` (``seacr``, ``macs2``), or ``--cut-broad-caller`` / ``--cut-narrow-caller``. ``cut_callpeaks`` also holds the per-caller parameters (``epic2_params``, ``seacr_norm``, ``seacr_threshold``, ``macs2_params_pe``, ``macs2_params_se``). SEACR scales the control to the target by default (``seacr_norm: "norm"``, which SEACR recommends unless the two are already normalised to each other, for example by spike-in); set ``"non"`` to skip that. Earlier versions defaulted to ``"non"``. Changing one caller's settings reruns only that caller's peak calls.
 
-ATAC-seq peaks are called with MACS2 using ``atac_callpeaks.params``.
-They are narrow peaks unless ``atac_callpeaks.peaktype`` is set to ``broad``, and motif analysis runs on ATAC peaks only when they are narrow.
-RAMPAGE transcription start sites are called with MACS2 using ``rampage_calltss.params``, always as narrow peaks; ``rampage_calltss.peaktype`` is not read.
+ATAC-seq peaks are called with MACS2 using ``atac_callpeaks.params``. They are narrow peaks unless ``atac_callpeaks.peaktype`` is set to ``broad``, and motif analysis runs on ATAC peaks only when they are narrow. RAMPAGE transcription start sites are called with MACS2 using ``rampage_calltss.params``, always as narrow peaks; ``rampage_calltss.peaktype`` is not read.
 
-Peaks are checked with pseudo-replicates: each sample's reads are split in two random halves, and a peak is kept when both halves find it.
-``pseudorep_control`` sets the control each half is called against:
+Peaks are checked with pseudo-replicates: each sample's reads are split in two random halves, and a peak is kept when both halves find it. ``pseudorep_control`` sets the control each half is called against:
 
 - ``matched`` (default): a random sample of the control with as many reads as the half (a read pair counts once), or all of it when it has fewer.
 - ``halves``: the control split in two, as the sample is.
 - ``full``: the whole control, as the ENCODE pipeline does.
 
-For ChIP-seq, CUT&RUN and CUT&Tag, ``chip_fingerprint_plots`` (default ``true``) draws a fingerprint plot, a quality check of how far each sample's signal stands out from its control.
-Set it to ``false`` to save about 15 minutes per sample on large genomes.
-``fingerprint_samples`` sets how many 500-bp bins the plot samples: ``auto`` (default) takes half of the genome's bins, and an integer sets the number (fewer is faster but noisier).
+For ChIP-seq, CUT&RUN and CUT&Tag, ``chip_fingerprint_plots`` (default ``true``) draws a fingerprint plot, a quality check of how far each sample's signal stands out from its control. Set it to ``false`` to save about 15 minutes per sample on large genomes. ``fingerprint_samples`` sets how many 500-bp bins the plot samples: ``auto`` (default) takes half of the genome's bins, and an integer sets the number (fewer is faster but noisier).
 
 Differential peaks
 ^^^^^^^^^^^^^^^^^^
 
-Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and
-peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options:
-``chip_pe`` and ``chip_se`` for ChIP-seq, CUT&RUN and CUT&Tag, and ``ATAC_pe`` and ``ATAC_se`` for ATAC-seq.
-The ``_pe`` entry is used when both samples are paired-end, and the ``_se`` entry otherwise.
-``TF_pe`` and ``TF_se`` are not read by the pipeline. A
-pair where both samples are paired-end always runs with ``--pe`` (fragment
-centres). A paired-end and single-end pair is compared as single-end reads (the
-first mates of the paired-end sample). Each data type gets a summary,
-``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``,
-with the peaks higher in each sample and the unbiased peaks for every pair. A
-pair that MAnorm skipped is listed with the reason.
+Pairs of samples are compared with MAnorm: ChIP pairs that share an IP target and peak type, and every ATAC pair. ``diffpeaks_params`` holds the MAnorm options: ``chip_pe`` and ``chip_se`` for ChIP-seq, CUT&RUN and CUT&Tag, and ``ATAC_pe`` and ``ATAC_se`` for ATAC-seq. The ``_pe`` entry is used when both samples are paired-end, and the ``_se`` entry otherwise. ``TF_pe`` and ``TF_se`` are not read by the pipeline. A pair where both samples are paired-end always runs with ``--pe`` (fragment centres). A paired-end and single-end pair is compared as single-end reads (the first mates of the paired-end sample). Each data type gets a summary, ``results/{ChIP,ATAC}/reports/summary_diffpeaks__<analysis_name>__<ref_genome>.txt``, with the peaks higher in each sample and the unbiased peaks for every pair. A pair that MAnorm skipped is listed with the reason.
 
 Motifs
 ^^^^^^
 
-``motifs`` (default ``true``) turns motif analysis on, and ``motifs_allreps`` (default ``false``) also runs it on every replicate.
-``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see
-:ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets
-``meme-chip``:
+``motifs`` (default ``true``) turns motif analysis on, and ``motifs_allreps`` (default ``false``) also runs it on every replicate. ``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see :ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets ``meme-chip``:
 
-- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a
-  time, so each one adds minutes per peak file.
-- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value
-  of 0 for either count skips that finder.
+- ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a time, so each one adds minutes per peak file.
+- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value of 0 for either count skips that finder.
 - ``min_region_size`` (default 8): regions shorter than this (bp) are dropped, since meme-chip fails on regions shorter than the motif width.
 - ``min_width`` and ``max_width`` (default 6 and 20): the motif width range.
 
@@ -630,8 +528,7 @@ Motif analysis runs on the narrow peaks of ChIP-seq, CUT&RUN, CUT&Tag and ATAC-s
 Differential expression
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-``deg_options`` sets how edgeR calls differentially expressed genes between
-every pair of sample groups:
+``deg_options`` sets how edgeR calls differentially expressed genes between every pair of sample groups:
 
 .. code-block:: yaml
 
@@ -642,37 +539,21 @@ every pair of sample groups:
      prior_count: 2     # shrinkage for the fold change on volcano plots
 
 - ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
-- ``treat``: tests against the fold-change cutoff itself, so the FDR already
-  accounts for it. It gives fewer, firmer DEGs.
+- ``treat``: tests against the fold-change cutoff itself, so the FDR already accounts for it. It gives fewer, firmer DEGs.
 - ``exact``: the classic ``exactTest``, the method EPICC used before.
 
-A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold
-change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its
-x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the
-tested fold change. Every test needs replicates: at least one sample group must
-have two libraries, since edgeR estimates its dispersions from them, and the run
-stops otherwise.
+A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the tested fold change. Every test needs replicates: at least one sample group must have two libraries, since edgeR estimates its dispersions from them, and the run stops otherwise.
 
-``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key
-it leaves out follows ``deg_options``. On the command line (``epicc run``,
-``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``,
-``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``,
-``--srna-deg-min-log2fc``.
+``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key it leaves out follows ``deg_options``. On the command line (``epicc run``, ``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``.
 
 Methylation mapping
 ^^^^^^^^^^^^^^^^^^^
 
-Bisulfite and EM-seq reads are mapped with Bismark.
-``mC_mapping`` holds its options for each assay (``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, and ``default`` for any other):
-``map_pe`` and ``map_se`` for the alignment, and ``process_pe`` and ``process_se`` for the methylation extraction.
-The library type is set by the ``Assay`` column, not here: ``WGBS_nd`` maps with ``--non_directional`` and ``PBAT`` with ``--pbat``.
-Lower ``--buffer_size`` (16G by default) if your jobs have less memory.
-For the Pico or EM-seq kits, also set ``trim_front.mC`` to 10 (see `Trimming`_).
+Bisulfite and EM-seq reads are mapped with Bismark. ``mC_mapping`` holds its options for each assay (``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, and ``default`` for any other): ``map_pe`` and ``map_se`` for the alignment, and ``process_pe`` and ``process_se`` for the methylation extraction. The library type is set by the ``Assay`` column, not here: ``WGBS_nd`` maps with ``--non_directional`` and ``PBAT`` with ``--pbat``. Lower ``--buffer_size`` (16G by default) if your jobs have less memory. For the Pico or EM-seq kits, also set ``trim_front.mC`` to 10 (see `Trimming`_).
 
 dmC (long-read) samples are set by ``dmc_methylation``:
 
-- ``alignment.preset`` (default ``lr:hqae``): the minimap2 preset used to align modBAM files.
-  Use ``map-ont`` for standard Oxford Nanopore reads, or ``map-hifi`` for PacBio HiFi.
+- ``alignment.preset`` (default ``lr:hqae``): the minimap2 preset used to align modBAM files. Use ``map-ont`` for standard Oxford Nanopore reads, or ``map-hifi`` for PacBio HiFi.
 - ``pileup.combine_mods`` (default ``true``): counts 5mC and 5hmC together as total methylation, as bisulfite sequencing does.
 - ``pileup.min_coverage`` is not read by the pipeline.
 
@@ -681,10 +562,7 @@ dmC (long-read) samples are set by ``dmc_methylation``:
 DMRs parameters
 ^^^^^^^^^^^^^^^
 
-DNA methylation data is analyzed per context. The active contexts are
-controlled by ``methylation_contexts`` (default: ``["CG", "CHG", "CHH"]``, or
-``--methylation-contexts CG,CHG,CHH``). This option gates per-context
-bigwigs, DMR calls, and PCA plots.
+DNA methylation data is analyzed per context. The active contexts are controlled by ``methylation_contexts`` (default: ``["CG", "CHG", "CHH"]``, or ``--methylation-contexts CG,CHG,CHH``). This option gates per-context bigwigs, DMR calls, and PCA plots.
 
 For animal genomes where non-CpG methylation is negligible, set:
 
@@ -692,37 +570,18 @@ For animal genomes where non-CpG methylation is negligible, set:
 
    methylation_contexts: ["CG"]
 
-to skip empty CHG/CHH outputs. Subcontexts (CAG, CAA, etc.) are not yet
-supported.
+to skip empty CHG/CHH outputs. Subcontexts (CAG, CAA, etc.) are not yet supported.
 
-Two DMR callers are available for Bismark-aligned samples, selected with
-``dmr_caller`` (or ``--dmr-caller``):
+Two DMR callers are available for Bismark-aligned samples, selected with ``dmr_caller`` (or ``--dmr-caller``):
 
-- ``metilene`` (default): C++ binary segmentation, multi-threaded and
-  significantly faster than DMRcaller on high-coverage replicate data.
-- ``dmrcaller``: R/Bioconductor
-  `DMRcaller <https://www.bioconductor.org/packages/release/bioc/html/DMRcaller.html>`__
-  (DOI: 10.18129/B9.bioc.DMRcaller), using ``computeDMRsReplicates`` with beta
-  regression and replicate variance. Slower on real data; use it when you want
-  the beta-regression model. Pair-context jobs run serially (one chromosome
-  at a time), so high-coverage multi-replicate pairs can take 1-4 hours.
+- ``metilene`` (default): C++ binary segmentation, multi-threaded and significantly faster than DMRcaller on high-coverage replicate data.
+- ``dmrcaller``: R/Bioconductor `DMRcaller <https://www.bioconductor.org/packages/release/bioc/html/DMRcaller.html>`__ (DOI: 10.18129/B9.bioc.DMRcaller), using ``computeDMRsReplicates`` with beta regression and replicate variance. Slower on real data; use it when you want the beta-regression model. Pair-context jobs run serially (one chromosome at a time), so high-coverage multi-replicate pairs can take 1-4 hours.
 
-dmC samples use ``dmc_dmr_method`` (default ``"dmrcaller"``; ``"modkit"`` is
-experimental and only valid for dmC versus dmC comparisons) regardless of
-``dmr_caller``.
+dmC samples use ``dmc_dmr_method`` (default ``"dmrcaller"``; ``"modkit"`` is experimental and only valid for dmC versus dmC comparisons) regardless of ``dmr_caller``.
 
-``methylation_contexts`` covers every mC assay, dmC included. Most Oxford
-Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC
-sample with no call in a listed context stops at the bedMethyl conversion, and
-the message names the setting. Either list only the contexts the calls cover
-(``["CG"]``), or call the reads with an all-context model (Dorado's
-``5mC_5hmC``).
+``methylation_contexts`` covers every mC assay, dmC included. Most Oxford Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC sample with no call in a listed context stops at the bedMethyl conversion, and the message names the setting. Either list only the contexts the calls cover (``["CG"]``), or call the reads with an all-context model (Dorado's ``5mC_5hmC``).
 
-Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for
-Arabidopsis leaves (`Catoni et al. 2018
-<https://academic.oup.com/nar/article/46/19/e114/5050634>`__); methylation
-varies widely across species and tissues (e.g. maize CHH is very low; pollen
-differs from leaf), so adjust as needed. Omit a key to use its default.
+Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for Arabidopsis leaves (`Catoni et al. 2018 <https://academic.oup.com/nar/article/46/19/e114/5050634>`__); methylation varies widely across species and tissues (e.g. maize CHH is very low; pollen differs from leaf), so adjust as needed. Omit a key to use its default.
 
 .. code-block:: yaml
 
@@ -739,21 +598,9 @@ differs from leaf), so adjust as needed. Omit a key to use its default.
      valley:         {CG: 0.7, CHG: 0.7, CHH: 0.3}  # metilene: valley filter (-v)
      maxseg:         {CG: -1, CHG: -1, CHH: 10000}  # metilene: max segment cap in CpGs (-G; -1 = no cap)
 
-``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both
-callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and
-``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores
-the other's keys. ``q_value`` is applied to DMRcaller's BH-adjusted p-value and
-to metilene's q-value column. For metilene, ``min_size`` is applied after
-calling as ``(end - start) >= min_size``.
+``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and ``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores the other's keys. ``q_value`` is applied to DMRcaller's BH-adjusted p-value and to metilene's q-value column. For metilene, ``min_size`` is applied after calling as ``(end - start) >= min_size``.
 
-To estimate ``min_diff`` from the data instead, set ``min_diff: "auto"``
-(string). For each comparison pair and context, a calibration step first
-computes ``sigma_n`` x σ, where σ is the standard deviation of the
-per-position between-group methylation difference. The threshold scales with
-baseline methylation (CG is highly methylated, so a higher threshold; CHH is
-near zero, so a lower one) and is floored at 0.05. Tune ``sigma_n`` (default
-3.0) to tighten or relax sensitivity. ``auto`` is recommended outside
-Arabidopsis leaf tissue.
+To estimate ``min_diff`` from the data instead, set ``min_diff: "auto"`` (string). For each comparison pair and context, a calibration step first computes ``sigma_n`` x σ, where σ is the standard deviation of the per-position between-group methylation difference. The threshold scales with baseline methylation (CG is highly methylated, so a higher threshold; CHH is near zero, so a lower one) and is floored at 0.05. Tune ``sigma_n`` (default 3.0) to tighten or relax sensitivity. ``auto`` is recommended outside Arabidopsis leaf tissue.
 
 Each threshold has a command-line override:
 
@@ -762,60 +609,45 @@ Each threshold has a command-line override:
    epicc run --samples my_samples.tsv --dmr-caller metilene \
      --dmr-min-diff CG=0.3,CHG=0.2,CHH=0.1 --dmr-min-cytosines 5 --dmr-q-value 0.01
 
-``--dmr-min-diff`` accepts ``auto``, a single value applied to all contexts
-(e.g. ``0.2``), or per-context values. ``--dmr-sigma-n`` sets ``sigma_n``.
+``--dmr-min-diff`` accepts ``auto``, a single value applied to all contexts (e.g. ``0.2``), or per-context values. ``--dmr-sigma-n`` sets ``sigma_n``.
 
-A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true``
-in the options file to use it (``workflow/scripts/R_call_DMRs_custom.R``; slower
-and more resource intensive).
+A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true`` in the options file to use it (``workflow/scripts/R_call_DMRs_custom.R``; slower and more resource intensive).
 
 .. _ref-target-files:
 
 Target files
 ^^^^^^^^^^^^
 
-Some analyses run on a list of regions or genes of your choice.
-``epicc output`` makes them from the file and label set here, or from ``--input-file`` and ``--plot-label`` when given (see :doc:`usage`).
-Each ``*_label`` becomes part of the output file names.
+Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them from the file and label set here, or from ``--input-file`` and ``--plot-label`` when given (see :doc:`usage`). Each ``*_label`` becomes part of the output file names.
 
-- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis.
-  A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels.
-  ``rnaseq_background_file`` is the GO background (``default``: all genes).
+- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.
 - ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file.
-- ``heatmap_target_file`` and ``heatmap_target_file_label``: a BED file of regions for heatmaps and metaplots.
-  A list of files makes each one a region group of the same plot, and ``heatmap_target_labels`` names the groups.
+- ``heatmap_target_file`` and ``heatmap_target_file_label``: a BED file of regions for heatmaps and metaplots. A list of files makes each one a region group of the same plot, and ``heatmap_target_labels`` names the groups.
 - ``browser_target_file`` and ``browser_target_file_label``: a BED file of regions for browser shots, one page per region.
 
 Plotting options
 ----------------
 
-These options change only the plots: nothing upstream is recomputed when they change.
-Which heatmaps and metaplots a full run draws is set by ``plot_heatmaps`` and ``plot_profiles``, and the UpSet plots by the ``upset_*`` options (see `Main output options`_).
-``plot_allreps`` draws every replicate instead of the merged samples.
+These options change only the plots: nothing upstream is recomputed when they change. Which heatmaps and metaplots a full run draws is set by ``plot_heatmaps`` and ``plot_profiles``, and the UpSet plots by the ``upset_*`` options (see `Main output options`_). ``plot_allreps`` draws every replicate instead of the merged samples.
 
 .. _ref-heatmap-options:
 
 Heatmaps and metaplots
 ^^^^^^^^^^^^^^^^^^^^^^
 
-- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis.
-  ``type`` gives each kind of signal its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context).
-  ``sample`` gives each sample its own range, ``default`` one automatic range per data type, and ``shared`` one range for every column.
+- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each kind of signal its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context). ``sample`` gives each sample its own range, ``default`` one automatic range per data type, and ``shared`` one range for every column.
 - ``heatmaps_sort_options`` (default ``mean``): regions are sorted by their ``mean`` or ``median`` signal, highest first, or kept in the order of the regions file with ``no``.
 - ``profiles_scale`` (default ``mean``): profile curves average the regions with their ``mean`` or ``median``.
 - ``stranded_heatmaps`` (default ``true``): stranded data (RNA-seq, sRNA) contribute the track of the region's own strand.
-- ``heatmaps``: the deeptools ``computeMatrix`` settings for each kind of matrix (``regions``, ``tss``, ``tes``).
-  ``before`` and ``after`` are the bp drawn on each side, ``middle`` the length scaled regions are stretched to (``-m 5000``), and ``bs`` the bin size.
-  ``base`` holds the other ``computeMatrix`` options; ``base_mc`` and ``bs_mc`` are their mC versions.
+- ``heatmaps``: the deeptools ``computeMatrix`` settings for each kind of matrix (``regions``, ``tss``, ``tes``). ``before`` and ``after`` are the bp drawn on each side, ``middle`` the length scaled regions are stretched to (``-m 5000``), and ``bs`` the bin size. ``base`` holds the other ``computeMatrix`` options; ``base_mc`` and ``bs_mc`` are their mC versions.
 - ``heat_mcg``, ``heat_mchg`` and ``heat_mchh`` (default 100, 60 and 40): the top of the colour scale, in % methylation, of the mC heatmap columns.
 
 Browsers
 ^^^^^^^^
 
 - ``browser_TE_file`` (default ``true``): draws the genome's TE annotation as a track under the genes.
-- ``browser_extra_tracks`` (default none): extra BED files drawn as annotation rows under the TE track, such as peaks or DMRs.
-  Each entry is a path, or ``{file, label, color}``.
+- ``browser_extra_tracks`` (default none): extra BED files drawn as annotation rows under the TE track, such as peaks or DMRs. Each entry is a path, or ``{file, label, color}``.
 - ``browser_scales`` (default ``sample``): each track on its own y axis, or ``type`` for one axis per kind of signal.
 - ``fixed_mc_scales`` (default ``true``): mC tracks use a fixed y axis, up to ``fixed_mcg``, ``fixed_mchg`` and ``fixed_mchh`` (default 100, 80 and 60 %).
 - ``chromosome_bs`` (default 50000): the bin size, in bp, of whole-chromosome browser plots.
@@ -832,36 +664,18 @@ Plot appearance
 ^^^^^^^^^^^^^^^
 
 
-These settings apply to heatmaps, metaplots and browsers, in a full run and in
-``epicc output``. They change only the plots: nothing is recomputed.
+These settings apply to heatmaps, metaplots and browsers, in a full run and in ``epicc output``. They change only the plots: nothing is recomputed.
 
-**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE
-included) and ``Oranges`` for mC. Continuous tracks are smoothed
-(``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data
-type, or per mark, with ``plot_theme_overrides`` in the options file
-(``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A
-mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins
-over its data type's. RNA-seq and RAMPAGE are data types of their own, named as
-their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the
-other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the
-new ones. A list whose colours are all white or nearly so is refused. For one run:
+**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE included) and ``Oranges`` for mC. Continuous tracks are smoothed (``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data type, or per mark, with ``plot_theme_overrides`` in the options file (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins over its data type's. RNA-seq and RAMPAGE are data types of their own, named as their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the new ones. A list whose colours are all white or nearly so is refused. For one run:
 
 .. code-block:: bash
 
    epicc output --plot-type heatmap ... \
      --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,RNAseq=white:darkgreen
 
-An entry is a matplotlib colour-map name or colours joined by ``:``. An entry
-that names no data type or mark of the run gets a warning at startup. The
-``plot_theme`` option picks a built-in look (``default`` or ``presentation``,
-which has larger text and heavier lines); ``plot_theme_overrides`` replaces
-single keys, and an unknown key is an error.
+An entry is a matplotlib colour-map name or colours joined by ``:``. An entry that names no data type or mark of the run gets a warning at startup. The ``plot_theme`` option picks a built-in look (``default`` or ``presentation``, which has larger text and heavier lines); ``plot_theme_overrides`` replaces single keys, and an unknown key is an error.
 
-**Browser colours.** Each mark gets its own line colour, taken in turn from a
-palette (``Set2_Dark2``: Set2, then Dark2, 16 colours), and keeps that colour in
-every browser of the run. The fills are lighter shades of the line. Genes are grey
-with a black outline, TEs light green, and the track titles keep the sample
-colours. To change them, set ``browser_colors`` in the options file:
+**Browser colours.** Each mark gets its own line colour, taken in turn from a palette (``Set2_Dark2``: Set2, then Dark2, 16 colours), and keeps that colour in every browser of the run. The fills are lighter shades of the line. Genes are grey with a black outline, TEs light green, and the track titles keep the sample colours. To change them, set ``browser_colors`` in the options file:
 
 .. code-block:: yaml
 
@@ -874,37 +688,16 @@ colours. To change them, set ``browser_colors`` in the options file:
      genes: {line: black, fill: grey80}
      TEs: darkolivegreen3              # one colour for genes or TEs: the fill
 
-A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``,
-``RAMPAGE``, ``sRNA_24nt``, ``mCG``, ...), a data type (``ChIP``, ``sRNA``,
-``mC``), ``genes``, ``TEs`` or ``default``; a mark's entry replaces its data
-type's. A data track takes ``line``, ``fill`` (above the baseline) and
-``fill_below`` (fold-change dips, the minus strand of RNA and sRNA); genes and TEs
-take ``line`` and ``fill``. Colours are hex or R colour names (``darkgreen``,
-``grey60``). A misspelt colour, or a track too light to see on white (a near-white
-line with no fill that shows), stops the run at startup. The palettes are
-matplotlib's qualitative ones; their colours too light to see on white (Set1's
-yellow, some of Set3, Paired, Accent, Pastel1 and Pastel2) are skipped, with a
-warning at startup, and a list of colours with one is refused. Only the browsers
-are redrawn when colours change. For one run, ``--browser-colors`` sets the same
-entries, fields given by position as ``LINE:FILL:FILL_BELOW`` (an empty one left
-as it is); the fields it gives replace those of the options file:
+A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA_24nt``, ``mCG``, ...), a data type (``ChIP``, ``sRNA``, ``mC``), ``genes``, ``TEs`` or ``default``; a mark's entry replaces its data type's. A data track takes ``line``, ``fill`` (above the baseline) and ``fill_below`` (fold-change dips, the minus strand of RNA and sRNA); genes and TEs take ``line`` and ``fill``. Colours are hex or R colour names (``darkgreen``, ``grey60``). A misspelt colour, or a track too light to see on white (a near-white line with no fill that shows), stops the run at startup. The palettes are matplotlib's qualitative ones; their colours too light to see on white (Set1's yellow, some of Set3, Paired, Accent, Pastel1 and Pastel2) are skipped, with a warning at startup, and a list of colours with one is refused. Only the browsers are redrawn when colours change. For one run, ``--browser-colors`` sets the same entries, fields given by position as ``LINE:FILL:FILL_BELOW`` (an empty one left as it is); the fields it gives replace those of the options file:
 
 .. code-block:: bash
 
    epicc output --plot-type browser ... \
      --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
 
-In the builder, the Plotting Options have a Browser colors block: the palette,
-genes and TEs, then, folded, a row per data type and per mark of the sample file,
-each with a drawing of the track. Two buttons push colours between the heatmap
-and browser blocks: a heatmap's top colour (or the first one below it that shows)
-becomes a browser line, and a browser line (or its fill) a ``white:<colour>``
-heatmap ramp.
+In the builder, the Plotting Options have a Browser colors block: the palette, genes and TEs, then, folded, a row per data type and per mark of the sample file, each with a drawing of the track. Two buttons push colours between the heatmap and browser blocks: a heatmap's top colour (or the first one below it that shows) becomes a browser line, and a browser line (or its fill) a ``white:<colour>`` heatmap ramp.
 
-**Column order.** By default, heatmap and profile columns and browser tracks are
-grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC),
-with samples in alphabetical order. ``plot_order`` in the options file changes
-that:
+**Column order.** By default, heatmap and profile columns and browser tracks are grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC), with samples in alphabetical order. ``plot_order`` in the options file changes that:
 
 .. code-block:: yaml
 
@@ -914,32 +707,16 @@ that:
      marks: [H3K9me2, ATAC, RNAseq, mC]
 
 - ``group_by: sample`` puts every mark of one sample (its Levels) side by side.
-- ``samples`` is ``alphabetical`` (default), ``sheet`` (the order of the sample
-  sheet), or a list of levels per factor, first factor first. Levels you leave
-  out come last, alphabetically.
-- ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``,
-  ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order,
-  and marks no sample has are ignored.
+- ``samples`` is ``alphabetical`` (default), ``sheet`` (the order of the sample sheet), or a list of levels per factor, first factor first. Levels you leave out come last, alphabetically.
+- ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``, ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order, and marks no sample has are ignored.
 
-For one run: ``--plot-group-by sample --sample-order genotype=WT:met1
---mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or
-booleans (``"01"``, ``"yes"``).
+For one run: ``--plot-group-by sample --sample-order genotype=WT:met1 --mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or booleans (``"01"``, ``"yes"``).
 
-**Colours of samples.** A sample keeps one colour in every plot of a run (up to
-20 levels per genome; past that, each plot is coloured on its own). With
-``plot_allreps: true``, a genome of up to 10 samples gives each sample its own
-hue and each replicate a shade of it. Otherwise replicates share their sample's
-colour and are told apart by dash pattern.
+**Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 
-**Labels.** Sample labels on combined plots show only what tells the samples of
-that plot apart: each Levels value, the mark, the assay and, when replicates are
-plotted separately, the replicate. A part that is the same for every plotted
-sample is left off. Two samples that still match get their Sample_ID appended.
-A plot of one sample is labelled by its full Levels. Changing labels reruns only
-the plots.
+**Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each Levels value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their Sample_ID appended. A plot of one sample is labelled by its full Levels. Changing labels reruns only the plots.
 
-The builder has the same settings in its plotting section, including a preview
-of the column order.
+The builder has the same settings in its plotting section, including a preview of the column order.
 
 
 .. _ref-resources-profiles:
@@ -950,22 +727,15 @@ Resources and Profiles
 Summary
 -------
 
-Resources are pre-defined based on conservative values for optimal
-time/resource requirements. Review and adjust them to your system before
-running:
+Resources are pre-defined based on conservative values for optimal time/resource requirements. Review and adjust them to your system before running:
 
-- Rule-specific resource requirements: in ``profiles/default/config.yaml``
-  (the workflow profile, passed automatically; override with
-  ``epicc run --workflow-profile DIR``)
-- Cluster execution settings: in the profile for your scheduler
-  (e.g. ``profiles/slurm/config.yaml`` for SLURM)
+- Rule-specific resource requirements: in ``profiles/default/config.yaml`` (the workflow profile, passed automatically; override with ``epicc run --workflow-profile DIR``)
+- Cluster execution settings: in the profile for your scheduler (e.g. ``profiles/slurm/config.yaml`` for SLURM)
 
 Rule-specific resource requirements
 ------------------------------------
 
-Each rule is bound to a resource tier in the ``set-resources:`` block of
-``profiles/default/config.yaml``, with thread counts under ``set-threads:``.
-A tier defines memory (in MB) and a runtime, for example:
+Each rule is bound to a resource tier in the ``set-resources:`` block of ``profiles/default/config.yaml``, with thread counts under ``set-threads:``. A tier defines memory (in MB) and a runtime, for example:
 
 .. code-block:: yaml
 
@@ -981,9 +751,7 @@ A tier defines memory (in MB) and a runtime, for example:
      mem_mb: 32000
      runtime: "2d"
 
-Cluster profiles override these values: ``set-resources:`` and
-``set-threads:`` in a cluster profile take precedence over the workflow
-profile, so site-specific tuning is additive.
+Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive.
 
 Profiles
 --------
@@ -994,77 +762,37 @@ The following profiles are included under ``profiles/``:
 - ``slurm/`` — SLURM cluster (sbatch) template
 - ``uge/`` — UGE/SGE cluster (qsub) template
 
-Pass the cluster profile via ``epicc run --profile profiles/slurm``. If
-``--profile`` and ``--cores`` are both omitted, ``epicc`` uses
-``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on
-half of the available cores.
+Pass the cluster profile via ``epicc run --profile profiles/slurm``. If ``--profile`` and ``--cores`` are both omitted, ``epicc`` uses ``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on half of the available cores.
 
-To keep a site profile outside the repository (the usual choice for
-conda-installed copies, and for sharing one profile across projects), install
-a template with ``epicc init-profile``:
+To keep a site profile outside the repository (the usual choice for conda-installed copies, and for sharing one profile across projects), install a template with ``epicc init-profile``:
 
 .. code-block:: bash
 
    epicc init-profile slurm my-cluster    # SLURM
    epicc init-profile uge my-cluster      # UGE/SGE
 
-This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``.
-The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones
-your cluster needs (the SLURM account, if your cluster requires one), adjust
-per-rule resources if needed, and run with ``--profile my-cluster``. Use
-``--force`` to overwrite an existing profile. A placeholder left in a commented
-line does nothing; ``epicc`` only stops, before submitting anything, if you
-uncomment a line without replacing its ``<your-...>`` value.
+This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``. The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones your cluster needs (the SLURM account, if your cluster requires one), adjust per-rule resources if needed, and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing profile. A placeholder left in a commented line does nothing; ``epicc`` only stops, before submitting anything, if you uncomment a line without replacing its ``<your-...>`` value.
 
 The shipped SLURM profile sets:
 
 - ``jobs: 16`` — number of concurrent cluster jobs
-- ``retries: 1`` — absorbs transient SLURM control-plane glitches and rare
-  port collisions in the pooled-fallback DMR path. Keep ``retries`` at 1 or
-  higher in site profiles derived from it.
-- ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's
-  requeue, so the plugin keeps tracking the job under its original ID. Without
-  it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a
-  failure and ``retries`` submits a second copy while SLURM's requeued one
-  runs; the two overwrite each other's outputs. Do not use
-  ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits
-  on it indefinitely.
-- ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a
-  rule that does not declare its own. Rules override it with their own
-  ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if
-  your cluster has tighter limits or longer jobs.
+- ``retries: 1`` — absorbs transient SLURM control-plane glitches and rare port collisions in the pooled-fallback DMR path. Keep ``retries`` at 1 or higher in site profiles derived from it.
+- ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's requeue, so the plugin keeps tracking the job under its original ID. Without it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a failure and ``retries`` submits a second copy while SLURM's requeued one runs; the two overwrite each other's outputs. Do not use ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits on it indefinitely.
+- ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a rule that does not declare its own. Rules override it with their own ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if your cluster has tighter limits or longer jobs.
 
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other
-site-specific sbatch flags for specific rules, add
-``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in
-``set-resources:`` within the profile.
+Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
 
-Run ``epicc run`` from a login or development node, not from inside an
-``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm``
-deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and
-on clusters where that variable is the only route to ``slurm.conf`` every
-submitted job then fails with ``srun: fatal: Could not establish a
-configuration source``. If submitting from within a job is unavoidable, restore
-the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the
-profile. A second, independent cause is
-``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF``
-inside the job wherever the run was launched; ``config/epicc-env.txt`` pins the
-plugin below that release. To fix an existing environment:
+Run ``epicc run`` from a login or development node, not from inside an ``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm`` deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and on clusters where that variable is the only route to ``slurm.conf`` every submitted job then fails with ``srun: fatal: Could not establish a configuration source``. If submitting from within a job is unavoidable, restore the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the profile. A second, independent cause is ``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF`` inside the job wherever the run was launched; ``config/epicc-env.txt`` pins the plugin below that release. To fix an existing environment:
 
 .. code-block:: bash
 
    conda install -n epicc 'snakemake-executor-plugin-slurm-jobstep<0.6.1'
 
-If conda environment creation fails inside allocations on your cluster, build
-the environments first from the login node (see :ref:`Pre-building
-environments <ref-build-envs>`) and then launch from the login node as well.
+If conda environment creation fails inside allocations on your cluster, build the environments first from the login node (see :ref:`Pre-building environments <ref-build-envs>`) and then launch from the login node as well.
 
-For schedulers not covered by the included profiles, copy the closest existing
-profile, adapt it for your site, and install the corresponding Snakemake
-executor plugin (see `executor plugin catalog <https://snakemake.github.io/snakemake-plugin-catalog/index.html>`__).
+For schedulers not covered by the included profiles, copy the closest existing profile, adapt it for your site, and install the corresponding Snakemake executor plugin (see `executor plugin catalog <https://snakemake.github.io/snakemake-plugin-catalog/index.html>`__).
 
-Temporary files are routed to the project filesystem by default; see
-:ref:`TMPDIR routing <ref-tmpdir-routing>`.
+Temporary files are routed to the project filesystem by default; see :ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
 
 In-line customization
@@ -1072,22 +800,9 @@ In-line customization
 
 .. _ref-named-overrides:
 
-Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that
-override the options file: ``--chip-aligner``, ``--atac-aligner``,
-``--chip-mapping-strategy``, ``--atac-mapping-strategy``,
-``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``,
-``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``,
-``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``,
-``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``,
-``--cut-narrow-caller``, ``--analysis-name``, ``--ref-genome``, ``--te-file``,
-``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*``
-equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``,
-``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary
-merged options file, so sibling keys not given on the command line keep the
-values from the options file.
+Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that override the options file: ``--chip-aligner``, ``--atac-aligner``, ``--chip-mapping-strategy``, ``--atac-mapping-strategy``, ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``, ``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``, ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``, ``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``, ``--cut-narrow-caller``, ``--analysis-name``, ``--ref-genome``, ``--te-file``, ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*`` equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``, ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary merged options file, so sibling keys not given on the command line keep the values from the options file.
 
-Any other configuration option can be overridden by passing it after ``--`` to
-``epicc run``, using Snakemake's ``--config`` flag:
+Any other configuration option can be overridden by passing it after ``--`` to ``epicc run``, using Snakemake's ``--config`` flag:
 
 .. code-block:: bash
 
@@ -1099,137 +814,110 @@ Any other configuration option can be overridden by passing it after ``--`` to
 Full list of options
 ====================
 
-This list follows ``config/epicc-options.yaml``, section by section.
-Each option gives its default, what it does, and where to set it in the :ref:`EPICC builder <ref-epicc-builder>`.
-Builder locations read as tier › section › field, with the tier and section names the "Options" page shows.
-**YAML only** means the builder has no field for the option: add it to your options file by hand.
-The builder does not keep YAML-only options: an options file imported into the builder loses them on export.
+This list follows ``config/epicc-options.yaml``, section by section. Each option gives its default, what it does, and where to set it in the :ref:`EPICC builder <ref-epicc-builder>`. Builder locations read as tier › section › field, with the tier and section names the "Options" page shows. **YAML only** means the builder has no field for the option: add it to your options file by hand. The builder does not keep YAML-only options: an options file imported into the builder loses them on export.
 
-Nested options are written with dots: ``deg_options.fdr`` is the ``fdr`` key of the ``deg_options`` block.
-``<GENOME>`` stands for a genome name under ``genomes:``, and ``<TYPE>`` for a data type (``ChIP``, ``RNA``, ``mC``, ``sRNA``, ``ATAC``).
+Nested options are written with dots: ``deg_options.fdr`` is the ``fdr`` key of the ``deg_options`` block. ``<GENOME>`` stands for a genome name under ``genomes:``, and ``<TYPE>`` for a data type (``ChIP``, ``RNA``, ``mC``, ``sRNA``, ``ATAC``).
 
 Run and sample file
 --------------------
 
 ``repo_folder``
-   Default: auto-detected.
-   The folder that holds EPICC itself. Set it only if a run cannot find EPICC's own files.
+   Default: auto-detected. The folder that holds EPICC itself. Set it only if a run cannot find EPICC's own files.
 
    **Builder:** Optional › Folders › EPICC folder
 
 ``analysis_name``
-   Default: ``"epicc"``.
-   The label of combined output files (matrices, plots, reports). See `Analysis name`_.
+   Default: ``"epicc"``. The label of combined output files (matrices, plots, reports). See `Analysis name`_.
 
    **Builder:** Required › Analysis name
 
 ``sample_file``
-   Default: none.
-   The path to the sample file. ``--samples`` takes precedence. See `Sample file path`_.
+   Default: none. The path to the sample file. ``--samples`` takes precedence. See `Sample file path`_.
 
    **Builder:** Required › Sample file path
 
 ``only_genome``
-   Default: not set (all genomes).
-   Analyze only the samples mapped to this genome. Same as ``--ref-genome``.
+   Default: not set (all genomes). Analyze only the samples mapped to this genome. Same as ``--ref-genome``.
 
    **Builder:** YAML only
 
 ``output_dir``
-   Default: ``results``. Not in ``config/epicc-options.yaml``.
-   Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
+   Default: ``results``. Not in ``config/epicc-options.yaml``. Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
 
    **Builder:** Optional › Folders › Results folder
 
 ``genome_dir``
-   Default: ``genomes``. Not in ``config/epicc-options.yaml``.
-   Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
+   Default: ``genomes``. Not in ``config/epicc-options.yaml``. Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
 
    **Builder:** YAML only
 
 Reference genomes
 -----------------
 
-All genome fields are set on the builder's "Reference Genomes" page, one block per genome.
-Fields marked "Optional files" are in its folded block "Optional files, Gene Ontology, motifs & methylation QC".
-See `Reference genome files`_.
+All genome fields are set on the builder's "Reference Genomes" page, one block per genome. Fields marked "Optional files" are in its folded block "Optional files, Gene Ontology, motifs & methylation QC". See `Reference genome files`_.
 
 ``genomes.<GENOME>.genus`` and ``genomes.<GENOME>.species``
-   Default: none.
-   The genus and species, used to name the GO database and to look up the taxonomy.
+   Default: none. The genus and species, used to name the GO database and to look up the taxonomy.
 
    **Builder:** Reference Genomes › Genus, and Species (specific epithet)
 
 ``genomes.<GENOME>.fasta_file``
-   Default: none (required).
-   The genome sequence: a local path or a URL, gzipped or not.
+   Default: none (required). The genome sequence: a local path or a URL, gzipped or not.
 
    **Builder:** Reference Genomes › FASTA file
 
 ``genomes.<GENOME>.gff_file``
-   Default: none (required).
-   The gene annotation in GFF3.
+   Default: none (required). The gene annotation in GFF3.
 
    **Builder:** Reference Genomes › GFF file
 
 ``genomes.<GENOME>.gtf_file``
-   Default: derived from the GFF.
-   A GTF annotation to use instead of the one derived from the GFF.
+   Default: derived from the GFF. A GTF annotation to use instead of the one derived from the GFF.
 
    **Builder:** Reference Genomes › GTF file
 
 ``genomes.<GENOME>.te_file``
-   Default: none.
-   The TE annotation, in BED or GFF3. Needed for ``te_analysis`` and the browsers' TE track.
+   Default: none. The TE annotation, in BED or GFF3. Needed for ``te_analysis`` and the browsers' TE track.
 
    **Builder:** Reference Genomes › Optional files › TE bed file
 
 ``genomes.<GENOME>.alt_te_file``
-   Default: none.
-   A TE annotation used for one run in place of ``te_file``, usually set by ``--te-file``.
+   Default: none. A TE annotation used for one run in place of ``te_file``, usually set by ``--te-file``.
 
    **Builder:** YAML only
 
 ``genomes.<GENOME>.gaf_file`` and ``genomes.<GENOME>.gene_info_file``
-   Default: none.
-   The two files the GO database is built from. Needed only with ``GO: true``.
+   Default: none. The two files the GO database is built from. Needed only with ``GO: true``.
 
    **Builder:** Reference Genomes › Optional files › GAF file (Gene Ontology), and Gene info file (Gene Ontology)
 
 ``genomes.<GENOME>.structural_rna_fafile``
-   Default: derived with Infernal and Rfam.
-   A FASTA file of structural RNAs to deplete from sRNA reads, used as given.
+   Default: derived with Infernal and Rfam. A FASTA file of structural RNAs to deplete from sRNA reads, used as given.
 
    **Builder:** Reference Genomes › Optional files › Structural RNA FASTA
 
 ``genomes.<GENOME>.ncbi_taxid``
-   Default: looked up from the genus and species.
-   The NCBI taxonomy ID.
+   Default: looked up from the genus and species. The NCBI taxonomy ID.
 
    **Builder:** Reference Genomes › Optional files › NCBI TaxId
 
 ``genomes.<GENOME>.star_index``
-   Default: computed from the FASTA.
-   Extra options for building the STAR index, such as ``--genomeSAindexNbases 12``.
+   Default: computed from the FASTA. Extra options for building the STAR index, such as ``--genomeSAindexNbases 12``.
 
    **Builder:** YAML only (an imported value is exported unchanged)
 
 ``genomes.<GENOME>.genomesize``
-   Default: computed from the FASTA (bases that are not N).
-   The effective genome size given to MACS2.
+   Default: computed from the FASTA (bases that are not N). The effective genome size given to MACS2.
 
    **Builder:** YAML only (an imported value is exported unchanged)
 
 ``genomes.<GENOME>.jaspar_db``
-   Default: ``auto``.
-   The JASPAR motif database: ``auto``, a JASPAR group, ``all``, a URL or a local MEME file.
-   See :ref:`Finding motifs <ref-motifs-usage>`.
+   Default: ``auto``. The JASPAR motif database: ``auto``, a JASPAR group, ``all``, a URL or a local MEME file. See :ref:`Finding motifs <ref-motifs-usage>`.
 
    **Builder:** Reference Genomes › Optional files › JASPAR motif database
 
 ``genomes.<GENOME>.conversion_control_chroms``
-   Default: ``[Pt, ChrC, chrC]``.
-   Chromosomes with unmethylated cytosines, whose methylation is the false-positive rate of the mC mapping stats. ``[]`` for none.
+   Default: ``[Pt, ChrC, chrC]``. Chromosomes with unmethylated cytosines, whose methylation is the false-positive rate of the mC mapping stats. ``[]`` for none.
 
    **Builder:** Reference Genomes › Optional files › Conversion-control chromosomes
 
@@ -1237,26 +925,22 @@ Analyses run
 ------------
 
 ``full_analysis``
-   Default: ``true``.
-   ``false`` stops after mapping and coverage tracks. See `Main output options`_.
+   Default: ``true``. ``false`` stops after mapping and coverage tracks. See `Main output options`_.
 
    **Builder:** Optional › Output Options › Complete analysis
 
 ``te_analysis``
-   Default: ``false``.
-   Also draws heatmaps and metaplots over the TE annotation.
+   Default: ``false``. Also draws heatmaps and metaplots over the TE annotation.
 
    **Builder:** Optional › Output Options › Analysis on transposable elements
 
 ``plot_heatmaps`` and ``plot_profiles``
-   Default: ``["regions", "tss", "tes"]``.
-   The heatmaps and metaplots a full run draws; ``[]`` for none.
+   Default: ``["regions", "tss", "tes"]``. The heatmaps and metaplots a full run draws; ``[]`` for none.
 
    **Builder:** Optional › Plotting Options › Heatmaps drawn, and Profiles drawn
 
 ``GO``
-   Default: ``false``.
-   Runs the Gene Ontology analysis. Needs ``gaf_file`` and ``gene_info_file`` for the genome.
+   Default: ``false``. Runs the Gene Ontology analysis. Needs ``gaf_file`` and ``gene_info_file`` for the genome.
 
    **Builder:** Optional › Output Options › Gene Ontology analysis
 
@@ -1264,14 +948,12 @@ Input options
 -------------
 
 ``trimmed_fastqs``
-   Default: ``false``.
-   The FASTQ files are already trimmed. See `Intermediate input formats`_.
+   Default: ``false``. The FASTQ files are already trimmed. See `Intermediate input formats`_.
 
    **Builder:** Optional › Input Options › Trimmed FASTQs already available?
 
 ``aligned_bams``
-   Default: ``false``.
-   ChIP-seq reads are already aligned (one BAM or SAM file per sample).
+   Default: ``false``. ChIP-seq reads are already aligned (one BAM or SAM file per sample).
 
    **Builder:** Optional › Input Options › Aligned BAMs already available?
 
@@ -1279,44 +961,37 @@ Intermediate file retention
 ---------------------------
 
 ``keep_intermediates``
-   Default: ``"standard"``.
-   Which intermediate files are kept: ``standard``, ``none``, ``all`` or ``custom``. See `Main output options`_.
+   Default: ``"standard"``. Which intermediate files are kept: ``standard``, ``none``, ``all`` or ``custom``. See `Main output options`_.
 
    **Builder:** Optional › Output Options › Keep intermediate files
 
 ``keep_trimmed_fastqs``
-   Default: ``false``. Only with ``keep_intermediates: custom``.
-   Keeps the trimmed reads (and the sRNA deduplicated and depleted reads).
+   Default: ``false``. Only with ``keep_intermediates: custom``. Keeps the trimmed reads (and the sRNA deduplicated and depleted reads).
 
    **Builder:** Optional › Output Options › Keep trimmed FASTQs (shown with custom)
 
 ``keep_final_bams``
-   Default: ``true``. Only with ``custom``.
-   Keeps the final BAM of each replicate.
+   Default: ``true``. Only with ``custom``. Keeps the final BAM of each replicate.
 
    **Builder:** Optional › Output Options › Keep final BAMs (shown with custom)
 
 ``keep_merged_bams``
-   Default: ``false``. Only with ``custom``.
-   Keeps the merged-replicate BAMs.
+   Default: ``false``. Only with ``custom``. Keeps the merged-replicate BAMs.
 
    **Builder:** Optional › Output Options › Keep merged BAMs (shown with custom)
 
 ``keep_shifted_bams``
-   Default: ``false``. Only with ``custom``.
-   Keeps the ATAC Tn5-shifted BAMs.
+   Default: ``false``. Only with ``custom``. Keeps the ATAC Tn5-shifted BAMs.
 
    **Builder:** Optional › Output Options › Keep shifted BAMs (shown with custom)
 
 ``keep_cx_reports``
-   Default: ``true``. Only with ``custom``.
-   Keeps the CX methylation report of each replicate.
+   Default: ``true``. Only with ``custom``. Keeps the CX methylation report of each replicate.
 
    **Builder:** Optional › Output Options › Keep CX reports (shown with custom)
 
 ``keep_dmc_intermediates``
-   Default: ``false``. Only with ``custom``.
-   Links the dmC aligned modBAMs and pileups into ``results/mC/dmc/``.
+   Default: ``false``. Only with ``custom``. Links the dmC aligned modBAMs and pileups into ``results/mC/dmc/``.
 
    **Builder:** Optional › Output Options › Keep dmC intermediates (shown with custom)
 
@@ -1324,9 +999,7 @@ TMPDIR routing
 --------------
 
 ``use_node_tmpdir``
-   Default: ``false``.
-   ``false`` puts temporary files in the results folder; ``true`` uses the TMPDIR each job inherits.
-   See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+   Default: ``false``. ``false`` puts temporary files in the results folder; ``true`` uses the TMPDIR each job inherits. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
    **Builder:** Optional › Folders › Use the cluster's own temporary folder
 
@@ -1334,47 +1007,37 @@ Sample registration
 -------------------
 
 ``sample_registration``
-   Default: ``"on"``.
-   How inputs are registered at startup: ``on``, ``offline`` or ``off``.
-   See :ref:`Sample registration <ref-sample-registration>`.
+   Default: ``"on"``. How inputs are registered at startup: ``on``, ``offline`` or ``off``. See :ref:`Sample registration <ref-sample-registration>`.
 
    **Builder:** YAML only
 
 ``uid_prefix_length``
-   Default: ``8`` (6 to 52).
-   The length of the sample UIDs. Raise it only if registration reports two samples sharing a UID.
+   Default: ``8`` (6 to 52). The length of the sample UIDs. Raise it only if registration reports two samples sharing a UID.
 
    **Builder:** YAML only
 
 Read trimming
 -------------
 
-Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_).
-In the builder, each data type's values are in its Advanced Options section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA".
-The ChIP-seq section also has CUT&RUN and CUT&Tag entries.
-Entries for other assays (``PBAT``, ``RAMPAGE``, ...) are YAML only.
+Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_). In the builder, each data type's values are in its Advanced Options section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA". The ChIP-seq section also has CUT&RUN and CUT&Tag entries. Entries for other assays (``PBAT``, ``RAMPAGE``, ...) are YAML only.
 
 ``quality_threshold.<TYPE>``
-   Default: ``10`` for every type.
-   The Phred score for 3' quality trimming.
+   Default: ``10`` for every type. The Phred score for 3' quality trimming.
 
    **Builder:** Optional › <type> Advanced Options › Quality threshold
 
 ``min_read_length.<TYPE>``
-   Default: ``20``; ``15`` for sRNA.
-   The minimum read length after trimming.
+   Default: ``20``; ``15`` for sRNA. The minimum read length after trimming.
 
    **Builder:** Optional › <type> Advanced Options › Min read length
 
 ``trim_front.<TYPE>``
-   Default: ``0``.
-   Bases cut from the start of each read (e.g. 10 for mC with the Pico kit).
+   Default: ``0``. Bases cut from the start of each read (e.g. 10 for mC with the Pico kit).
 
    **Builder:** Optional › <type> Advanced Options › Trim front (bp)
 
 ``adapter1.<TYPE>`` and ``adapter2.<TYPE>``
-   Default: ``"auto"``; NextFlex adapters for sRNA, Nextera adapters for ATAC.
-   The adapter sequences; ``auto`` lets fastp detect them.
+   Default: ``"auto"``; NextFlex adapters for sRNA, Nextera adapters for ATAC. The adapter sequences; ``auto`` lets fastp detect them.
 
    **Builder:** Optional › <type> Advanced Options › Adapter 1, and Adapter 2
 
@@ -1382,44 +1045,37 @@ ChIP-seq and ATAC-seq mapping
 -----------------------------
 
 ``chip_fingerprint_plots``
-   Default: ``true``.
-   Draws fingerprint plots, a quality check of ChIP enrichment. See `Peak calling`_.
+   Default: ``true``. Draws fingerprint plots, a quality check of ChIP enrichment. See `Peak calling`_.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Fingerprint plots
 
 ``fingerprint_samples``
-   Default: ``"auto"``.
-   The number of 500-bp bins the fingerprint plots sample, or ``auto`` for half the genome's bins.
+   Default: ``"auto"``. The number of 500-bp bins the fingerprint plots sample, or ``auto`` for half the genome's bins.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Fingerprint samples (auto or integer)
 
 ``chip_aligner`` and ``atac_aligner``
-   Default: ``"bowtie2"``.
-   ``bowtie2`` or ``chromap``. See `Default parameters`_.
+   Default: ``"bowtie2"``. ``bowtie2`` or ``chromap``. See `Default parameters`_.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Aligner, and ATAC-seq Advanced Options › Aligner
 
 ``chip_mapping_strategy`` and ``atac_mapping_strategy``
-   Default: ``"default"``.
-   ``default``, ``repeat``, ``repeatall`` or ``all``. See `ChIP Mapping Parameters`_.
+   Default: ``"default"``. ``default``, ``repeat``, ``repeatall`` or ``all``. See `ChIP Mapping Parameters`_.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Mapping strategy, and ATAC-seq Advanced Options › Mapping strategy
 
 ``bt2_mapping_strategy.<strategy>.map_pe``, ``.map_se`` and ``.filter``
-   Default: see ``config/epicc-options.yaml``.
-   The Bowtie2 options and the ``samtools view`` filter of each mapping strategy.
+   Default: see ``config/epicc-options.yaml``. The Bowtie2 options and the ``samtools view`` filter of each mapping strategy.
 
    **Builder:** YAML only
 
 ``chip_tracks.binsize`` and ``chip_tracks.params``
-   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``.
-   The bin size and ``bamCoverage`` options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
+   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``. The bin size and ``bamCoverage`` options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Bigwig bin size, and Bigwig parameters
 
 ``atac_tracks.binsize`` and ``atac_tracks.params``
-   Default: ``1`` and ``"--normalizeUsing CPM"``.
-   The bin size and ``bamCoverage`` options of ATAC-seq tracks.
+   Default: ``1`` and ``"--normalizeUsing CPM"``. The bin size and ``bamCoverage`` options of ATAC-seq tracks.
 
    **Builder:** YAML only
 
@@ -1427,74 +1083,62 @@ Peaks
 -----
 
 ``chip_callpeaks.peaktype``
-   Default: a list of marks with their usual peak type.
-   Not read by the pipeline: the peak type comes from the ``Peak_type`` column.
+   Default: a list of marks with their usual peak type. Not read by the pipeline: the peak type comes from the ``Peak_type`` column.
 
    **Builder:** YAML only
 
 ``chip_callpeaks.params``
-   Default: ``"--keep-dup all --nomodel"``.
-   The MACS2 options for ChIP-seq. See `Peak calling`_.
+   Default: ``"--keep-dup all --nomodel"``. The MACS2 options for ChIP-seq. See `Peak calling`_.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › MACS2 parameters
 
 ``cut_callpeaks.broad_caller``
-   Default: ``"epic2"``.
-   The CUT&RUN and CUT&Tag caller for broad peaks: ``epic2``, ``seacr`` or ``macs2``.
+   Default: ``"epic2"``. The CUT&RUN and CUT&Tag caller for broad peaks: ``epic2``, ``seacr`` or ``macs2``.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Broad caller
 
 ``cut_callpeaks.narrow_caller``
-   Default: ``"seacr"``.
-   The CUT&RUN and CUT&Tag caller for narrow peaks: ``seacr`` or ``macs2``.
+   Default: ``"seacr"``. The CUT&RUN and CUT&Tag caller for narrow peaks: ``seacr`` or ``macs2``.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Narrow caller
 
 ``cut_callpeaks.epic2_params``
-   Default: ``"--bin-size 150 --gaps-allowed 2"``.
-   The epic2 options.
+   Default: ``"--bin-size 150 --gaps-allowed 2"``. The epic2 options.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › epic2 parameters
 
 ``cut_callpeaks.seacr_norm``
-   Default: ``"norm"``.
-   ``norm`` scales the control to the target; ``non`` compares them as they are.
+   Default: ``"norm"``. ``norm`` scales the control to the target; ``non`` compares them as they are.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › SEACR normalisation
 
 ``cut_callpeaks.seacr_threshold``
-   Default: ``"stringent"``.
-   ``stringent`` or ``relaxed``.
+   Default: ``"stringent"``. ``stringent`` or ``relaxed``.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › SEACR threshold
 
 ``cut_callpeaks.macs2_params_pe`` and ``cut_callpeaks.macs2_params_se``
-   Default: ``"--keep-dup all --nomodel"``, and the same with ``--shift -75 --extsize 150`` for single-end.
-   The MACS2 options where MACS2 is the CUT&RUN or CUT&Tag caller.
+   Default: ``"--keep-dup all --nomodel"``, and the same with ``--shift -75 --extsize 150`` for single-end. The MACS2 options where MACS2 is the CUT&RUN or CUT&Tag caller.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › MACS2 parameters (PE), and MACS2 parameters (SE)
 
 ``pseudorep_control``
-   Default: ``"matched"``.
-   The control of the pseudo-replicate peak calls: ``matched``, ``halves`` or ``full``.
+   Default: ``"matched"``. The control of the pseudo-replicate peak calls: ``matched``, ``halves`` or ``full``.
 
    **Builder:** Optional › ChIP-seq / CUT&RUN / CUT&Tag Advanced Options › Pseudo-replicate control
 
 ``atac_callpeaks.peaktype`` and ``atac_callpeaks.params``
-   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift 75 --extsize 150"``.
-   The ATAC-seq peak type and MACS2 options.
+   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift 75 --extsize 150"``. The ATAC-seq peak type and MACS2 options.
 
    **Builder:** YAML only
 
 ``rampage_calltss.params``
-   Default: ``"--keep-dup all --nomodel --extsize 100"``.
-   The MACS2 options of RAMPAGE TSS calls. ``rampage_calltss.peaktype`` is not read.
+   Default: ``"--keep-dup all --nomodel --extsize 100"``. The MACS2 options of RAMPAGE TSS calls. ``rampage_calltss.peaktype`` is not read.
 
    **Builder:** YAML only
 
 ``diffpeaks_params.chip_pe``, ``.chip_se``, ``.ATAC_pe`` and ``.ATAC_se``
-   Default: ``"-w 2000 --pe"``, ``"-w 2000"``, ``"-w 1000 --pe"`` and ``"-w 1000 --s1 75 --s2 75"``.
-   The MAnorm options. ``TF_pe`` and ``TF_se`` are not read. See `Differential peaks`_.
+   Default: ``"-w 2000 --pe"``, ``"-w 2000"``, ``"-w 1000 --pe"`` and ``"-w 1000 --s1 75 --s2 75"``. The MAnorm options. ``TF_pe`` and ``TF_se`` are not read. See `Differential peaks`_.
 
    **Builder:** YAML only
 
@@ -1502,26 +1146,22 @@ UpSet plots
 -----------
 
 ``upset_allreps``
-   Default: ``false``.
-   Peak and TSS UpSet plots: one set per replicate (``true``) or per merged sample.
+   Default: ``false``. Peak and TSS UpSet plots: one set per replicate (``true``) or per merged sample.
 
    **Builder:** Optional › Plotting Options › Use all replicates for peak and TSS Upset plots
 
 ``srna_upset_allreps``
-   Default: ``true``.
-   sRNA cluster UpSet plot: one set per library (``true``) or per sample.
+   Default: ``true``. sRNA cluster UpSet plot: one set per library (``true``) or per sample.
 
    **Builder:** Optional › Plotting Options › Use all replicates for the sRNA cluster Upset plot
 
 ``srna_upset_require_all_reps``
-   Default: ``false``. Only with ``srna_upset_allreps: false``.
-   A sample has a cluster only if every replicate has it.
+   Default: ``false``. Only with ``srna_upset_allreps: false``. A sample has a cluster only if every replicate has it.
 
    **Builder:** Optional › Plotting Options › sRNA Upset: require every replicate
 
 ``upset_n_intersections``
-   Default: ``30`` (1 to 500).
-   The intersections drawn on each UpSet page.
+   Default: ``30`` (1 to 500). The intersections drawn on each UpSet page.
 
    **Builder:** Optional › Plotting Options › Intersections per Upset page
 
@@ -1529,56 +1169,47 @@ RNA-seq and differential expression
 -----------------------------------
 
 ``rna_tracks.RNAseq.strandedness`` and ``rna_tracks.RAMPAGE.strandedness``
-   Default: ``"reverse"`` for RNA-seq, ``"forward"`` for RAMPAGE.
-   The library strandedness: ``reverse``, ``forward`` or ``unstranded``. See `Coverage tracks`_.
+   Default: ``"reverse"`` for RNA-seq, ``"forward"`` for RAMPAGE. The library strandedness: ``reverse``, ``forward`` or ``unstranded``. See `Coverage tracks`_.
 
    **Builder:** Optional › RNA-seq Advanced Options › Strandedness, and RAMPAGE strandedness
 
 ``rna_tracks.RNAseq.multimap`` and ``rna_tracks.RAMPAGE.multimap``
-   Default: ``"multiple"``.
-   Whether coverage tracks count multi-mapping reads (``multiple``) or only unique ones (``unique``).
+   Default: ``"multiple"``. Whether coverage tracks count multi-mapping reads (``multiple``) or only unique ones (``unique``).
 
    **Builder:** Optional › RNA-seq Advanced Options › Mapped reads for bigwigs, and RAMPAGE mapped reads for bigwigs
 
 ``rna_tracks.<assay>.file_order`` and ``rna_tracks.<assay>.param_bg``
-   Default: see ``config/epicc-options.yaml``.
-   Internal settings of the RNA-seq and RAMPAGE tracks. Leave them as they are.
+   Default: see ``config/epicc-options.yaml``. Internal settings of the RNA-seq and RAMPAGE tracks. Leave them as they are.
 
    **Builder:** YAML only (the builder always writes the defaults)
 
 ``rna_deduplicate``
-   Default: ``none``.
-   Marks duplicate reads in RNA-seq: ``none``, ``pe`` (paired-end samples) or ``all``. See `Default parameters`_.
+   Default: ``none``. Marks duplicate reads in RNA-seq: ``none``, ``pe`` (paired-end samples) or ``all``. See `Default parameters`_.
 
    **Builder:** Optional › RNA-seq Advanced Options › Mark duplicate reads
 
 ``deg_options.test``
-   Default: ``"qlf"``.
-   The edgeR test: ``qlf``, ``treat`` or ``exact``. See `Differential expression`_.
+   Default: ``"qlf"``. The edgeR test: ``qlf``, ``treat`` or ``exact``. See `Differential expression`_.
 
    **Builder:** Optional › RNA-seq Advanced Options › Test
 
 ``deg_options.fdr``
-   Default: ``0.05``.
-   The adjusted p-value cutoff.
+   Default: ``0.05``. The adjusted p-value cutoff.
 
    **Builder:** Optional › RNA-seq Advanced Options › FDR cutoff
 
 ``deg_options.min_log2fc``
-   Default: ``1``.
-   The minimum absolute log2 fold change (1 = 2-fold).
+   Default: ``1``. The minimum absolute log2 fold change (1 = 2-fold).
 
    **Builder:** Optional › RNA-seq Advanced Options › Min \|log2 fold change\|
 
 ``deg_options.prior_count``
-   Default: ``2``.
-   The shrinkage of the fold changes drawn on volcano plots.
+   Default: ``2``. The shrinkage of the fold changes drawn on volcano plots.
 
    **Builder:** Optional › RNA-seq Advanced Options › Volcano shrinkage (prior count)
 
 ``srna_deg_options``
-   Default: ``{}`` (same as ``deg_options``).
-   The same keys, for differential sRNA clusters. A key left out follows ``deg_options``.
+   Default: ``{}`` (same as ``deg_options``). The same keys, for differential sRNA clusters. A key left out follows ``deg_options``.
 
    **Builder:** Optional › sRNA Advanced Options › Test, FDR cutoff, Min \|log2 fold change\|, and Volcano shrinkage (prior count), under "Differential sRNA clusters (edgeR)"
 
@@ -1586,86 +1217,72 @@ DNA methylation
 ---------------
 
 ``methylation_contexts``
-   Default: ``["CG", "CHG", "CHH"]``.
-   The contexts analyzed. See `DMRs parameters`_.
+   Default: ``["CG", "CHG", "CHH"]``. The contexts analyzed. See `DMRs parameters`_.
 
    **Builder:** Optional › mC (Methylation) Advanced Options › Analyze CG context, Analyze CHG context, and Analyze CHH context
 
 ``pca_bs`` and ``pca_step``
-   Default: ``1000`` and ``10000``.
-   The bin size and the step between bins of the PCA plots, in bp.
+   Default: ``1000`` and ``10000``. The bin size and the step between bins of the PCA plots, in bp.
 
    **Builder:** YAML only
 
 ``mC_mapping.<assay>.map_pe``, ``.map_se``, ``.process_pe`` and ``.process_se``
-   Default: see ``config/epicc-options.yaml``.
-   The Bismark alignment and extraction options for each mC assay. See `Methylation mapping`_.
+   Default: see ``config/epicc-options.yaml``. The Bismark alignment and extraction options for each mC assay. See `Methylation mapping`_.
 
    **Builder:** YAML only. The builder's "Max insert length (PE)" field (mC Advanced Options) is not written to the exported file.
 
 ``dmr_caller``
-   Default: ``"metilene"``.
-   The DMR caller for bisulfite and EM-seq samples: ``metilene`` or ``dmrcaller``.
+   Default: ``"metilene"``. The DMR caller for bisulfite and EM-seq samples: ``metilene`` or ``dmrcaller``.
 
    **Builder:** YAML only
 
 ``dmr_thresholds.min_diff``
-   Default: ``{CG: 0.3, CHG: 0.2, CHH: 0.1}``.
-   The minimum methylation difference of a DMR, per context, or ``"auto"`` to estimate it from the data.
+   Default: ``{CG: 0.3, CHG: 0.2, CHH: 0.1}``. The minimum methylation difference of a DMR, per context, or ``"auto"`` to estimate it from the data.
 
    **Builder:** YAML only
 
 ``dmr_thresholds.sigma_n``
-   Default: ``3.0``.
-   The multiplier of the noise level used with ``min_diff: "auto"``.
+   Default: ``3.0``. The multiplier of the noise level used with ``min_diff: "auto"``.
 
    **Builder:** YAML only
 
 ``dmr_thresholds.min_cytosines``, ``.q_value`` and ``.min_size``
-   Default: ``5``, ``0.01`` and ``50``.
-   The minimum number of cytosines, the q-value cutoff and the minimum length (bp) of a DMR, for both callers.
+   Default: ``5``, ``0.01`` and ``50``. The minimum number of cytosines, the q-value cutoff and the minimum length (bp) of a DMR, for both callers.
 
    **Builder:** YAML only
 
 ``dmr_thresholds.bin_size``, ``.min_gap`` and ``.min_reads``
-   Default: ``200``, ``200`` and ``3``.
-   DMRcaller only: the window size, the minimum gap between DMRs (bp) and the minimum reads per cytosine.
+   Default: ``200``, ``200`` and ``3``. DMRcaller only: the window size, the minimum gap between DMRs (bp) and the minimum reads per cytosine.
 
    **Builder:** YAML only
 
 ``dmr_thresholds.maxdist``, ``.valley`` and ``.maxseg``
-   Default: ``300``, ``{CG: 0.7, CHG: 0.7, CHH: 0.3}`` and ``{CG: -1, CHG: -1, CHH: 10000}``.
-   metilene only: the maximum distance between cytosines of a segment, the valley filter, and the maximum segment length in cytosines (-1 for no cap).
+   Default: ``300``, ``{CG: 0.7, CHG: 0.7, CHH: 0.3}`` and ``{CG: -1, CHG: -1, CHH: 10000}``. metilene only: the maximum distance between cytosines of a segment, the valley filter, and the maximum segment length in cytosines (-1 for no cap).
 
    **Builder:** YAML only
 
 ``custom_script_dmrs``
-   Default: ``false``.
-   Calls DMRs with the custom parameter-sweep script (slower).
+   Default: ``false``. Calls DMRs with the custom parameter-sweep script (slower).
 
    **Builder:** Optional › mC (Methylation) Advanced Options › Custom DMR calling script
 
 ``dmc_methylation.alignment.preset``
-   Default: ``"lr:hqae"``.
-   The minimap2 preset for dmC modBAM alignment.
+   Default: ``"lr:hqae"``. The minimap2 preset for dmC modBAM alignment.
 
    **Builder:** YAML only
 
 ``dmc_methylation.pileup.combine_mods``
-   Default: ``true``.
-   Counts 5mC and 5hmC together.
+   Default: ``true``. Counts 5mC and 5hmC together.
 
    **Builder:** YAML only
 
 ``dmc_methylation.pileup.min_coverage``
-   Default: ``3``.
-   Not read by the pipeline.
+   Default: ``3``. Not read by the pipeline.
 
    **Builder:** YAML only
 
 ``dmc_dmr_method``
-   Default: ``"dmrcaller"``.
-   The DMR caller for dmC samples: ``dmrcaller``, or ``modkit`` (experimental, dmC against dmC only).
+   Default: ``"dmrcaller"``. The DMR caller for dmC samples: ``dmrcaller``, or ``modkit`` (experimental, dmC against dmC only).
 
    **Builder:** YAML only
 
@@ -1673,50 +1290,42 @@ Small RNA
 ---------
 
 ``nextflex_v3_deduplication``
-   Default: ``false``.
-   The extra deduplication and trimming of NextFlex v3 libraries. See `Default parameters`_.
+   Default: ``false``. The extra deduplication and trimming of NextFlex v3 libraries. See `Default parameters`_.
 
    **Builder:** Optional › sRNA Advanced Options › Nextflex V3 deduplication
 
 ``structural_rna_classes.filter`` and ``structural_rna_classes.keep``
-   Default: ``["rRNA", "tRNA", "snRNA"]`` and ``[]``.
-   The Rfam classes depleted from sRNA reads, and those exempt. ``filter: []`` turns depletion off.
+   Default: ``["rRNA", "tRNA", "snRNA"]`` and ``[]``. The Rfam classes depleted from sRNA reads, and those exempt. ``filter: []`` turns depletion off.
 
    **Builder:** Optional › sRNA Advanced Options › Structural RNA depletion, then Remove and Exempt
 
 ``rfam_pin_release``
-   Default: ``true``.
-   Uses Rfam 15.1. ``false`` uses the current release, which reruns the scan when Rfam changes.
+   Default: ``true``. Uses Rfam 15.1. ``false`` uses the current release, which reruns the scan when Rfam changes.
 
    **Builder:** Optional › sRNA Advanced Options › Pin the Rfam release (15.1)
 
 ``infernal_threshold``
-   Default: ``"ga"``.
-   The Infernal threshold: ``ga`` (Rfam gathering threshold) or an E-value such as ``1e-5``.
+   Default: ``"ga"``. The Infernal threshold: ``ga`` (Rfam gathering threshold) or an E-value such as ``1e-5``.
 
    **Builder:** Optional › sRNA Advanced Options › Infernal threshold
 
 ``shortstack_params``
-   Default: ``"--mmap u --dicermin 21 --dicermax 24"``.
-   The ShortStack options. ``--dicermin`` and ``--dicermax`` also set the size classes of the UpSet plots.
+   Default: ``"--mmap u --dicermin 21 --dicermax 24"``. The ShortStack options. ``--dicermin`` and ``--dicermax`` also set the size classes of the UpSet plots.
 
    **Builder:** Optional › sRNA Advanced Options › ShortStack parameters
 
 ``shortstack_dn_mirna``
-   Default: ``true``.
-   De novo miRNA discovery. Set ``false`` for libraries without a true small RNA size profile.
+   Default: ``true``. De novo miRNA discovery. Set ``false`` for libraries without a true small RNA size profile.
 
    **Builder:** Optional › sRNA Advanced Options › De novo miRNA discovery
 
 ``srna_min_size`` and ``srna_max_size``
-   Default: ``21`` and ``24``.
-   One bigwig track is made per read size in this range.
+   Default: ``21`` and ``24``. One bigwig track is made per read size in this range.
 
    **Builder:** Optional › sRNA Advanced Options › Min track size, and Max track size
 
 ``srna_heatmap_sizes``
-   Default: ``[21, 22, 24]``.
-   The read sizes drawn as heatmap and browser columns, within the track sizes.
+   Default: ``[21, 22, 24]``. The read sizes drawn as heatmap and browser columns, within the track sizes.
 
    **Builder:** Optional › sRNA Advanced Options › Heatmap sizes (comma-separated)
 
@@ -1724,80 +1333,67 @@ Heatmaps, metaplots and plot appearance
 ---------------------------------------
 
 ``plot_theme``
-   Default: ``"default"``.
-   The built-in look of the plots: ``default`` or ``presentation``. See `Plot appearance`_.
+   Default: ``"default"``. The built-in look of the plots: ``default`` or ``presentation``. See `Plot appearance`_.
 
    **Builder:** YAML only (an imported value is exported unchanged)
 
 ``plot_theme_overrides.heatmap_colors``
-   Default: none (``seismic``, and ``Oranges`` for mC).
-   The heatmap colour map of each data type or mark.
+   Default: none (``seismic``, and ``Oranges`` for mC). The heatmap colour map of each data type or mark.
 
    **Builder:** Optional › Plotting Options › Heatmap colors
 
 ``plot_theme_overrides.<key>`` (other keys)
-   Default: the theme's values.
-   ``base_size``, ``line_width``, ``profile_type``, ``heatmap_interpolation``, ``heatmap_missing_color``, ``heatmap_profile``, ``profile_panels_per_row`` and ``dash_cycle``.
+   Default: the theme's values. ``base_size``, ``line_width``, ``profile_type``, ``heatmap_interpolation``, ``heatmap_missing_color``, ``heatmap_profile``, ``profile_panels_per_row`` and ``dash_cycle``.
 
    **Builder:** YAML only (imported values are exported unchanged)
 
 ``plot_order.group_by``
-   Default: ``"mark"``.
-   Columns grouped by ``mark`` or by ``sample``.
+   Default: ``"mark"``. Columns grouped by ``mark`` or by ``sample``.
 
    **Builder:** Optional › Plotting Options › Plot order › Group columns by
 
 ``plot_order.samples``
-   Default: ``"alphabetical"``.
-   ``alphabetical``, ``sheet``, or a level order per factor.
+   Default: ``"alphabetical"``. ``alphabetical``, ``sheet``, or a level order per factor.
 
    **Builder:** Optional › Plotting Options › Plot order › Sample order
 
 ``plot_order.marks``
-   Default: ``"default"``.
-   ``default``, ``sheet``, or a list of marks.
+   Default: ``"default"``. ``default``, ``sheet``, or a list of marks.
 
    **Builder:** Optional › Plotting Options › Plot order › Mark order
 
 ``plot_allreps``
-   Default: ``false``.
-   Draws every replicate in heatmaps, metaplots and browsers, instead of the merged samples.
+   Default: ``false``. Draws every replicate in heatmaps, metaplots and browsers, instead of the merged samples.
 
    **Builder:** Optional › Plotting Options › Use all replicates in plots
 
 ``heatmaps_scales``
-   Default: ``"type"``.
-   Which heatmap columns share a colour range: ``type``, ``sample``, ``default`` or ``shared``. See `Heatmaps and metaplots`_.
+   Default: ``"type"``. Which heatmap columns share a colour range: ``type``, ``sample``, ``default`` or ``shared``. See `Heatmaps and metaplots`_.
 
    **Builder:** Optional › Plotting Options › Heatmap scales
 
 ``stranded_heatmaps``
-   Default: ``true``.
-   Stranded data contribute the track of each region's strand.
+   Default: ``true``. Stranded data contribute the track of each region's strand.
 
    **Builder:** Optional › Plotting Options › Stranded heatmaps
 
 ``heatmaps_sort_options``
-   Default: ``"mean"``.
-   Regions sorted by ``mean`` or ``median`` signal, or not sorted (``no``).
+   Default: ``"mean"``. Regions sorted by ``mean`` or ``median`` signal, or not sorted (``no``).
 
    **Builder:** Optional › Plotting Options › Heatmap sort
 
 ``profiles_scale``
-   Default: ``"mean"``.
-   Profiles average the regions with their ``mean`` or ``median``.
+   Default: ``"mean"``. Profiles average the regions with their ``mean`` or ``median``.
 
    **Builder:** Optional › Plotting Options › Profile average
 
 ``heatmaps.<kind>.base``, ``.bs``, ``.base_mc``, ``.bs_mc``, ``.before``, ``.middle`` and ``.after``
-   Default: see ``config/epicc-options.yaml``.
-   The ``computeMatrix`` settings of the ``regions``, ``tss`` and ``tes`` matrices.
+   Default: see ``config/epicc-options.yaml``. The ``computeMatrix`` settings of the ``regions``, ``tss`` and ``tes`` matrices.
 
    **Builder:** YAML only
 
 ``heat_mcg``, ``heat_mchg`` and ``heat_mchh``
-   Default: ``100``, ``60`` and ``40``.
-   The top of the colour scale of mC heatmap columns, in %.
+   Default: ``100``, ``60`` and ``40``. The top of the colour scale of mC heatmap columns, in %.
 
    **Builder:** YAML only
 
@@ -1805,38 +1401,32 @@ Motif analysis
 --------------
 
 ``motifs``
-   Default: ``true``.
-   Motif analysis on narrow peaks. See `Motifs`_.
+   Default: ``true``. Motif analysis on narrow peaks. See `Motifs`_.
 
    **Builder:** Optional › Output Options › Motifs analysis for TFs
 
 ``motifs_allreps``
-   Default: ``false``.
-   Also runs motif analysis on every replicate.
+   Default: ``false``. Also runs motif analysis on every replicate.
 
    **Builder:** Optional › Output Options › Motifs on all replicates (shown when Motifs analysis is on)
 
 ``jaspar_pin_release``
-   Default: ``true``.
-   Uses JASPAR 2026. ``false`` uses the latest release.
+   Default: ``true``. Uses JASPAR 2026. ``false`` uses the latest release.
 
    **Builder:** Optional › Output Options › Pin the JASPAR release (2026)
 
 ``motif_params.min_region_size``
-   Default: ``8``.
-   Regions shorter than this (bp) are dropped.
+   Default: ``8``. Regions shorter than this (bp) are dropped.
 
    **Builder:** YAML only
 
 ``motif_params.meme_nmotifs`` and ``motif_params.streme_nmotifs``
-   Default: ``3`` and ``null`` (no cap).
-   The motifs MEME looks for, and the cap on those STREME reports. 0 skips that finder.
+   Default: ``3`` and ``null`` (no cap). The motifs MEME looks for, and the cap on those STREME reports. 0 skips that finder.
 
    **Builder:** YAML only
 
 ``motif_params.min_width`` and ``motif_params.max_width``
-   Default: ``6`` and ``20``.
-   The motif width range.
+   Default: ``6`` and ``20``. The motif width range.
 
    **Builder:** YAML only
 
@@ -1846,44 +1436,37 @@ Target regions and genes
 See `Target files`_. In the builder, these are under Optional › Target Files for Outputs & Plots.
 
 ``motif_target_file_label``, ``motif_target_file`` and ``motif_ref_genome``
-   Default: ``"target_motifs"``, ``"data/target_genes.bed"`` and ``"ColCEN"``.
-   Regions for motif analysis, their label and their genome.
+   Default: ``"target_motifs"``, ``"data/target_genes.bed"`` and ``"ColCEN"``. Regions for motif analysis, their label and their genome.
 
    **Builder:** Optional › Target Files for Outputs & Plots › Motif regions label, Motif regions file, and Motif reference genome
 
 ``rnaseq_target_file_label`` and ``rnaseq_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.txt"``.
-   Genes for the expression plots and GO analysis, and their label.
+   Default: ``"target_genes"`` and ``"data/target_genes.txt"``. Genes for the expression plots and GO analysis, and their label.
 
    **Builder:** Optional › Target Files for Outputs & Plots › Gene list label, and Gene list file
 
 ``rnaseq_background_file``
-   Default: ``"default"`` (all genes).
-   The GO enrichment background.
+   Default: ``"default"`` (all genes). The GO enrichment background.
 
    **Builder:** Optional › Target Files for Outputs & Plots › GO background file
 
 ``srna_target_file_label`` and ``srna_target_file``
-   Default: ``"miRNAs"`` and ``"config/ath.gff3"``.
-   Regions for the sRNA cluster analysis, and their label.
+   Default: ``"miRNAs"`` and ``"config/ath.gff3"``. Regions for the sRNA cluster analysis, and their label.
 
    **Builder:** Optional › Target Files for Outputs & Plots › sRNA regions label, and sRNA regions file
 
 ``heatmap_target_file_label`` and ``heatmap_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.bed"``.
-   Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
+   Default: ``"target_genes"`` and ``"data/target_genes.bed"``. Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
 
    **Builder:** Optional › Target Files for Outputs & Plots › Heatmap regions label, and Heatmap regions file
 
 ``heatmap_target_labels``
-   Default: each file's name.
-   The names of the region groups, one per heatmap target file.
+   Default: each file's name. The names of the region groups, one per heatmap target file.
 
    **Builder:** Optional › Target Files for Outputs & Plots › Heatmap region labels
 
 ``browser_target_file_label`` and ``browser_target_file``
-   Default: ``"target_loci"`` and ``"data/target_loci.bed"``.
-   Regions for browser shots, and their label.
+   Default: ``"target_loci"`` and ``"data/target_loci.bed"``. Regions for browser shots, and their label.
 
    **Builder:** Optional › Target Files for Outputs & Plots › Browser regions label, and Browser regions file
 
@@ -1893,43 +1476,36 @@ Browser shots
 See `Browsers`_.
 
 ``browser_TE_file``
-   Default: ``true``.
-   Draws the TE track.
+   Default: ``true``. Draws the TE track.
 
    **Builder:** Optional › Plotting Options › Include TE track in browser
 
 ``browser_extra_tracks``
-   Default: ``[]``.
-   Extra BED files drawn as annotation rows.
+   Default: ``[]``. Extra BED files drawn as annotation rows.
 
    **Builder:** YAML only
 
 ``browser_scales``
-   Default: ``"sample"``.
-   Each track on its own y axis (``sample``), or one per kind of signal (``type``).
+   Default: ``"sample"``. Each track on its own y axis (``sample``), or one per kind of signal (``type``).
 
    **Builder:** Optional › Plotting Options › Browser scales
 
 ``browser_colors``
-   Default: ``{}`` (the ``Set2_Dark2`` palette).
-   Track colours: a palette (``default``), and entries per mark, data type, ``genes`` and ``TEs``. See `Plot appearance`_.
+   Default: ``{}`` (the ``Set2_Dark2`` palette). Track colours: a palette (``default``), and entries per mark, data type, ``genes`` and ``TEs``. See `Plot appearance`_.
 
    **Builder:** Optional › Plotting Options › Browser colors
 
 ``chromosome_bs``
-   Default: ``50000``.
-   The bin size (bp) of whole-chromosome browser plots.
+   Default: ``50000``. The bin size (bp) of whole-chromosome browser plots.
 
    **Builder:** YAML only
 
 ``fixed_mc_scales``
-   Default: ``true``.
-   mC tracks use the fixed y axes below.
+   Default: ``true``. mC tracks use the fixed y axes below.
 
    **Builder:** YAML only
 
 ``fixed_mcg``, ``fixed_mchg`` and ``fixed_mchh``
-   Default: ``100``, ``80`` and ``60``.
-   The top of the y axis of mC browser tracks, in %.
+   Default: ``100``, ``80`` and ``60``. The top of the y axis of mC browser tracks, in %.
 
    **Builder:** YAML only

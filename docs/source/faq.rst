@@ -1,0 +1,252 @@
+.. _faq:
+
+===
+FAQ
+===
+
+Short answers to common questions, with links to the parts of the documentation that cover them in full.
+
+Setting up an analysis
+======================
+
+.. _faq-builder:
+
+Do I have to use the EPICC builder?
+-----------------------------------
+
+No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`Running the pipeline <ref-running-pipeline>`).
+
+Some options have no field in the builder; see :ref:`faq-yaml-only`.
+
+See :ref:`EPICC builder <ref-epicc-builder>` and :ref:`Options file <ref-configuration-file>`.
+
+.. _faq-factors:
+
+What are factors and levels, and how do they decide which samples are compared?
+-------------------------------------------------------------------------------
+
+Factors are the variables of your experimental design, such as genotype or tissue. Levels are their values, such as WT and mut, or leaf and root. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf``). In the builder, each factor is a column, and you only type the level.
+
+Samples with the same levels and different ``Replicate_ID`` values are replicates of one another. Pairwise analyses, such as differential expression or differentially methylated regions, compare every combination of levels. With 2 genotypes and 2 tissues, that makes 6 pairs.
+
+See :ref:`"Samples" <ref-builder-samples>` and the ``Levels`` column in :ref:`Sample file <ref-sample-file>`.
+
+.. _faq-options-to-change:
+
+Which options do I really need to change?
+-----------------------------------------
+
+Only a few, and every option has a default. You must describe each reference genome you map to (its FASTA and GFF files; see :ref:`Reference genome files <ref-reference-genomes>`). Then check the options that depend on how your libraries were made:
+
+- the adapters, if your kit is not detected automatically;
+- the strandedness of RNA-seq and RAMPAGE libraries;
+- ``trim_front`` for some methylation kits (Pico, EM-seq);
+- ``nextflex_v3_deduplication`` for NextFlex v3 small RNA libraries;
+- ``methylation_contexts: ["CG"]`` for animal genomes.
+
+The DMR thresholds are tuned for Arabidopsis leaves; elsewhere, consider ``min_diff: "auto"``. If you don't know what an option does, leave it as it is.
+
+See :ref:`Default parameters <ref-default-parameters>`.
+
+.. _faq-yaml-only:
+
+Which options can't I set in the builder?
+-----------------------------------------
+
+The builder has fields for the options most users change, but not for all of them. For example, the DMR caller and its thresholds, the motif settings and the mapping parameters are set in the options file only. Add them to your exported options file by hand.
+
+Keep that edited file: if you import it into the builder again, the builder drops the options it has no field for, and its next export leaves them out.
+
+The :ref:`Full list of options <ref-full-options>` marks each such option "YAML only".
+
+.. _faq-one-run:
+
+Can I change an option for one run without editing the options file?
+---------------------------------------------------------------------
+
+Yes. The most common options have their own ``epicc run`` flag, such as ``--chip-aligner`` or ``--dmr-caller``. Any other option can be passed after ``--``:
+
+.. code-block:: bash
+
+   epicc run --samples my_samples.tsv -- --config chip_mapping_strategy="repeatall"
+
+A flag takes precedence over the options file, for that run only.
+
+See :ref:`Named overrides <ref-named-overrides>`.
+
+.. _faq-relative-paths:
+
+How are relative paths read?
+----------------------------
+
+It depends on where the path is written.
+
+- **On the command line** (``--options``, ``--samples``, ``--output-dir``, ``--genome-dir``, ``--te-file``, ``--extra-tracks``, and the ``--input-file`` and ``--background`` of ``epicc output``): from the folder you type the command in.
+- **Inside the options file** (``sample_file``, ``output_dir``, ``genome_dir``, the genome ``*_file`` fields, the target files) **and inside the sample file** (local paths in ``Read_files``): from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
+- **Defaults** (``config/epicc-options.yaml``, ``results``, ``genomes``): from the EPICC folder in a clone.
+- **Profiles**: ``--profile`` is passed on as given, since it can be a profile name; in a clone, a relative profile folder such as ``profiles/slurm`` is read from the EPICC folder.
+
+When in doubt, use absolute paths.
+
+See :ref:`Output folders <ref-output-folders>` and :ref:`"Options" <ref-builder-options>`.
+
+Running the pipeline
+====================
+
+.. _faq-resources:
+
+How do I give jobs more memory or time?
+---------------------------------------
+
+Each step of the pipeline has a memory and time limit, set in ``profiles/default/config.yaml``. To change them for your cluster, add the step under ``set-resources:`` in your cluster profile: its values take precedence over the default ones. Steps without their own limit get 1 hour on SLURM (``default-resources``).
+
+See :ref:`Resources and Profiles <ref-resources-profiles>`.
+
+.. _faq-offline:
+
+My compute nodes have no internet access. What can I do?
+--------------------------------------------------------
+
+Prepare from a node that has internet access, then run without it:
+
+1. Register the samples: ``epicc register --samples my_samples.tsv``.
+2. Build the conda environments: ``epicc validate --build-envs``.
+3. Run with ``epicc run --samples my_samples.tsv --registration offline``.
+
+Jobs still download what they need from the internet: SRA runs and URLs in ``Read_files``, genome files given as URLs, and reference data such as Rfam, JASPAR and the NCBI taxonomy. Without network on the nodes, download these first and give local paths.
+
+See :ref:`Sample registration <ref-sample-registration>` and :ref:`Pre-building environments <ref-build-envs>`.
+
+.. _faq-download-failed:
+
+A download failed, or the run stopped on an unreachable URL. What happened?
+---------------------------------------------------------------------------
+
+Download servers sometimes refuse connections or cut long transfers. EPICC retries a refused, cut or stalled URL download up to ten times, 10 seconds apart, before it fails, so a wrong URL takes about two minutes to report. An SRA accession is fetched from ENA, which is retried for about two minutes and resumed if a transfer is cut; if ENA still fails, EPICC falls back to ``fasterq-dump``. Inputs are also registered at startup, which stops the run on an unreachable URL or an unknown accession.
+
+Check the URL or accession in the ``Read_files`` column, then run again.
+
+See :ref:`Sample registration <ref-sample-registration>` and the ``Read_files`` column in :ref:`Sample file <ref-sample-file>`.
+
+.. _faq-restart:
+
+A run stopped or was interrupted. How do I restart it?
+------------------------------------------------------
+
+Run the same command again. Finished steps are kept, and steps that were interrupted are redone.
+
+If EPICC refuses to start because the folder is locked, make sure no other run is active in it, then run ``epicc unlock``, or add ``--auto-unlock`` to your command.
+
+See :ref:`Running the pipeline <ref-running-pipeline>`.
+
+.. _faq-modify-samples:
+
+I want to modify my samples or add new samples. What should I do?
+-----------------------------------------------------------------
+
+Edit your sample file, then run EPICC again with it. In the builder, import it with ``Import TSV``, make your changes, and export it again.
+
+- **New samples**: only the new samples are downloaded, trimmed and aligned. The analyses that combine samples are redone.
+- **Renamed samples, changed levels or factors**: nothing is redone per sample, since each sample's data is stored under an ID built from its input files, not from its name.
+- **Changed per-sample settings** (trimming, alignment, ...): only the steps they affect are redone.
+- **Samples to leave out for now**: start their row with ``#`` (``Comment Selected`` in the builder).
+
+Adding a genome later realigns the reads, which must then be downloaded and trimmed again unless they were kept (``keep_trimmed_fastqs``).
+
+See :ref:`"Samples" <ref-builder-samples>` and :ref:`The per-sample cache <ref-sample-cache>`.
+
+.. _faq-disk-space:
+
+How do I save disk space?
+-------------------------
+
+``keep_intermediates`` sets which intermediate files are deleted once they are no longer needed. The default, ``standard``, deletes the processed reads and the merged and shifted BAM files. ``none`` deletes the per-replicate BAM files too. ``custom`` lets you choose file type by file type.
+
+``epicc clean`` removes old logs (``--logs``), unused conda environments (``--conda-envs``) and leftover temporary folders (``--tmp``). ``epicc cache status`` shows how much space each sample takes.
+
+See :ref:`Main output options <ref-main-output-options>` and :ref:`The per-sample cache <ref-sample-cache>`.
+
+.. _faq-no-space:
+
+Jobs fail with "No space left on device". What should I do?
+-----------------------------------------------------------
+
+This usually means a job filled its temporary folder. By default, EPICC puts temporary files in the results folder (``results/.tmp/``), so they don't fill a small ``/tmp`` on the nodes. If you set ``use_node_tmpdir: true``, jobs use the ``TMPDIR`` of your shell or cluster instead: point it at a large disk with ``export TMPDIR=...`` before the run, or set the option back to ``false``. If the results folder itself is full, free space there or move it with ``--output-dir``.
+
+See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+
+Results and plots
+=================
+
+.. _faq-archive:
+
+Can I copy or archive a results folder?
+---------------------------------------
+
+Yes, but keep its ``sample_cache/`` and ``.epicc/`` folders with it. Many files under ``results/`` are links into ``sample_cache/``, which holds the data. Deleting ``sample_cache/`` deletes the alignments these links point to. To copy the files themselves instead of the links, use ``rsync -L``, ``cp -L`` or ``tar -h``.
+
+See :ref:`The per-sample cache <ref-sample-cache>`.
+
+.. _faq-plot-look:
+
+How do I change plot colours or the order of samples in plots?
+--------------------------------------------------------------
+
+In the options file: ``plot_theme_overrides`` sets heatmap colours, ``browser_colors`` the browser track colours, and ``plot_order`` the order of samples and marks. The builder has the same settings under Plotting Options. For one plot, ``epicc output`` takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``. Changing them redraws the plots only.
+
+See :ref:`Plot appearance <ref-plot-appearance>`.
+
+.. _faq-rerun:
+
+How do I rerun only one analysis or plot?
+-----------------------------------------
+
+To make one plot or analysis on your own regions, use ``epicc output`` (see :ref:`Additional Output Options <ref-additional-output>`). To force one file to be made again, name it after ``--`` with ``--force``:
+
+.. code-block:: bash
+
+   epicc run --samples my_samples.tsv -- results/combined/plots/<file>.pdf --force
+
+To redo all the analyses that combine samples, ``epicc clean --intermediates`` removes the checkpoint files, and the next run repeats them.
+
+See :ref:`Rerunning a specific analysis <ref-rerun-analysis>`.
+
+Help
+====
+
+.. _faq-modify-epicc:
+
+I want a different analysis or another tool. Can I change EPICC?
+----------------------------------------------------------------
+
+Yes, in several ways, from the simplest to the most involved.
+
+- **Change a tool's settings**: many tools take their options straight from the options file, as text passed to the tool (for example ``chip_callpeaks.params`` for MACS2, ``shortstack_params`` for ShortStack, or the Bowtie2 options in ``bt2_mapping_strategy``). Check the :ref:`Full list of options <ref-full-options>` before changing the pipeline.
+- **Run your own analysis on EPICC's results**: the alignments, coverage tracks, peaks, count tables and methylation reports are standard file types, so other software can read them directly. See :ref:`Output Structure <ref-output-structure>` for where each file is, and keep ``sample_cache/`` with the results (see :ref:`The per-sample cache <ref-sample-cache>`).
+- **Suggest an analysis or a tool**: open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__, describing what you want to do and on which data.
+- **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests (``pytest``), and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in.
+- **Improve this documentation**: open a pull request to `cahnlab/EPICC-docs <https://github.com/cahnlab/EPICC-docs>`__.
+
+See :ref:`Contributing <ref-contributing>` and :ref:`License <ref-license>`.
+
+.. _faq-report-bug:
+
+Where do I report a bug or ask a question?
+------------------------------------------
+
+Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :ref:`Contributing <ref-contributing>`).
+
+See :doc:`help` for known setup questions.
+
+.. _faq-cite:
+
+How do I cite EPICC?
+--------------------
+
+Until EPICC is published under this name, please cite:
+
+  Cahn, J., Regulski, M., Lynn, J. et al. MaizeCODE reveals bi-directionally expressed enhancers that harbor molecular signatures of maize domestication. Nat Commun 15, 10854 (2024). https://doi.org/10.1038/s41467-024-55195-w
+
+Please also cite the tools EPICC uses, listed in :doc:`credits`.
+
+See :ref:`Citation <ref-citation>`.

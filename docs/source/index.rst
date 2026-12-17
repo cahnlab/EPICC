@@ -57,5 +57,6 @@ Contents
    configuration
    usage
    output
+   faq
    help
    credits

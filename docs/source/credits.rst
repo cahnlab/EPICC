@@ -1,14 +1,16 @@
 Credits
 =======
 
+.. _ref-license:
+
 License
 -------
 
-This project is licensed under the MIT License, a permissive license that allows
-use, modification, and distribution (including commercially), provided the
-copyright notice and license text are retained.
+This project is licensed under the MIT License, a permissive license that allows use, modification, and distribution (including commercially), provided the copyright notice and license text are retained.
 
 See the `LICENSE <https://github.com/cahnlab/EPICC/blob/main/LICENSE>`__ file for full details.
+
+.. _ref-citation:
 
 Citation
 --------
@@ -16,6 +18,8 @@ Citation
 Until it is published under this name, if you use EPICC (the Epigenetic Button) in your research, please cite::
 
   Cahn, J., Regulski, M., Lynn, J. et al. MaizeCODE reveals bi-directionally expressed enhancers that harbor molecular signatures of maize domestication. Nat Commun 15, 10854 (2024). https://doi.org/10.1038/s41467-024-55195-w
+
+.. _ref-contributing:
 
 Contributing
 ------------

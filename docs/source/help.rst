@@ -11,11 +11,7 @@ Help Structural RNA database with Rfam
 
 How to get the file of structural RNAs from Rfam database to filter from sRNA-seq in the EPICC pipeline.
 
-By default the file is derived automatically for each genome via Infernal and
-Rfam (only the classes in ``structural_rna_classes.filter`` are depleted), so no
-action is needed. Follow the steps
-below only to supply your own file through ``structural_rna_fafile`` in the
-genome block of the options file.
+By default the file is derived automatically for each genome via Infernal and Rfam (only the classes in ``structural_rna_classes.filter`` are depleted), so no action is needed. Follow the steps below only to supply your own file through ``structural_rna_fafile`` in the genome block of the options file.
 
 Help: `<https://docs.rfam.org/en/latest/sequence-extraction.html>`
 
@@ -89,22 +85,20 @@ Preexisting database
 
 - If you already have a database from AnnotationForge to use, copy the file in the `genomes/<ref_genome>/GO/` directory for the analysis to work automatically. If you have not run EPICC yet, you will need to create these folders, where `ref_genome` is the name used in the ``Genome`` column of your sample file.
 
-- For some species, an annotation package can be created with AnnotationForge makeOrgPackageFromNCBI(). For help:
-  https://bioconductor.org/packages/release/bioc/vignettes/AnnotationForge/inst/doc/MakingNewOrganismPackages.html
+- For some species, an annotation package can be created with AnnotationForge makeOrgPackageFromNCBI(). For help: https://bioconductor.org/packages/release/bioc/vignettes/AnnotationForge/inst/doc/MakingNewOrganismPackages.html
 
 Creating a new database
 +++++++++++++++++++++++
 
 To create a new database *de novo*, two files are required, a file linking genes to GO (``gaf_file``: <ref>_infoGO.tab, originally GAF format) and a file with information about the genes (``gene_info_file``: <ref>_genes_info.tab).
 
-These steps are to be performed before the analysis run for the GO analysis to be performed automatically with the rest of the analysis.
-If created after, run snakemake with the GO file of interest as a target. See :ref:`Usage/GO <ref-new-go-analysis>`.
+These steps are to be performed before the analysis run for the GO analysis to be performed automatically with the rest of the analysis. If created after, run snakemake with the GO file of interest as a target. See :ref:`Usage/GO <ref-new-go-analysis>`.
 
 - STEP 1: Get the GAF file (``gaf_file``)
 
 The GAF file can usually be downloaded from NCBI, or from species-specific community resources (e.g. https://www.arabidopsis.org/ for Arabidopsis).
 
-Help to find the GAF file: https://geneontology.org/docs/download-go-annotations/ 
+Help to find the GAF file: https://geneontology.org/docs/download-go-annotations/
 
 Importantly, this file should be tab separated have gene IDs in the first column (e.g. AT1G00010), the GO terms in the 6th column (e.g GO:00001) and the evidence in the 10th column (i.e. IEA). The other columns do not matter and can be empty.
 
@@ -119,7 +113,7 @@ Add this file to the corresponding reference genome ``gaf_file`` in the options 
 
 The ``gene_info_file`` can be easily generated from a gff file.
 
-The fourth column ``GID`` must match the ``GID`` from the first column of the ``gaf_file`` above. 
+The fourth column ``GID`` must match the ``GID`` from the first column of the ``gaf_file`` above.
  
 For example (for B73_v5)::
 
@@ -143,10 +137,7 @@ For example (Arabidopsis thaliana, ColCEN assembly):
 
    epicc run --samples config/my_samples.tsv -- genomes/ColCEN/GO/org.Athaliana.eg.db
 
-The database name follows the AnnotationForge convention
-``org.<G><species>.eg.db``, where ``<G>`` is the first letter of the genus
-(capitalized) and ``<species>`` is the species name in lowercase
-(e.g. ``org.Athaliana.eg.db`` for *Arabidopsis thaliana*).
+The database name follows the AnnotationForge convention ``org.<G><species>.eg.db``, where ``<G>`` is the first letter of the genus (capitalized) and ``<species>`` is the species name in lowercase (e.g. ``org.Athaliana.eg.db`` for *Arabidopsis thaliana*).
 
 - STEP 3b: Create the GO database manually
 
@@ -164,9 +155,4 @@ Run the script ``workflow/scripts/R_build_GO_database.R`` with the following arg
 
    Rscript ${script} ${infofile} ${genefile} ${ref_genome} ${genus} ${species} ${ncbiID}
 
-The database is installed into ``genomes/<ref_genome>/GO/`` automatically.
-The GO database name is auto-derived as ``org.<G><species>.eg.db``
-(e.g. ``org.Zmays.eg.db`` for *Zea mays*) and does not need to be added
-to the options file manually. Each genome's database lives in its own
-``genomes/<ref_genome>/GO/`` library, so two references of the same species
-(e.g. ColCEN and TAIR10) do not collide.
+The database is installed into ``genomes/<ref_genome>/GO/`` automatically. The GO database name is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Zmays.eg.db`` for *Zea mays*) and does not need to be added to the options file manually. Each genome's database lives in its own ``genomes/<ref_genome>/GO/`` library, so two references of the same species (e.g. ColCEN and TAIR10) do not collide.
