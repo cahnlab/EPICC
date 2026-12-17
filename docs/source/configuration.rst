@@ -377,21 +377,19 @@ Default parameters
 
 - **Full analysis**: When ``false``, only mapping and bigwig generation occur. When ``true`` (default), single-data analyses (peak calling, differential expression, DMRs) and combined analyses (Upset plots, heatmaps, metaplots) are also performed. Change ``full_analysis`` in the options file, or pass ``--full-analysis`` / ``--no-full-analysis``.
 
-- **FastQC**: Every sample's raw and trimmed reads (and, for sRNA, the deduplicated and structural-RNA-depleted reads) get a FastQC report in ``results/<env>/reports/``. There is no option to turn it off. The reads are temporary files, so a report requested after the run would remake them and rerun the alignment.
-
 - **No Gene Ontology analysis**: GO analysis is OFF by default (``GO: false``) because it requires manually building a database. Set ``GO: true`` (or pass ``--go``) and provide ``gaf_file`` and ``gene_info_file`` for the genome. See :ref:`Help GO <ref-help-go-analysis>` for database construction details. The two input files are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN) and Maize B73 (v5). The database is named ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and is installed into and loaded from ``genomes/<refgenome>/GO/``, so several references of one species (e.g. ColCEN and TAIR10) do not collide.
 
 - **No TE analysis**: By default, no transposable element analysis is performed (``te_analysis: false``). When ``true``, additional combined-analysis heatmaps and metaplots are generated over the configured ``te_file`` annotation in addition to the standard gene-centered plots. Requires ``te_file`` to be set for the corresponding genome (or ``--te-file``); with no TE annotation for a genome, the run stops at startup. Also ``--te-analysis`` / ``--no-te-analysis``.
 
 - **For ChIP-seq and ATAC-seq**: The default aligner is Bowtie2. Set ``chip_aligner`` / ``atac_aligner`` to ``"chromap"`` (or pass ``--chip-aligner`` / ``--atac-aligner``) for ~10x faster mapping. Chromap is recommended for SE-only datasets: on PE data only 11-28% of reads are properly paired with Chromap versus 99%+ with Bowtie2, because Chromap maps the two ends independently and one mate is MAPQ-filtered when repeat paralogs are present. With the ``repeat`` or ``repeatall`` mapping strategy, Bowtie2 is used automatically regardless of the aligner setting. Mapping strategy options are available via ``chip_mapping_strategy`` (see `ChIP Mapping Parameters`_ below).
 
-- **For RNA-seq**: Duplicate reads are not marked in mRNA-seq by default (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot be told apart from genuine high-expression reads, so marking them biases quantification. UMI-aware deduplication is not implemented. ``pe`` marks duplicates of paired-end samples only, and ``all`` also marks single-end samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is ``pe``; ``--no-rna-deduplicate`` is ``none``). The old ``false`` and ``true`` are read as ``none`` and ``pe`` with a warning. Marked reads are left out of the coverage tracks and the gene counts, and multi-mapping reads are never marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this setting.
+- **For RNA-seq**: Duplicate reads are not marked in mRNA-seq by default (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot be told apart from genuine high-expression reads, so marking them biases quantification. UMI-aware deduplication is not implemented. ``pe`` marks duplicates of paired-end samples only, and ``all`` also marks single-end samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is ``pe``; ``--no-rna-deduplicate`` is ``none``). Marked reads are left out of the coverage tracks and the gene counts, and multi-mapping reads are never marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this setting.
 
   Gene counts come from featureCounts, run on the final BAM after duplicate marking, so ``rna_deduplicate`` changes the counts that edgeR sees.
 
 - **For sRNA-seq**: The default is not NextFlex v3 library preparation. If your data was made with this kit, an additional deduplication and trimming step is required. Set ``nextflex_v3_deduplication: true`` in the options file. The step removes PCR copies, cuts the 4 random nucleotides from each end of a read, and keeps inserts of at least ``min_read_length`` (sRNA, default 15 nt). That length is the shortest read mapped, with or without NextFlex. With ``trimmed_fastqs: true`` the reads go straight to mapping as given, and the deduplication does not run (a warning says so). The setting applies to all samples, so if you have a mix of library preparations, run the pipeline with each kind separately and then rerun with all the samples you want to analyze together.
 
-  Structural RNAs are filtered out before ShortStack analysis, which is recommended for microRNA and small interfering RNA analysis. The FASTA file is derived automatically with Infernal and Rfam (``infernal_threshold``: ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in ``structural_rna_classes.filter`` are depleted. The default is ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA and other Rfam families are kept. Classes in ``structural_rna_classes.keep`` are exempt from ``filter``, and ``keep`` wins when a class is in both. Set ``filter: []`` to turn depletion off; this replaces the old ``structural_rna_depletion: false``, which still works with a deprecation warning. To supply your own file, see :ref:`Help RFAM <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is   available in the ``data/`` folder.
+  Structural RNAs are filtered out before ShortStack analysis, which is recommended for microRNA and small interfering RNA analysis. The FASTA file is derived automatically with Infernal and Rfam (``infernal_threshold``: ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in ``structural_rna_classes.filter`` are depleted. The default is ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA and other Rfam families are kept. Classes in ``structural_rna_classes.keep`` are exempt from ``filter``, and ``keep`` wins when a class is in both. Set ``filter: []`` to turn depletion off. To supply your own file, see :ref:`Help RFAM <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is available in the ``data/`` folder.
 
   .. code-block:: yaml
 
@@ -399,11 +397,9 @@ Default parameters
        filter: ["rRNA", "tRNA", "snRNA"]
        keep: []
 
-  The default is to only perform *de novo* microRNA identification (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs, download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>`` to the ``shortstack_params`` entry in the options file (it replaces ``srna_mapping_params``; the old key stops the run and names the new one).
+  The default is to only perform *de novo* microRNA identification (``--dn_mirna`` argument in ShortStack). To also annotate known microRNAs, download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>`` to the ``shortstack_params`` entry in the options file.
 
   The ``--dicermin`` and ``--dicermax`` in ``shortstack_params`` (ShortStack's 21 and 24 when absent) set the Dicer size range of every ShortStack run, and the size classes of the sRNA UpSet plots.
-
-  For small libraries, EPICC raises ShortStack's ``--mincov`` from ``shortstack_params`` just enough that a cluster needs at least one read; otherwise ShortStack would make each chromosome a single cluster.
 
   Read sizes for tracks and heatmaps are set separately. One bigwig track is made for each size from ``srna_min_size`` to ``srna_max_size``, and ``srna_heatmap_sizes`` picks the sizes drawn as heatmap columns:
 
@@ -662,7 +658,6 @@ Browsers
 
 Plot appearance
 ^^^^^^^^^^^^^^^
-
 
 These settings apply to heatmaps, metaplots and browsers, in a full run and in ``epicc output``. They change only the plots: nothing is recomputed.
 
