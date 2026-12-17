@@ -913,6 +913,8 @@ def _collect_nested_overrides(args):
         nested.append((("jaspar_pin_release",), args.jaspar_pin_release))
     if getattr(args, "rfam_pin_release", None) is not None:
         nested.append((("rfam_pin_release",), args.rfam_pin_release))
+    if getattr(args, "force_bam_realign", None) is not None:
+        nested.append((("force_bam_realign",), args.force_bam_realign))
 
     # Plot order (plot_order.*), key by key so the options file's other keys stay.
     for dest, key in (("plot_group_by", "group_by"), ("sample_order", "samples"),
@@ -1218,16 +1220,19 @@ RENAMED_RULES = {
     "filter_structural_rna": "deplete_structural_rnas",
     "shortstack_map": "map_srna",
     "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
+    # a BAM of the sheet used as it is: fetched and imported in the cache
+    "get_available_bam": ("fetch_aligned_input", "import_bam", "import_bismark_bam"),
 }
 # Track rules split by the per-replicate track cache: replicate tracks are
 # made in the sample cache, and the results-side rule was renamed for what it
-# still makes. A profile entry for an old name would tune neither, so it stops
-# the run, naming both.
+# still makes. A profile entry for an old name would tune none of them, so it
+# stops the run, naming the rules that took its jobs.
 REMOVED_TRACK_RULES = {
-    "make_coverage_chip": (("track_coverage", "replicate coverage"),
-                           ("track_copied_chip", "replicate coverage under aligned_bams")),
+    "make_coverage_chip": (("track_coverage", "replicate coverage"),),
     "make_coverage_atac": (("track_coverage", "replicate coverage"),
-                           ("track_merged_atac", "merged coverage, and replicates under aligned_bams")),
+                           ("track_merged_atac", "merged coverage")),
+    # replicate coverage of a copied sheet BAM, now made in the sample cache too
+    "track_copied_chip": (("track_coverage", "replicate coverage"),),
     "make_rna_stranded_bigwigs": (("track_rna_stranded", "replicate tracks"),
                                   ("track_merged_rna_stranded", "merged tracks")),
     "make_rna_unstranded_bigwigs": (("track_rna_unstranded", "replicate tracks"),
@@ -2994,6 +2999,27 @@ def add_rfam_options(parser):
     parser.set_defaults(rfam_pin_release=None)
 
 
+def add_bam_options(parser):
+    """BAM inputs, for run/validate/output (an output target can bring in
+    samples not run yet, whose route the run decides)."""
+    group = parser.add_argument_group("BAM inputs")
+    realign = group.add_mutually_exclusive_group()
+    realign.add_argument(
+        "--force-bam-realign", dest="force_bam_realign", action="store_true",
+        help="Start every BAM sample (dmC aside) not run yet in this output "
+             "directory from its reads: they are taken out of the BAM and go "
+             "through trimming, sRNA deduplication and depletion, alignment and "
+             "every report, as FASTQs would. Without it, an aligned BAM is "
+             "used as it is (an unaligned one always starts from its reads). A "
+             "sample already run keeps how it was run. Sets force_bam_realign.",
+    )
+    realign.add_argument(
+        "--no-force-bam-realign", dest="force_bam_realign", action="store_false",
+        help="Use the alignment of a new aligned BAM as it is (the default).",
+    )
+    parser.set_defaults(force_bam_realign=None)
+
+
 def add_plot_options(parser):
     """Heatmap, profile and browser look, for run/validate/output. Override the options file."""
     group = parser.add_argument_group("heatmap, profile and browser plots")
@@ -3303,6 +3329,7 @@ def build_parser():
     add_deg_options(p_run)
     add_jaspar_options(p_run)
     add_rfam_options(p_run)
+    add_bam_options(p_run)
 
     # --- validate ---
     p_val = subparsers.add_parser(
@@ -3318,6 +3345,7 @@ def build_parser():
     add_deg_options(p_val)
     add_jaspar_options(p_val)
     add_rfam_options(p_val)
+    add_bam_options(p_val)
     p_val.add_argument(
         "--build-envs", action="store_true",
         help="After validation passes, pre-build all rule conda envs "
@@ -3338,6 +3366,7 @@ def build_parser():
     add_deg_options(p_out)
     add_jaspar_options(p_out)
     add_rfam_options(p_out)
+    add_bam_options(p_out)
     p_out.add_argument(
         "--plot-type", required=True, choices=sorted(OUTPUT_TYPES.keys()),
         help="Output product to generate.",

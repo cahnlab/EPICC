@@ -28,6 +28,7 @@ from scripts.config_validation import (
     srna_size_settings,
     motif_settings,
     motif_switches,
+    force_bam_realign_switch,
     node_tmpdir,
 )
 from scripts.rfam_classes import (
@@ -50,6 +51,10 @@ from scripts.te_files import (
 )
 from scripts.sample_registry import (
     RegistrationError, registration_settings, register, sheet_rows,
+)
+from scripts.aligned_input import (
+    IMPORT_KIND, bam_route, cache_route, genome_errors, header_references, is_bam,
+    is_remote, load_kinds, read_local_header, read_remote_header, save_kinds, sheet_errors,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
 from scripts.sample_sheet import (
@@ -238,6 +243,9 @@ try:
     # every reader (rules, sample-sheet checks, JASPAR) takes the booleans;
     # motifs_allreps is off whenever motifs is
     config["motifs"], config["motifs_allreps"], _switch_warnings = motif_switches(config)
+    # every reader takes the boolean (aligned_input.py: new BAM samples
+    # start from their reads instead of their alignment)
+    config["force_bam_realign"] = force_bam_realign_switch(config)
     _motif_warnings += _switch_warnings
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
@@ -331,6 +339,10 @@ CONDA_ENV_PLOTS = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_plots.ya
 # Define label for the analysis
 analysis_name = config["analysis_name"]
 
+# Assays read from their own input (modBAM / bedMethyl), never from reads or
+# a BAM of the sheet: dmC (sample_tree.smk; BAM routes leave them out)
+DIRECT_ASSAYS = ("dmC",)
+
 # ---------------------------------------------------------------------------
 # Read and validate sample sheet (new format)
 # ---------------------------------------------------------------------------
@@ -360,6 +372,11 @@ else:
     except ValueError as e:
         sys.exit(f"Error: {e}")
     check_table(samples)
+    # A BAM row names one file (aligned_input.py), before anything is
+    # registered or probed
+    _aligned_errors = sheet_errors(samples.to_dict("records"), DIRECT_ASSAYS)
+    if _aligned_errors:
+        sys.exit("Error: " + "\nError: ".join(dict.fromkeys(_aligned_errors)))
     check_genome_config(samples, config, repo_folder=REPO_FOLDER)
     check_extra_output_files(config, repo_folder=REPO_FOLDER)
 
@@ -383,8 +400,70 @@ else:
         for _note in _reg_notes:
             print(f"EPICC: {_note}", file=sys.stderr)
         samples["uid"] = samples["Sample_ID"].map(_uids)
+    # The route of each BAM sample (dmC aside; aligned_input.py): "import"
+    # (its alignment used as it is) or "reads" (its reads taken out of the
+    # BAM and run through every step). A sample already run keeps the route
+    # its sample cache shows; a new one takes "reads" when its BAM is
+    # unaligned or force_bam_realign is on. Whether a BAM is aligned comes
+    # from its header, read by the main process (a remote one from the start
+    # of its download, with sample_registration: on) and recorded for the
+    # cluster jobs, which never read a remote file. The exact reference match
+    # is left to the import job, which checks every import against the
+    # genome's FASTA index as prepared for this run: compared here, an index
+    # made from an earlier fasta_file would refuse BAMs of the new one before
+    # the run could prepare the genome again.
+    if not UNLOCKING:
+        _kinds_path = f"{RESULTS_DIR}/.epicc/bam_inputs.json"
+        _kinds = load_kinds(_kinds_path)
+        _kinds_new = {}
+        _routes, _bam_errors, _new_imports = {}, [], []
+        for _, _row in samples[~samples["Assay"].isin(DIRECT_ASSAYS)].iterrows():
+            if not is_bam(_row["Read_files"]) or _row["uid"] in _routes:
+                continue
+            _uid, _path = _row["uid"], read_source(_row)[1]
+            _previous = cache_route(f"{RESULTS_DIR}/{TREE}", _uid)
+            _aligned = _kinds.get(_uid)
+            if _previous is None and _aligned is None and workflow.is_main_process:
+                _label = f"{_row['Sample_ID']} ({_path})"
+                try:
+                    if not is_remote(_path):
+                        _text = read_local_header(_path) if os.path.isfile(_path) else None
+                    elif _reg_mode == "on":
+                        _text = read_remote_header(_path)
+                    else:
+                        _text = None   # no network: taken as aligned, checked at import
+                except ValueError as e:
+                    _bam_errors.append(f"{_label}: can't read its header ({e})")
+                    continue
+                except OSError as e:
+                    _bam_errors.append(f"{_label}: can't read its header to tell whether it "
+                                       f"is aligned ({e}); check the URL, or run again.")
+                    continue
+                if _text is not None:
+                    _aligned = _kinds_new[_uid] = bool(header_references(_text))
+            _route = bam_route(_previous, _aligned, config["force_bam_realign"])
+            _routes[_uid] = (_route, _previous)
+            if _route == "import" and _previous is None:
+                _new_imports.append(_row["Sample_ID"])
+        _bam_errors += genome_errors(samples.to_dict("records"), _routes, DIRECT_ASSAYS)
+        if _bam_errors:
+            sys.exit("Error: " + "\nError: ".join(dict.fromkeys(_bam_errors)))
+        BAM_ROUTE = {_uid: _r for _uid, (_r, _) in _routes.items()}
+        if workflow.is_main_process:
+            if _kinds_new:
+                save_kinds(_kinds_path, {**_kinds, **_kinds_new})
+            if _new_imports:
+                print("WARNING: the alignments of these BAM samples, new to this output "
+                      "directory, will be used as they are (no trimming, MAPQ filter, "
+                      "duplicate removal nor structural-RNA depletion): "
+                      + ", ".join(dict.fromkeys(_new_imports)) + ". Set --force-bam-realign "
+                      "(force_bam_realign: true) to start them from their reads instead. "
+                      "This is decided when a sample is first run, and kept afterwards.",
+                      file=sys.stderr)
 if "uid" not in samples.columns:
     samples["uid"] = pd.Series(dtype=str)
+if "BAM_ROUTE" not in globals():
+    BAM_ROUTE = {}   # uid -> "import" or "reads", for BAM samples (dmC aside)
 
 # Check for unknown envs
 unknowns = samples.loc[samples["env"].isna(), "Assay"].unique()
@@ -594,9 +673,7 @@ def all_map_only_input(wildcards):
     map_files = []
     chkpt_files = []
     
-    map_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["RNA", "mC"]])
-    if not config["aligned_bams"]:
-        map_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["ChIP", "ATAC"]])
+    map_files += expand(f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["ChIP", "ATAC", "RNA", "mC"]])
     map_files += expand(f"{RESULTS_DIR}/combined/plots/srna_sizes_stats_{{analysis_name}}_{{env}}.pdf", analysis_name = analysis_name, env=[env for env in UNIQUE_ENVS if env in ["sRNA"]])
     
     chkpt_files += map_only_sample_targets(samples)
@@ -621,6 +698,7 @@ def map_only_sample_targets(df):
             targets.append(f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{mname}.txt")
         else:
             targets.append(f"{RESULTS_DIR}/{env}/chkpts/map_{env}__{mname}.done")
+            targets += imported_bam_reports(row)
             # mC's BAM link is its own job (link_mc_bam), kept only on request
             if env == "mC" and config.get('keep_final_bams', True):
                 targets.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
@@ -641,7 +719,31 @@ def map_only_sample_targets(df):
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
 TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC", "sRNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
-DIRECT_ASSAYS = ("dmC",)
+
+def bam_input(row):
+    """Whether a replicate's alignment is a BAM of the sheet used as it is
+    (BAM_ROUTE "import"; dmC's modBAM is its own route). A BAM sample on the
+    "reads" route is a reads sample from the fetch step on."""
+    return row["Assay"] not in DIRECT_ASSAYS and BAM_ROUTE.get(row["uid"]) == "import"
+
+# Mapped names of the replicates whose BAM is used as it is (bam_input):
+# their stats rows come from make_imported_mapping_stats (ChIP, ATAC, RNA),
+# make_mc_stats_imported and make_srna_size_stats_imported, and the rules
+# that read trimming and alignment reports leave them out. A name ends on the
+# delimiter after it (".", "__" or the end), as _NON_DMC_WC does in mC.smk.
+IMPORTED_NAMES = sorted(row["mapped_name"] for _, row in samples.iterrows() if bam_input(row))
+_imported_alt = "|".join(re.escape(n) for n in IMPORTED_NAMES)
+IMPORTED_NAME_WC = f"(?:{_imported_alt})" if IMPORTED_NAMES else "(?!x)x"
+NOT_IMPORTED_NAME_WC = (rf"(?!(?:{_imported_alt})(?:\.|__|$)).*" if IMPORTED_NAMES else ".*")
+BAM_READ_COUNTS = os.path.join(REPO_FOLDER, "workflow", "scripts", "bam_read_counts.sh")
+
+def imported_bam_reports(row):
+    """An imported BAM's flagstat, linked into results/<env>/reports/ by
+    link_align_report (the import runs it; a BAM row has no other mapping
+    report). sRNA's import has its own directories (srna_dirs), so none."""
+    if not bam_input(row) or row["env"] == "sRNA":
+        return []
+    return [f"{RESULTS_DIR}/{row['env']}/reports/flagstat_{row['paired'].lower()}__{row['mapped_name']}.txt"]
 
 def in_sample_cache(df):
     """Rows whose per-sample work runs in the sample cache."""
@@ -664,6 +766,8 @@ MODBAM_DIGEST_PATTERN = f"m{_B32}+"     # dmC modBAM alignment (prepare_modbam)
 PILEUP_DIGEST_PATTERN = f"p{_B32}+"     # dmC modkit pileup (pileup_modbam)
 IMPORT_DIGEST_PATTERN = f"i{_B32}+"     # dmC bedMethyl import (import_bedmethyl)
 CX_DIGEST_PATTERN = f"c{_B32}+"         # dmC bedMethyl -> CX report (convert_dmc_cx)
+BAM_IMPORT_DIGEST_PATTERN = f"g{_B32}+"      # aligned BAM, coordinate-sorted (import_bam)
+BISMARK_IMPORT_DIGEST_PATTERN = f"e{_B32}+"  # aligned Bismark BAM (import_bismark_bam)
 DEPLETE_DIGEST_PATTERN = f"d{_B32}+"    # sRNA structural-RNA depletion (deplete_structural_rnas)
 SHORTSTACK_DIGEST_PATTERN = f"k{_B32}+" # sRNA ShortStack mapping (map_srna)
 TRACK_DIGEST_PATTERN = f"w{_B32}+"      # a replicate's bigwig tracks (track_* rules)
@@ -671,10 +775,8 @@ TRACK_DIGEST_PATTERN = f"w{_B32}+"      # a replicate's bigwig tracks (track_* r
 # links into the cache (sample_tracks.smk), and the two never match one name.
 # A merged track's name is an analysis name, with at least two __ fields
 # (Assay__levels__...__Genome); a replicate's is Sample_ID__Genome, and a
-# Sample_ID has no __. ChIP and ATAC replicates under aligned_bams read the
-# copied BAM, so their tracks stay in results/.
+# Sample_ID has no __.
 MERGED_TRACK_NAME = r"[^/]+__[^/]+__[^/]+"
-REPLICATE_TRACKS_IN_RESULTS = bool(config["aligned_bams"])   # ChIP and ATAC
 
 # Include all rule files
 include: "rules/environment_setup.smk"
@@ -937,6 +1039,50 @@ def _track_links(row, tdirs):
 def _align_letter(row):
     return {"RNA": "r", "mC": "b"}.get(row["env"], "a")
 
+def _import_settings(row):
+    """Importing an aligned BAM (import_bam, import_bismark_bam): what
+    the job checks it against and writes. The input itself is the UID's.
+    RNA's gene counts sit beside the imported BAM, as beside STAR's."""
+    env, genome, layout = row["env"], row["ref_genome"], row["paired"]
+    st = {"step": "import", "tool": "samtools", "kind": IMPORT_KIND[env],
+          "layout": layout, "genome": genome,
+          "fasta": str(config["genomes"][genome].get("fasta_file", ""))}
+    if env == "RNA":
+        st["counts"] = FEATURECOUNTS_OPTIONS + (" -p --countReadPairs" if layout == "PE" else "")
+    return st
+
+def _import_letter(row):
+    """g: a coordinate-sorted import (import_bam); e: a Bismark BAM, kept
+    name-grouped for the extractor (import_bismark_bam)."""
+    return "e" if row["env"] == "mC" else "g"
+
+def _srna_import_settings(row, gdig):
+    """ShortStack's clustering of an imported sRNA BAM (cluster_srna_bam),
+    as map_srna's k digest, its reads being the import."""
+    genome = row["ref_genome"]
+    return {"step": "map", "tool": "ShortStack", "genome": genome,
+            "fasta": str(config["genomes"][genome].get("fasta_file", "")),
+            "options": SHORTSTACK_PARAMS,
+            "dn_mirna": bool(config.get("shortstack_dn_mirna", True)),
+            "reads": gdig}
+
+def _register_alignment(row, adir):
+    """A replicate's alignment directory (aligned in the cache or imported)
+    and, for bisulfite mC, its extraction directory under it."""
+    m = row["mapped_name"]
+    TREE_ALIGN[m] = adir
+    TREE_LINKS.setdefault(adir, []).append(f"{RESULTS_DIR}/{row['env']}/mapped/final__{m}.bam")
+    if row["env"] == "mC":
+        xs = _extract_settings(row)
+        xdig = settings_digest("x", xs)
+        TREE_DIGESTS[xdig] = xs
+        TREE_EXTRACT[m] = f"{adir}/{xdig}"
+        # Per directory, not per digest: assays whose extraction options
+        # differ only in --buffer_size share a digest, not a buffer.
+        EXTRACT_BUFFER.setdefault(TREE_EXTRACT[m], _extract_options(row)[1])
+        TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[m]}/CX_report.txt.gz", []).append(
+            f"{RESULTS_DIR}/mC/methylcall/{m}.deduplicated.CX_report.txt.gz")
+
 UID_SOURCE = {}     # uid -> (seq_id, path) of its input (read_source), for the download rules
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
 TREE_DIGESTS = {}   # digest -> its settings
@@ -978,6 +1124,23 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
             TREE_DMC_KEPT.setdefault(f"{_mdir}/aligned.bam", []).append(
                 f"{RESULTS_DIR}/mC/dmc/aligned__{_m}.bam")
         continue
+    if bam_input(_row):
+        # A BAM of the sheet used as it is: imported per genome, no reads to
+        # trim. ShortStack clusters the imported sRNA BAM, Bismark extracts
+        # from the imported mC one; the others read it as their alignment.
+        _is = _import_settings(_row)
+        _gdig = settings_digest(_import_letter(_row), _is)
+        TREE_DIGESTS[_gdig] = _is
+        _gdir = f"{SAMPLES_DIR}/{_uid}/{_row['ref_genome']}/{_gdig}"
+        if _row["env"] == "sRNA":
+            _ks = _srna_import_settings(_row, _gdig)
+            _kdig = settings_digest("k", _ks)
+            TREE_DIGESTS[_kdig] = _ks
+            TREE_SRNA[_row["mapped_name"]] = {"tdir": None, "ddir": None,
+                                              "kdir": f"{_gdir}/{_kdig}"}
+            continue
+        _register_alignment(_row, _gdir)
+        continue
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
     TREE_DIGESTS[_tdig] = _ts
@@ -995,26 +1158,11 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
     _as = _align_settings(_row)
     _adig = settings_digest(_align_letter(_row), _as)
     TREE_DIGESTS[_adig] = _as
-    TREE_ALIGN[_row["mapped_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}"
-    TREE_LINKS.setdefault(TREE_ALIGN[_row["mapped_name"]], []).append(
-        f"{RESULTS_DIR}/{_row['env']}/mapped/final__{_row['mapped_name']}.bam")
-    if _row["env"] == "mC":
-        _xs = _extract_settings(_row)
-        _xdig = settings_digest("x", _xs)
-        TREE_DIGESTS[_xdig] = _xs
-        TREE_EXTRACT[_row["mapped_name"]] = f"{TREE_ALIGN[_row['mapped_name']]}/{_xdig}"
-        # Per directory, not per digest: assays whose extraction options
-        # differ only in --buffer_size share a digest, not a buffer.
-        EXTRACT_BUFFER.setdefault(TREE_EXTRACT[_row["mapped_name"]], _extract_options(_row)[1])
-        TREE_CX_LINKS.setdefault(f"{TREE_EXTRACT[_row['mapped_name']]}/CX_report.txt.gz", []).append(
-            f"{RESULTS_DIR}/mC/methylcall/{_row['mapped_name']}.deduplicated.CX_report.txt.gz")
-# Per-replicate tracks, under the directory each reads. ChIP and ATAC under
-# aligned_bams read the copied BAM, not the cache, so they stay in results/.
+    _register_alignment(_row, f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}")
+# Per-replicate tracks, under the directory each reads.
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _m = _row["mapped_name"]
     if _row["env"] in ("ChIP", "ATAC"):
-        if config["aligned_bams"]:
-            continue
         _src = TREE_ALIGN[_m]
     elif _row["env"] == "RNA":
         _src = TREE_ALIGN[_m]
@@ -1101,12 +1249,12 @@ def read_qc(row):
     """FastQC of a replicate's read sets, as (report in the sample cache,
     its link in results/<env>/reports/): trimmed reads, raw reads unless
     trimmed_fastqs, and for sRNA the NEXTflex-deduplicated and depleted reads
-    (the depleted ones per genome). None for dmC or aligned_bams, which
-    have no reads. Always asked for, map_only included: the reads are temp,
-    so a report asked for after they were gone remade them, and the remade
-    reads, newer than the alignment, reran it."""
+    (the depleted ones per genome). None for dmC or an aligned BAM
+    used as it is, which have no reads. Always asked for, map_only
+    included: the reads are temp, so a report asked for after they were gone
+    remade them, and the remade reads, newer than the alignment, reran it."""
     env, sname, mname = row['env'], row['sample_name'], row['mapped_name']
-    if row['Assay'] in DIRECT_ASSAYS or (config['aligned_bams'] and env in ("ChIP", "ATAC")):
+    if row['Assay'] in DIRECT_ASSAYS or bam_input(row):
         return []
     reads = ["R1", "R2"] if row['paired'] == "PE" else ["R0"]
     steps = [("trim", sname, r) for r in reads]
@@ -1133,8 +1281,9 @@ onsuccess:
     # cache file behind every link it removed goes here, once the run has
     # succeeded (release_cached: only where a link was made, and none is
     # left, here or in another analysis). Snakemake runs this in the main
-    # process only, and not on a dry-run. Not gated on aligned_bams: ChIP/ATAC
-    # copies leave no LINKED marker, so only cache BAMs qualify. An mC BAM
+    # process only, and not on a dry-run. A BAM used as it is (imported) is
+    # released like an aligned one: the cache holds a copy of the input, or
+    # a link to a local one, never the input itself. An mC BAM
     # under keep_final_bams: false has no final__ link at all; its marker
     # comes from the CX report's link (dispatch_mc_alignment).
     if not config.get('keep_final_bams', True):

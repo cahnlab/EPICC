@@ -8,6 +8,9 @@
 #   SRA       SEQ_ID = comma-separated accessions, FASTQ_PATH = "SRA"
 #   URL       SEQ_ID = "URL", FASTQ_PATH = '+'-joined inputs (R1,R2 pairs if PE)
 #   EXPLICIT  SEQ_ID = "EXPLICIT", FASTQ_PATH = '+'-joined local files
+#   BAM       SEQ_ID = the file's name, FASTQ_PATH = one BAM (local or URL): a
+#             BAM sample on the "reads" route (aligned_input.py), whose reads
+#             are taken out of it (primary records, unmapped ones included)
 # SCRATCH holds per-accession SRA downloads (ENA, fasterq-dump); LABEL names
 # the sample in messages. '+'-merged inputs are concatenated in order.
 set -euo pipefail
@@ -26,6 +29,12 @@ fetch_url() {  # fetch_url URL DEST
          --retry-all-errors --speed-limit 1000 --speed-time 120 \
          --connect-timeout 30 \
          --proto '=https,http' -o "$2" "$1"
+}
+
+is_bam() {  # is_bam PATH: a BAM by its name (query string and SRA's .1 aside), any case
+    local name="${1%%\?*}"
+    name="${name,,}"
+    [[ "$name" == *.bam || "$name" =~ \.bam\.[0-9]+$ ]]
 }
 
 gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly
@@ -140,8 +149,56 @@ elif [[ "$seq_id" == "EXPLICIT" ]]; then
             gz_append "$part" "$out1"
         fi
     done
+elif is_bam "$fastq_path"; then
+    bam="$fastq_path"
+    if [[ "$bam" == http://* || "$bam" == https://* ]]; then
+        printf "Downloading the BAM of %s\n  %s\n" "$label" "$bam"
+        fetch_url "$bam" "$scratch/input.bam"
+        bam="$scratch/input.bam"
+    elif [[ ! -f "$bam" ]]; then
+        printf "Error: BAM not found for %s: %s\n" "$label" "$bam"
+        exit 1
+    fi
+    samtools quickcheck -u -v "$bam"
+    printf "Taking the %s reads of %s out of its BAM (primary records, unmapped ones included)\n" "$layout" "$label"
+    # Secondary and supplementary records (0x900) are copies of a read; a
+    # read samtools can't place in a pair goes to the singletons file.
+    if [[ "$layout" == PE ]]; then
+        samtools collate -u -O -@ "$threads" -T "$scratch/collate" "$bam" \
+            | samtools fastq -@ "$threads" -F 0x900 -n -1 "$out1" -2 "$out2" \
+                -0 "$scratch/unpaired.fastq" -s "$scratch/singletons.fastq" -
+        if [[ $(pigz -dc "$out1" | head -c 1 | wc -c) -eq 0 && -s "$scratch/unpaired.fastq" ]]; then
+            printf "ERROR: the reads of %s's BAM are not paired, but it is declared PE.\n" "$label"
+            printf "Set Read_layout to SE for this sample.\n"
+            rm -f "$scratch/unpaired.fastq" "$scratch/singletons.fastq"
+            exit 1
+        fi
+        dropped=$(( $(wc -l < "$scratch/singletons.fastq") / 4 + $(wc -l < "$scratch/unpaired.fastq") / 4 ))
+        printf "%s reads without their mate in the BAM were left out\n" "$dropped"
+        rm -f "$scratch/unpaired.fastq" "$scratch/singletons.fastq"
+    else
+        # -T XW: a ShortStack-condensed BAM holds one record per distinct
+        # sequence with its read count in XW; each is written that many times
+        # so every read comes back. A record without XW is one read.
+        # streamed: the unpaired reads go to stdout, never to disk uncompressed
+        samtools fastq -@ "$threads" -F 0x900 -T XW -0 /dev/stdout \
+            -1 "$scratch/mate1.fastq" -2 "$scratch/mate2.fastq" -s "$scratch/singletons.fastq" "$bam" \
+            | awk 'NR % 4 == 1 {n = 1; if (match($0, /\tXW:i:[0-9]+/)) {n = substr($0, RSTART + 6, RLENGTH - 6) + 0; $0 = substr($0, 1, RSTART - 1) substr($0, RSTART + RLENGTH)}; h = $0; next}
+                   NR % 4 == 2 {s = $0; next} NR % 4 == 3 {p = $0; next}
+                   {for (i = 0; i < n; i++) print h "\n" s "\n" p "\n" $0}' \
+            | pigz -p "$threads" > "$out1"
+        if [[ -s "$scratch/mate1.fastq" || -s "$scratch/mate2.fastq" || -s "$scratch/singletons.fastq" ]]; then
+            printf "ERROR: the reads of %s's BAM are paired, but it is declared SE.\n" "$label"
+            printf "Set Read_layout to PE for this sample.\n"
+            rm -f "$scratch"/{mate1,mate2,singletons}.fastq
+            exit 1
+        fi
+        rm -f "$scratch"/{mate1,mate2,singletons}.fastq
+    fi
+    [[ "$bam" == "$scratch/input.bam" ]] && rm -f "$bam"
+    printf "Reads taken out of the BAM for %s\n" "$label"
 else
-    # get_seq_id_and_path gives only SRA, URL or EXPLICIT for FASTQ inputs
+    # get_seq_id_and_path gives only SRA, URL, EXPLICIT or a BAM for read inputs
     printf "Error: unexpected read source for %s (seq_id %s, path %s)\n" "$label" "$seq_id" "$fastq_path"
     exit 1
 fi

@@ -2,7 +2,6 @@ CONDA_ENV_ATAC=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_chip.yaml")
 
 def define_final_atac_output(ref_genome):
     analysis = config['full_analysis']
-    aligned_bams = config['aligned_bams']
     motifs = config['motifs']
     motifs_allreps = config['motifs_allreps']
     map_files = []
@@ -19,11 +18,11 @@ def define_final_atac_output(ref_genome):
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = get_sample_info_from_name(sname, samples, 'paired')
-        env = "ATAC"
-        if paired == "PE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_pe_sample__{mname}.log")
-        elif paired == "SE" and not aligned_bams:
-            map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_se_sample__{mname}.log")
+        # mapping stats come from the trimming and alignment reports, which
+        # an aligned BAM has none of
+        if not bam_input(row):
+            map_files.append(f"{RESULTS_DIR}/ATAC/logs/process_chip_{paired.lower()}_sample__{mname}.log")
+        map_files += imported_bam_reports(row)
 
     # ATAC has no Input samples to filter out
     peaktype = config["atac_callpeaks"]["peaktype"]
@@ -176,8 +175,8 @@ rule track_merged_atac:
         bigwig = f"{RESULTS_DIR}/ATAC/tracks/coverage__{{file_type}}__{{sample_name}}.bw"
     wildcard_constraints:
         # a replicate's track is made in the sample cache (track_coverage)
-        # and linked, unless aligned_bams
-        file_type = "final|merged" if REPLICATE_TRACKS_IN_RESULTS else "merged"
+        # and linked
+        file_type = "merged"
     params:
         binsize = config['atac_tracks']['binsize'],
         params = config['atac_tracks']['params']

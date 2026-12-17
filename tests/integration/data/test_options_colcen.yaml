@@ -15,7 +15,6 @@ full_analysis: true
 te_analysis: true
 GO: true   # exercises create_GO_database (org.Athaliana.eg.db build + install); see test_colcen_postrun.py
 trimmed_fastqs: false
-aligned_bams: false
 structural_rna_classes:
   filter: []  # no structural RNA depletion
 browser_TE_file: false

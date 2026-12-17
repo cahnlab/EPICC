@@ -22,7 +22,6 @@ full_analysis: true
 te_analysis: false
 GO: false
 trimmed_fastqs: false
-aligned_bams: false
 
 # Structural RNA depletion
 
@@ -91,7 +90,7 @@ resources:
   fastqc_raw: *low
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  import_bam: *standard
 
   # sRNA rules
   deduplicate_srna: *standard
