@@ -613,7 +613,14 @@ else:
     # adding a new group leaves the existing 45 pair outputs valid.
     rule cache_mc_replicate_for_context:
         """Cache one replicate's CX report filtered to one methylation
-        context as an RDS, for the per-(pair, context) DMR rule."""
+        context as an RDS, for the per-(pair, context) DMR rule.
+
+        The script keeps the context's rows with pigz and awk before R
+        parses anything, so each of a replicate's per-context jobs parses
+        only its own rows, and writes the GRanges DMRcaller's readBismark
+        gives, byte for byte (tests/unit/test_cache_mc_context.py). One job
+        per context, rather than one per replicate writing every context,
+        so a methylation_contexts change reruns only that context's jobs."""
         input:
             cx_report = lambda wildcards: cx_report_for_rep_sid(wildcards.rep_sid)
         output:

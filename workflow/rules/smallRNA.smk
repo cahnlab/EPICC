@@ -147,9 +147,19 @@ rule make_bt2_indices_for_structural_RNAs:
             printf "Fasta of structural RNAs for {wildcards.ref_genome} is unzipped file: {input.fasta}\n"
             cp {input.fasta} {output.temp_fasta}
         fi
-        printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
         mkdir -p "{output.indices}"
-        bowtie2-build --threads {threads} "{output.temp_fasta}" "{output.indices}/{wildcards.ref_genome}"
+        # No sequence line (cmscan found no structural RNA, the class
+        # selection kept none, or the genome's own FASTA has none):
+        # bowtie2-build fails on such a FASTA, so the index is a marker that
+        # deplete_structural_rnas reads as "nothing to deplete". This log is
+        # temp; each depletion job's kept log repeats the warning.
+        if ! grep -q '^[^>[:space:]]' "{output.temp_fasta}"; then
+            printf "WARNING: no structural RNA sequence for {wildcards.ref_genome} in {input.fasta}: its sRNA reads will not be depleted.\n" >&2
+            touch "{output.indices}/{NO_STRUCTURAL_RNAS}"
+        else
+            printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
+            bowtie2-build --threads {threads} "{output.temp_fasta}" "{output.indices}/{wildcards.ref_genome}"
+        fi
         }} 2>&1 | tee -a "{log}"
         """
 
