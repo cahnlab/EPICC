@@ -4,8 +4,6 @@
 FAQ
 ===
 
-Short answers to common questions, with links to the parts of the documentation that cover them in full.
-
 Setting up an analysis
 ======================
 
@@ -16,16 +14,14 @@ Do I have to use the EPICC builder?
 
 No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`Running the pipeline <ref-running-pipeline>`).
 
-Some options have no field in the builder; see :ref:`faq-yaml-only`.
-
-See :ref:`EPICC builder <ref-epicc-builder>` and :ref:`Options file <ref-configuration-file>`.
+Some options have no field in the builder: :ref:`faq-yaml-only`. More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
 
 .. _faq-factors:
 
 What are factors and levels, and how do they decide which samples are compared?
 -------------------------------------------------------------------------------
 
-Factors are the variables of your experimental design, such as genotype or tissue. Levels are their values, such as WT and mut, or leaf and root. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf``). In the builder, each factor is a column, and you only type the level.
+Factors are the variables of your experimental design, such as genotype, tissue, treatment, or time-point. Levels are their values, such as WT and mut, leaf and root, DMSO and Ethanol, or 0, 5 and 10 days. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf,treatment:DMSO,time point:0d``). In the builder, each factor is a column, and you only type the level. Factor names can contain all characters except ``:``, ``,``, ``=`` and ``__``; Levels names cannot contain these characters, `` ``(spaces) nor leading or trailing ``_``. 
 
 Samples with the same levels and different ``Replicate_ID`` values are replicates of one another. Pairwise analyses, such as differential expression or differentially methylated regions, compare every combination of levels. With 2 genotypes and 2 tissues, that makes 6 pairs.
 
