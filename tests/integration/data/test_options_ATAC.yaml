@@ -22,7 +22,6 @@ full_analysis: true
 te_analysis: false
 GO: false
 trimmed_fastqs: false
-aligned_bams: false
 
 # Aligner and mapping strategy for ATAC
 atac_aligner: "chromap"
@@ -131,7 +130,7 @@ resources:
   fastqc_trimmed: *low
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  import_bam: *standard
 
   # ChIP/ATAC shared mapping rules
   make_bt2_indices: *heavy

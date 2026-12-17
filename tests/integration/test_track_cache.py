@@ -2,8 +2,8 @@
 replicate's tracks are made under the directory they read, in a track digest,
 and linked into results/<env>/tracks/. A renamed sample needs only the links,
 even after its BAM or CX report was released; a track setting moves only the
-track digest. Merged tracks stay in results/, and so do ChIP and ATAC
-replicate tracks under aligned_bams.
+track digest. Merged tracks stay in results/. (Tracks of an imported BAM,
+under aligned_bams, are made in the cache too: test_aligned_bams.py.)
 
 Plans the test sheets (local mock inputs) with registration off.
 """
@@ -122,7 +122,7 @@ def test_replicate_tracks_are_made_in_the_cache(tmp_path, env):
     assert ({"link_mc_tracks"} if env == "mC" else {"link_track"}) <= jobs(out)
     assert any(re.search(tail, p) and "/sample_cache/" in p for p in outputs(out)), out
     # the env rules make merged tracks only
-    assert not jobs(out) & {"track_copied_chip", "track_merged_atac", "track_merged_mc",
+    assert not jobs(out) & {"track_merged_atac", "track_merged_mc",
                             "track_merged_rna_stranded", "track_merged_srna",
                             "filter_size_srna_sample", "atac_shift_bam"}
 
@@ -205,14 +205,6 @@ def test_mc_contexts_move_only_the_track_digest(tmp_path):
     fake_cache(tmp_path, plan(tmp_path, tag, sheet, target))
     out = plan(tmp_path, tag, sheet, target, config=("methylation_contexts=[CG]",))
     assert jobs(out) == {"track_mc", "link_mc_tracks"}, out
-
-
-def test_aligned_bams_keeps_chip_replicate_tracks_in_results(tmp_path):
-    tag, _, _, old, _, track, _, _ = CASES["ChIP"]
-    out = plan(tmp_path, tag, DATA / f"test_samples_{tag}.tsv",
-               f"{tmp_path}/results/{track.format(sid=old)}", config=("aligned_bams=True",))
-    assert "track_copied_chip" in jobs(out)
-    assert not jobs(out) & {"track_coverage", "link_track"}
 
 
 def test_merged_tracks_stay_in_results(tmp_path):

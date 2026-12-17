@@ -82,15 +82,18 @@ set-resources:
   fastqc_trimmed: *single
   trim_reads_pe: *heavy
   trim_reads_se: *heavy
-  get_available_bam: *standard
+  fetch_aligned_input: *download
+  import_bam: *heavy
+  import_bismark_bam: *heavy
+  cluster_srna_bam: *heavier
   # ChIPseq
   make_bt2_indices: *heavy
   make_chromap_index: *heavy
   align_chip: *heavier
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
+  make_imported_mapping_stats: *standard
   dispatch_final_bam: *standard
-  track_copied_chip: *heavy
   make_bigwig_chip: *heavy
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy
@@ -131,6 +134,7 @@ set-resources:
   import_bedmethyl: *low
   prepare_modbam: *max
   make_mc_stats_dmc: *heavy
+  make_mc_stats_imported: *heavy
   summarize_modbam: *heavy
   pileup_modbam: *heavier
   convert_dmc_cx: *standard
@@ -170,6 +174,7 @@ set-resources:
   fastqc_srna_reads: *single
   make_cluster_bedfiles: *low
   make_srna_size_stats: *standard
+  make_srna_size_stats_imported: *standard
   filter_size_srna_sample: *standard
   merging_srna_replicates: *standard
   track_merged_srna: *intermediate
@@ -225,15 +230,18 @@ set-threads:
   fastqc_trimmed: 1
   trim_reads_pe: 4
   trim_reads_se: 4
-  get_available_bam: 4
+  fetch_aligned_input: 1
+  import_bam: 4
+  import_bismark_bam: 4
+  cluster_srna_bam: 8
   # ChIPseq
   make_bt2_indices: 4
   make_chromap_index: 4
   align_chip: 8
   make_mapping_stats_pe: 1
   make_mapping_stats_se: 1
-  dispatch_final_bam: 1   # links (a local job); with aligned_bams, a copy and index
-  track_copied_chip: 4
+  make_imported_mapping_stats: 1
+  dispatch_final_bam: 1   # links (a local job)
   make_bigwig_chip: 4
   make_fingerprint_plot: 4
   calling_peaks_pe: 4
@@ -273,6 +281,7 @@ set-threads:
   import_bedmethyl: 1
   prepare_modbam: 16
   make_mc_stats_dmc: 4
+  make_mc_stats_imported: 4
   summarize_modbam: 4
   pileup_modbam: 8
   convert_dmc_cx: 1   # rule is single-threaded (Python script); mem/runtime still comes from *standard
@@ -312,6 +321,7 @@ set-threads:
   fastqc_srna_reads: 1
   make_cluster_bedfiles: 1
   make_srna_size_stats: 4
+  make_srna_size_stats_imported: 1
   filter_size_srna_sample: 4
   merging_srna_replicates: 4
   track_merged_srna: 4

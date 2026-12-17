@@ -266,3 +266,111 @@ def test_deduplicate_srna_drops_empty_inserts(tmp_path):
     with gzip.open(nf / "deduplicated.fastq.gz", "rt") as fh:
         seqs = fh.read().splitlines()[1::4]
     assert sorted(seqs) == ["ACGTACGT", "CG"]
+
+
+# A genome with no structural RNA sequence: no Rfam hit, a class selection
+# that keeps none, or an empty structural_rna_fafile. bowtie2-build fails on an
+# empty FASTA, so the index rule leaves a marker and depletion passes the reads
+# through, each with a warning; with sequences, both still run bowtie2.
+NO_STRUCTURAL_RNAS = re.search(r'^NO_STRUCTURAL_RNAS = "(.*?)"$', (
+    REPO / "workflow" / "rules" / "environment_setup.smk").read_text(), re.M).group(1)
+PIGZ = shutil.which("pigz")
+
+STUB_BT2_BUILD = """#!/usr/bin/env bash
+echo "$@" > "$BT2_CALLED"
+touch "${@: -1}.1.bt2"
+"""
+# Unaligned reads come out of the stub bowtie2 as SAM with flag 4, aligned
+# ones (any read named "rrna*") on a reference (htslib takes a read with none
+# for unmapped, whatever its flag).
+STUB_BT2 = """#!/usr/bin/env bash
+echo "$@" > "$BT2_CALLED"
+while [[ $# -gt 0 ]]; do case "$1" in -U) reads=$2; shift 2;; *) shift;; esac; done
+printf '@HD\\tVN:1.6\\n@SQ\\tSN:5S_rRNA\\tLN:100\\n'
+zcat "$reads" | paste - - - - | awk -F'\\t' '{
+  name = substr($1, 2); n = length($2)
+  if (name ~ /^rrna/)
+    printf "%s\\t0\\t5S_rRNA\\t1\\t42\\t%dM\\t*\\t0\\t0\\t%s\\t%s\\n", name, n, $2, $4
+  else
+    printf "%s\\t4\\t*\\t0\\t0\\t*\\t*\\t0\\t0\\t%s\\t%s\\n", name, $2, $4 }'
+"""
+
+
+def _stub_bin(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    for name, text in (("bowtie2-build", STUB_BT2_BUILD), ("bowtie2", STUB_BT2)):
+        (bindir / name).write_text(text)
+        (bindir / name).chmod(0o755)
+    for tool in ("pigz", "samtools"):
+        if not (bindir / tool).exists():
+            (bindir / tool).symlink_to(shutil.which(tool))
+    return bindir
+
+
+def _bt2_index(tmp_path, fasta_text):
+    fasta = tmp_path / "structural_rnas_selected.fa"
+    fasta.write_text(fasta_text)
+    index = tmp_path / "idx" / "structural_rnas_bt2_index"
+    index.parent.mkdir()
+    cmd = _shell(SRNA, "make_bt2_indices_for_structural_RNAs").format(
+        input=SimpleNamespace(fasta=fasta),
+        output=SimpleNamespace(temp_fasta=tmp_path / "idx" / "temp.fa", indices=index),
+        wildcards=SimpleNamespace(ref_genome="g"), threads=1, log=tmp_path / "index.log",
+        NO_STRUCTURAL_RNAS=NO_STRUCTURAL_RNAS)
+    called = tmp_path / "bt2_build_called"
+    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True, text=True,
+                         cwd=tmp_path, env={"PATH": f"{_stub_bin(tmp_path)}:/usr/bin:/bin",
+                                            "BT2_CALLED": str(called), "TMPDIR": str(tmp_path)})
+    assert res.returncode == 0, res.stdout + res.stderr
+    return index, called, (tmp_path / "index.log").read_text()
+
+
+def _deplete(tmp_path, index):
+    reads = tmp_path / "trim.fastq.gz"
+    with gzip.open(reads, "wt") as fh:
+        fh.write("@mir1\nTCGGACCAGGCTTCATTCCCC\n+\nIIIIIIIIIIIIIIIIIIIII\n"
+                 "@rrna1\nACGTACGTACGTACGTACGTAC\n+\nIIIIIIIIIIIIIIIIIIIIII\n")
+    ddir = tmp_path / "d"
+    ddir.mkdir()
+    cmd = _shell(TREE, "deplete_structural_rnas").format(
+        input=SimpleNamespace(reads=reads, index=index),
+        output=SimpleNamespace(reads=ddir / "filtered.fastq.gz", lengths=ddir / "lengths.txt"),
+        wildcards=SimpleNamespace(uid=UID, genome="g"), threads=1, log=tmp_path / "deplete.log",
+        SRNA_LENGTHS=_srna_lengths(), NO_STRUCTURAL_RNAS=NO_STRUCTURAL_RNAS)
+    called = tmp_path / "bt2_called"
+    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True, text=True,
+                         cwd=tmp_path, env={"PATH": f"{_stub_bin(tmp_path)}:/usr/bin:/bin",
+                                            "BT2_CALLED": str(called), "TMPDIR": str(tmp_path)})
+    assert res.returncode == 0, res.stdout + res.stderr
+    with gzip.open(ddir / "filtered.fastq.gz", "rt") as fh:
+        names = [line[1:].strip() for i, line in enumerate(fh) if i % 4 == 0]
+    return (names, (ddir / "lengths.txt").read_text(), called,
+            (tmp_path / "deplete.log").read_text())
+
+
+@pytest.mark.skipif(SAMTOOLS is None or PIGZ is None, reason="samtools and pigz needed")
+@pytest.mark.parametrize("fasta_text", ["", "\n", ">5S_rRNA\n"])
+def test_no_structural_rna_passes_depletion_with_a_warning(tmp_path, fasta_text):
+    index, called, log = _bt2_index(tmp_path, fasta_text)
+    assert not called.exists()                     # bowtie2-build fails on it
+    assert (index / NO_STRUCTURAL_RNAS).exists()
+    assert "WARNING: no structural RNA sequence for g" in log
+    names, lengths, called, log = _deplete(tmp_path, index)
+    assert not called.exists()
+    assert names == ["mir1", "rrna1"]               # every read kept
+    assert lengths == "21\t1\n22\t1\n"
+    assert f"WARNING: no structural RNA sequence for g: reads of {UID} not depleted" in log
+
+
+@pytest.mark.skipif(SAMTOOLS is None or PIGZ is None, reason="samtools and pigz needed")
+def test_structural_rnas_are_still_depleted(tmp_path):
+    index, called, log = _bt2_index(tmp_path, ">5S_rRNA\nACGTACGTACGTACGTACGTACGT\n")
+    assert called.exists()
+    assert not (index / NO_STRUCTURAL_RNAS).exists()
+    assert "WARNING" not in log
+    names, lengths, called, log = _deplete(tmp_path, index)
+    assert called.exists()
+    assert names == ["mir1"]
+    assert lengths == "21\t1\n"
+    assert "WARNING" not in log

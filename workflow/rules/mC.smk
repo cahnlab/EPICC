@@ -24,6 +24,16 @@ else:
     _DMC_WC = "(?!x)x"  # matches nothing
     _NON_DMC_WC = ".*"
 
+# Bisulfite rows imported from a Bismark BAM (used as it is) have no Bismark
+# reports: their stats file comes from make_mc_stats_imported, and
+# make_mc_stats_pe/se, which read those reports, leave them out
+# (_ALIGNED_MC_WC also excludes dmC). Names end on the same delimiter as above.
+_imported_mc_ids = sorted(set(IMPORTED_NAMES) & set(samples.loc[samples["env"] == "mC", "mapped_name"]))
+_IMPORTED_MC_WC = ("(?:" + "|".join(re.escape(s) for s in _imported_mc_ids) + ")"
+                   if _imported_mc_ids else "(?!x)x")
+_ALIGNED_MC_WC = ("(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids + _imported_mc_ids)
+                  + r")(?:\.|__|$)).*") if _dmc_ids or _imported_mc_ids else ".*"
+
 # dmC-specific rules take priority over bisulfite rules when both match
 ruleorder: make_mc_stats_dmc > make_mc_stats_se
 
@@ -209,10 +219,11 @@ def define_final_mC_output(ref_genome):
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{mname}.done")
             if config.get('keep_final_bams', True):
                 map_files.append(f"{RESULTS_DIR}/mC/mapped/final__{mname}.bam")
-            if paired == "PE":
-                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_pe__{mname}.html")
-            else:
-                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_se__{mname}.html")
+            # bismark2report reads the trimming and Bismark reports, which
+            # an aligned BAM has none of
+            if not bam_input(row):
+                map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_{paired.lower()}__{mname}.html")
+            map_files += imported_bam_reports(row)
 
     filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
@@ -366,7 +377,8 @@ rule make_mc_stats_pe:
     input:
         unpack(lambda wildcards: mc_stats_inputs(wildcards, "pe"))
     wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
+        # not dmC, nor a sample imported from a BAM (make_mc_stats_imported)
+        sample_name = _ALIGNED_MC_WC
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_PE_mapping_stats_{{sample_name}}.txt",
         reportfile = f"{RESULTS_DIR}/mC/reports/final_report_pe__{{sample_name}}.html",
@@ -400,7 +412,8 @@ rule make_mc_stats_se:
     input:
         unpack(lambda wildcards: mc_stats_inputs(wildcards, "se"))
     wildcard_constraints:
-        sample_name = _NON_DMC_WC  # Exclude dmC (direct methylation) samples
+        # not dmC, nor a sample imported from a BAM (make_mc_stats_imported)
+        sample_name = _ALIGNED_MC_WC
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{{sample_name}}.txt",
         reportfile = f"{RESULTS_DIR}/mC/reports/final_report_se__{{sample_name}}.html",
@@ -429,6 +442,45 @@ rule make_mc_stats_se:
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
+
+rule make_mc_stats_imported:
+    # A bisulfite sample whose Bismark BAM is used as it is: no trimming or
+    # Bismark report, so its reads are counted in the BAM (bam_read_counts.sh:
+    # every read passes filtering, mapped as the BAM says, multi-mapped by its
+    # flags, none for Bismark, which keeps unique best hits only); the
+    # coverage columns and the False_positive_rate come from the CX report, as
+    # for an aligned sample. prepping_mapping_stats marks the row pre-aligned.
+    input:
+        cx_report = f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.deduplicated.CX_report.txt.gz",
+        bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam"
+    output:
+        stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_{{layout}}_mapping_stats_{{sample_name}}.txt"
+    wildcard_constraints:
+        layout = "PE|SE",
+        sample_name = _IMPORTED_MC_WC
+    params:
+        sample_name = lambda wildcards: wildcards.sample_name,
+        group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
+        levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
+        sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
+        fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type'])
+    log:
+        # kept, under a plain name, as the other mC stats logs (it holds the
+        # warning when listed conversion controls have no call)
+        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
+    conda: CONDA_ENV_MC
+    shell:
+        """
+        {{
+        printf "\nMaking mapping statistics summary of a BAM used as it is\n"
+        counts=$(bash "{BAM_READ_COUNTS}" "{input.bam}" "{wildcards.layout}")
+        read -r tot mapped multi <<< "$counts"
+        zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x="$tot" -v y="$tot" -v z="$mapped" -v u=$((mapped - multi)) -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
+        }} 2>&1 | tee "{log}"
+        """
 
 def get_cx_reports_for_merging(wildcards):
     """Get CX_report paths for all replicates of a sample, for merging.
@@ -627,7 +679,14 @@ else:
     # adding a new group leaves the existing 45 pair outputs valid.
     rule cache_mc_replicate_for_context:
         """Cache one replicate's CX report filtered to one methylation
-        context as an RDS, for the per-(pair, context) DMR rule."""
+        context as an RDS, for the per-(pair, context) DMR rule.
+
+        The script keeps the context's rows with pigz and awk before R
+        parses anything, so each of a replicate's per-context jobs parses
+        only its own rows, and writes the GRanges DMRcaller's readBismark
+        gives, byte for byte (tests/unit/test_cache_mc_context.py). One job
+        per context, rather than one per replicate writing every context,
+        so a methylation_contexts change reruns only that context's jobs."""
         input:
             cx_report = lambda wildcards: cx_report_for_rep_sid(wildcards.rep_sid)
         output:

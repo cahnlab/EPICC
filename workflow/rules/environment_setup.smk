@@ -330,6 +330,13 @@ def structural_rna_index(genome):
     return f"{GENOMES_DIR}/structural_RNAs/{genome}/{structural_rna_source(genome)}/structural_rnas_bt2_index"
 
 
+# The file make_bt2_indices_for_structural_RNAs leaves in the index folder in
+# place of an index when a genome has no structural RNA sequence (bowtie2-build
+# fails on an empty FASTA); deplete_structural_rnas then passes the reads
+# through.
+NO_STRUCTURAL_RNAS = "no_structural_rnas"
+
+
 rule download_rfam:
     output:
         cm = f"{GENOMES_DIR}/rfam/{{rfam_release}}/Rfam.cm",
@@ -359,6 +366,10 @@ rule download_rfam:
         }} 2>&1 | tee -a "{log}"
         """
 
+# Named in build_structural_rna_db's shell text, never a param, so a moved
+# checkout reruns no cmscan.
+CMSCAN_SLOTS_AWK = os.path.join(REPO_FOLDER, "workflow", "scripts", "cmscan_slots.awk")
+
 rule build_structural_rna_db:
     input:
         fasta = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa",
@@ -375,6 +386,11 @@ rule build_structural_rna_db:
     params:
         threshold = config.get("infernal_threshold", "ga"),
         bin_size_bp = 1000000
+    resources:
+        # The shell sizes from mem_mb both how many cmscan run at once and
+        # their threads; the default profile's value for this rule, for runs
+        # without it.
+        mem_mb = 32000
     log:
         return_log_env("{ref_genome}", "structural_rna_rfam{rfam_release}")
     conda: CONDA_ENV
@@ -425,21 +441,90 @@ rule build_structural_rna_db:
         n_chunks=$(find "$chroms_dir" -name '*.fa' | wc -l)
         printf "Split genome into %d chunks (bin_size=%d bp)\\n" "$n_chunks" "$bin_size"
 
-        # Determine parallelism: allocate threads across chunks
         if [[ "$n_chunks" -le 0 ]]; then
             printf "ERROR: No genome chunks produced\\n" >&2
             exit 1
         fi
-        threads_per=$(( {threads} / n_chunks ))
-        if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
-        n_parallel=$(( {threads} / threads_per ))
+        # Up to {threads} cmscan run at once, the largest chunks first, each
+        # with as many threads as memory allows, up to {threads}: a chunk that
+        # finishes leaves its cores to the larger ones still running. An even
+        # split of the threads idled them, as chunks differ in size (a
+        # chromosome against a 1 Mb bin), and gave one thread to every
+        # chunk, the largest chromosome's included, once there were more
+        # chunks than threads.
+        # Chunks listed by find, as counted above (a glob skips dot-named
+        # files), with their sizes, largest first.
+        find "$chroms_dir" -name '*.fa' | while IFS= read -r chunk; do
+            printf '%d\t%s\n' "$(( $(wc -c < "$chunk") ))" "$chunk"
+        done | sort -t "$(printf '\t')" -k1,1nr > "$workdir/chunks_sized.txt"
+        cut -f2- "$workdir/chunks_sized.txt" > "$workdir/chunks.txt"
+        largest_mb=$(( $(wc -c < "$(head -1 "$workdir/chunks.txt")") / 1000000 + 1 ))
+        # Memory: mem_mb, or what the machine has free when that is less (a
+        # local run, where mem_mb is no limit anyone enforces). 85% of it is
+        # shared out: a cmscan took at most 0.7 GB + 125 MB per thread,
+        # measured up to 16 threads and 28 Mb, barely more on 28 Mb than on
+        # 5.6 Mb, plus twice its sequence, counted for safety.
+        mem_budget={resources.mem_mb}
+        mem_avail=$(awk '/^MemAvailable:/ {{ printf "%d", $2 / 1024 }}' /proc/meminfo 2>/dev/null || true)
+        if [[ -n "$mem_avail" && "$mem_avail" -lt "$mem_budget" ]]; then mem_budget=$mem_avail; fi
+        mem_free=$(( mem_budget * 85 / 100 ))
+        n_parallel=$(( n_chunks < {threads} ? n_chunks : {threads} ))
+        n_fit=$(( mem_free / (825 + 2 * largest_mb) ))
+        if [[ "$n_fit" -lt "$n_parallel" ]]; then n_parallel=$n_fit; fi
         if [[ "$n_parallel" -lt 1 ]]; then n_parallel=1; fi
-        printf "Running %d parallel cmscan jobs with %d threads each\\n" "$n_parallel" "$threads_per"
+        threads_per=$(( (mem_free / n_parallel - 700 - 2 * largest_mb) / 125 ))
+        if [[ "$threads_per" -gt {threads} ]]; then threads_per={threads}; fi
+        if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
+        # Together the cmscan run more threads than {threads}, which only
+        # shares the job's own cores when it is confined to them (SLURM core
+        # binding, or --cores equal to the CPUs it sees). When it sees more
+        # CPUs than {threads} (a local run with fewer cores than the
+        # machine's, a scheduler that doesn't bind cores), they would spread
+        # over cores other jobs booked, so their threads add up to
+        # {threads} instead. nproc counts the CPUs the job may run on but
+        # honours OMP_NUM_THREADS, which Snakemake sets to {threads}.
+        n_cpus=$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc 2>/dev/null \
+            || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+        # Each chunk's threads go in a file beside it (<chunk>.cpu). Confined,
+        # every cmscan gets threads_per. Not confined, {threads} are shared
+        # out over the cmscan running at once, the largest chunks taking the
+        # remainder, so the running total never passes {threads}; how many
+        # run at once comes from a model of cmscan's thread scaling
+        # (cmscan_slots.awk): one per thread would give the largest
+        # chromosome a single thread once there are as many chunks.
+        share=$threads_per
+        extra=0
+        if [[ "$n_cpus" =~ ^[0-9]+$ && "$n_cpus" -gt {threads} ]]; then
+            n_parallel=$(cut -f1 "$workdir/chunks_sized.txt" \\
+                | awk -v T={threads} -v max="$n_parallel" -v mem="$mem_free" -v big="$largest_mb" \\
+                    -f "{CMSCAN_SLOTS_AWK}")
+            # Fewer at once leave each more memory, so more threads.
+            threads_per=$(( (mem_free / n_parallel - 700 - 2 * largest_mb) / 125 ))
+            if [[ "$threads_per" -gt {threads} ]]; then threads_per={threads}; fi
+            if [[ "$threads_per" -lt 1 ]]; then threads_per=1; fi
+            share=$(( {threads} / n_parallel ))
+            extra=$(( {threads} % n_parallel ))
+            if [[ "$share" -lt 1 ]]; then share=1; extra=0; fi
+        fi
+        i=0
+        min_cpu={threads}
+        max_cpu=1
+        while IFS= read -r chunk; do
+            cpu=$share
+            if [[ "$i" -lt "$extra" ]]; then cpu=$(( share + 1 )); fi
+            if [[ "$cpu" -gt "$threads_per" ]]; then cpu=$threads_per; fi
+            printf '%d\n' "$cpu" > "$chunk.cpu"
+            if [[ "$cpu" -lt "$min_cpu" ]]; then min_cpu=$cpu; fi
+            if [[ "$cpu" -gt "$max_cpu" ]]; then max_cpu=$cpu; fi
+            i=$(( i + 1 ))
+        done < "$workdir/chunks.txt"
+        if [[ "$min_cpu" -eq "$max_cpu" ]]; then cpu_range=$min_cpu; else cpu_range="$min_cpu-$max_cpu"; fi
+        printf "Running up to %d cmscan jobs at once, %s threads each, largest chunk first (%s CPUs visible)\\n" \
+            "$n_parallel" "$cpu_range" "${{n_cpus:-unknown}}"
 
         # Run cmscan per chunk
-        find "$chroms_dir" -name '*.fa' | \
-            xargs -P "$n_parallel" -I {{}} bash -c '
-                cmscan --cpu '"$threads_per"' \
+        xargs -P "$n_parallel" -I {{}} bash -c '
+                cmscan --cpu "$(cat "{{}}.cpu")" \
                     -Z '"$search_space"' \
                     '"$threshold_flag"' \
                     --rfam --nohmmonly --fmt 2 \
@@ -447,21 +532,25 @@ rule build_structural_rna_db:
                     --clanin {input.rfam_clanin} \
                     {input.rfam_cm} \
                     {{}} > /dev/null
-            '
+            ' < "$workdir/chunks.txt"
 
         # Merge tblout results: keep header from first file, concatenate data lines,
         # remove lower-scoring clan overlaps (marked with " = " in olp column)
         printf "Merging and filtering Infernal results\\n"
+        # The tblouts listed by find, like the chunks (a glob skips dot-named
+        # files, whose hits were dropped).
         head -2 "$(find "$chroms_dir" -name '*.tblout' | head -1)" > {output.tblout}
-        cat "$chroms_dir"/*.tblout | grep -v '^#' | grep -v ' = ' \
+        find "$chroms_dir" -name '*.tblout' -exec cat {{}} + | grep -v '^#' | grep -v ' = ' \
             | sort -k16,16g >> {output.tblout} || true
 
         # Count significant hits
-        n_hits=$(grep -vc '^#' {output.tblout} || echo 0)
+        # grep -c prints 0 and exits 1 when nothing matches, so "|| echo 0"
+        # gave two lines and printf failed the job on a genome with no hit.
+        n_hits=$(grep -vc '^#' {output.tblout} || true)
         printf "Found %d structural RNA loci\\n" "$n_hits"
 
         if [[ "$n_hits" -eq 0 ]]; then
-            printf "WARNING: No structural RNAs found for {wildcards.ref_genome}. Creating empty FASTA.\\n" >&2
+            printf "WARNING: no structural RNA found for {wildcards.ref_genome}: its FASTA is empty, and its sRNA reads will not be depleted.\\n" >&2
             touch {output.structural_fa}
         else
             # Convert tblout to BED (0-based coords)
@@ -484,11 +573,12 @@ rule build_structural_rna_db:
         """
 
 # build_structural_rna_db above annotates every Rfam family (its FASTA holds
-# all hits and is no longer what sRNA depletion uses). Its shell is left
-# untouched on purpose: editing it would trip Snakemake's code rerun-trigger
-# and re-run cmscan, the slow step, for every genome. The class selection
-# lives in its own cheap rule below, so changing structural_rna_classes
-# reruns only this, the bowtie2 index and the sRNA steps downstream of it.
+# all hits and is no longer what sRNA depletion uses). Its shell is edited
+# only when a change needs it: each edit trips Snakemake's code
+# rerun-trigger and re-runs cmscan, the slow step, for every genome. The
+# class selection lives in its own cheap rule below, so changing
+# structural_rna_classes reruns only this, the bowtie2 index and the sRNA
+# steps downstream of it.
 
 rule download_rfam_family_table:
     output:
@@ -535,7 +625,7 @@ rule select_structural_rna_classes:
             bedtools getfasta -fi {input.fasta} -bed {output.bed} \
                 -s -name -fo {output.structural_fa}
         else
-            printf "WARNING: no Rfam hits selected for {wildcards.ref_genome}. Creating empty FASTA.\\n" >&2
+            printf "WARNING: no Rfam hit selected for {wildcards.ref_genome}: its FASTA is empty, and its sRNA reads will not be depleted.\\n" >&2
             : > {output.structural_fa}
         fi
         }} 2>&1 | tee -a "{log}"

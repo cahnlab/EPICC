@@ -267,9 +267,12 @@ def test_rules_call_the_script_with_the_names_in_the_environment():
     assert not re.search(r'"Pt"|"ChrC"|"chrC"|Non_conversion', text)
     calls = re.findall(r'MC_CONTROLS=\{params\.controls:q\} awk -v mode=(\w+)[^\n]*'
                        r'-v method=\{params\.fp_method:q\} -f "\{MC_STATS_AWK\}"', text)
-    assert sorted(calls) == ["bisulfite", "dmc"]
+    # MC_STATS_SHELL (make_mc_stats_pe/se), make_mc_stats_imported (a
+    # Bismark BAM used as it is) and make_mc_stats_dmc
+    assert sorted(calls) == ["bisulfite", "bisulfite", "dmc"]
     # Every stats rule has both params (the shell names them).
-    for rule in ("make_mc_stats_pe", "make_mc_stats_se", "make_mc_stats_dmc"):
+    for rule in ("make_mc_stats_pe", "make_mc_stats_se", "make_mc_stats_dmc",
+                 "make_mc_stats_imported"):
         body = text[text.index(f"rule {rule}:"):]
         body = body[:body.index("\nrule ", 1)] if "\nrule " in body[1:] else body
         assert "controls = " in body and "fp_method = " in body, rule
@@ -314,12 +317,13 @@ def test_stats_logs_are_kept():
 
 def test_combined_mc_table_gathers_the_rate():
     """prepping_mapping_stats keeps columns 14-15 for mC only, under the
-    fixed header mc_stats.awk writes."""
+    fixed header mc_stats.awk writes, then the Input column (how each sample
+    came) for every env."""
     text = (REPO / "workflow" / "rules" / "combined_analysis.smk").read_text()
     rule = text[text.index("rule prepping_mapping_stats:"):text.index("rule plotting_mapping_stats:")]
     assert ('extra_header = lambda wildcards: "\\\\tFalse_positive_rate\\\\tFalse_positive_source" '
             'if wildcards.env == "mC" else ""') in rule
     assert 'extra_columns = lambda wildcards: ",$14,$15" if wildcards.env == "mC" else ""' in rule
-    assert "$9{params.extra_columns}}}' $f" in rule
-    assert "Uniquely_mapped_reads{params.extra_header}" in rule
+    assert "$9{params.extra_columns},how}}' $f" in rule
+    assert "Uniquely_mapped_reads{params.extra_header}\\tInput" in rule
     assert HEADER[13:] == ["False_positive_rate", "False_positive_source"]

@@ -603,10 +603,12 @@ nothing to ship.
   false` released its BAM or `keep_cx_reports: false` its CX report: Snakemake
   checks the inputs of a job only when the job has to run, and the track job's
   outputs exist. The env rules still make merged-replicate and fold-change
-  tracks (they depend on an analysis or a control), and ChIP and ATAC replicate
-  tracks under `aligned_bams` (whose BAM is copied, not cached), renamed for
-  that (`track_merged_*`, `track_copied_chip`; a profile entry for an old
-  name stops the run); they are constrained to those names (`MERGED_TRACK_NAME`, `REPLICATE_TRACKS_IN_RESULTS`),
+  tracks (they depend on an analysis or a control), renamed for that
+  (`track_merged_*`; a profile entry for an old name stops the run). An
+  aligned BAM of the sheet used as it is is imported into the cache
+  (`import_bam`, `import_bismark_bam`), so its tracks are made there too
+  (`track_copied_chip`, which made them from a results-side copy, is gone).
+  The env rules are constrained to the names they make (`MERGED_TRACK_NAME`),
   since with two rules able to make one file Snakemake keeps the losing
   candidate job in the DAG and calls the pair ambiguous, whatever `ruleorder`
   says. Tracks are small and always kept. ATAC's shifted BAM is scratch in the

@@ -2208,6 +2208,12 @@ function runValidation() {
       for (var ci = 0; ci < components.length; ci++) {
         var files = components[ci].split(",").map(function(s) { return s.trim(); });
         var first = files[0];
+        // Alignments come as BAM only (any assay; dmC's modBAM), as
+        // samplefile_validation.check_table says
+        if (files.some(function(f) { return f.split("?")[0].split("#")[0].toLowerCase().endsWith(".sam"); })) {
+          addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)");
+          continue;
+        }
         if (SRA_REGEX.test(first)) {
           for (var fi = 0; fi < files.length; fi++) {
             if (!SRA_REGEX.test(files[fi]))
@@ -3357,7 +3363,7 @@ var configState = {
   rna_deduplicate: "none",
   // Input options
   trimmed_fastqs: false,
-  aligned_bams: false,
+  force_bam_realign: false,
   // TMPDIR routing
   use_node_tmpdir: false,
   // Intermediate file retention
@@ -4616,9 +4622,23 @@ function buildConfigForm() {
   // No length filter runs on trimmed reads: the sRNA sizes' floor moves.
   trimmedRow.querySelector("input").addEventListener("change", function() { checkSrnaSizes(); });
   inSec.appendChild(trimmedRow);
-  inSec.appendChild(buildToggleRow("Aligned BAMs already available?", "aligned_bams",
-    "Been there, done that! \u2714",
-    "Alignment coming right up! \uD83D\uDECE\uFE0F"));
+  inSec.appendChild(buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign",
+    "Back to the reads! \uD83D\uDD01",
+    "Alignments used as they are \u2714"));
+  inSec.appendChild(el("p", { className: "cfg-help",
+    textContent: "Read_files may give a BAM for any assay (local, URL or s3://), mixed with " +
+      "FASTQs and SRA runs; dmC keeps its own modBAM/bedMethyl route. Off (default): an " +
+      "aligned BAM is used as it is, with no trimming, MAPQ filter, duplicate removal or " +
+      "structural-RNA depletion; it must be aligned to the row's one Genome, exactly (same " +
+      "sequence names and lengths); its mapping-stats row is marked pre-aligned. On: the " +
+      "reads of such a BAM are taken out of it and go through the steps that are on, as FASTQs " +
+      "do: trimming and, for sRNA, NEXTflex deduplication when on; turn a step off if the BAM's " +
+      "reads already went through it. " +
+      "Either way, an unaligned BAM starts from its reads, and a sample already run in the " +
+      "output folder keeps how it was run. mC BAMs used as they are must come from Bismark; " +
+      "RNA BAMs should carry NH tags (STAR, HISAT2); paired-end RAMPAGE BAMs must be aligned " +
+      "with read 2 first, as EPICC aligns them; sRNA BAMs should hold one primary alignment " +
+      "per read. SAM files are not accepted." }));
   container.appendChild(inSec);
 
   // --- Advanced: ChIP-seq / CUT&RUN / CUT&Tag ---
@@ -5477,7 +5497,8 @@ var REPLACED_OPTIONS = {
   jaspar_db: "genomes.<GENOME>.jaspar_db",
   heatmaps_plot_params: "plot_theme_overrides: heatmap_colors, heatmap_interpolation and heatmap_missing_color",
   profiles_plot_params: "plot_theme_overrides.profile_type",
-  heatmap_sort_mc_after_others: "nothing"
+  heatmap_sort_mc_after_others: "nothing",
+  aligned_bams: "nothing: a BAM in Read_files is read on its own, row by row (force_bam_realign starts new BAM samples from their reads)"
 };
 var REPLACED_GENOME_OPTIONS = { ncbiID: "ncbi_taxid" };
 
@@ -6616,7 +6637,7 @@ function configStateToYAML() {
 
   // Input options
   cfg.trimmed_fastqs = configState.trimmed_fastqs;
-  cfg.aligned_bams = configState.aligned_bams;
+  cfg.force_bam_realign = configState.force_bam_realign;
 
   // TMPDIR routing
   cfg.use_node_tmpdir = configState.use_node_tmpdir;
@@ -6844,7 +6865,6 @@ function handleYAMLImport(text) {
     configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   }
   if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
-  if (cfg.aligned_bams != null) configState.aligned_bams = !!cfg.aligned_bams;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
   if (cfg.keep_final_bams != null) configState.keep_final_bams = !!cfg.keep_final_bams;
@@ -6889,7 +6909,7 @@ function handleYAMLImport(text) {
   // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
   var badFlags = [];
   ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps", "use_node_tmpdir"].forEach(function(k) {
+   "motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach(function(k) {
     if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
     configState[k] = flagFromConfig(cfg[k], configState[k]);
   });
