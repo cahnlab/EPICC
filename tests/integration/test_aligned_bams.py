@@ -43,7 +43,7 @@ READ_JOBS = {"fetch_reads_pe", "fetch_reads_se", "trim_reads_pe", "trim_reads_se
              "deplete_structural_rnas", "count_srna_trimmed_lengths",
              "make_mapping_stats_pe", "make_mapping_stats_se", "make_rna_stats_pe",
              "make_rna_stats_se", "make_mc_stats_pe", "make_mc_stats_se",
-             "make_srna_size_stats", "link_read_qc", "link_trim_report"}
+             "make_srna_size_stats", "copy_read_qc", "copy_trim_report"}
 
 
 def sam_text(refs, paired, sq=True):

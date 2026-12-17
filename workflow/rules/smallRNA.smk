@@ -78,8 +78,8 @@ def define_final_srna_output(ref_genome):
         # (a BAM used as it is: its mapped reads only,
         # make_srna_size_stats_imported).
         map_files.append(f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{mname}.txt")
-        # fastp's trimming report, linked from the sample cache
-        # (link_trim_report), which a BAM used as it is has none of
+        # fastp's trimming report, copied from the sample cache with its
+        # name in (copy_trim_report), which a BAM used as it is has none of
         if not bam_input(row):
             map_files += [f"{RESULTS_DIR}/sRNA/reports/trim_se__{sname}.{ext}" for ext in ("json", "html")]
         qc_files += [f for pair in read_qc(row) for f in pair]
@@ -211,14 +211,19 @@ rule dispatch_srna_alignment:
     input:
         bam = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam",
         csi = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/condensed.bam.csi",
-        results = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/Results.txt"
+        results = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/Results.txt",
+        log = lambda wildcards: f"{srna_dirs(wildcards.sample_name)['kdir']}/logs/shortstack.log"
     output:
         bam = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
         csi = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi",
         results = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/Results.txt",
+        # ShortStack's log, which names its files after the UID, copied with
+        # the sample's name in (name_report.py)
+        log = f"{RESULTS_DIR}/sRNA/logs/shortstack__{{sample_name}}.log",
         touch_file = f"{RESULTS_DIR}/sRNA/chkpts/map_sRNA__{{sample_name}}.done"
     params:
         target = _rel_link,
+        names = lambda wildcards, input: report_names(wildcards.sample_name, input.log),
         shortstack = lambda wildcards, output: os.path.relpath(
             f"{srna_dirs(wildcards.sample_name)['kdir']}/shortstack",
             os.path.dirname(output.results))
@@ -230,6 +235,7 @@ rule dispatch_srna_alignment:
         ln -sfn "${{targets[1]}}" "{output.csi}"
         ln -sfn "${{targets[2]}}" "{output.results}"
         ln -sfn "{params.shortstack}" "$(dirname "{output.results}")/shortstack"
+        python3 "{NAME_REPORT}" "{input.log}" "{output.log}" {params.names}
         touch "{output.touch_file}"
         """
 

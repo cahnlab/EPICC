@@ -4,6 +4,7 @@ import os
 import fnmatch
 import sys
 import re
+import shlex
 from snakemake.utils import min_version
 from itertools import combinations
 from collections import defaultdict
@@ -738,8 +739,8 @@ NOT_IMPORTED_NAME_WC = (rf"(?!(?:{_imported_alt})(?:\.|__|$)).*" if IMPORTED_NAM
 BAM_READ_COUNTS = os.path.join(REPO_FOLDER, "workflow", "scripts", "bam_read_counts.sh")
 
 def imported_bam_reports(row):
-    """An imported BAM's flagstat, linked into results/<env>/reports/ by
-    link_align_report (the import runs it; a BAM row has no other mapping
+    """An imported BAM's flagstat, copied into results/<env>/reports/ by
+    copy_align_report (the import runs it; a BAM row has no other mapping
     report). sRNA's import has its own directories (srna_dirs), so none."""
     if not bam_input(row) or row["env"] == "sRNA":
         return []
@@ -1245,9 +1246,33 @@ def tree_read_qc(sample_name, step, read):
         return f"{tdir}/nextflex/qc/deduplicated_fastqc.html"
     return f"{tdir}/qc/trim__{read}_fastqc.html"
 
+# Reports in the sample cache name the UID, or nothing, where a reader looks
+# for a sample: name_report.py copies them into results/ with the names in
+# (copy_read_qc, copy_trim_report, copy_align_report, the mC stats). Named in
+# the shell text, never a param, as the other cache scripts are.
+NAME_REPORT = os.path.join(REPO_FOLDER, "workflow", "scripts", "name_report.py")
+
+def tree_uid(path):
+    """The UID of a path in the sample cache. Anything else is refused: its
+    first part would be replaced throughout a report (report_names)."""
+    uid = os.path.relpath(path, SAMPLES_DIR).split(os.sep)[0]
+    if not re.fullmatch(UID_PATTERN, uid):
+        raise ValueError(f"{path!r} is not in the sample cache ({SAMPLES_DIR})")
+    return uid
+
+def report_names(sample_name, *paths, extra=()):
+    """name_report.py's OLD=NEW arguments for a report of `sample_name` (a
+    Sample_ID or mapped name) read from `paths` in the sample cache: the
+    UID of each path by the Sample_ID (a UID is the sample's reads, which
+    every genome shares), then the `extra` (OLD, NEW) pairs. Quoted for the
+    shell."""
+    sid = base_sample(sample_name)
+    pairs = [(tree_uid(p), sid) for p in paths] + list(extra)
+    return " ".join(shlex.quote(f"{old}={new}") for old, new in dict(pairs).items())
+
 def read_qc(row):
     """FastQC of a replicate's read sets, as (report in the sample cache,
-    its link in results/<env>/reports/): trimmed reads, raw reads unless
+    its named copy in results/<env>/reports/, copy_read_qc): trimmed reads, raw reads unless
     trimmed_fastqs, and for sRNA the NEXTflex-deduplicated and depleted reads
     (the depleted ones per genome). None for dmC or an aligned BAM
     used as it is, which have no reads. Always asked for, map_only

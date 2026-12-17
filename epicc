@@ -1222,6 +1222,10 @@ RENAMED_RULES = {
     "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
     # a BAM of the sheet used as it is: fetched and imported in the cache
     "get_available_bam": ("fetch_aligned_input", "import_bam", "import_bismark_bam"),
+    # links that became copies with the sample's names in (name_report.py)
+    "link_read_qc": "copy_read_qc",
+    "link_trim_report": "copy_trim_report",
+    "link_align_report": "copy_align_report",
 }
 # Track rules split by the per-replicate track cache: replicate tracks are
 # made in the sample cache, and the results-side rule was renamed for what it
