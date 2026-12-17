@@ -42,7 +42,7 @@ Only a few, and every option has a default. You must describe each reference gen
 
 The DMR thresholds are tuned for Arabidopsis leaves; elsewhere, consider ``min_diff: "auto"``. If you don't know what an option does, leave it as it is.
 
-See :ref:`Default parameters <ref-default-parameters>`.
+See :ref:`Output options <ref-output-options>` and the :ref:`Full list of options <ref-full-options>`.
 
 .. _faq-yaml-only:
 
