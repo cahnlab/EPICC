@@ -267,7 +267,7 @@ Performing GO analysis on target genes
 
 Given a file containing a list of genes, performs Gene Ontology enrichment analysis (optionally against a custom background; default is all genes in the reference genome).
 
-By default, GO analysis is not performed because it requires manually building a database. To activate it, set ``GO: true`` in the options file and define ``gaf_file`` and ``gene_info_file`` under the corresponding genome block (or pass ``--go``). See :ref:`Help GO <ref-help-go-analysis>` for database construction details.
+By default, GO analysis is not performed because it needs two files that you prepare for each genome. To activate it, set ``GO: true`` in the options file and define ``gaf_file`` and ``gene_info_file`` under the corresponding genome block (or pass ``--go``). See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to create them.
 
 .. code-block:: bash
 
