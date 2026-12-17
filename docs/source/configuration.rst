@@ -4,27 +4,20 @@
 Configuration
 =============
 
-Two files are necessary to run EPICC: an options file, in YAML format (passed with ``--options FILE.yaml``),
-and a sample file, in TSV format (passed with ``--samples FILE.tsv``, or named in the options file).
-To create these files, it is recommended to use the EPICC builder tool.
+Two files are necessary to run EPICC: an options file, in YAML format (passed with ``--options FILE.yaml``), and a sample file, in TSV format (passed with ``--samples FILE.tsv``, or named in the options file). To create these files, it is recommended to use the EPICC builder tool.
 
 .. _ref-epicc-builder:
 
 EPICC builder
 =============
 
-For new users, it is recommended to use the `EPICC builder`_ to build and validate your sample file and choose analysis options.
-It is online, and also ships with EPICC as ``tools/epicc-builder.html``.
-Open the local file directly in a browser; the page needs internet access.
+For new users, it is recommended to use the `EPICC builder`_ to build and validate your sample file and choose analysis options. It is online, and also ships with EPICC as ``tools/epicc-builder.html``. Open the local file directly in a browser; the page needs internet access.
 
 .. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
 
-This tool guides users with plain-language help and exports a validated sample file and an
-options file ready to pass to ``epicc run``. It can also import sample files or options files
-previously created to be edited for new runs.
+This tool guides users with plain-language help and exports a validated sample file and an options file ready to pass to ``epicc run``. It can also import sample files or options files previously created to be edited for new runs.
 
-It contains 3 pages: :ref:`"Reference Genomes" <ref-builder-genomes>`, :ref:`"Samples" <ref-builder-samples>` and :ref:`"Options" <ref-builder-options>`.
-It is recommended to fill them in this order, since the input information is shared between the different pages.
+It contains 3 pages: :ref:`"Reference Genomes" <ref-builder-genomes>`, :ref:`"Samples" <ref-builder-samples>` and :ref:`"Options" <ref-builder-options>`. It is recommended to fill them in this order, since the input information is shared between the different pages.
 
 .. _ref-builder-genomes:
 
@@ -33,22 +26,13 @@ Reference Genomes
 
 The "Reference Genomes" page records details about the files to use for the alignments.
 
-**Multiple genomes**: multiple genomes can be created and used in the same sample file, and the same reads can be
-mapped on multiple genomes in parallel.
-See :ref:`Mapping one sample to several genomes <ref-multi-genome>` for how the genome then appears in file names.
+**Multiple genomes**: multiple genomes can be created and used in the same sample file, and the same reads can be mapped on multiple genomes in parallel. See :ref:`Mapping one sample to several genomes <ref-multi-genome>` for how the genome then appears in file names.
 
-**Genome names**: the name of the reference chosen
-(e.g. ColCEN, B73_v4, hg38) must be identical in the sample file and will be used to identify
-output files.
+**Genome names**: the name of the reference chosen (e.g. ColCEN, B73_v4, hg38) must be identical in the sample file and will be used to identify output files.
 
-**New genome**: to create a new reference, add its name in the text box and click on the '+ Add' button.
-For each new reference, you need to provide some information, such as species name and
-where to find the sequence and annotation files. More details about the reference genome
-files below:
-:ref:`Reference genome files <ref-reference-genomes>`.
+**New genome**: to create a new reference, add its name in the text box and click on the '+ Add' button. For each new reference, you need to provide some information, such as species name and where to find the sequence and annotation files. More details about the reference genome files below: :ref:`Reference genome files <ref-reference-genomes>`.
 
-**Export**: the "Reference Genomes" information will be exported with the rest of the
-options file from the "Options" page (``Export YAML``).
+**Export**: the "Reference Genomes" information will be exported with the rest of the options file from the "Options" page (``Export YAML``).
 
 .. _ref-builder-samples:
 
@@ -57,67 +41,32 @@ Samples
 
 The "Samples" page helps you build the table containing the samples metadata.
 
-**Rows**: each row
-of this table should describe a single sequencing library. Several replicates
-(biological or technical) should be listed individually, while reads coming from
-resequencing the same library can be given in the same row to be merged prior to any
-processing (see the Read_files column in the :ref:`sample file description <ref-sample-file>` below).
+**Rows**: each row of this table should describe a single sequencing library. Several replicates (biological or technical) should be listed individually, while reads coming from resequencing the same library can be given in the same row to be merged prior to any processing (see the Read_files column in the :ref:`sample file description <ref-sample-file>` below).
 
-**Editing rows**: you can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by
-selecting the rows with the tick boxes on the left-hand side and clicking the corresponding
-button; and reorder rows by dragging them.
+**Editing rows**: you can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by selecting the rows with the tick boxes on the left-hand side and clicking the corresponding button; and reorder rows by dragging them.
 
-**Column help**: hover over a column title to see its description above the table.
-Clicking a column title sorts the table by that column.
+**Column help**: hover over a column title to see its description above the table. Clicking a column title sorts the table by that column.
 
-**Genomes**: genome entries created
-in the "Reference Genomes" page will be available automatically. New Genome entries can also
-be created directly in the table, which will inversely be found in the "Reference Genomes" page
-to be populated with details about the genome files.
+**Genomes**: genome entries created in the "Reference Genomes" page will be available automatically. New Genome entries can also be created directly in the table, which will inversely be found in the "Reference Genomes" page to be populated with details about the genome files.
 
-**Sample ID**: the Sample ID column is not editable. It is automatically derived from the information present
-in the other columns, and is only shown as a preview of the names given to each sample.
-See :ref:`Derived Sample_ID <ref-derived-sample-id>` for more details about the names. It is not
-exported in the sample file, and is rebuilt internally during a run.
+**Sample ID**: the Sample ID column is not editable. It is automatically derived from the information present in the other columns, and is only shown as a preview of the names given to each sample. See :ref:`Derived Sample_ID <ref-derived-sample-id>` for more details about the names. It is not exported in the sample file, and is rebuilt internally during a run.
 
-**Factors**: the "Factors" entries allow you to customize the names of the different
-levels that matter for your experimental design. By default, the factors are "genotype" and
-"tissue"; they can be deleted, reordered, and others can be added with the '+ Add' button.
-At least one factor is required.
-Each factor is a column of the table, where you enter only the level (e.g. ``WT`` in the "genotype" column).
-The exported sample file stores them in a single ``Levels`` column, as ``factor:level`` pairs (e.g. ``genotype:WT,tissue:leaf``).
-Without any factor, the table shows that ``Levels`` column instead, to fill with the pairs.
+**Factors**: the "Factors" entries allow you to customize the names of the different levels that matter for your experimental design. By default, the factors are "genotype" and "tissue"; they can be deleted, reordered, and others can be added with the '+ Add' button. At least one factor is required. Each factor is a column of the table, where you enter only the level (e.g. ``WT`` in the "genotype" column). The exported sample file stores them in a single ``Levels`` column, as ``factor:level`` pairs (e.g. ``genotype:WT,tissue:leaf``). Without any factor, the table shows that ``Levels`` column instead, to fill with the pairs.
 
 **Use of factors**: these factors will be used to identify the output files, and to know how to process the samples:
 
 - replicates must have the same levels and different Replicate IDs;
-- pairwise comparisons (such as differential gene expression, or differentially
-  methylated regions) are performed between every combination of levels.
-  For example, in a simple design with 2 factors with 2 levels each (genotype: WT and mut; tissue: leaf and roots), there are 6 pairs:
-  WT_leaf vs WT_roots; WT_leaf vs mut_leaf; WT_leaf vs mut_roots; WT_roots vs mut_leaf; WT_roots vs mut_roots; mut_leaf vs mut_roots.
+- pairwise comparisons (such as differential gene expression, or differentially methylated regions) are performed between every combination of levels. For example, in a simple design with 2 factors with 2 levels each (genotype: WT and mut; tissue: leaf and roots), there are 6 pairs: WT_leaf vs WT_roots; WT_leaf vs mut_leaf; WT_leaf vs mut_roots; WT_roots vs mut_leaf; WT_roots vs mut_roots; mut_leaf vs mut_roots.
 
-More details about the different columns can also be found below:
-:ref:`Sample file <ref-sample-file>`.
+More details about the different columns can also be found below: :ref:`Sample file <ref-sample-file>`.
 
-**Checks**: the sample file is checked as it is being filled, with descriptive warnings or errors appearing
-at the bottom of the page. A file with errors cannot be exported since
-it would fail in a real run. The same checks are applied before export as at the beginning of
-an epicc run.
+**Checks**: the sample file is checked as it is being filled, with descriptive warnings or errors appearing at the bottom of the page. A file with errors cannot be exported since it would fail in a real run. The same checks are applied before export as at the beginning of an epicc run.
 
-**Export**: once completed, the sample file can be exported
-(upper right-hand corner ``Export TSV``) to pass to the pipeline.
-The command to be pasted in the command line to directly write the file can be
-copied instead (upper right-hand corner ``Copy as command``).
+**Export**: once completed, the sample file can be exported (upper right-hand corner ``Export TSV``) to pass to the pipeline. The command to be pasted in the command line to directly write the file can be copied instead (upper right-hand corner ``Copy as command``).
 
-**Import**: a sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited,
-commented or deleted, or for addition of new samples.
+**Import**: a sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited, commented or deleted, or for addition of new samples.
 
-**Renaming factors**: you can safely change the names of your factors
-even after running the pipeline on some samples, to correct a mistake or after adding new samples
-that require a different factor (e.g. to compare your data with a different study so you need to
-add the new factor "site"). Per-sample processing (trimming, mapping, ...) will not be repeated for
-existing data; only the new samples will be processed, and the resulting new analysis will be performed.
-See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
+**Renaming factors**: you can safely change the names of your factors even after running the pipeline on some samples, to correct a mistake or after adding new samples that require a different factor (e.g. to compare your data with a different study so you need to add the new factor "site"). Per-sample processing (trimming, mapping, ...) will not be repeated for existing data; only the new samples will be processed, and the resulting new analysis will be performed. See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
 
 .. _ref-builder-options:
 
@@ -126,32 +75,21 @@ Options
 
 The "Options" page holds the configuration details of your run.
 
-**Required options**: the name of the analysis (default: "epicc") and the name and path of the sample file created
-previously (automatically updated from the name given in the "Samples" page).
+**Required options**: the name of the analysis (default: "epicc") and the name and path of the sample file created previously (automatically updated from the name given in the "Samples" page).
 
-**Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
-A file passed through the
-command-line with ``--samples FILE.tsv`` takes priority over the file named here.
+**Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda. A file passed through the command-line with ``--samples FILE.tsv`` takes priority over the file named here.
 
-**Optional options**: the other parameters are optional, which means that the pipeline will run with some
-:ref:`default parameters <ref-default-parameters>`. These defaults should be adapted to the specifics of your analysis. Advanced
-options per data type can also be edited, as well as plot appearance options.
+**Optional options**: the other parameters are optional, which means that the pipeline will run with some :ref:`default parameters <ref-default-parameters>`. These defaults should be adapted to the specifics of your analysis. Advanced options per data type can also be edited, as well as plot appearance options.
 
-**Help text**: plain help text below each option details what it does, and can change when you
-change an option from its default. A good rule to follow is that if you don't know what a
-setting does, do not change it.
+**Help text**: plain help text below each option details what it does, and can change when you change an option from its default. A good rule to follow is that if you don't know what a setting does, do not change it.
 
-**Export**: the options file can then be exported (upper right-hand corner ``Export YAML``) to pass to the
-pipeline with ``--options FILE.yaml``.
+**Export**: the options file can then be exported (upper right-hand corner ``Export YAML``) to pass to the pipeline with ``--options FILE.yaml``.
 
 **Defaults**: options left out of your file keep the values of the default options file, ``config/epicc-options.yaml``, which ``epicc`` uses alone when ``--options`` is not given.
 
-**YAML-only options**: the builder does not have a field for every option.
-Options without a field must be added to the exported file by hand, and an options file imported into the builder loses them on its next export.
-The :ref:`Full list of options <ref-full-options>` says which options are "YAML only".
+**YAML-only options**: the builder does not have a field for every option. Options without a field must be added to the exported file by hand, and an options file imported into the builder loses them on its next export. The :ref:`Full list of options <ref-full-options>` says which options are "YAML only".
 
-More details can also be found below:
-:ref:`Options file <ref-configuration-file>`.
+More details can also be found below: :ref:`Options file <ref-configuration-file>`.
 
 .. _ref-sample-file:
 
@@ -161,119 +99,45 @@ Sample file
 Summary
 -------
 
-Prepare your sample file (start from the documented template at
-``config/example_samples.tsv``). It is a tab-separated file (TSV) with a header
-row and 10 columns; each row defines one sample. Pass it to the pipeline via
-``epicc run --samples your_samples.tsv``.
+You can also prepare your sample file manually, without using EPICC builder. Prepare your sample file (start from the documented template at ``config/example_samples.tsv``). It is a tab-separated file (TSV) **with a header row** and up to 10 columns; each row defines one sample. Pass it to the pipeline via ``epicc run --samples your_samples.tsv``.
 
 .. code-block:: text
 
    Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
-The four trailing columns (``IP_target``, ``Control``, ``Peak_type``,
-``Comments``) may be left blank or omitted from the right-hand end of a row; a
-WGBS row can stop after ``Read_layout``. Lines starting with ``#`` are skipped,
-so rows can be parked without deleting them. The builder keeps such commented
-rows: it shows them greyed out, leaves them out of its checks, and writes them
-back as they were. Its **Comment Selected** button comments or uncomments rows.
-An active row whose ``Control`` is a commented sample is an error. Trailing
-whitespace on any field is stripped.
+The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its **Comment Selected** button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Trailing whitespace on any field is stripped.
 
-- **Sample_ID** (derived, not a column): EPICC builds each sample's ID from the
-  other columns. It names the sample's files and is what the ``Control`` column
-  refers to. See :ref:`Derived Sample_ID <ref-derived-sample-id>` below.
+- **Assay**: The experimental method only. Must be one of: ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
 
-- **Assay**: The experimental method only. Must be one of:
-  ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``,
-  ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
-  Whether peaks are called as broad or narrow is set separately in
-  ``Peak_type``; combined values such as ``ChIP_broad`` are not accepted in the
-  sample file.
+- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file and must not contain ``__``. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
-- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match
-  an entry under ``genomes:`` in the options file and must not contain ``__``.
-  To map the same reads to several references, comma-separate them (e.g.
-  ``B73,W22``); see :ref:`Mapping one sample to several genomes
-  <ref-multi-genome>`.
+- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the "genotype" column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
-- **Levels**: Comma-separated ``factor:level`` pairs describing experimental
-  conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must
-  use the same factor names, in the same order. Factor names and levels must
-  not contain ``=``. The level values (not the factor names) are joined with
-  ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``).
-  Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels
-  determine how samples are grouped.
-  At least one ``factor:level`` pair is required.
-  In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the "genotype" column); the builder writes the pairs (see :ref:`"Samples" <ref-builder-samples>`).
-
-- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``rep2``). All
-  samples sharing the same Assay, Levels, IP_target, and Genome are merged
-  for downstream analysis. Control rows are merged on Levels, IP_target, and
-  Genome only, so one Input/IgG/WCE can serve several IP types (for example
-  broad and narrow, or ChIP and CUT&RUN) whatever Assay label the control rows
-  carry.
+- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same Assay, Levels, IP_target, and Genome are considered replicates and will be grouped for downstream analysis. Control rows are grouped on Levels, IP_target, and Genome only, so one Input/IgG/WCE can serve several IP types (for example broad and narrow, or ChIP and CUT&RUN) whatever Assay label the control rows carry.
 
 - **Read_files**: Path to input data. Accepts:
 
   - SRA accession (downloaded automatically): ``SRR27821931``
-  - Multiple inputs merged with ``+``: ``SRR27821931+SRR27821932``, or
-    ``a.fq.gz+b.fq.gz``. ``+``-merge works for SRA accessions and FASTQ files
-    (local or URL) and all components must be of the same type. For PE FASTQs,
-    keep each pair together: ``a_R1.fq.gz,a_R2.fq.gz+b_R1.fq.gz,b_R2.fq.gz``.
-    BAM and bedMethyl inputs cannot be merged this way; merge them upstream.
+  - Multiple inputs merged with ``+``: ``SRR27821931+SRR27821932``, or ``a.fq.gz+b.fq.gz``. ``+``-merge works for SRA accessions and FASTQ files (local or URL) and all components must be of the same type. For PE FASTQs, keep each pair together: ``a_R1.fq.gz,a_R2.fq.gz+b_R1.fq.gz,b_R2.fq.gz``. BAM and bedMethyl inputs cannot be merged this way; merge them upstream.
   - Local FASTQ path (SE): ``/archive/fastq/sample.fq.gz``
   - Local FASTQ paths (PE, comma-separated R1,R2): ``/archive/fastq/sample_R1.fq.gz,/archive/fastq/sample_R2.fq.gz``
   - HTTP(S) URL to a FASTQ, BAM, or bedMethyl file
-  - Public S3 URI: ``s3://bucket/key/sample.bam``. Only public
-    (authentication-free) objects are supported: there is no request signing
-    and no credentials. Requester-Pays buckets (including SRA's
-    Original-Format ``s3://sra-pub-src-*`` buckets) do not work; use the plain
-    SRA accession instead.
-  - Local BAM path (for ``dmC`` or ``aligned_bams`` mode)
+  - Public S3 URI: ``s3://bucket/key/sample.bam``. Only public (authentication-free) objects are supported: there is no request signing and no credentials. Requester-Pays buckets (including SRA's Original-Format ``s3://sra-pub-src-*`` buckets) do not work; use the plain SRA accession instead.
+  - Local BAM path (for ``dmC``, or to start from unaligned or aligned files; see :ref:`Aligned BAM input format <ref-intermediate-input>`)
 
-  Local paths must exist before the run starts, and the same file or accession
-  must not appear in more than one sample.
+  Local paths must exist before the run starts, and the same file or accession must not appear in more than one sample.
 
-  Download servers sometimes refuse connections or cut long transfers. EPICC
-  retries a refused, cut or stalled URL download up to ten times, 10 seconds
-  apart, before it fails, so a wrong URL takes about two minutes to report. An
-  SRA accession is fetched from ENA, which is retried for about two minutes
-  and resumed if a transfer is cut; if ENA still fails, EPICC falls back to
-  ``fasterq-dump``.
-  Inputs are also registered at startup, which stops the run on an unreachable
-  URL or an unknown accession (see :ref:`Sample registration
-  <ref-sample-registration>`).
+  MOVE TO FAQ: Download servers sometimes refuse connections or cut long transfers. EPICC retries a refused, cut or stalled URL download up to ten times, 10 seconds apart, before it fails, so a wrong URL takes about two minutes to report. An SRA accession is fetched from ENA, which is retried for about two minutes and resumed if a transfer is cut; if ENA still fails, EPICC falls back to ``fasterq-dump``. Inputs are also registered at startup, which stops the run on an unreachable URL or an unknown accession (see :ref:`Sample registration <ref-sample-registration>`).
 
-- **Read_layout**: ``PE`` for paired-end data or ``SE`` for single-end data. For SRA
-  accessions this must match the run's real layout: the download rule checks what
-  ``fasterq-dump`` produced and stops with the accession name if the two disagree,
-  rather than carrying an empty FASTQ through mapping.
+- **Read_layout**: ``PE`` for paired-end data or ``SE`` for single-end data. For SRA accessions this must match the run's real layout: the download rule checks what ``fasterq-dump`` produced and stops with the accession name if the two disagree, rather than carrying an empty FASTQ through mapping.
 
-- **IP_target**: Required for ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``, including
-  control rows. The antibody target (e.g. ``H3K9me2``, ``TB1``) for IP samples,
-  or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples.
-  Leave blank for other assays.
+- **IP_target**: Required for ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``, including control rows. The antibody target (e.g. ``H3K9me2``, ``TB1``) for IP samples, or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples. Leave blank for other assays.
 
-- **Control**: Derived Sample_ID of the control sample for this IP (e.g.
-  ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows
-  for peak calling, and on ``RAMPAGE`` rows. Leave blank for plain control
-  samples and other assays. Several IP samples can share one control. A
-  control may itself declare a ``Control`` (a *dual-role* sample, see
-  :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two
-  levels deep. A pulldown row with no ``Control`` is not peak-callable and is
-  dropped from the peak and analysis targets.
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling, and on ``RAMPAGE`` rows for TSS calling. Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
 
-- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on
-  ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with
-  a ``Control``. Optional on a control-only row, which calls no peaks. Must be
-  blank for every other assay (ATAC's peak type is fixed). It is an analytical
-  choice kept separate from the assay, so the same libraries can be
-  re-analyzed under the other peak type by editing this one column.
+- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is fixed narrow type). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
 
-- **Comments**: Optional free text for your own notes (e.g. ``resequenced
-  2026-03; higher duplication than rep2``). Never read by the pipeline and
-  never part of analysis names or output paths. The column may be omitted
-  entirely.
+- **Comments**: Optional free text for your own notes (e.g. ``resequenced 2026-03; higher duplication than rep2``). Never read by the pipeline and never part of analysis names or output paths. The column may be omitted entirely.
 
 Columns specific to each assay type
 ------------------------------------
@@ -285,37 +149,11 @@ ChIP-seq — Histones and Transcription Factors
 
 - **Assay**: ``ChIP``.
 
-- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g.
-  H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks
-  (e.g. H3K4me3) and transcription factors. The
-  `ENCODE histone ChIP-seq target categorization
-  <https://www.encodeproject.org/chip-seq/histone/>`__ is a good
-  starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2,
-  H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; punctate marks
-  and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``.
-  Note that H3K27ac is narrow despite being on the same residue as
-  the broad mark H3K27me3. H3K9me3 is nominally broad but heavily
-  enriched in repeats — see ENCODE's note. Some targets profit from
-  running both passes and comparing: RNA Pol II has sharp TSS peaks
-  plus broader gene-body coverage, and H3K27me3 Polycomb domains
-  can contain internal islands. To run both passes, copy the rows and
-  change ``Peak_type``; the assay stays ``ChIP``.
+- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. Motifs analysis (when selected) are only performed on ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``. Some targets could profit from running both passes and comparing: RNA Pol II has sharp TSS peaks plus broader gene-body coverage, and H3K27me3 Polycomb domains can contain internal islands. 
 
-- **IP_target**: Required for all ChIP samples including controls. The name
-  of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``,
-  ``WCE``, or ``IgG`` for controls).
+- **IP_target**: Required for all ChIP samples including controls. The name of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``, ``WCE``, or ``IgG`` for controls).
 
-- **Control**: For IP samples, the derived Sample_ID of the control sample. Multiple
-  IP samples can share the same control. A control may itself declare a
-  ``Control``: in this *dual-role* case a sample is both another row's
-  control and an analysis target in its own right (e.g. H3 serving as
-  H3K9me2's control while itself being normalized against Input). It gets the
-  full analysis treatment (peaks, fold-change tracks, merged analysis group).
-  Chaining stops there: the control's control must not declare one.
-
-To use different controls for different marks (e.g. H3 vs H4 pulldown as
-controls for different IPs), assign the appropriate control's derived Sample_ID in the
-Control column for each IP row.
+- **Control**: For IP samples, the :ref:`derived Sample_ID <ref-derived-sample-id>` of the control sample. Multiple IP samples can share the same control. A control may itself declare a ``Control``: in this *dual-role* case a sample is both another row's control and an analysis target in its own right (e.g. H3 serving as H3K9me2's control while itself being normalized against Input). It gets the full analysis treatment (peaks, fold-change tracks, merged analysis group). Chaining stops there: the control's control must not declare one.
 
 Example (histone):
 
@@ -331,8 +169,7 @@ Example (transcription factor):
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12347  PE  TB1    WT_leaf_ChIP_Input_rep1  narrow
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR12348  PE  Input
 
-Example (dual-role control; H3 is normalized against Input and also serves as
-the control for H3K9me2):
+Example (dual-role control; H3 is normalized against Input and also serves as the control for H3K9me2):
 
 .. code-block:: text
 
@@ -340,32 +177,20 @@ the control for H3K9me2):
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       WT_leaf_ChIP_Input_rep1  broad
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  WT_leaf_ChIP_H3_rep1     broad
 
-Differential nucleosome sensitivity (DNS-seq) can be analyzed with
-``Assay=ChIP`` and ``Peak_type=broad``, using ``MNase`` as IP_target for the
-light digest and ``Input`` for the heavy digest.
+Differential nucleosome sensitivity (DNS-seq) can be analyzed with ``Assay=ChIP`` and ``Peak_type=broad``, naming the light digest IP_target as "DNS" or "MNAse" and using the heavy digest as Control.
 
 CUT&RUN and CUT&Tag
 ^^^^^^^^^^^^^^^^^^^^
 
-- **Assay**: ``CUT_RUN`` or ``CUT_TAG``. Both route through the ChIP conda
-  environment.
+- **Assay**: ``CUT_RUN`` or ``CUT_TAG``. Both route through the ChIP conda environment.
 
-- **Peak_type**: ``broad`` for diffuse marks (H3K27me3, H3K9me2, etc.);
-  ``narrow`` for sharp marks and TFs (H3K4me3, CTCF, etc.).
+- **Peak_type**: ``broad`` for diffuse marks (H3K27me3, H3K9me2, etc.); ``narrow`` for sharp marks and TFs (H3K4me3, CTCF, etc.). See :ref:`ChIP-seq <ref-chip-dual-role>` above or the `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ for help choosing between the two.
 
-- **IP_target**: Required for all CUT&x samples including controls. Use the
-  antibody target for IPs and ``IgG`` for controls.
+- **IP_target**: Required for all CUT&x samples including controls. Use the antibody target for IPs and ``IgG`` for controls.
 
-- **Control**: For IP samples, the derived Sample_ID of the IgG control. Multiple IPs
-  commonly share a single IgG (the typical CUT&RUN convention is one IgG per
-  batch, not per replicate). One biological IgG can serve broad and narrow IPs,
-  and CUT&RUN and CUT&Tag IPs, at once.
+- **Control**: For IP samples, the :ref:`derived Sample_ID <ref-derived-sample-id>` of the IgG control. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). One biological IgG can serve broad and narrow IPs, and CUT&RUN and CUT&Tag IPs, at once.
 
-- **Peak callers**: Defaults are shape-aware — ``broad`` → epic2;
-  ``narrow`` → SEACR. MACS2 is also supported. Override via
-  ``cut_callpeaks.broad_caller`` / ``cut_callpeaks.narrow_caller`` in the
-  options file, or ``--cut-broad-caller`` / ``--cut-narrow-caller`` on the
-  command line.
+- **Peak callers**: Defaults are shape-aware — ``broad`` → epic2; ``narrow`` → SEACR. MACS2 is also supported. Override via ``cut_callpeaks.broad_caller`` / ``cut_callpeaks.narrow_caller`` in the options file, or ``--cut-broad-caller`` / ``--cut-narrow-caller`` on the command line.
 
 Example (CUT&RUN sharing one IgG across replicates):
 
@@ -386,7 +211,7 @@ ATAC-seq
 ^^^^^^^^^
 
 - **Assay**: ``ATAC``
-- **Peak_type**: Leave blank (peaks are called as narrow, unless ``atac_callpeaks.peaktype`` says otherwise).
+- **Peak_type**: Leave blank (peaks are called as narrow by default, unless ``atac_callpeaks.peaktype`` is set to ``broad`` in the options file; it applies to all samples).
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
 
@@ -402,8 +227,7 @@ RAMPAGE
 
 - **Assay**: ``RAMPAGE``
 - **IP_target**: Leave blank.
-- **Control**: Derived Sample_ID of the corresponding RNAseq sample (used for
-  normalization).
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the corresponding RNAseq sample (used for normalization and TSS calling).
 
 small RNA-seq
 ^^^^^^^^^^^^^^
@@ -415,9 +239,7 @@ small RNA-seq
 Whole Genome Bisulfite Sequencing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- **Assay**: One of ``WGBS``, ``WGBS_nd``, ``PBAT``, or ``EMseq``. These
-  labels identify the conversion chemistry and inform Bismark alignment
-  parameters:
+- **Assay**: One of ``WGBS``, ``WGBS_nd``, ``PBAT``, or ``EMseq``. These labels identify the conversion chemistry and inform Bismark alignment parameters:
 
   - ``WGBS`` — standard directional WGBS (e.g. TruSeq, Swift HTP)
   - ``WGBS_nd`` — non-directional WGBS (e.g. Zymo Pico Methyl-Seq, Swift Accel-NGS)
@@ -430,22 +252,14 @@ Whole Genome Bisulfite Sequencing
 Direct Methylation from Long-Read Sequencing (dmC)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-- **Assay**: ``dmC``. For samples with native base modifications (Oxford
-  Nanopore, PacBio) that have not undergone bisulfite conversion.
+- **Assay**: ``dmC``. For samples with native base modifications (Oxford Nanopore, PacBio) that have not undergone bisulfite conversion.
 
 - **Read_files**: Path to input file. Supports:
 
-  - **modBAM**: BAM files with MM/ML methylation tags from basecalling
-    (e.g. Dorado, Guppy)
-  - **bedMethyl**: Pre-computed methylation calls in bedMethyl format
-    (e.g. from ``modkit pileup``)
+  - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy)
+  - **bedMethyl**: Pre-computed methylation calls in bedMethyl format (e.g. from ``modkit pileup``)
 
-  The pipeline automatically detects the format, from the file name and then
-  from the content. modBAM files are aligned (or used as they are, if already
-  aligned and sorted against the reference) and processed through
-  ``modkit pileup``. Both formats are converted to
-  Bismark-compatible CX_report format for downstream analysis. BAM and
-  bedMethyl inputs cannot be ``+``-merged.
+  The pipeline automatically detects the format, from the file name and then from the content. modBAM files are aligned (or used as they are, if already aligned and sorted against the reference) and processed through ``modkit pileup``. Both formats are converted to Bismark-compatible CX_report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
 
 - **Read_layout**: Only ``SE`` is currently supported.
 - **IP_target**: Leave blank.
@@ -456,53 +270,23 @@ Direct Methylation from Long-Read Sequencing (dmC)
 Derived Sample_ID
 -----------------
 
-The sample file has no ``Sample_ID`` column; the builder only shows one, read-only, as a preview.
-EPICC derives each sample's ID from its row:
+The sample file has no ``Sample_ID`` column; the builder only shows one, read-only, as a preview. EPICC derives each sample's ID from its row:
 
-- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``:
-  ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``,
-  ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same
-  rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``,
-  ``WT_leaf_CR_IgG_rep1``.
-- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the
-  assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``,
-  ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example:
-  ``WT_leaf_RNA_rep1``.
+- For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``: ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``, ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``, ``WT_leaf_CR_IgG_rep1``.
+- For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example: ``WT_leaf_RNA_rep1``.
 
-``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and
-``Comments`` never contribute to the ID.
+``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the Sample_ID.
 
-Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They
-must not contain whitespace, ``/`` or shell metacharacters, must not contain
-``__``, and must not start or end with ``_``. Two rows must not derive the same
-ID for the same genome: give different libraries different ``Replicate_ID``
-values (or ``IP_target`` values), and list several sequencing runs of one
-library in one row with ``+``.
-
-A sheet that still has a ``Sample_ID`` column is rejected. Remove the column
-and set each ``Control`` to the derived ID of its control row. The builder
-shows the derived IDs read-only and updates ``Control`` values when you change
-a row.
+Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
 .. _ref-multi-genome:
 
 Mapping one sample to several genomes
 -------------------------------------
 
-A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed
-reference. Reads are downloaded and trimmed once, and then aligned to each
-reference. From alignment onward every file name carries the genome as
-``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the
-analyses for different references never collide. Each genome needs its own
-entry under ``genomes:`` in the options file and may not appear twice in the
-list.
+A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed reference. Reads are downloaded and trimmed once, and then aligned to each reference. From alignment onward every file name carries the genome as ``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the analyses for different references never collide. Each genome needs its own entry under ``genomes:`` in the options file and may not appear twice in the list.
 
-Analysis-level (merged-replicate) files use a derived name,
-``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined
-with the peak type for pulldown assays (e.g.
-``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in
-output paths; it is not a valid sample file value.
-
+Analysis-level (merged-replicate) files use a derived name, ``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined with the peak type for pulldown assays (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in output paths; it is not a valid sample file value.
 
 .. _ref-configuration-file:
 
@@ -512,18 +296,14 @@ Options file
 Summary
 -------
 
-The default options file is ``config/epicc-options.yaml``.
-It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below.
-Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options FILE.yaml``.
-Your file only needs the options you change: any option it leaves out keeps its value from ``config/epicc-options.yaml``.
-Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
+The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options FILE.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
+
+A relative path (e.g. ``sample_file`` or ``output_dir``) is read from the EPICC folder in a clone of the repository, and from the folder you start ``epicc`` from in a conda install.
 
 Repository folder
 ^^^^^^^^^^^^^^^^^
 
-``repo_folder`` is optional. The pipeline auto-detects the repository location
-from the Snakefile at runtime. Override explicitly only when accessing the
-repository via a non-standard path.
+``repo_folder`` is optional. The pipeline auto-detects the repository location from the Snakefile at runtime. Override explicitly only when accessing the repository via a non-standard path.
 
 Analysis name
 ^^^^^^^^^^^^^
@@ -533,43 +313,27 @@ Analysis name
 Sample file path
 ^^^^^^^^^^^^^^^^
 
-The path to the sample file. Either set ``sample_file:`` in the
-options file or pass ``epicc run --samples FILE`` on the command line (the CLI
-flag takes precedence).
-
-``only_genome`` analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same).
-The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
+``sample_file`` sets the path to the sample file. Passing ``epicc run --samples your_samples.tsv`` on the command line takes precedence.
 
 Output folders
 ^^^^^^^^^^^^^^
 
-``output_dir`` (default ``results``) is where EPICC writes its results, and ``genome_dir`` (default ``genomes``) is where it prepares the reference files and indices.
-They are not in ``config/epicc-options.yaml``, but an options file can set them; ``--output-dir`` and ``--genome-dir`` set them for one run.
-A relative path is read from the EPICC folder in a clone of the repository, and from the folder you start ``epicc`` from in a conda install.
+``output_dir`` (default ``results``) is where EPICC writes its results. 
+
+``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended to keep a single genome directory accross multiple sessions of ``epicc`` to save computing resources, storage and time. 
 
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^
 
-Full documentation is available in ``config/epicc-options.yaml`` (all options
-are commented inline), in the :ref:`EPICC builder <ref-epicc-builder>`, and in the
-:ref:`Full list of options <ref-full-options>` below. The most commonly tuned
-settings can also be overridden per run with named ``epicc run`` flags (see
-:ref:`Named overrides <ref-named-overrides>`); a flag takes precedence over the
-options file.
+Full documentation is available in ``config/epicc-options.yaml`` (all options are commented inline), in the :ref:`EPICC builder <ref-epicc-builder>`, and in the :ref:`Full list of options <ref-full-options>` below. The most commonly tuned settings can also be overridden per run with named ``epicc run`` flags (see :ref:`Named overrides <ref-named-overrides>`); a flag takes precedence over the options file.
 
 .. _ref-reference-genomes:
 
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample
-file, add an entry under the ``genomes:`` namespace in the options file. The
-namespace is required; a missing ``genomes:`` block is a startup error. All
-``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``,
-``gene_info_file``) accept local paths (absolute or relative to the repository
-root) or HTTP(S) URLs, which are downloaded automatically when the rule runs;
-gzipped inputs are handled transparently. A genome name must not contain
-``__``.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. The namespace is required; a missing ``genomes:`` block is a startup error. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``,
+``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
 
 .. code-block:: yaml
 
@@ -588,33 +352,19 @@ gzipped inputs are handled transparently. A genome name must not contain
        #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
        #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
 
-Several fields are auto-derived at runtime and do not need to be specified:
-``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N
-bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile``
-(fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI
-Datasets CLI). Any value provided explicitly in the options file overrides the
-computed value.
+Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
 
-The ``te_file`` field accepts ``.bed(.gz)`` (used as-is) or ``.gff3(.gz)``
-(auto-converted to BED6 using the GFF3 ``ID=`` attribute as the name column).
-The name of each feature must be unique.
+The ``te_file`` field accepts ``.bed(.gz)`` (used as-is) or ``.gff3(.gz)`` (auto-converted to BED6 using the GFF3 ``ID=`` attribute as the name column). The name of each feature must be unique.
 
-The GO database for each genome is auto-derived as
-``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into
-and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when
-multiple genomes of the same species are configured (e.g. ColCEN and TAIR10).
+The GO database for each genome is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when multiple genomes of the same species are configured (e.g. ColCEN and TAIR10).
 
 Three more genome fields are optional:
 
-- ``jaspar_db`` picks the JASPAR motif database (default ``auto``, from the genome's taxonomy).
-  See :ref:`Finding motifs <ref-motifs-usage>`.
-- ``conversion_control_chroms`` lists chromosomes whose cytosines are unmethylated, such as the plastid or a lambda spike-in, named as in the FASTA.
-  Their methylation is the ``False_positive_rate`` of the mC mapping stats.
-  The default is ``[Pt, ChrC, chrC]``; ``[]`` means none.
-  dmC samples get the rate only when the genome sets this field.
-- ``alt_te_file`` is a TE annotation used for one run in place of ``te_file``.
-  It is usually set by ``epicc run --te-file``, and its outputs are kept apart from those of ``te_file``.
+- ``jaspar_db`` picks the JASPAR motif database (default ``auto``, from the genome's taxonomy). See :ref:`Finding motifs <ref-motifs-usage>`.
+- ``conversion_control_chroms`` lists chromosomes whose cytosines are unmethylated, such as the plastid or a lambda spike-in, named as in the FASTA. Their methylation is the ``False_positive_rate`` of the mC mapping stats. The default is ``[Pt, ChrC, chrC]``; ``[]`` means none. dmC samples get the rate only when the genome sets this field.
+- ``alt_te_file`` is a TE annotation used for one run in place of ``te_file``. It is usually set by ``epicc run --te-file``, and its outputs are kept apart from those of ``te_file``.
 
+Setting ``only_genome`` to one of genome names present in the sample and options files analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same). The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
 
 Output options
 --------------
@@ -624,94 +374,23 @@ Output options
 Default parameters
 ^^^^^^^^^^^^^^^^^^
 
-- **Full analysis**:
-  When ``false``, only mapping and bigwig generation occur. When ``true``
-  (default), single-data analyses (peak calling, differential expression, DMRs)
-  and combined analyses (Upset plots, heatmaps, metaplots) are also performed.
-  Change ``full_analysis`` in the options file, or pass
-  ``--full-analysis`` / ``--no-full-analysis``.
+- **Full analysis**: When ``false``, only mapping and bigwig generation occur. When ``true`` (default), single-data analyses (peak calling, differential expression, DMRs) and combined analyses (Upset plots, heatmaps, metaplots) are also performed. Change ``full_analysis`` in the options file, or pass ``--full-analysis`` / ``--no-full-analysis``.
 
-- **FastQC**:
-  Every sample's raw and trimmed reads (and, for sRNA, the deduplicated and
-  structural-RNA-depleted reads) get a FastQC report in
-  ``results/<env>/reports/``. There is no option to turn it off. The reads are
-  temporary files, so a report requested after the run would remake them and
-  rerun the alignment.
+- **FastQC**: Every sample's raw and trimmed reads (and, for sRNA, the deduplicated and structural-RNA-depleted reads) get a FastQC report in ``results/<env>/reports/``. There is no option to turn it off. The reads are temporary files, so a report requested after the run would remake them and rerun the alignment.
 
-- **No Gene Ontology analysis**:
-  GO analysis is OFF by default (``GO: false``) because it requires manually
-  building a database. Set ``GO: true`` (or pass ``--go``) and provide ``gaf_file`` and
-  ``gene_info_file`` for the genome. See
-  :ref:`Help GO <ref-help-go-analysis>` for database construction details. The
-  two input files are provided in the ``data/`` folder for Arabidopsis thaliana
-  (TAIR10 / ColCEN) and Maize B73 (v5). The database is named
-  ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and is installed
-  into and loaded from ``genomes/<refgenome>/GO/``, so several references of
-  one species (e.g. ColCEN and TAIR10) do not collide.
+- **No Gene Ontology analysis**: GO analysis is OFF by default (``GO: false``) because it requires manually building a database. Set ``GO: true`` (or pass ``--go``) and provide ``gaf_file`` and ``gene_info_file`` for the genome. See :ref:`Help GO <ref-help-go-analysis>` for database construction details. The two input files are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN) and Maize B73 (v5). The database is named ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and is installed into and loaded from ``genomes/<refgenome>/GO/``, so several references of one species (e.g. ColCEN and TAIR10) do not collide.
 
-- **No TE analysis**:
-  By default, no transposable element analysis is performed
-  (``te_analysis: false``). When ``true``, additional combined-analysis
-  heatmaps and metaplots are generated over the configured ``te_file``
-  annotation in addition to the standard gene-centered plots. Requires
-  ``te_file`` to be set for the corresponding genome (or ``--te-file``); with
-  no TE annotation for a genome, the run stops at startup. Also
-  ``--te-analysis`` / ``--no-te-analysis``.
+- **No TE analysis**: By default, no transposable element analysis is performed (``te_analysis: false``). When ``true``, additional combined-analysis heatmaps and metaplots are generated over the configured ``te_file`` annotation in addition to the standard gene-centered plots. Requires ``te_file`` to be set for the corresponding genome (or ``--te-file``); with no TE annotation for a genome, the run stops at startup. Also ``--te-analysis`` / ``--no-te-analysis``.
 
-- **For ChIP-seq and ATAC-seq**:
-  The default aligner is Bowtie2. Set ``chip_aligner`` / ``atac_aligner`` to
-  ``"chromap"`` (or pass ``--chip-aligner`` / ``--atac-aligner``) for ~10x
-  faster mapping. Chromap is recommended for SE-only datasets: on PE data only
-  11-28% of reads are properly paired with Chromap versus 99%+ with Bowtie2,
-  because Chromap maps the two ends independently and one mate is
-  MAPQ-filtered when repeat paralogs are present. With the ``repeat`` or
-  ``repeatall`` mapping strategy, Bowtie2 is used automatically regardless of
-  the aligner setting. Mapping strategy options are available via
-  ``chip_mapping_strategy`` (see `ChIP Mapping Parameters`_ below).
+- **For ChIP-seq and ATAC-seq**: The default aligner is Bowtie2. Set ``chip_aligner`` / ``atac_aligner`` to ``"chromap"`` (or pass ``--chip-aligner`` / ``--atac-aligner``) for ~10x faster mapping. Chromap is recommended for SE-only datasets: on PE data only 11-28% of reads are properly paired with Chromap versus 99%+ with Bowtie2, because Chromap maps the two ends independently and one mate is MAPQ-filtered when repeat paralogs are present. With the ``repeat`` or ``repeatall`` mapping strategy, Bowtie2 is used automatically regardless of the aligner setting. Mapping strategy options are available via ``chip_mapping_strategy`` (see `ChIP Mapping Parameters`_ below).
 
-- **For RNA-seq**:
-  Duplicate reads are not marked in mRNA-seq by default
-  (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot
-  be told apart from genuine high-expression reads, so marking them biases
-  quantification. UMI-aware deduplication is not implemented. ``pe`` marks
-  duplicates of paired-end samples only, and ``all`` also marks single-end
-  samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is
-  ``pe``; ``--no-rna-deduplicate`` is ``none``). The old ``false`` and ``true``
-  are read as ``none`` and ``pe`` with a warning. Marked reads are left out of
-  the coverage tracks and the gene counts, and multi-mapping reads are never
-  marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this
-  setting.
+- **For RNA-seq**: Duplicate reads are not marked in mRNA-seq by default (``rna_deduplicate: none``): without UMIs, PCR and optical duplicates cannot be told apart from genuine high-expression reads, so marking them biases quantification. UMI-aware deduplication is not implemented. ``pe`` marks duplicates of paired-end samples only, and ``all`` also marks single-end samples (``--rna-deduplicate pe`` or ``all``; a bare ``--rna-deduplicate`` is ``pe``; ``--no-rna-deduplicate`` is ``none``). The old ``false`` and ``true`` are read as ``none`` and ``pe`` with a warning. Marked reads are left out of the coverage tracks and the gene counts, and multi-mapping reads are never marked. Paired-end RAMPAGE is always marked; single-end RAMPAGE follows this setting.
 
-  Gene counts come from featureCounts, run on the final BAM after duplicate
-  marking, so ``rna_deduplicate`` changes the counts that edgeR sees.
+  Gene counts come from featureCounts, run on the final BAM after duplicate marking, so ``rna_deduplicate`` changes the counts that edgeR sees.
 
-- **For sRNA-seq**:
-  The default is not NextFlex v3 library preparation. If your data was made
-  with this kit, an additional deduplication and trimming step is required.
-  Set ``nextflex_v3_deduplication: true`` in the options file. The step removes
-  PCR copies, cuts the 4 random nucleotides from each end of a read, and keeps
-  inserts of at least ``min_read_length`` (sRNA, default 15 nt). That length is
-  the shortest read mapped, with or without NextFlex. With
-  ``trimmed_fastqs: true`` the reads go straight to mapping as given, and the
-  deduplication does not run (a warning says so). The setting applies to all
-  samples, so if you have a mix of library preparations, run the pipeline with
-  each kind separately and then rerun with all the samples you want to analyze
-  together.
+- **For sRNA-seq**: The default is not NextFlex v3 library preparation. If your data was made with this kit, an additional deduplication and trimming step is required. Set ``nextflex_v3_deduplication: true`` in the options file. The step removes PCR copies, cuts the 4 random nucleotides from each end of a read, and keeps inserts of at least ``min_read_length`` (sRNA, default 15 nt). That length is the shortest read mapped, with or without NextFlex. With ``trimmed_fastqs: true`` the reads go straight to mapping as given, and the deduplication does not run (a warning says so). The setting applies to all samples, so if you have a mix of library preparations, run the pipeline with each kind separately and then rerun with all the samples you want to analyze together.
 
-  Structural RNAs are filtered out before ShortStack analysis, which is
-  recommended for microRNA and small interfering RNA analysis. The FASTA file is
-  derived automatically with Infernal and Rfam (``infernal_threshold``:
-  ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such
-  as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in
-  ``structural_rna_classes.filter`` are depleted. The default is
-  ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA
-  and other Rfam families are kept. Classes in ``structural_rna_classes.keep``
-  are exempt from ``filter``, and ``keep`` wins when a class is in both. Set
-  ``filter: []`` to turn depletion off; this replaces the old
-  ``structural_rna_depletion: false``, which still works with a deprecation
-  warning. To supply your own file, see :ref:`Help RFAM
-  <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is
-  available in the ``data/`` folder.
+  Structural RNAs are filtered out before ShortStack analysis, which is recommended for microRNA and small interfering RNA analysis. The FASTA file is derived automatically with Infernal and Rfam (``infernal_threshold``: ``"ga"``, the Rfam gathering threshold, by default, or a numeric E-value such as ``1e-5`` for more aggressive filtering). Only the Rfam classes listed in ``structural_rna_classes.filter`` are depleted. The default is ``[rRNA, tRNA, snRNA]``: rRNAs, tRNAs and all snRNAs, snoRNAs included. miRNA and other Rfam families are kept. Classes in ``structural_rna_classes.keep`` are exempt from ``filter``, and ``keep`` wins when a class is in both. Set ``filter: []`` to turn depletion off; this replaces the old ``structural_rna_depletion: false``, which still works with a deprecation warning. To supply your own file, see :ref:`Help RFAM <ref-help-structural-rna>`; it is used as given. A pre-built file for Maize is   available in the ``data/`` folder.
 
   .. code-block:: yaml
 
@@ -815,6 +494,8 @@ Main output options
 
 - ``use_node_tmpdir``: Default ``false``. See
   :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+
+.. _ref-intermediate-input:
 
 Intermediate input formats
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
