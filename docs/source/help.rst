@@ -2,8 +2,6 @@
 Help
 ====
 
-Specific help for additional analysis.
-
 .. _ref-help-go-analysis:
 
 Gene Ontology analysis
