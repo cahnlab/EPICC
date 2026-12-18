@@ -29,7 +29,7 @@ def local_sheet(tmp_path, drop_one=False, unreachable=False):
         paths = [tmp_path / f"s{i}_{m}.fastq.gz" for m in mates]
         for p in paths:
             if not (drop_one and i == 0):
-                p.write_bytes(b"@r\nA\n+\nI\n" * (i + 1))
+                p.write_bytes(b"@r\nA\n+\nI\n" * (i + 1) + p.name.encode())
         row["Read_files"] = ",".join(str(p) for p in paths)
         if unreachable and i == 0:
             row["Read_files"] = ",".join(f"http://127.0.0.1:9/{p.name}" for p in paths)
