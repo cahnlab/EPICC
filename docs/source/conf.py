@@ -1,13 +1,40 @@
 # Configuration file for the Sphinx documentation builder.
 
+import datetime
+import os
+import subprocess
+
 # -- Project information
 
 project = 'EPICC'
-copyright = '2025, Cahn'
+copyright = f'2025-{datetime.date.today().year}, Cahn lab'
 author = 'Jonathan Cahn'
 
-release = '0.1'
-version = '0.1.0'
+
+def _release():
+    """The EPICC version these pages describe, from the git tags.
+
+    A Read the Docs build of a tag (a release, or ``stable``) shows that tag;
+    any other build (``latest``, a pull request, a local build) shows the last
+    tag before it, marked as development.
+    """
+    if os.environ.get('READTHEDOCS_VERSION_TYPE') == 'tag':
+        tag = os.environ.get('READTHEDOCS_GIT_IDENTIFIER', '')
+        if tag:
+            return tag.removeprefix('v')
+    try:
+        tag = subprocess.run(
+            ['git', 'describe', '--tags', '--abbrev=0'],
+            cwd=os.path.dirname(os.path.abspath(__file__)),
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return 'development'
+    return f"{tag.removeprefix('v')} (development)"
+
+
+release = _release()
+version = release
 
 # -- General configuration
 
