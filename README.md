@@ -17,9 +17,9 @@ Each row of the sample sheet is one library. Its `Assay` decides how it is proce
 | `RAMPAGE` | STAR alignment, TSS tracks and TSS calls |
 | `sRNA` | Structural RNA depletion (Infernal and Rfam), ShortStack clusters and miRNAs, one track per read size, differential clusters (edgeR) |
 | `WGBS`, `WGBS_nd`, `PBAT`, `EMseq` | Bismark alignment and methylation calls, one track per context, DMRs (metilene or DMRcaller) |
-| `dmC` | modBAM (Oxford Nanopore, PacBio) or bedMethyl input, modkit pileup, then the same steps as bisulfite data |
+| `dmC` | modBAM (Oxford Nanopore, PacBio) or bedMethyl input, modkit pileup, then the same tracks as bisulfite data, and DMRs (DMRcaller by default) |
 
-Across data types, EPICC draws heatmaps, metaplots, genome browser shots, UpSet plots and PCA plots, and every sample gets quality reports (FastQC and fastp for samples with reads, mapping statistics for all). Inputs can be SRA accessions, local or remote FASTQ files, or BAM files. One sample can be mapped to several reference genomes.
+Across data types, EPICC draws heatmaps, metaplots, genome browser shots, UpSet plots and PCA plots, and every sample gets quality reports (FastQC and fastp for samples with reads, mapping statistics, or read-size statistics for sRNA). Inputs can be SRA accessions, local or remote FASTQ files, or BAM files. One sample can be mapped to several reference genomes.
 
 ## Installation
 
