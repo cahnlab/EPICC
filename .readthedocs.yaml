@@ -1,0 +1,23 @@
+version: "2"
+
+build:
+  os: "ubuntu-24.04"
+  tools:
+    # Sphinx 9.2 needs Python 3.13 or later.
+    python: "3.13"
+  jobs:
+    # Read the Docs clones only the latest commits; conf.py reads the version
+    # from the git tags, so fetch them all.
+    post_checkout:
+      - git fetch --unshallow --tags || git fetch --tags || true
+
+python:
+  install:
+    - requirements: docs/requirements.txt
+
+sphinx:
+  configuration: docs/source/conf.py
+
+formats:
+  - pdf
+  - epub

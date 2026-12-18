@@ -154,11 +154,15 @@ scripts/
     subset_test_data.sh       # SLURM-based chromosome subsetting for test data prep
 tools/
     epicc-builder.html        # Sample sheet and config builder app
+docs/
+    requirements.txt          # Sphinx and theme for the user documentation
+    source/                   # Its pages (Read the Docs, from .readthedocs.yaml)
 ```
 
 ## Conventions
 
 - **Commits**: Imperative mood, concise subject line. No co-author attribution lines.
 - **Tests**: Write tests for new logic. Unit tests go in `tests/unit/test_<module>.py`. Use `@pytest.mark.slow` for anything that takes more than a few seconds.
+- **User documentation**: A change users could notice, or could use, updates the pages in `docs/source/` in the same PR, and every other page that mentions what it changed; build them with `sphinx-build -W --keep-going -b html docs/source <dir>` after `pip install -r docs/requirements.txt` in a virtual environment of its own (Python 3.13 or later), not the `epicc` env, whose packages Snakemake runs with (CLAUDE.md, "User Documentation").
 - **Design decisions**: When making a significant architectural choice, add an entry to `dev/docs/design-decisions.md`, at the end of the topic section it belongs to (not at the end of the file).
 - **Conda environments**: Analysis tool environments live in `workflow/envs/`. See `dev/docs/design-decisions.md` (Conda Environment Strategy) for the rationale behind the current 6-env structure (`epibutton_plots.yaml` added to the five of that section's first entry).
