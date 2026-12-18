@@ -3,6 +3,8 @@ Output
 ======
 
 
+.. _ref-output-structure:
+
 Output Structure
 ================
 
@@ -17,7 +19,7 @@ Output Structure
 	│	├── slurm/		# Template to run the pipeline on a SLURM cluster
 	│	└── uge/		# Template to run the pipeline on a UGE cluster (qsub)
 	├── tools/
-	│	└── epicc-builder.html	# Self-contained HTML5 sample sheet and options builder
+	│	└── epicc-builder.html	# Self-contained HTML5 sample file and options file builder
 	├── workflow/
 	│	├── envs/		# Conda environment YAML files per analysis type
 	│	├── rules/		# Snakemake rule files by data type
@@ -50,19 +52,9 @@ Output Structure
 ChIP-seq, CUT&RUN, and CUT&Tag
 ===============================
 
-ChIP-seq (histone marks and transcription factors), CUT&RUN, and CUT&Tag all
-share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN``
-or ``CUT_TAG`` all route here. In analysis-level file and sample names the
-assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
+ChIP-seq (histone marks and transcription factors), CUT&RUN, and CUT&Tag all share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN`` or ``CUT_TAG`` all route here. In analysis-level file and sample names the assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
 
-Downloads and trimmed reads are kept in the per-sample cache (see
-:ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From
-alignment onward the reference genome is part of the name, so per-replicate
-files use ``<Sample_ID>__<ref_genome>`` (e.g.
-``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be
-mapped to several genomes without collisions. Where a path below shows
-``<Sample_ID>`` for a post-alignment file, read it as
-``<Sample_ID>__<ref_genome>``.
+Downloads and trimmed reads are kept in the per-sample cache (see :ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From alignment onward the reference genome is part of the name, so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped to several genomes without collisions. Where a path below shows ``<Sample_ID>`` for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
 
 
 Output tree
@@ -256,7 +248,7 @@ Mapping metrics
 
 	results/combined/plots/mapping_stats_<analysis_name>_RNA.pdf
 
-(see :ref:`histone/TF ChIP-seq <fig-mapping-stats>` for an example) 
+(see :ref:`histone/TF ChIP-seq <fig-mapping-stats>` for an example)
 
 
 Differential Expression analysis
@@ -268,22 +260,22 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 	results/RNA/DEG/counts__<Sample_ID>.tab
 
-- Summary tables for all RNAseq samples used for the analysis:: 
+- Summary tables for all RNAseq samples used for the analysis::
 	
 	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by featureCounts
 	results/RNA/DEG/samples__<analysis_name>__<ref_genome>.txt # Table of samples information for edgeR analysis
 	results/RNA/DEG/genes_rpkm__<analysis_name>__<ref_genome>.txt # Table of gene expression values for all genes in all samples in Reads per Kilobase Million (RPKM)
 
-- Output tables of differentially expressed genes (DEG) for each pairwise comparison:: 
+- Output tables of differentially expressed genes (DEG) for each pairwise comparison::
 	
 	results/RNA/DEG/FC_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # all genes in logFC sample1/sample2 and their differential statistics
 	results/RNA/DEG/DEG_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # only DEGs
 
   Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
-  sample sheet ``Levels`` column (e.g. ``Col0__seedling`` for
+  sample file ``Levels`` column (e.g. ``Col0__seedling`` for
   ``genotype:Col0,tissue:seedling``).
 
-- Output summary tables of DEGs for all pairwise comparisons:: 
+- Output summary tables of DEGs for all pairwise comparisons::
 
 	results/RNA/DEG/summary_DEG_stats__<analysis_name>__<ref_genome>.txt # number of differential expressed genes in all pairwise comparisons and uniquely regulated in each sample
 	results/RNA/DEG/unique_DEGs__<analysis_name>__<ref_genome>.txt # list of genes uniquely regulated in each sample
@@ -418,7 +410,7 @@ Mapping statistics
 
 	results/sRNA/reports/sizes_stats__<Sample_ID>.txt
 
-- Summary table:: 
+- Summary table::
 	
 	results/combined/reports/summary_sizes_stats_<analysis_name>_sRNA.txt
 
@@ -482,7 +474,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
 	results/combined/plots/MDS_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Multidimensional scaling, one PDF with several pages (as for RNA-seq)
 	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
-	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values accross all differentially regulated clusters by count per million and zscore
+	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values across all differentially regulated clusters by count per million and zscore
 
 (See :ref:`RNAseq <fig-bcv-deg>` for examples)
 
@@ -515,18 +507,10 @@ Perfomed with ComplexUpset.
 The sRNA plot is a multi-page PDF:
 
 - one page with every size class together;
-- one page per size class (21, 22, 23 and 24 nt by default, from the Dicer range
-  in ``shortstack_params``), with the clusters found only as that class;
-- one page with the clusters found as several size classes, with dots coloured
-  by class.
+- one page per size class (21, 22, 23 and 24 nt by default, from the Dicer range in ``shortstack_params``), with the clusters found only as that class;
+- one page with the clusters found as several size classes, with dots coloured by class.
 
-A cluster's size class always comes from every library. By default every library
-is its own set (``srna_upset_allreps: true``). With ``srna_upset_allreps: false``
-the replicates of a sample are pooled into one set, and
-``srna_upset_require_all_reps: true`` then asks for a cluster to be found as that
-class in every replicate. A sample whose replicates disagree is drawn as a
-``Not consistent`` set on the mixed-size page. ``upset_n_intersections``
-(default 30, at most 500) sets how many intersections each page draws.
+A cluster's size class always comes from every library. By default every library is its own set (``srna_upset_allreps: true``). With ``srna_upset_allreps: false`` the replicates of a sample are pooled into one set, and ``srna_upset_require_all_reps: true`` then asks for a cluster to be found as that class in every replicate. A sample whose replicates disagree is drawn as a ``Not consistent`` set on the mixed-size page. ``upset_n_intersections`` (default 30, at most 500) sets how many intersections each page draws.
 
 
 DNA methylation
@@ -583,10 +567,7 @@ Performed with Bismark
 Differentially methylated regions analysis
 ++++++++++++++++++++++++++++++++++++++++++
 
-Performed with metilene (default) or DMRcaller, selected by ``dmr_caller``. One
-set of DMR output files is produced for each
-context listed in ``methylation_contexts`` (default: CG, CHG, CHH; see
-:ref:`Configuration <configuration>` for details).
+Performed with metilene (default) or DMRcaller, selected by ``dmr_caller``. One set of DMR output files is produced for each context listed in ``methylation_contexts`` (default: CG, CHG, CHH; see :ref:`Configuration <configuration>` for details).
 
 - BED files of DMRs in each context for each pairwise comparison::
 
@@ -630,13 +611,7 @@ Perfomed with ComplexUpset.
 
    Upset plot of peaks in all histone and TF ChIP-seq samples
 
-The peak and TSS UpSet plots draw only the largest intersections
-(``upset_n_intersections``, default 30, at most 500). They have a title with the
-number of regions and intersections shown, sets grouped by mark, one band per
-sample (its replicates together), and a page sized to the rows drawn. By default
-each sample is one set built from its merged-replicate peaks; with
-``upset_allreps: true`` each replicate is its own set. The "distance to closest
-gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
+The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
 
 PCA
@@ -657,24 +632,13 @@ PCA
 Heatmaps and metaplots
 ++++++++++++++++++++++
 
-Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots
-are drawn in R (ComplexHeatmap and ggplot2).
+Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots are drawn in R (ComplexHeatmap and ggplot2).
 
-- Each sample is labelled with what tells it apart from the other samples of the
-  plot: its Levels values, the mark (e.g. ``mCG``), and, where they differ, the
-  assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same
-  for every sample in the plot is left off. Colours stay keyed on Levels, so
-  samples that differ only in assay share a colour but not a name.
+- Each sample is labelled with what tells it apart from the other samples of the plot: its Levels values, the mark (e.g. ``mCG``), and, where they differ, the assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same for every sample in the plot is left off. Colours stay keyed on Levels, so samples that differ only in assay share a colour but not a name.
 
-- Heatmaps and metaplots are made on all genes in the reference genome, and on
-  all TEs in the TE file if the optional TE analysis is selected.
-- By default, three sets are made with a corresponding prefix, aligning all
-  regions on their Transcription Start Sites (*tss*), Transcription End sites
-  (*tes*) and scaling all regions to the same length (*regions*) (used for
-  examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the
-  three a full run draws.
-- The ``all`` figures hold every data type. DNA methylation columns are drawn as
-  blocks and the others smoothed.
+- Heatmaps and metaplots are made on all genes in the reference genome, and on all TEs in the TE file if the optional TE analysis is selected.
+- By default, three sets are made with a corresponding prefix, aligning all regions on their Transcription Start Sites (*tss*), Transcription End sites (*tes*) and scaling all regions to the same length (*regions*) (used for examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the three a full run draws.
+- The ``all`` figures hold every data type. DNA methylation columns are drawn as blocks and the others smoothed.
 
 - Matrices and sorted region files::
 
@@ -698,8 +662,7 @@ are drawn in R (ComplexHeatmap and ggplot2).
 
 .. _fig-heatmap-deeptools:
 
-- Example (the figure was drawn by an earlier version; the layout is similar
-  but not identical):
+- Example (the figure was drawn by an earlier version; the layout is similar but not identical):
 
 .. figure:: images/Heatmap__regions__most__epicc__ColCEN__all_genes.png
    :alt: Heatmap__regions__most__epicc__ColCEN__all_genes
@@ -725,8 +688,7 @@ are drawn in R (ComplexHeatmap and ggplot2).
 
 .. _fig-metaplot-deeptools:
 
-- Examples (drawn by an earlier version; the layout is similar but not
-  identical):
+- Examples (drawn by an earlier version; the layout is similar but not identical):
 
 .. figure:: images/Profile__tss__mC__epicc__ColCEN__all_genes.png
    :alt: Profile__tss__mC__epicc__ColCEN__all_genes
