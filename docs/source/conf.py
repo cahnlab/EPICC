@@ -1,13 +1,13 @@
 # Configuration file for the Sphinx documentation builder.
 
-import datetime
 import os
 import subprocess
 
 # -- Project information
 
 project = 'EPICC'
-copyright = f'2025-{datetime.date.today().year}, Cahn lab'
+# Same holder and year as the repository's LICENSE.
+copyright = '2025, Howard Hughes Medical Institute'
 author = 'Jonathan Cahn'
 
 
