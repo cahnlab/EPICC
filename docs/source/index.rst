@@ -40,7 +40,7 @@ Features
 
 - **Flexible Configuration**:
 
-  - Local HTML builder (``tools/epicc-builder.html``) to build and validate sample files and options files — open directly in a browser (runs locally; loads its table and YAML libraries from a CDN)
+  - The `EPICC builder <https://cahnlab.github.io/EPICC/>`__ to build and validate sample files and options files online. The same page ships with EPICC as ``tools/epicc-builder.html`` and opens directly in a browser (it loads its table and YAML libraries from a CDN).
   - Customizable mapping parameters
   - Configurable analysis options
   - Resource management

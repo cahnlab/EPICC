@@ -165,6 +165,17 @@ scripts/validate_pombe.sh --all
 
 `dev/docs/design-decisions.md` records why things are built the way they are, one `###` entry per decision (**Decision**, **Rationale**, **Alternatives considered**). Entries are grouped by topic (sample sheet, sample cache, small RNA, plots, …), listed in the file's contents: add a new entry at the end of the section it belongs to, never at the end of the file, so PRs on different topics don't conflict there. Add a section only when none fits, and add it to the contents too.
 
+## User Documentation
+
+The user documentation, https://epicc-documentation.readthedocs.io, is built by Sphinx from `docs/source/` (pages `index`, `installation`, `configuration`, `usage`, `output`, `faq`, `help`, `credits`; Sphinx and theme pinned in `docs/requirements.txt`; the Read the Docs build in the root `.readthedocs.yaml`). Not to be confused with `dev/docs/`, the developer notes. Read the Docs builds `main` on its own webhook, plus a preview of every PR; no GitHub Actions workflow builds the docs, and `deploy-builder.yml` (GitHub Pages, the builder only) stays unaware of them (#188, after #182). The pages and their history came from `cahnlab/EPICC-docs`, which is no longer edited.
+
+Every PR keeps the docs in step, in the same PR, as it does the README:
+- Document anything that could be useful to a user: sample-sheet columns and values, options and their defaults, `epicc` subcommands and flags, output files and paths, plots, profiles and cluster setup, installation, error messages users will meet, behaviour changes, and answers to questions users are likely to ask (a new entry in `faq.rst`). Tests, internal refactors, `dev/` files and code comments need no page change.
+- Describe what users see and do (option names, defaults, examples, paths), not rule names, helpers or digests. Check defaults against `config/epicc-options.yaml` and `epicc <subcommand> --help`, not the PR description.
+- Look for every other place the change touches: the same option, path or behaviour often appears in several pages (the full option list in `configuration.rst`, usage examples, the output tree in `output.rst`, the FAQ, `help.rst`). `grep -rn <name> docs/source/`, and fix or remove each place the change made wrong; old wording that is now false is worse than a missing paragraph.
+- A new page goes in the toctree of `index.rst`.
+- Build with no new warning: `pip install -r docs/requirements.txt`, then `sphinx-build -W --keep-going -b html docs/source <dir>` (a folder outside the repo, or `docs/_build/`, which is ignored). Say in the PR's Testing section whether it was built.
+
 ## Key Details
 
 - Snakemake 9.0+. Results go to `{output_dir}/{env}/` (`ChIP`, `ATAC`, `RNA`, `sRNA`, `mC`, `combined`); genomes to `{genome_dir}/{ref_genome}/`. Both directories default to `results` and `genomes` respectively, configurable via `output_dir`/`genome_dir` config keys or `epicc --output-dir`/`--genome-dir` CLI flags.

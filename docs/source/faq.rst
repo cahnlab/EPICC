@@ -221,7 +221,7 @@ Yes, in several ways, from the simplest to the most involved.
 - **Run your own analysis on EPICC's results**: the alignments, coverage tracks, peaks, count tables and methylation reports are standard file types, so other software can read them directly. See :ref:`Output Structure <ref-output-structure>` for where each file is, and keep ``sample_cache/`` with the results (see :ref:`The per-sample cache <ref-sample-cache>`).
 - **Suggest an analysis or a tool**: open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__, describing what you want to do and on which data.
 - **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests (``pytest``), and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in.
-- **Improve this documentation**: open a pull request to `cahnlab/EPICC-docs <https://github.com/cahnlab/EPICC-docs>`__.
+- **Improve this documentation**: its pages are in the ``docs/`` folder of the `EPICC repository <https://github.com/cahnlab/EPICC/tree/main/docs/source>`__. Open a pull request there, or an issue if you'd rather describe the change.
 
 See :ref:`Contributing <ref-contributing>` and :ref:`License <ref-license>`.
 

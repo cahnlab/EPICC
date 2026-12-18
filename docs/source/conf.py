@@ -4,7 +4,7 @@
 
 project = 'EPICC'
 copyright = '2025, Cahn'
-author = 'Joanthan Cahn'
+author = 'Jonathan Cahn'
 
 release = '0.1'
 version = '0.1.0'

@@ -24,7 +24,7 @@ Until it is published under this name, if you use EPICC (the Epigenetic Button) 
 Contributing
 ------------
 
-Contributions are welcome! Please feel free to submit a Pull Request to the `EPICC GitHub repository <https://github.com/cahnlab/EPICC>`__
+Contributions are welcome! Please feel free to submit a Pull Request to the `EPICC GitHub repository <https://github.com/cahnlab/EPICC>`__. The pages of this documentation are in its ``docs/`` folder.
 
 References
 ----------

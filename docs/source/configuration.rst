@@ -13,7 +13,7 @@ EPICC builder
 
 For new users, it is recommended to use the `EPICC builder`_ to build and validate your sample file and choose analysis options. It is online, and also ships with EPICC as ``tools/epicc-builder.html``. Open the local file directly in a browser; the page needs internet access.
 
-.. _EPICC builder: https://cahnlab.github.io/EPICC/epicc-builder.html
+.. _EPICC builder: https://cahnlab.github.io/EPICC/
 
 This tool guides users with plain-language help and exports a validated sample file and an options file ready to pass to ``epicc run``. It can also import sample files or options files previously created to be edited for new runs.
 

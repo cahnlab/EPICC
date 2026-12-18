@@ -25,6 +25,7 @@ Entries are grouped by topic, not by date. Put a new entry at the end of the sec
 - [Plots: Heatmaps and Profiles](#plots-heatmaps-and-profiles): The move from deeptools to R, matrices, scales, heatmaps and metaplots.
 - [Plots: UpSet and PCA](#plots-upset-and-pca): Overlap and sample-similarity plots.
 - [Sample Sheet and Options Builder](#sample-sheet-and-options-builder): `tools/epicc-builder.html`.
+- [Documentation and Websites](#documentation-and-websites): Where the user documentation lives and what builds each site.
 - [Performance and Disk Usage](#performance-and-disk-usage): Intermediate files, temp outputs and streaming.
 - [Testing Strategy](#testing-strategy): Test organisms and test tiers.
 
@@ -1111,6 +1112,16 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 **Alternatives considered**: (1) Renaming SEACR's `non` to `none` in the options file. Rejected: SEACR takes `non` on its command line, so the pipeline would have to translate it, and older options files would need both. (2) Keeping the `TF` type for users who set it. Rejected: it colours nothing; an entry naming it now gets the startup warning for an entry matching no type or mark. (3) Dropping RAMPAGE's entry so it falls back to `RNA`. Rejected: an `RNA` colour would then recolour RAMPAGE too. (4) Taking the JASPAR file from a URL picked by taxonomic group. Deferred: it changes how the pipeline gets the file (a download rule, a fallback when JASPAR moves a file), beyond the form. Since done: see "One JASPAR database per genome" below.
 
 ---
+
+## Documentation and Websites
+
+### User documentation in the repo, built by Read the Docs; GitHub Pages serves only the builder (#188, after #182)
+
+**Decision**: The Sphinx sources of the user documentation live in `docs/` of this repository, with `.readthedocs.yaml` at the root, imported from `cahnlab/EPICC-docs` with their history (`git filter-repo --path docs --path .readthedocs.yaml`, so the files kept their paths, then merged with `--allow-unrelated-histories`; the template leftovers `lumache.py`, `pyproject.toml`, `README.rst` and `.gitignore` were left out). Read the Docs builds `main` and previews of PRs on its own webhook. No GitHub Actions workflow builds the docs, and the Pages workflow (`deploy-builder.yml`) neither runs on nor publishes `docs/`. Every PR updates the pages its change affects, in the same PR (the rule is in CLAUDE.md, "User Documentation").
+
+**Rationale**: In a repository of their own, the docs could only follow the pipeline: a daily task wrote one catch-up PR from the merged EPICC PRs, which lagged and was reviewed apart from the change it described. In the repo, the change and its documentation are reviewed together. Read the Docs already builds from a repository on a webhook, so the move needs only its repository URL changed; the site's address stays. Keeping it off GitHub Pages follows #182: two publishers on Pages raced, and the Jekyll branch build published the README over the builder. Importing the history keeps `git blame` on the pages, and filtering before the merge keeps the docs repository's `pyproject.toml` and `.gitignore` out of the history of EPICC's own files of those names.
+
+**Alternatives considered**: (1) Keep `cahnlab/EPICC-docs` with the daily sync task. Rejected for the lag above. (2) A plain copy in one commit. Simpler, but blame would stop at the move. (3) `git subtree add --prefix=docs`: nests the pages as `docs/docs/source/` and keeps the template leftovers. (4) Build the docs in GitHub Actions and publish them on Pages beside the builder. Rejected: one more publisher on Pages, and the Read the Docs address that the README, `pyproject.toml`, the conda recipe and the builder link to would change. (5) `.readthedocs.yaml` under `docs/`: needs a path set in the Read the Docs settings, for nothing gained.
 
 ## Performance and Disk Usage
 
