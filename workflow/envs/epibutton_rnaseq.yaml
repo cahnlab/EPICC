@@ -14,7 +14,6 @@ dependencies:
   - ucsc-bedgraphtobigwig
   - ucsc-bigwigtobedgraph
   - ucsc-bedsort
-  - seqtk
   - r-base
   - bioconductor-limma
   - bioconductor-edger

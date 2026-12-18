@@ -3,7 +3,7 @@
 
 A Snakemake-based pipeline for analyzing and integrating various types of (epi)genomics datasets, including histone and transcription factor ChIP-seq, RNA-seq, RAMPAGE, small RNA-seq, and methylC-seq.
 
-## Complete documentation: [Read the docs](https://epicc-documentation.readthedocs.io/en/latest/)
+## Complete documentation: [Read the docs](https://epicc-documentation.readthedocs.io/en/latest/) (sources in [`docs/`](docs/source/))
 
 ## Sample sheet and options builder: [cahnlab.github.io/EPICC](https://cahnlab.github.io/EPICC/)
 
@@ -733,7 +733,7 @@ After a SLURM node failure, every remaining job can fail at submission time with
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Contributions are welcome! Please feel free to submit a Pull Request. The user documentation is in [`docs/`](docs/source/); a change that users would notice updates it in the same pull request.
 
 ## License
 

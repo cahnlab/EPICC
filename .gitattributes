@@ -1,0 +1,6 @@
+# Left out of `git archive` and GitHub's release tarballs (the conda recipe's
+# source): the user documentation is published on Read the Docs, which builds
+# it from the repository itself, so a release has no use for it. A clone still
+# has every tracked file.
+docs/ export-ignore
+.readthedocs.yaml export-ignore
