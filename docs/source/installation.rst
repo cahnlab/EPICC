@@ -71,7 +71,7 @@ Per-rule memory and run times are set in ``profiles/default/config.yaml`` and ap
 
 5. Prepare your sample file and options file (see :ref:`Configuration <configuration>`).
 
-The `EPICC builder`_ is the recommended way to write both files. It runs in your browser, checks the sample file and options file as the pipeline does, and exports files ready for ``epicc run``. The same page is in your EPICC folder as ``epicc-builder.html``, and can be opened directly from there.
+The `EPICC builder`_ is the recommended way to write both files. It runs in your browser, checks the sample file and options file as the pipeline does, and exports files ready for ``epicc run``. The same page is in your EPICC folder as ``tools/epicc-builder.html``, and can be opened directly from there.
 
 .. _EPICC builder: https://cahnlab.github.io/EPICC/
 

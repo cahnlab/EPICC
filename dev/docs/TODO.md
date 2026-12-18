@@ -42,7 +42,7 @@
 
 * [ ] Simplify the README and link to the builder and Read the Docs for more information (split from the item above).
 
-* [ ] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #186, in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them.
+* [ ] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #183, #185 and #186 (#184 is still open), in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them.
 
 ### Distribution (Evan)
 

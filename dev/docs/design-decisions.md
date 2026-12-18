@@ -1123,6 +1123,8 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 **Alternatives considered**: (1) Keep `cahnlab/EPICC-docs` with the daily sync task. Rejected for the lag above. (2) A plain copy in one commit. Simpler, but blame would stop at the move. (3) `git subtree add --prefix=docs`: nests the pages as `docs/docs/source/` and keeps the template leftovers. (4) Build the docs in GitHub Actions and publish them on Pages beside the builder. Rejected: one more publisher on Pages, and the Read the Docs address that the README, `pyproject.toml`, the conda recipe and the builder link to would change. (5) `.readthedocs.yaml` under `docs/`: needs a path set in the Read the Docs settings, for nothing gained.
 
+---
+
 ## Performance and Disk Usage
 
 ### Configurable intermediate file retention with tiered presets
