@@ -18,17 +18,22 @@ things name a UID besides the folder, and each is rewritten with it:
   the manifest              uid_samples, and former_uids (new UID -> the old
                             ones), written by the caller.
 
-Each step can be repeated: a folder already renamed, a link or record already
-rewritten is left as it is, and the caller writes the new prefix into the
-manifest last, so a run stopped part-way finishes the rename next time.
+The plan covers every digest the manifest has recorded, not only the
+samples it holds now. Each step can be repeated: a folder already renamed, a
+link or record already rewritten is left as it is. The caller records the
+rename it starts (its lengths, before anything changes) and writes the new
+length last, so a rename stopped part-way is finished, undone or taken on to
+another length by the next run, from both lengths.
 Only a UID as a whole word is replaced (an old UID is the start of the new one
 when the prefix grows). Stdlib only.
 """
 
+import atexit
 import base64
 import json
 import os
 import re
+import time
 
 TREE = "sample_cache"
 SKIP_DIRS = {".tmp", ".snakemake"}
@@ -38,24 +43,32 @@ class RenameError(Exception):
     """The rename cannot be done safely; nothing further was changed."""
 
 
-def rename_plan(samples, old_prefix, new_prefix, letter="s"):
-    """{old UID: new UID} for every sample entry (Sample_ID -> {"digest"}),
-    from the full digests. An old UID shared by two digests is an error: the
-    folder could belong to either."""
+def rename_plan(digests, old_prefixes, new_prefix, letter="s"):
+    """{old UID: new UID} for every full digest the manifest has recorded
+    (digests: an iterable, or a mapping digest -> the samples it was given
+    to, used in messages), under each length of old_prefixes (an int, or
+    several: a stopped rename leaves folders under two). An old UID that two
+    digests would rename differently is an error: the folder could belong to
+    either."""
+    if isinstance(old_prefixes, int):
+        old_prefixes = [old_prefixes]
+    names = digests if isinstance(digests, dict) else {}
     plan, owners = {}, {}
-    for sid, entry in sorted(samples.items()):
-        digest = entry.get("digest")
+    for digest in sorted(digests):
         if not digest:
             continue
-        old, new = letter + digest[:old_prefix], letter + digest[:new_prefix]
-        if old == new:
-            continue
-        if old in plan and plan[old] != new:
-            raise RenameError(
-                f"UID {old} is shared by samples with different inputs "
-                f"({owners[old]}, {sid}); its folder cannot be renamed for both.")
-        plan[old] = new
-        owners.setdefault(old, sid)
+        new = letter + digest[:new_prefix]
+        for length in sorted(set(old_prefixes)):
+            old = letter + digest[:length]
+            if old == new:
+                continue
+            if old in plan and plan[old] != new:
+                who = [", ".join(names.get(d, [])) or d for d in (owners[old], digest)]
+                raise RenameError(
+                    f"UID {old} is shared by inputs with different digests "
+                    f"({who[0]}; {who[1]}); its folder cannot be renamed for both.")
+            plan[old] = new
+            owners.setdefault(old, digest)
     return plan
 
 
@@ -144,9 +157,97 @@ def run_locked(workdir, output_dir=None):
     return False
 
 
-def rename_folders(output_dir, plan):
-    """Rename sample_cache/<old> to <new>. Returns the (old, new) pairs
-    renamed."""
+# Runs between registration and Snakemake's own lock: .snakemake/locks
+# appears only once the DAG is built, so a run that registered with the old
+# length and is still planning holds none. Each registering process leaves a
+# marker here (under the manifest lock, so no rename can slip in between) and
+# removes it when it exits; a rename is refused while another's is live.
+RUNS_DIR = os.path.join(".epicc", "runs")
+# A marker of another host counts this long: its process cannot be looked
+# at, a run past planning holds Snakemake's lock anyway, and a job killed by
+# SIGTERM (scancel) leaves its marker behind.
+PLANNING_SECONDS = 6 * 3600
+_MARKED = set()                         # markers this process removes at exit
+
+
+def _host():
+    return os.uname().nodename
+
+
+def mark_run(output_dir, prefix):
+    """Leave this process's marker in output_dir (removed at exit). Returns
+    its path."""
+    d = os.path.join(output_dir, RUNS_DIR)
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, f"{_host()}@{os.getpid()}")
+    # Always written, so its time is this registration's: a marker of the
+    # same name may be a killed run's whose PID this process now has, and
+    # another host would take its old time for a run long gone.
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as fh:
+        json.dump({"host": _host(), "pid": os.getpid(), "cwd": os.getcwd(),
+                   "uid_prefix_length": prefix,
+                   "started": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh)
+    os.replace(tmp, path)
+    if path not in _MARKED:
+        _MARKED.add(path)
+        atexit.register(_unmark, path)
+    return path
+
+
+def _unmark(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True                    # another user's process
+    return True
+
+
+def live_runs(output_dir):
+    """Markers of other processes that registered against output_dir and
+    may still be planning or running: on this host, those whose process is
+    alive (a dead one's marker is removed); on another host, those written
+    in the last PLANNING_SECONDS, since their processes cannot be looked at
+    from here."""
+    d = os.path.join(output_dir, RUNS_DIR)
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return []
+    own = f"{_host()}@{os.getpid()}"
+    found = []
+    for name in names:
+        host, _, pid = name.rpartition("@")
+        if name == own or not host or not pid.isdigit():
+            continue
+        path = os.path.join(d, name)
+        if host == _host():
+            if not _alive(int(pid)):
+                _unmark(path)
+                continue
+        else:
+            try:
+                if time.time() - os.stat(path).st_mtime > PLANNING_SECONDS:
+                    continue
+            except OSError:
+                continue
+        found.append(path)
+    return found
+
+
+def check_folders(output_dir, plan):
+    """Raise RenameError when a folder of plan cannot be renamed: its old
+    and new names both exist, or (a shorter length) two old folders would
+    take one name. Changes nothing."""
     root = os.path.join(output_dir, TREE)
     clashes = [(o, n) for o, n in sorted(plan.items())
                if os.path.lexists(os.path.join(root, o))
@@ -155,6 +256,23 @@ def rename_folders(output_dir, plan):
         raise RenameError(
             "Both the old and the new folder exist, so neither can be renamed:\n"
             + "\n".join(f"  {os.path.join(root, o)} and {n}" for o, n in clashes))
+    into = {}
+    for o, n in sorted(plan.items()):
+        if os.path.lexists(os.path.join(root, o)):
+            into.setdefault(n, []).append(o)
+    merged = {n: olds for n, olds in into.items() if len(olds) > 1}
+    if merged:
+        raise RenameError(
+            "A shorter uid_prefix_length gives these folders one name, so they "
+            "cannot be renamed (keep the length, or remove all but one):\n"
+            + "\n".join(f"  {', '.join(olds)} -> {n}" for n, olds in sorted(merged.items())))
+
+
+def rename_folders(output_dir, plan):
+    """Rename sample_cache/<old> to <new>. Returns the (old, new) pairs
+    renamed."""
+    root = os.path.join(output_dir, TREE)
+    check_folders(output_dir, plan)
     renamed = []
     for old, new in sorted(plan.items()):
         src = os.path.join(root, old)
@@ -201,21 +319,31 @@ def repoint(path, target):
         pass
 
 
+# The links the cache makes to a local input's real path: the fetched input
+# (fetch_dmc_input, fetch_aligned_input) and DMC_PLACE's copy of it for an
+# input used as it is (prepare_modbam, import_bedmethyl, import_bam,
+# import_bismark_bam), and cluster_srna_bam's condensed.bam, a hard link
+# to import_bam's link (a second name for the link, which repointing the
+# first leaves dangling). repoint_moved touches no other link.
+PLACED_NAMES = ("input.bam", "input.bedmethyl.gz", "aligned_input.bam",
+                "final.bam", "aligned.bam", "pileup.bedmethyl.gz", "condensed.bam")
+
+
 def repoint_moved(uid_dir, target, depth=3):
-    """Point every symlink under uid_dir (to `depth` levels) left dangling
-    by a moved input at target, its own times kept (repoint). The cache
-    places a local input as a link to its real path (fetch_dmc_input,
-    fetch_aligned_input, and DMC_PLACE's copy of that link: prepare_modbam,
-    import_bedmethyl, import_bam, import_bismark_bam); the content key keeps
-    a moved file's UID, so those links are all it takes. Only dangling links
-    to an absolute path outside the sample cache are touched. Returns them."""
+    """Point every link of PLACED_NAMES under uid_dir (to `depth` levels)
+    left dangling by a moved input at target, its own times kept (repoint).
+    The content key keeps a moved file's UID, so those links are all it
+    takes. Only dangling links to an absolute path outside the sample cache
+    are touched. Returns them."""
     done = []
     root = os.path.realpath(uid_dir)
     cache = os.path.dirname(root)
     for here, dirs, files in os.walk(uid_dir):
         if os.path.relpath(here, uid_dir).count(os.sep) + (here != uid_dir) >= depth:
             dirs[:] = []
-        for name in files + dirs:
+        for name in files:
+            if name not in PLACED_NAMES:
+                continue
             path = os.path.join(here, name)
             if not os.path.islink(path) or os.path.exists(path):
                 continue
@@ -409,12 +537,16 @@ def pending(output_dir, plan):
     return sorted(o for o in plan if os.path.lexists(os.path.join(root, o)))
 
 
-def rename_uids(output_dir, plan, workdir, others=()):
+def rename_uids(output_dir, plan, workdir, others=(), begin=None):
     """Rename the UID tree's folders, the links into it and Snakemake's
     records in workdir and the other working directories that have run on
     output_dir (others). Raises RenameError (changing nothing) while a run
-    holds a lock in any of them and the tree exists, or when an old and a new
-    folder both exist. Returns notes."""
+    holds a lock in any of them or another process's marker is live
+    (live_runs) and the tree exists, when an old and a new folder both
+    exist or two would merge, or when something to change cannot be
+    written. begin, a callable, is called once every check has passed and
+    before anything changes (the caller records the rename it starts there,
+    so a stopped one is finished or undone next time). Returns notes."""
     if not plan:
         return []
     root = os.path.join(output_dir, TREE)
@@ -435,6 +567,16 @@ def rename_uids(output_dir, plan, workdir, others=()):
             f"links into them and Snakemake's records, but a Snakemake run on "
             f"{output_dir} holds a lock in {', '.join(locked)}. Let it finish (or, if it was killed, run "
             "epicc unlock there), then start again.")
+    runs = live_runs(output_dir) if os.path.isdir(root) else []
+    if runs:
+        raise RenameError(
+            f"uid_prefix_length changed, which renames the folders of {root}, but "
+            f"another run registered against {output_dir} may still be planning or "
+            "running:\n" + "\n".join(f"  {r}" for r in runs)
+            + "\nLet it finish, then start again. A marker left by a run that is gone "
+            "(killed on another node) can be removed; it stops counting "
+            f"{PLANNING_SECONDS // 3600} h after it was written.")
+    check_folders(output_dir, plan)
     # Every folder, link and record is checked first: one that cannot be
     # changed after the folders were renamed would leave the tree half done.
     blocked = unwritable(output_dir, plan, workdirs)
@@ -448,6 +590,8 @@ def rename_uids(output_dir, plan, workdir, others=()):
         raise RenameError(
             "uid_prefix_length changed, but the rename cannot write in:\n"
             + "\n".join(lines) + "\nNothing was renamed." + hint)
+    if begin:
+        begin()
     renamed = rename_folders(output_dir, plan)
     links = relink(output_dir, plan)
     rekey_files(output_dir, plan)
@@ -460,8 +604,10 @@ def rename_uids(output_dir, plan, workdir, others=()):
     if renamed or links or records:
         out.append(f"uid_prefix_length changed: renamed {len(renamed)} folder(s) in "
                    f"{root}, {len(links)} link(s) and {records} Snakemake record(s).")
-    # Folders of no sample the manifest holds (one whose inputs changed, or
-    # that left the sheets, before the rename) have no digest to rename by.
+    # Folders of no digest the manifest has recorded (made under another
+    # manifest, or before it recorded every digest) have nothing to be
+    # renamed by. Another sheet may still use one, so they are named, never
+    # called unused.
     try:
         left = sorted(d for d in os.listdir(root)
                       if d not in plan.values() and os.path.isdir(os.path.join(root, d)))
@@ -469,7 +615,7 @@ def rename_uids(output_dir, plan, workdir, others=()):
         left = []
     if left:
         shown = ", ".join(left[:10]) + (", ..." if len(left) > 10 else "")
-        out.append(f"{len(left)} folder(s) in {root} belong to no sample of the manifest "
-                   f"and keep their names: {shown}. `epicc cache status` lists them; "
-                   "remove them when no longer wanted.")
+        out.append(f"{len(left)} folder(s) in {root} match no input the manifest has "
+                   f"recorded and keep their names: {shown}. A sample still using one "
+                   "is set up again under its new UID.")
     return out + notes

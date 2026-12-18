@@ -48,10 +48,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 try:                                    # as scripts.sample_registry (Snakefile)
     from .sample_sheet import SRA_ACCESSION, s3_uri_to_https
-    from .uid_rename import RenameError, pending, rename_plan, rename_uids
+    from .uid_rename import RenameError, mark_run, pending, rename_plan, rename_uids
 except ImportError:                     # by path (epicc register, tests)
     from sample_sheet import SRA_ACCESSION, s3_uri_to_https
-    from uid_rename import RenameError, pending, rename_plan, rename_uids
+    from uid_rename import RenameError, mark_run, pending, rename_plan, rename_uids
 
 SCHEMA = 1
 KEY_VERSION = 1
@@ -469,6 +469,18 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
 
     sources = {**known, **probes}
     now = _now()
+    # Different files with the same bytes are one input (one UID, one
+    # download and alignment), which is right for copies of one file and
+    # wrong for a FASTQ pasted under a second name: say so.
+    by_content = {}
+    for t in sorted(tokens):
+        rec = sources.get(location(t)) or {}
+        if kind(t) == "local" and _hashed(rec):
+            by_content.setdefault(rec["key"], set()).add(location(t))
+    for locs in sorted(sorted(v) for v in by_content.values() if len(v) > 1):
+        notes.append("These files have the same content, so the samples reading them "
+                     "share one UID and one alignment (right for copies of one file, "
+                     "not for a file given twice by mistake): " + ", ".join(locs))
     entries = {}
     for sid, rf, layout in sheet:
         comps = components(rf)
@@ -510,30 +522,68 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         lines = collisions(current["samples"], prefix)
         if lines:
             raise RegistrationError("\n".join(lines))
+        # Every digest ever given a UID here: a sample another sheet still
+        # uses may have been overwritten under its Sample_ID since, and its
+        # folder must be renamed too. The plan takes those given before this
+        # call (a digest new here has no folder under the old length); the
+        # record takes all of them.
+        given = set(current.get("sample_digests", [])) | {e["digest"] for e in before.values()}
+        seen = given | {e["digest"] for e in current["samples"].values()}
+        if sorted(seen) != current.get("sample_digests"):
+            current["sample_digests"] = sorted(seen)
+            changed = True
+        # A rename stopped part-way (Ctrl-C, a killed job) left the tree under
+        # two lengths: it is finished, or undone, or taken on to a third, from
+        # both, whatever the length asked for now. It is taken up from the
+        # digests it started from: the manifest it wrote already holds the
+        # samples of that run, and one that collided under the old length
+        # (the reason for most renames) has no folder to rename.
+        stopped = current.get("renaming")
+        if stopped:
+            given = set(stopped["digests"])
+        lengths = set(stopped["from"]) | {stopped["to"]} if stopped else {old_prefix}
+        lengths.discard(None)
         use = prefix
-        if old_prefix is not None and old_prefix != prefix:
+        if lengths and lengths != {prefix}:
+            users = {}
+            for sid, e in current["samples"].items():
+                users.setdefault(e["digest"], []).append(sid)
             try:
-                plan = rename_plan(before, old_prefix, prefix, UID_LETTER)
+                plan = rename_plan({d: users.get(d, []) for d in given},
+                                   sorted(lengths), prefix, UID_LETTER)
                 if rename:
+                    def begin():
+                        current["renaming"] = {"from": sorted(lengths), "to": prefix,
+                                               "digests": sorted(given)}
+                        for e in current["samples"].values():
+                            e["uid"] = uid_for(e["digest"], old_prefix)
+                        _write_atomic(path, current)
                     notes += rename_uids(output_dir, plan, here,
-                                         current.get("workdirs", []))
+                                         current.get("workdirs", []), begin=begin)
             except (RenameError, OSError) as e:
                 raise RegistrationError(str(e))
             if rename:
                 _rekey_uids(current, plan)
+                current.pop("renaming", None)
+                changed = True
             else:
                 left = len(pending(output_dir, plan))
-                if collisions(current["samples"], old_prefix):
+                if stopped:
+                    keep_file = True
+                    how = (f"names of length {prefix} (a rename to "
+                           f"{stopped['to']} was stopped part-way)")
+                elif collisions(current["samples"], old_prefix):
                     keep_file = True        # write nothing the run must redo
                     how = "the new names (the current ones collide)"
                 else:
                     use = old_prefix
                     how = "the current names"
                 notes.append(
-                    f"uid_prefix_length is {prefix}, the UID tree's {old_prefix}: the "
-                    f"next run that is not a dry-run (or epicc register) renames "
-                    f"{left} folder(s) in {os.path.join(output_dir, 'sample_cache')}; "
-                    f"this one plans with {how}.")
+                    f"uid_prefix_length is {prefix}, the UID tree's "
+                    f"{'/'.join(map(str, sorted(lengths)))}: the next run that is not "
+                    f"a dry-run (or epicc register) renames {left} folder(s) in "
+                    f"{os.path.join(output_dir, 'sample_cache')}; this one plans with "
+                    f"{how}.")
         for e in current["samples"].values():
             e["uid"] = uid_for(e["digest"], use)
         current["uid_prefix_length"] = use
@@ -546,6 +596,9 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
             changed = True
         if (changed or use != old_prefix) and not keep_file:
             _write_atomic(path, current)
+        # Left while the manifest is locked, so no rename can start between
+        # this registration and the run's own Snakemake lock.
+        mark_run(output_dir, use)
     new = sorted(loc for loc in probes if loc not in known)
     if new:
         notes.insert(0, f"Registered {len(new)} new input{'s' if len(new) != 1 else ''} "

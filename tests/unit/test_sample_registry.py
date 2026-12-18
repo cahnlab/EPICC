@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 from pathlib import Path
 
@@ -482,6 +483,20 @@ class TestContentHash:
         import hashlib
         assert rec["content_hash"] == hashlib.blake2b(f.read_bytes(), digest_size=32).hexdigest()
 
+    def test_files_with_the_same_content_are_named(self, tmp_path):
+        """A FASTQ given under a second name shares its UID: a note says so,
+        every run; a file given twice under one name gets none."""
+        f, g = tmp_path / "a.fq", tmp_path / "b.fq"
+        f.write_text("@r\nACGT\n+\nIIII\n")
+        g.write_text(f.read_text())
+        _, notes = register([("a", str(f), "SE"), ("b", str(g), "SE")], tmp_path / "o")
+        hit = [n for n in notes if "same content" in n]
+        assert len(hit) == 1 and str(f.resolve()) in hit[0] and str(g.resolve()) in hit[0]
+        _, notes = register([("a", str(f), "SE"), ("b", str(g), "SE")], tmp_path / "o")
+        assert any("same content" in n for n in notes)
+        _, notes = register([("a", str(f), "SE"), ("b", str(f), "SE")], tmp_path / "p")
+        assert not any("same content" in n for n in notes)
+
     def test_same_size_new_content_gets_a_new_uid(self, tmp_path):
         f = tmp_path / "r.fq"
         f.write_text("ACGT")
@@ -689,6 +704,168 @@ class TestPrefixRename:
         new, _ = register([("a", "SRR1", "PE"), ("b", "SRR2", "PE")], out, prefix=10,
                           probe_fn=p, workdir=tmp_path)
         assert sorted(os.listdir(out / "sample_cache")) == sorted(new.values())
+
+    def test_a_sample_id_given_other_inputs_keeps_both_folders(self, tmp_path):
+        """Two sheets in one output directory derive one Sample_ID from
+        different inputs: the manifest holds only the last, but the other
+        sheet's folder is renamed too (every digest given is recorded)."""
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        first, _ = register([("X", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        second, _ = register([("X", "SRR2", "PE")], out, probe_fn=p, workdir=tmp_path)
+        for uid in (first["X"], second["X"]):
+            (out / "sample_cache" / uid).mkdir(parents=True)
+        _, notes = register([("X", "SRR2", "PE")], out, prefix=10, probe_fn=p,
+                            workdir=tmp_path)
+        assert not any("match no input" in n for n in notes)
+        assert sorted(os.listdir(out / "sample_cache")) == sorted(
+            "s" + d[:10] for d in manifest(out)["sample_digests"])
+        # the first sheet's next run finds its folder under the new name
+        again, _ = register([("X", "SRR1", "PE")], out, prefix=10, probe_fn=p,
+                            workdir=tmp_path)
+        assert again["X"].startswith(first["X"]) and len(again["X"]) == 11
+        assert (out / "sample_cache" / again["X"]).is_dir()
+
+    def _stop_after_one_folder(self, monkeypatch):
+        import uid_rename
+        real = os.rename
+        calls = []
+
+        def rename(src, dst):
+            if "sample_cache" in str(src) and calls:
+                raise KeyboardInterrupt
+            calls.append(src)
+            real(src, dst)
+        monkeypatch.setattr(uid_rename.os, "rename", rename)
+        return lambda: monkeypatch.setattr(uid_rename.os, "rename", real)
+
+    @pytest.mark.parametrize("then", [8, 10, 12])
+    def test_a_stopped_rename_is_finished_undone_or_carried_on(self, tmp_path, monkeypatch, then):
+        """Stopped after one of two folders: the next run, whatever length it
+        asks for, leaves every folder under that length, with its link."""
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        sheet = [("a", "SRR1", "PE"), ("b", "SRR2", "PE")]
+        old, _ = register(sheet, out, probe_fn=p, workdir=tmp_path)
+        links = {}
+        for sid in "ab":
+            bam = out / "sample_cache" / old[sid] / "t1" / "final.bam"
+            bam.parent.mkdir(parents=True)
+            bam.write_text(sid)
+            links[sid] = out / "ChIP" / f"final__{sid}.bam"
+            links[sid].parent.mkdir(exist_ok=True)
+            links[sid].symlink_to(os.path.relpath(bam, links[sid].parent))
+        restore = self._stop_after_one_folder(monkeypatch)
+        with pytest.raises(KeyboardInterrupt):
+            register(sheet, out, prefix=10, probe_fn=p, workdir=tmp_path)
+        restore()
+        m = manifest(out)
+        assert m["renaming"]["from"] == [8] and m["renaming"]["to"] == 10
+        assert m["uid_prefix_length"] == 8
+        uids, notes = register(sheet, out, prefix=then, probe_fn=p, workdir=tmp_path)
+        assert sorted(os.listdir(out / "sample_cache")) == sorted(uids.values())
+        assert all(len(u) == then + 1 for u in uids.values())
+        assert {sid: links[sid].read_text() for sid in "ab"} == {"a": "a", "b": "b"}
+        m = manifest(out)
+        assert "renaming" not in m and m["uid_prefix_length"] == then
+
+    @pytest.mark.parametrize("then", [10, 12])
+    def test_a_stopped_rename_for_a_collision_is_taken_up(self, tmp_path, monkeypatch, then):
+        """The usual rename: a new sample collides under the old length, the
+        length is raised, and the rename is stopped. The manifest it left
+        holds the new sample, whose digest has no folder under the old
+        length and must not be planned from it."""
+        import uid_rename
+        monkeypatch.setattr(reg, "sample_digest",
+                            lambda keys: "SAMEPREF" + keys[0][0][-1] + "XXXXX")
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        sheet = [("a", "SRR1", "PE"), ("b", "SRR2", "PE")]
+        with pytest.raises(RegistrationError):
+            register(sheet, out, probe_fn=p, workdir=tmp_path)
+
+        real = uid_rename.relink
+
+        def stop(*args, dry=False, **kw):
+            if dry:                        # the check before anything changes
+                return real(*args, dry=dry, **kw)
+            raise KeyboardInterrupt
+        monkeypatch.setattr(uid_rename, "relink", stop)
+        with pytest.raises(KeyboardInterrupt):
+            register(sheet, out, prefix=10, probe_fn=p, workdir=tmp_path)
+        monkeypatch.setattr(uid_rename, "relink", real)
+        assert "renaming" in manifest(out)
+        uids, _ = register(sheet, out, prefix=then, probe_fn=p, workdir=tmp_path)
+        assert os.listdir(out / "sample_cache") == [uids["a"]]
+        assert "renaming" not in manifest(out)
+
+    def test_a_dry_run_after_a_stopped_rename_changes_nothing(self, tmp_path, monkeypatch):
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        sheet = [("a", "SRR1", "PE"), ("b", "SRR2", "PE")]
+        old, _ = register(sheet, out, probe_fn=p, workdir=tmp_path)
+        for sid in "ab":
+            (out / "sample_cache" / old[sid]).mkdir(parents=True)
+        restore = self._stop_after_one_folder(monkeypatch)
+        with pytest.raises(KeyboardInterrupt):
+            register(sheet, out, prefix=10, probe_fn=p, workdir=tmp_path)
+        restore()
+        before = sorted(os.listdir(out / "sample_cache"))
+        text = (out / ".epicc" / "manifest.json").read_text()
+        _, notes = register(sheet, out, prefix=8, probe_fn=p, workdir=tmp_path, rename=False)
+        assert any("stopped part-way" in n for n in notes)
+        assert sorted(os.listdir(out / "sample_cache")) == before
+        assert (out / ".epicc" / "manifest.json").read_text() == text
+
+    def test_refused_while_another_run_is_planning(self, tmp_path):
+        """A run that registered but holds no Snakemake lock yet (still
+        building its DAG) leaves a marker that stops a rename; a marker of a
+        process that is gone is cleared."""
+        import subprocess
+        import uid_rename
+        out = tmp_path / "out"
+        p = fake_probe(SRA)
+        old, _ = register([("a", "SRR1", "PE")], out, probe_fn=p, workdir=tmp_path)
+        (out / "sample_cache" / old["a"]).mkdir(parents=True)
+        runs = out / ".epicc" / "runs"
+        assert (runs / f"{os.uname().nodename}@{os.getpid()}").exists()   # its own
+        live = subprocess.Popen(["sleep", "30"])
+        try:
+            (runs / f"{os.uname().nodename}@{live.pid}").write_text("{}")
+            with pytest.raises(RegistrationError, match="still be planning"):
+                register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=tmp_path)
+            assert (out / "sample_cache" / old["a"]).is_dir()
+        finally:
+            live.kill()
+            live.wait()
+        register([("a", "SRR1", "PE")], out, prefix=10, probe_fn=p, workdir=tmp_path)
+        assert not (runs / f"{os.uname().nodename}@{live.pid}").exists()
+        (runs / f"another-node@{os.getpid()}").write_text("{}")
+        with pytest.raises(RegistrationError, match="another-node"):
+            register([("a", "SRR1", "PE")], out, prefix=8, probe_fn=p, workdir=tmp_path)
+        assert uid_rename.live_runs(str(out)) == [str(runs / f"another-node@{os.getpid()}")]
+        old_marker = runs / f"another-node@{os.getpid()}"
+        stale = time.time() - uid_rename.PLANNING_SECONDS - 60
+        os.utime(old_marker, (stale, stale))
+        assert uid_rename.live_runs(str(out)) == []
+
+    def test_a_marker_under_a_reused_pid_is_written_again(self, tmp_path):
+        """A killed run's marker whose PID this process now has: the marker
+        is this run's, so its time is now and another host counts it."""
+        import uid_rename
+        out = tmp_path / "out"
+        runs = out / ".epicc" / "runs"
+        runs.mkdir(parents=True)
+        mine = runs / f"{os.uname().nodename}@{os.getpid()}"
+        mine.write_text('{"started": "a day ago"}')
+        stale = time.time() - uid_rename.PLANNING_SECONDS - 60
+        os.utime(mine, (stale, stale))
+        register([("a", "SRR1", "PE")], out, probe_fn=fake_probe(SRA), workdir=tmp_path)
+        assert time.time() - mine.stat().st_mtime < 60
+        assert json.loads(mine.read_text())["pid"] == os.getpid()
+        assert str(mine) in uid_rename._MARKED
 
     def test_dry_runs_only_report_the_rename(self, tmp_path):
         out, wd = tmp_path / "out", tmp_path / "wd"

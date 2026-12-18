@@ -697,8 +697,11 @@ nothing to ship.
   mtime with the same hash updates the record silently; a new hash gives a note
   and the samples reading the file a new UID. Two files with identical bytes are
   one input with one UID, wherever they sit (the download rules read the first
-  copy still there, so deleting one breaks no rerun); the integration tests' placeholder
-  inputs, once all empty, therefore hold their own paths. A cluster job neither hashes nor
+  copy still there, so deleting one breaks no rerun). Registration names the
+  files of the sheet that share content, every run, since a FASTQ pasted under
+  a second name (or one given as both mates) would otherwise be aligned once
+  for two samples without a word; the integration tests' placeholder inputs
+  therefore hold their own names. A cluster job neither hashes nor
   looks at a file the manifest holds; one it reaches under another path (a
   different mount) is hashed, and the content key gives the main process's UID.
 - **BLAKE2b, not BLAKE3.** The registry is standard library only, for `epicc
@@ -713,8 +716,12 @@ nothing to ship.
   one run (§4.2), so their hash would be provenance only.
 - **The prefix rename** (`workflow/scripts/uid_rename.py`). When the options'
   `uid_prefix_length` differs from the manifest's, `register` works out
-  `{old UID: new UID}` from the full digests of every sample the manifest holds
-  (also those not in the sheet) and, under the manifest lock:
+  `{old UID: new UID}` from every full digest the manifest has given a UID
+  (`sample_digests`: also samples not in the sheet, and the inputs a Sample_ID
+  had before it was given others, as when two sheets sharing an output
+  directory derive one Sample_ID from different inputs) and, under the
+  manifest lock, records the rename it starts (`renaming`: the lengths it
+  renames from and to, and the digests it plans from), then:
   1. renames `sample_cache/<old>` to `<new>`;
   2. rewrites every symlink under the output directory whose target names an old
      UID, keeping the link's own times;
@@ -726,18 +733,35 @@ nothing to ship.
      runs them all from the repo), and one input has one UID in each, so another
      project's records name its own, unrenamed folders;
   4. moves `uid_samples` to the new UIDs, records `former_uids` (new UID to the
-     old ones), and writes the new length last.
+     old ones), and writes the new length last, dropping `renaming`.
 
   Step 3 is what makes the rename free. Snakemake compares a job's recorded input
   paths and params with the current ones, and the link jobs' input and `relpath`
   param name the UID, so after a bare folder rename they, and every job
   downstream, would rerun. A UID is replaced only as a whole word, since the old
   UID is the start of the new one when the length grows. Every step can be
-  repeated, so a rename stopped part-way finishes next time. It is refused while
+  repeated. A rename stopped part-way (Ctrl-C, a killed job) leaves `renaming`
+  in the manifest and the tree under two lengths; the next run plans from both,
+  over the digests the stopped rename planned from (the manifest it wrote holds
+  that run's samples too, and one that collided under the old length, the
+  usual reason for a rename, has no folder there), to the length it asks for,
+  so it finishes the rename, undoes it (the old
+  length set back) or takes it on to a third, and a dry-run in between changes
+  nothing. A shorter length that would give two existing folders one name is
+  refused before anything changes. It is refused while
   `.snakemake/locks` holds a lock naming a path in this output directory and the
   tree exists (also when its folders were
   already renamed by a stopped attempt: links and records may be left), or when
-  an old and a new folder both exist. The working directory is not the only one:
+  an old and a new folder both exist. Snakemake's lock appears only once the
+  DAG is built, so each registering main process also leaves a marker in
+  `.epicc/runs/` (`<host>@<pid>`, written under the manifest lock and removed
+  when it exits; written again by every registration, so a killed run's
+  marker whose PID a new run has gets the new run's time), and a live marker of another process refuses the rename too:
+  on this host one whose process is alive (a dead one's is removed), on
+  another host one written in the last 6 hours (`PLANNING_SECONDS`: its process
+  cannot be looked at, a run past planning holds Snakemake's lock, and a job
+  killed by SIGTERM leaves its marker); the message says a marker of a run that
+  is gone can be removed. The working directory is not the only one:
   installed `epicc` runs from the caller's directory, so each run that may rename
   records its own in the manifest (`workdirs`), and the lock check and record
   rewrite (step 3) cover all of them, each compared by real path, so a directory
@@ -745,8 +769,8 @@ nothing to ship.
   renamed, every folder, link and record to change is checked for write access:
   one that can't be changed (another user's records in a shared working
   directory) refuses the rename, naming it and the `workdirs` entry to drop,
-  rather than leaving it half done. Folders of no sample in the manifest (inputs
-  changed before the rename) keep their names, with a note listing them. Runs that execute nothing (`-n`, `-S`,
+  rather than leaving it half done. Folders of no digest the manifest has recorded (made under
+  another manifest) keep their names, with a note listing them. Runs that execute nothing (`-n`, `-S`,
   `-D`, `-l`, `--dry-run`, `--dag`, `--summary`, the `--list-*` flags, `--lint`,
   `--conda-create-envs-only`, `--list-conda-envs`, `--conda-cleanup-envs`, …, or
   one of them cut short as argparse takes it (`--dry-r`, taken as no-exec when
@@ -755,7 +779,7 @@ nothing to ship.
   a profile is not seen) rename nothing, since `epicc validate` runs beside live runs: they plan with the
   current UIDs, keep the manifest's length, and say how many folders the next
   run renames (with the new UIDs, writing nothing, when the current ones
-  collide). Setting the old length back renames the tree back. Snakemake's database backend
+  collide, or a rename was stopped part-way). Setting the old length back renames the tree back, after a stopped rename too. Snakemake's database backend
   (`metadata.db`) is not rewritten: a note says the link jobs run once more.
   Files ShortStack names after the UID, and its condensed read names, keep the
   old UID (`former_uids` names it). The report copies in `results/`
@@ -767,6 +791,9 @@ nothing to ship.
   param change would fetch again and rerun the sample). The cache places a local
   input as a link to its real path: a kept `input.*`, and a BAM or bedMethyl
   used as it is (`final.bam` of `import_bam` / `import_bismark_bam`,
-  `aligned.bam`, `pileup.bedmethyl.gz`). The main process points every such
+  `aligned.bam`, `pileup.bedmethyl.gz`, and `cluster_srna_bam`'s
+  `condensed.bam`, a hard link to the import's link, which repointing
+  `final.bam` alone leaves dangling). The main process points every such
   link a moved file left dangling at its new place, the link's times kept
-  (`repoint_moved`), dry-runs included, so that they plan what the run does.
+  (`repoint_moved`, only links of those names: `PLACED_NAMES`, so a future link
+  to, say, a genome file is never pointed at an input), dry-runs included, so that they plan what the run does.

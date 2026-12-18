@@ -17,15 +17,31 @@ import uid_rename as ur  # noqa: E402
 
 class TestPlan:
     def test_from_digests(self):
-        samples = {"a": {"digest": "abcdefghjk"}, "b": {"digest": "abcdefghjk"},
-                   "c": {"digest": "zzzzzzzzzz"}}
-        assert ur.rename_plan(samples, 6, 8) == {"sabcdef": "sabcdefgh", "szzzzzz": "szzzzzzzz"}
-        assert ur.rename_plan(samples, 8, 6) == {"sabcdefgh": "sabcdef", "szzzzzzzz": "szzzzzz"}
-        assert ur.rename_plan(samples, 8, 8) == {}
+        digests = ["abcdefghjk", "abcdefghjk", "zzzzzzzzzz"]
+        assert ur.rename_plan(digests, 6, 8) == {"sabcdef": "sabcdefgh", "szzzzzz": "szzzzzzzz"}
+        assert ur.rename_plan(digests, 8, 6) == {"sabcdefgh": "sabcdef", "szzzzzzzz": "szzzzzz"}
+        assert ur.rename_plan(digests, 8, 8) == {}
+
+    def test_from_two_lengths(self):
+        """A stopped rename leaves folders under two lengths: both go to the
+        length asked for, and the one already there is left out."""
+        assert ur.rename_plan(["abcdefghjk"], [6, 8], 7) == \
+            {"sabcdef": "sabcdefg", "sabcdefgh": "sabcdefg"}
+        assert ur.rename_plan(["abcdefghjk"], [6, 8], 6) == {"sabcdefgh": "sabcdef"}
 
     def test_shared_old_uid(self):
-        with pytest.raises(ur.RenameError, match="shared"):
-            ur.rename_plan({"a": {"digest": "abcdefgh1"}, "b": {"digest": "abcdefgh2"}}, 8, 9)
+        with pytest.raises(ur.RenameError, match=r"shared.*\bx\b.*\by\b"):
+            ur.rename_plan({"abcdefgh1": ["x"], "abcdefgh2": ["y"]}, 8, 9)
+
+    def test_merging_folders_are_refused(self, tmp_path):
+        """A shorter length that gives two existing folders one name is
+        refused before anything is renamed."""
+        root = tmp_path / "sample_cache"
+        (root / "sabcd1").mkdir(parents=True)
+        (root / "sabcd2").mkdir()
+        with pytest.raises(ur.RenameError, match="one name"):
+            ur.rename_folders(str(tmp_path), {"sabcd1": "sabcd", "sabcd2": "sabcd"})
+        assert sorted(os.listdir(root)) == ["sabcd1", "sabcd2"]
 
 
 class TestSubstitute:
@@ -322,13 +338,21 @@ class TestReviewFixes:
         target.write_text("bam")
         for p in (uid / "aligned_input.bam", uid / "G" / "g1" / "final.bam"):
             p.symlink_to(tmp_path / "gone.bam")
+        # cluster_srna_bam's hard link to the import's link, a level down
+        (uid / "G" / "g1" / "k1").mkdir()
+        os.link(uid / "G" / "g1" / "final.bam", uid / "G" / "g1" / "k1" / "condensed.bam",
+                follow_symlinks=False)
         (uid / "G" / "g1" / "ok.bam").symlink_to(target)          # not dangling
         (uid / "G" / "g1" / "rel").symlink_to("../missing")       # relative: left
+        (uid / "G" / "g1" / "genome.fa").symlink_to(tmp_path / "gone.fa")   # not an input link
         done = ur.repoint_moved(str(uid), str(target))
         assert sorted(done) == sorted(str(p) for p in (uid / "aligned_input.bam",
-                                                       uid / "G" / "g1" / "final.bam"))
+                                                       uid / "G" / "g1" / "final.bam",
+                                                       uid / "G" / "g1" / "k1" / "condensed.bam"))
         assert (uid / "G" / "g1" / "final.bam").read_text() == "bam"
+        assert (uid / "G" / "g1" / "k1" / "condensed.bam").read_text() == "bam"
         assert os.readlink(uid / "G" / "g1" / "rel") == "../missing"
+        assert os.readlink(uid / "G" / "g1" / "genome.fa") == str(tmp_path / "gone.fa")
 
 
 class TestRekeyFiles:
