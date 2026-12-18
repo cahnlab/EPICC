@@ -174,7 +174,7 @@ Every PR keeps the docs in step, in the same PR, as it does the README:
 - Describe what users see and do (option names, defaults, examples, paths), not rule names, helpers or digests. Check defaults against `config/epicc-options.yaml` and `epicc <subcommand> --help`, not the PR description.
 - Look for every other place the change touches: the same option, path or behaviour often appears in several pages (the full option list in `configuration.rst`, usage examples, the output tree in `output.rst`, the FAQ, `help.rst`). `grep -rn <name> docs/source/`, and fix or remove each place the change made wrong; old wording that is now false is worse than a missing paragraph.
 - A new page goes in the toctree of `index.rst`.
-- Build with no new warning: `pip install -r docs/requirements.txt`, then `sphinx-build -W --keep-going -b html docs/source <dir>` (a folder outside the repo, or `docs/_build/`, which is ignored). Say in the PR's Testing section whether it was built.
+- Build with no new warning, in a virtual environment of its own, never the `epicc` env (the pinned Sphinx and theme need docutils < 0.19, below Snakemake's floor of 0.20): `python -m venv <venv>`, `<venv>/bin/pip install -r docs/requirements.txt`, then `<venv>/bin/sphinx-build -W --keep-going -b html docs/source <dir>` (a folder outside the repo, or `docs/_build/`, which is ignored). Say in the PR's Testing section whether it was built.
 
 ## Key Details
 
