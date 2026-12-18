@@ -72,6 +72,11 @@ See :ref:`Named overrides <ref-named-overrides>`.
 
 .. _faq-relative-paths:
 
+Can I start from BAM files?
+---------------------------
+
+Yes, for every assay: give the BAM in ``Read_files``, mixed with FASTQs and SRA runs as you like. An aligned BAM is used as it is (no trimming, MAPQ filter or deduplication), and an unaligned one starts from its reads. ``force_bam_realign: true`` (or ``--force-bam-realign``) starts every new BAM sample from its reads instead. See :ref:`BAM inputs <ref-bam-inputs>`.
+
 How are relative paths read?
 ----------------------------
 
@@ -97,6 +102,11 @@ How do I give jobs more memory or time?
 Each step of the pipeline has a memory and time limit, set in ``profiles/default/config.yaml``. To change them for your cluster, add the step under ``set-resources:`` in your cluster profile: its values take precedence over the default ones. Steps without their own limit get 1 hour on SLURM (``default-resources``).
 
 See :ref:`Resources and Profiles <ref-resources-profiles>`.
+
+Jobs fail at submission with "sbatch: error: Unable to open file assigned". What happened?
+--------------------------------------------------------------------------------------------
+
+After a SLURM node failure, every remaining job can fail at submission with ``sbatch: error: Unable to open file assigned,<node>`` and no SLURM log. This is a bug in ``snakemake-executor-plugin-slurm``, which passes the placeholder node list ``None assigned`` of the requeued job to later submissions. Jobs already running are not affected and the run drains; relaunching resumes it. The shipped SLURM profile sets ``slurm-requeue: true`` so the plugin keeps tracking the requeued job instead of also retrying it. With a site profile that lacks that setting, the old run's job and its retry can both run in the same output directory: ``scancel`` the leftover jobs of the old run before relaunching.
 
 .. _faq-offline:
 

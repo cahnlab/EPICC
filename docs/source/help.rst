@@ -137,12 +137,14 @@ If the files were added after a run, the GO analysis of a gene list can be run o
 
 .. _ref-help-structural-rna:
 
-How to create your own Rfam library (legacy; new system works automatically)
-============================================================================
+How to create your own Rfam library
+===================================
+
+.. note::
+
+   You do not need this page for a standard run. EPICC finds the structural RNAs of each genome itself, with Infernal and Rfam, and depletes the classes in ``structural_rna_classes.filter`` (see :ref:`Small RNA processing <ref-srna-processing>`). Follow the steps below only to supply your own file through ``structural_rna_fafile`` in the genome block of the options file; it is then used as given.
 
 How to get the file of structural RNAs from the Rfam database to filter from sRNA-seq in the EPICC pipeline.
-
-By default the file is derived automatically for each genome via Infernal and Rfam (only the classes in ``structural_rna_classes.filter`` are depleted), so no action is needed. Follow the steps below only to supply your own file through ``structural_rna_fafile`` in the genome block of the options file.
 
 Help: `Rfam sequence extraction <https://docs.rfam.org/en/latest/sequence-extraction.html>`__
 

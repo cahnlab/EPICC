@@ -29,7 +29,7 @@
       
 ### Documentation (Either)
 
-* [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README still calls the pipeline "EpigeneticButton" in its introduction and citation.
+* [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README was cut down in #189, which also dropped the "EpigeneticButton" name.
 
 * [ ] Restructure CLAUDE.md (to settle with Evan: CLAUDE.md is his working memory):
   - "Snakemake Structure" leaves out `sample_tree.smk` and `sample_tracks.smk`, and still places mapping in `ChIPseq.smk`, `RNAseq.smk` and `mC.smk`;
@@ -39,10 +39,6 @@
   - paragraphs run to 10 KB.
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
-
-* [~] Simplify the README and link to the builder and Read the Docs for more information (split from the docs move, #188). In progress: #189.
-
-* [~] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #183, #185 and #186 (#184 is still open), in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them. In progress: #189.
 
 ### Distribution (Evan)
 
@@ -163,6 +159,10 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 ## Complete
 
 ### Documentation
+
+* [x] Simplify the README and link to the builder and Read the Docs for more information (split from the docs move, #188). **Done** (#189): the README keeps what EPICC is, a table of the data types, install, a quick start, a map of the docs, and the citation; everything else is in `docs/source/`, the tool references only in the Credits page. `Help/` is gone (its pages were already the docs' Help page), and the README calls the pipeline EPICC, "formerly the Epigenetic Button" in its citation.
+
+* [x] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #183, #185 and #186 (#184 is still open), in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them. **Done** (#189): BAM inputs and `force_bam_realign` (#180) replace `aligned_bams`; the per-job folder under `use_node_tmpdir` (#176); the Rfam pin (#171); merged and pseudo-replicate controls (#174); RPKM and the DEG table coordinates (#172); `motifs_allreps` (#173); report copies named after the sample (#183); replaced options stop the run (#181); the local memory limit and the alignment's memory warning (#177); a Quality control section in `output.rst` (FastQC, conversion controls, imported BAMs); FAQ entries on BAM inputs and the SLURM "Unable to open file assigned" error. Also: the advice to run one library under both peak types is gone (the sheet refuses the copy), the Rfam help title has no parenthesis, and the Credits references are rebuilt from the tools the workflow calls, each with a checked link.
 
 * [x] Bring the READTHEDOCS into this repo and add a rule to always update them in PR that have user-facing consequences. **Done** (#188): the pages are in `docs/` and `.readthedocs.yaml` at the root, imported from cahnlab/EPICC-docs with their history; the rule is CLAUDE.md's "User Documentation" section (anything useful to users, FAQ entries included, and every other page the change touches); the decision is in `design-decisions.md` ("Documentation and Websites"). Left to the maintainers after the merge: point the Read the Docs project at this repository and archive EPICC-docs. The README simplification and the catch-up of the pages are the two items under Pending > Documentation.
 
