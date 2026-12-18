@@ -155,7 +155,7 @@ ChIP-seq — Histones and Transcription Factors
 
 - **Control**: For IP samples, the :ref:`derived Sample_ID <ref-derived-sample-id>` of the control sample. Multiple IP samples can share the same control. A control may itself declare a ``Control``: in this *dual-role* case a sample is both another row's control and an analysis target in its own right (e.g. H3 serving as H3K9me2's control while itself being normalized against Input). It gets the full analysis treatment (peaks, fold-change tracks, merged analysis group). Chaining stops there: the control's control must not declare one.
 
-  For a sample with two or more replicates, the merged peak calls and the merged fold-change track are made against a merged control: exactly the controls its replicates name. A single control replicate is used as it is; several are pooled, into ``merged__ChIP__<levels>__<IP_target>__<genome>.bam`` when they are all the replicates of one control, and into ``merged__<sample>__controls.bam`` otherwise (shared by the samples that name the same controls). Each replicate's own calls use the control its row names.
+  For a sample with two or more replicates, the merged peak calls and the merged fold-change track are made against a merged control: exactly the controls its replicates name. A single control replicate is used as it is; several are pooled, into ``merged__<Assay>__<levels>__<IP_target>__<genome>.bam`` (``merged__ChIP__…``, ``merged__CUT_RUN__…`` or ``merged__CUT_TAG__…``) when they are all the replicates of one control, and into ``merged__<sample>__controls.bam`` otherwise (shared by the samples that name the same controls). Each replicate's own calls use the control its row names.
 
 Example (histone):
 
@@ -253,6 +253,8 @@ Whole Genome Bisulfite Sequencing
 
 The genome's conversion-control chromosomes (``conversion_control_chroms``, see :ref:`Reference genome files <ref-reference-genomes>`) give each sample's false-positive rate in its mapping stats (see :ref:`Quality control <ref-output-qc>`).
 
+.. _ref-sample-dmc:
+
 Direct Methylation from Long-Read Sequencing (dmC)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -280,6 +282,8 @@ The sample file has no ``Sample_ID`` column; the builder only shows one, read-on
 - For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example: ``WT_leaf_RNA_rep1``.
 
 ``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the Sample_ID.
+
+A sample file that still has a ``Sample_ID`` column (from an older EPICC) is refused. To convert it, delete the column and set each ``Control`` to the derived ID of its control row; the builder shows the derived IDs when it imports the file, and leaves the column out of its export.
 
 Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
@@ -433,7 +437,7 @@ Intermediate input formats
 BAM inputs
 ^^^^^^^^^^
 
-``Read_files`` may give a BAM (a local path, an HTTP(S) URL or a public ``s3://`` URI) for any assay, in any row: ChIP-seq, CUT&RUN, CUT&Tag, ATAC-seq, RNA-seq, RAMPAGE, sRNA and bisulfite mC (WGBS, WGBS_nd, PBAT, EMseq). A sample file may mix BAMs with FASTQs and SRA runs. dmC is apart: its BAM is a modBAM (see :ref:`Direct Methylation <ref-sample-file>`). SAM files are refused (convert them with ``samtools view -b``), as are a ``+``-merge of BAMs and two BAMs in one row. ``Read_layout`` must say whether the BAM holds pairs.
+``Read_files`` may give a BAM (a local path, an HTTP(S) URL or a public ``s3://`` URI) for any assay, in any row: ChIP-seq, CUT&RUN, CUT&Tag, ATAC-seq, RNA-seq, RAMPAGE, sRNA and bisulfite mC (WGBS, WGBS_nd, PBAT, EMseq). A sample file may mix BAMs with FASTQs and SRA runs. dmC is apart: its BAM is a modBAM (see :ref:`Direct Methylation <ref-sample-dmc>`). SAM files are refused (convert them with ``samtools view -b``), as are a ``+``-merge of BAMs and two BAMs in one row. ``Read_layout`` must say whether the BAM holds pairs.
 
 What happens to a BAM sample is decided once, the first time it runs in an output directory:
 
@@ -581,8 +585,8 @@ To supply your own file of structural RNAs instead, set ``structural_rna_fafile`
 
 - By default, ShortStack only identifies microRNAs *de novo* (``shortstack_dn_mirna: true``, ShortStack's ``--dn_mirna``). To also annotate known microRNAs, download the FASTA file from `miRbase <https://www.mirbase.org>`__, filter it for your species, and add ``--known_miRNAs <path/to/known_miRNA_file.fa>`` to ``shortstack_params``.
 - ``--dicermin`` and ``--dicermax`` (ShortStack's 21 and 24 when absent) set the Dicer size range of every ShortStack run, and the size classes of the sRNA UpSet plots.
-- ``--mincov`` (ShortStack's default 1 read per million) sets the minimum coverage of a cluster. ShortStack 4.1.2 rounds that cutoff down to 0 reads for a library under 500,000 reads, which makes each chromosome one cluster; for such a library EPICC raises ``--mincov`` to the lowest value that gives a cutoff of 1 read.
-- Each library's ShortStack output (the miRNA calls in ``MIRNAs/``, ``Results.gff3``, the strucVis plots) is in ``results/sRNA/mapped/<sample>/shortstack/``. Its files are named after the sample's UID rather than its name.
+- ``--mincov`` (ShortStack's default 1 read per million) sets the minimum coverage of a cluster. ShortStack 4.1.2 rounds that cutoff down to 0 reads for a library under 500,000 reads, which makes each chromosome one cluster; for such a library EPICC raises ``--mincov`` to 1,000,000 divided by the library's read count, a cutoff of one read.
+- Each library's ShortStack output (the miRNA calls in ``MIRNAs/``, ``Results.gff3``, the strucVis plots) is in ``results/sRNA/mapped/<Sample_ID>__<ref_genome>/shortstack/``. Its files are named after the sample's UID rather than its name.
 
 **Read sizes for tracks and heatmaps.** One bigwig track is made for each read size from ``srna_min_size`` to ``srna_max_size`` (default 21 to 24 nt), and ``srna_heatmap_sizes`` (default ``[21, 22, 24]``) picks the sizes drawn as heatmap columns. The run stops at startup if any of these rules fails:
 
@@ -1046,7 +1050,7 @@ TMPDIR routing
 --------------
 
 ``use_node_tmpdir``
-   Default: ``false``. ``false`` puts temporary files in the results folder; ``true`` uses the TMPDIR each job inherits. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+   Default: ``false``. ``false`` puts temporary files in the results folder; ``true`` puts each job's temporary folder under the TMPDIR the job inherits. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
    **Builder:** Optional › Folders › Use the cluster's own temporary folder
 

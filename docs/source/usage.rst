@@ -16,7 +16,7 @@ The main entry point is the ``epicc`` CLI wrapper at the repository root. It is 
 
    epicc run --samples config/my_samples.tsv --cores 12
 
-A local run is also limited to the machine's memory (inside a SLURM allocation, to the allocation's memory): jobs that together would need more wait, and a job asking for more than there is gets what there is. To set another limit, pass it after ``--``: ``epicc run ... -- --resources mem_mb=64000``.
+A local run is also limited to the machine's memory (inside a SLURM allocation, to the allocation's memory): jobs that together would need more wait, and a job asking for more than there is gets what there is. To set another limit, pass it after ``--``: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
 
 2. To run the pipeline on a SLURM cluster:
 
@@ -298,7 +298,7 @@ Finding motifs on target regions
 
 Given a BED file of regions, performs motif analysis with the MEME suite.
 
-With ``motifs: true`` (the default), a full run analyses the motifs of the selected peaks of every sample with narrow peaks (TFs, ATAC called narrow), and of its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate; with ``motifs: false`` it is ignored, with a warning. For ``epicc output --plot-type motifs``, set ``motif_ref_genome`` to the genome of the regions.
+With ``motifs: true`` (the default), a full run analyses the motifs of the selected peaks of every sample with narrow peaks (TFs, ATAC called narrow), and of its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate; with ``motifs: false`` it is ignored, with a warning. For ``epicc output --plot-type motifs``, the genome of the regions is ``--ref-genome`` (``motif_ref_genome`` in the options file).
 
 The motifs found are compared with JASPAR's CORE non-redundant collection by TOMTOM. Each genome takes its own database, ``genomes.<GENOME>.jaspar_db``:
 

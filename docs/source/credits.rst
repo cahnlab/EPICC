@@ -77,7 +77,7 @@ ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq
 - `The MEME Suite (MEME-ChIP, Tomtom) <https://meme-suite.org/>`__: Bailey et al. 2015, Nucleic Acids Research, `doi:10.1093/nar/gkv416 <https://doi.org/10.1093/nar/gkv416>`__
 - `MEME-ChIP <https://meme-suite.org/meme/doc/meme-chip.html>`__: Machanick and Bailey 2011, Bioinformatics, `doi:10.1093/bioinformatics/btr189 <https://doi.org/10.1093/bioinformatics/btr189>`__
 - `Tomtom <https://meme-suite.org/meme/doc/tomtom.html>`__: Gupta et al. 2007, Genome Biology, `doi:10.1186/gb-2007-8-2-r24 <https://doi.org/10.1186/gb-2007-8-2-r24>`__
-- `JASPAR (motif database) <https://jaspar.elixir.no/>`__: Rauluseviciute et al. 2024, Nucleic Acids Research, `doi:10.1093/nar/gkad1059 <https://doi.org/10.1093/nar/gkad1059>`__
+- `JASPAR (motif database) <https://jaspar.elixir.no/>`__: Ovek Baydar et al. 2026, Nucleic Acids Research, `doi:10.1093/nar/gkaf1209 <https://doi.org/10.1093/nar/gkaf1209>`__
 
 RNA-seq and small RNA-seq
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -88,7 +88,9 @@ RNA-seq and small RNA-seq
 - `topGO <https://bioconductor.org/packages/topGO/>`__
 - `AnnotationForge <https://bioconductor.org/packages/AnnotationForge/>`__
 - `rrvgo <https://bioconductor.org/packages/rrvgo/>`__: Sayols 2023, microPublication Biology, `doi:10.17912/micropub.biology.000811 <https://doi.org/10.17912/micropub.biology.000811>`__
-- `ShortStack (with ShortTracks and strucVis) <https://github.com/MikeAxtell/ShortStack>`__: Axtell 2013, RNA, `doi:10.1261/rna.035279.112 <https://doi.org/10.1261/rna.035279.112>`__
+- `ShortStack <https://github.com/MikeAxtell/ShortStack>`__: Axtell 2013, RNA, `doi:10.1261/rna.035279.112 <https://doi.org/10.1261/rna.035279.112>`__
+- `ShortTracks <https://github.com/MikeAxtell/ShortTracks>`__
+- `strucVis <https://github.com/MikeAxtell/strucVis>`__
 - `Infernal <http://eddylab.org/infernal/>`__: Nawrocki and Eddy 2013, Bioinformatics, `doi:10.1093/bioinformatics/btt509 <https://doi.org/10.1093/bioinformatics/btt509>`__
 - `Rfam (structural RNA families) <https://rfam.org/>`__: Ontiveros-Palacios et al. 2025, Nucleic Acids Research, `doi:10.1093/nar/gkae1023 <https://doi.org/10.1093/nar/gkae1023>`__
 
@@ -114,6 +116,8 @@ Plots
 - `patchwork <https://cran.r-project.org/package=patchwork>`__
 - `cowplot <https://wilkelab.org/cowplot/>`__
 - `Poppler (pdfunite) <https://poppler.freedesktop.org/>`__
+
+Python packages used throughout: `pandas <https://pandas.pydata.org/>`__ and `PyYAML <https://pyyaml.org/>`__.
 
 R packages used throughout: `dplyr <https://dplyr.tidyverse.org/>`__, `tidyr <https://tidyr.tidyverse.org/>`__, `purrr <https://purrr.tidyverse.org/>`__, `stringr <https://stringr.tidyverse.org/>`__, `data.table <https://rdatatable.gitlab.io/data.table/>`__, `jsonlite <https://cran.r-project.org/package=jsonlite>`__, `scales <https://scales.r-lib.org/>`__, `RColorBrewer <https://cran.r-project.org/package=RColorBrewer>`__ and `gplots <https://cran.r-project.org/package=gplots>`__.
 

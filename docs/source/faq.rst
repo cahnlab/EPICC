@@ -70,12 +70,12 @@ A flag takes precedence over the options file, for that run only.
 
 See :ref:`Named overrides <ref-named-overrides>`.
 
-.. _faq-relative-paths:
-
 Can I start from BAM files?
 ---------------------------
 
 Yes, for every assay: give the BAM in ``Read_files``, mixed with FASTQs and SRA runs as you like. An aligned BAM is used as it is (no trimming, MAPQ filter or deduplication), and an unaligned one starts from its reads. ``force_bam_realign: true`` (or ``--force-bam-realign``) starts every new BAM sample from its reads instead. See :ref:`BAM inputs <ref-bam-inputs>`.
+
+.. _faq-relative-paths:
 
 How are relative paths read?
 ----------------------------
