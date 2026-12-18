@@ -40,8 +40,6 @@
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
 
-* [ ] Bring the READTHEDOCS into this repo and add a rule to always update them in PR that have user-facing consequences. In progress: #188 (open).
-
 * [ ] Simplify the README and link to the builder and Read the Docs for more information (split from the item above).
 
 * [ ] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #186, in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them.
@@ -165,6 +163,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 ## Complete
 
 ### Documentation
+
+* [x] Bring the READTHEDOCS into this repo and add a rule to always update them in PR that have user-facing consequences. **Done** (#188): the pages are in `docs/` and `.readthedocs.yaml` at the root, imported from cahnlab/EPICC-docs with their history; the rule is CLAUDE.md's "User Documentation" section (anything useful to users, FAQ entries included, and every other page the change touches); the decision is in `design-decisions.md` ("Documentation and Websites"). Left to the maintainers after the merge: point the Read the Docs project at this repository and archive EPICC-docs. The README simplification and the catch-up of the pages are the two items under Pending > Documentation.
 
 * [x] Update README and CLAUDE.md to suggest creating a conda environment named epicc instead of smk9. Rename the config file epicc-env.txt. **Done**: Renamed `config/smk9.txt` → `config/epicc-env.txt`, updated all references in README.md, CLAUDE.md, validate_pombe.sh, tests/unit/README.md, test_rule_commands.py.
 
