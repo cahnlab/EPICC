@@ -13,7 +13,6 @@ Output Structure
 	EPICC/
 	├── config/			# Main options file and recommended location for sample files and target files
 	├── data/			# Test material and examples (e.g. zm_structural_RNAs.fa.gz)
-	├── Help/			# Help files (e.g. Structural_RNAs_Rfam.md, Gene_Ontology.md)
 	├── profiles/
 	│	├── default/		# Workflow-level per-rule resource/thread defaults
 	│	├── slurm/		# Template to run the pipeline on a SLURM cluster
@@ -49,6 +48,23 @@ Output Structure
 			└── */		# Data-specific directories (e.g. peaks/ for ChIP, DEG/ for RNA, DMRs/ and methylcall/ for mC, clusters/ for sRNA)
 
 
+.. _ref-output-qc:
+
+Quality control
+===============
+
+Every sample with reads gets these quality reports, in ``results/<env>/reports/``, named after the sample. dmC samples, which start from a modBAM or bedMethyl file, have mapping statistics only.
+
+- **FastQC**: a report for each read file of every sample, raw (``raw__<Sample_ID>__R1_fastqc.html``, ``R2`` for the second mate, ``R0`` for single-end reads) and trimmed (``trim__…``), and for sRNA also the NextFlex-deduplicated (``deduplicated__<Sample_ID>__R0``) and structural-RNA-depleted (``filtered__<Sample_ID>__<ref_genome>__R0``) reads. There is no option to turn it off: the reads are temporary, so a report asked for after the run would remake them and rerun the alignment. With ``trimmed_fastqs: true`` there is no raw report.
+- **Trimming**: the fastp report of each sample, ``trim_<pe|se>__<Sample_ID>.json``, and for sRNA also its HTML page, ``trim_se__<Sample_ID>.html``. For the other data types the HTML page stays in the sample's folder of the cache (``sample_cache/<uid>/<trim folder>/trim_<pe|se>.html``). With ``trimmed_fastqs: true`` fastp does not run, and both reports are empty (the JSON holds ``{}``).
+- **Alignment**: the aligner's report (``bt2_…`` for Bowtie2 and Chromap, ``star_…`` for STAR, the Bismark reports for mC), with ``flagstat_…`` and ``markdup_…`` for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq. sRNA has no aligner report: ShortStack's results are in ``results/sRNA/mapped/``.
+- **Mapping statistics**: one table per sample, gathered into one table and one plot per data type (``results/combined/reports/summary_mapping_stats_<analysis_name>_<env>.txt`` and ``results/combined/plots/mapping_stats_<analysis_name>_<env>.pdf``; sRNA has read-size statistics instead). See each data type below.
+
+A sample given as an aligned BAM and used as it is (see :ref:`BAM inputs <ref-bam-inputs>`) has no FastQC or trimming report. It has a row in the mapping-stats table and plot like any sample, marked ``pre-aligned BAM`` in the table's ``Input`` column and with a ``*`` on the plot: every read it holds counts as passing filtering, reads it holds unmapped count as unmapped, and reads are multi-mapped when they have a secondary alignment or an ``NH`` tag above 1. Its ``samtools flagstat`` is in ``results/<env>/reports/flagstat_<pe|se>__<Sample_ID>__<ref_genome>.txt`` (ChIP, ATAC, RNA, mC). In the sRNA size plot, its reads are split by size into mapped and unmapped.
+
+**Methylation false-positive rate.** For mC samples, the ``False_positive_rate`` column of the mapping stats is the percentage of methylated calls on the genome's conversion-control chromosomes, whose cytosines are unmethylated: the chloroplast of a plant, or a lambda or pUC19 spike-in added to the library (add its sequence to the reference FASTA). They are set per genome with ``conversion_control_chroms`` (default ``[Pt, ChrC, chrC]``; ``[]`` for none), named as in the FASTA and matched exactly. The next column, ``False_positive_source``, says how the rate was measured and from which chromosomes: ``bisulfite non-conversion rate from ChrC`` (``enzymatic non-conversion rate`` for EM-seq, ``estimated`` for dmC). When none of the chromosomes has a call, the rate is ``NA`` and the source ``not applicable``; if chromosomes were listed, the log ``results/mC/logs/mapping_stats_<PE|SE|dmC>__<Sample_ID>__<ref_genome>.log`` also warns that no conversion control was found. That includes the default names on a genome without a plastid: set ``conversion_control_chroms: []`` and the rate is ``NA`` without a warning. dmC samples get the rate only when the genome sets the key.
+
+
 ChIP-seq, CUT&RUN, and CUT&Tag
 ===============================
 
@@ -68,7 +84,7 @@ Output tree
 	├── mapped/	# Mapped reads (BAM)
 	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates)
 	├── plots/	# Fingerprints (IP vs control for each IP sample); IDR plots if at least two biological replicates
-	├── reports/	# QC reports (Cutadapt/fastp) and summary of mapping statistics and peak statistics
+	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics and peak statistics
 	└── tracks/	# Bigwigs: log2FC of IP/Input for each replicate and merged if at least 2 biological replicates
 
 
@@ -229,7 +245,7 @@ Output tree
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM) and STAR output files
 	├── plots/	# Expression and GO analysis plots (optional)
-	├── reports/	# QC reports (fastp/Cutadapt) and summary of mapping statistics (STAR, samtools)
+	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics (STAR, samtools)
 	└── tracks/	# Bigwigs: plus and minus strand CPM values for each replicate and merged replicates per sample
 
 
@@ -266,10 +282,14 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 	results/RNA/DEG/samples__<analysis_name>__<ref_genome>.txt # Table of samples information for edgeR analysis
 	results/RNA/DEG/genes_rpkm__<analysis_name>__<ref_genome>.txt # Table of gene expression values for all genes in all samples in Reads per Kilobase Million (RPKM)
 
+  In ``genes_rpkm`` (columns ``GID``, ``Sample``, ``RPKM``), each library's count is divided by the gene's length in kb (its exons, overlaps counted once) and by the library's size in millions, the reads (fragments for paired-end) assigned to a gene; ``RPKM`` is the mean over the sample's libraries. There is no TMM normalisation between samples: for that, use the expression plots (``epicc output --plot-type rnaseq-histogram``).
+
 - Output tables of differentially expressed genes (DEG) for each pairwise comparison::
 	
 	results/RNA/DEG/FC_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # all genes in logFC sample1/sample2 and their differential statistics
 	results/RNA/DEG/DEG_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # only DEGs
+
+  Both tables give each gene's chromosome, start (0-based), end and strand, from its exons as featureCounts counted them.
 
   Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
   sample file ``Levels`` column (e.g. ``Col0__seedling`` for
@@ -399,7 +419,7 @@ Output tree
 	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
 	├── logs/	# Log files
 	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
-	├── reports/	# QC reports (fastp/Cutadapt) and size statistics
+	├── reports/	# QC reports (fastp, FastQC) and size statistics
 	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
 
 
@@ -528,7 +548,7 @@ Output tree
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
 	├── methylcall/	# CX report (Bismark-compatible) of methylation calls per cytosine
-	├── reports/	# QC reports (fastp/Cutadapt) and mapping/methylation statistics (Bismark)
+	├── reports/	# QC reports (fastp, FastQC) and mapping/methylation statistics (Bismark)
 	└── tracks/	# Bigwigs: strand-specific and merged methylation percentage (0–100 %) for each replicate and per-sample merged; one set per active methylation_context
 
 

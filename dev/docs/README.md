@@ -40,7 +40,7 @@ conda install -n epicc -y -c conda-forge -c bioconda gffread infernal seqkit bed
 | Package | Purpose |
 |---------|---------|
 | `gffread` | GFF/GTF conversion for preparing new test genome annotations |
-| `infernal` | Structural RNA depletion databases for new reference genomes (see `Help/Structural_RNAs_Rfam.md`) |
+| `infernal` | Structural RNA depletion databases for new reference genomes (see "How to create your own Rfam library" in `docs/source/help.rst`) |
 | `seqkit` | FASTA/FASTQ inspection during test data preparation |
 | `bedtools` | Ad-hoc genome arithmetic (available at runtime in conda sub-envs) |
 

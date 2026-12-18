@@ -16,6 +16,8 @@ The main entry point is the ``epicc`` CLI wrapper at the repository root. It is 
 
    epicc run --samples config/my_samples.tsv --cores 12
 
+A local run is also limited to the machine's memory (inside a SLURM allocation, to the allocation's memory): jobs that together would need more wait, and a job asking for more than there is gets what there is. To set another limit, pass it after ``--``: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
+
 2. To run the pipeline on a SLURM cluster:
 
 .. code-block:: bash
@@ -56,7 +58,8 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
    - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample file are skipped and need no entry in the options file
    - ``--te-file PATH`` — TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, local or URL) used instead of ``genomes.<GENOME>.te_file`` for this run. It applies to ``--ref-genome``, or to the sheet's genome when there is only one. Its outputs carry a tag taken from the file name, so the options-file TE file and its results are left alone and nothing reruns when you switch back. Combine with ``--te-analysis``
    - ``--registration {on,offline,off}`` — sample registration mode (see :ref:`Sample registration <ref-sample-registration>`)
-   - ``--use-node-tmpdir`` — skip the workflow's TMPDIR override and inherit the cluster's default (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
+   - ``--use-node-tmpdir`` — make each job's temporary folder under the TMPDIR it inherits instead of the output directory (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
+   - ``--force-bam-realign`` / ``--no-force-bam-realign`` — start BAM samples new to the output directory from their reads instead of using their alignment as it is (also accepted by ``epicc validate`` and ``epicc output``; see :ref:`BAM inputs <ref-bam-inputs>`)
    - ``--target TARGET`` — named target (default: ``all``), e.g. ``map_only``
    - ``--until RULE`` — stop after this rule completes
    - ``--forcerun RULE [RULE ...]`` — force re-execution of specific rules
@@ -79,9 +82,11 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
    - ``--dmr-min-cytosines N``, ``--dmr-q-value Q``, ``--dmr-sigma-n N``
    - ``--chip-callpeaks-params STR`` — MACS2 parameters for ChIP peak calling
    - ``--cut-broad-caller {epic2,seacr,macs2}``, ``--cut-narrow-caller {seacr,macs2}``
+   - ``--pseudorep-control {matched,halves,full}`` — control of the pseudo-replicate peak calls (see :ref:`Peak calling <ref-peak-calling>`)
    - ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` — edgeR calls for RNA-seq genes; ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters (also accepted by ``epicc output``)
    - ``--heatmaps KINDS``, ``--profiles KINDS`` — which heatmaps and metaplots a full run draws: ``all``, ``none`` or a comma list of ``regions,tss,tes``
    - ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2``, ``--[no-]jaspar-pin-release`` — JASPAR database used for motif comparison (also accepted by ``epicc output``; see :ref:`Finding motifs <ref-motifs-usage>`)
+   - ``--[no-]rfam-pin-release`` — Rfam release used for structural RNA depletion (also accepted by ``epicc output``: give it the setting the run had, so its sRNA targets use the same release; see :ref:`Small RNA processing <ref-srna-processing>`)
    - Plot looks, all accepted by ``epicc output`` too: ``--heatmap-colors KEY=MAP,...``, ``--browser-colors KEY=VALUE,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER`` and ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`)
 
    See :ref:`Configuration <ref-named-overrides>` for what each setting does.
@@ -145,15 +150,15 @@ Per-sample work (download, trimming, alignment, methylation calling, per-replica
    sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
    sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/w4c8n2r7k/   coverage.bw (replicate track)
 
-The files with sample names under ``results/<env>/`` (for example ``mapped/final__…bam``, the trimming and alignment reports, FastQC reports, bigwig tracks of each replicate and methylation reports) are relative links into this tree. Merged-replicate tracks and ChIP fold-change tracks are made in ``results/<env>/tracks/``. This has three consequences:
+The data files with sample names under ``results/<env>/`` (for example ``mapped/final__…bam``, the bigwig tracks of each replicate and the methylation reports) are relative links into this tree. The reports you read (trimming, alignment and FastQC reports in ``results/<env>/reports/``) are copies, with the sample's name where the cache's copy names only its UID or a generic file such as ``trim__R1.fastq.gz``. Merged-replicate tracks and ChIP fold-change tracks are made in ``results/<env>/tracks/``. This has three consequences:
 
-- Renaming a sample, changing its levels or regrouping samples reruns nothing per sample. The new names link to the same data.
+- Renaming a sample, changing its levels or regrouping samples reruns nothing per sample. The new names link to the same data, and only the report copies are made again.
 - Changing a trimming, alignment or other per-sample setting makes a new sub-directory, and only the steps it affects rerun.
 - Adding a genome later aligns only for that genome, as long as the reads are still available (see ``keep_trimmed_fastqs``).
 
 ``epicc cache status`` lists the tree: the size of each UID, the samples that use it, and the settings behind each sub-directory. It removes nothing.
 
-**The cache holds the data.** Deleting ``sample_cache/`` or one UID in it deletes the alignments that ``results/`` links to. When you copy or archive a results directory, keep ``sample_cache/`` and ``.epicc/`` (which holds the registration manifest) with it, or follow the links (``rsync -L``, ``cp -L``, ``tar -h``). Cached reports may show the sample name of the run that made them.
+**The cache holds the data.** Deleting ``sample_cache/`` or one UID in it deletes the alignments that ``results/`` links to. When you copy or archive a results directory, keep ``sample_cache/`` and ``.epicc/`` (which holds the registration manifest) with it, or follow the links (``rsync -L``, ``cp -L``, ``tar -h``). Reports and logs inside the cache name a sample only by its UID; the copies in ``results/`` name it.
 
 With ``keep_final_bams: false`` (set it under ``keep_intermediates: custom``, or use ``none``), the ``final__`` links in ``results/`` are removed once peaks, bigwigs and merging are done. At the end of a successful run, the BAMs behind them are deleted from the cache. A renamed sample still gets its tracks from the cache, but a step that reads its BAM again (peak calling, merging) realigns it. A BAM is kept while any ``final__`` link under ``results/`` still points at it, and a BAM from a run that failed before linking it is kept for the next run. A failed run deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX reports, and dmC aligned BAMs are removed unless ``keep_dmc_intermediates`` is set.
 
@@ -187,21 +192,16 @@ This runs standard configuration checks and a dry-run, then calls ``snakemake --
 TMPDIR routing
 ==============
 
-By default, every pipeline job sets ``TMPDIR`` to a per-job subdirectory under ``{output_dir}/.tmp/`` (e.g. ``results/.tmp/<SLURM_JOB_ID>.<PID>``). Tools that spill large temporary data through ``TMPDIR`` — such as ``samtools sort``, ``fasterq-dump``, and deeptools — therefore write to the project filesystem rather than the cluster's ``/tmp``. This avoids ``ENOSPC`` errors on sites where ``/tmp`` is a tmpfs sized to the job's RAM allocation (e.g. SLURM ``JobContainerType=job_container/tmpfs``).
+By default, every pipeline job sets ``TMPDIR`` (and ``TMP``, ``TEMP`` and ``TEMPDIR``, which some tools read instead) to a folder of its own under ``{output_dir}/.tmp/``: ``results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX``, or ``results/.tmp/local@<host>.<PID>.XXXXXX`` for a job outside a SLURM job of its own. Tools that spill large temporary data through ``TMPDIR`` — such as ``samtools sort``, ``fasterq-dump``, and deeptools — therefore write to the project filesystem rather than the cluster's ``/tmp``. This avoids ``ENOSPC`` errors on sites where ``/tmp`` is a tmpfs sized to the job's RAM allocation (e.g. SLURM ``JobContainerType=job_container/tmpfs``).
 
-To disable this override, either:
-
-- Pass ``--use-node-tmpdir`` on the command line, or
-- Set ``use_node_tmpdir: true`` in ``config/epicc-options.yaml``
-
-This does **not** mean "use ``/tmp``": EPICC then sets no ``TMPDIR`` at all and jobs inherit one from the environment, in this order of precedence:
+To use the cluster's own temporary space instead, pass ``--use-node-tmpdir`` on the command line or set ``use_node_tmpdir: true`` in the options file. This does **not** mean "use ``/tmp``": each job's folder is then made under the ``TMPDIR`` it inherits (``<TMPDIR>/epicc.XXXXXX``, removed when the job ends). It is still a folder of its own, since two jobs sharing one temporary folder, as they would on a node whose ``/tmp`` is shared, can corrupt each other's output. The inherited ``TMPDIR`` is, in order of precedence:
 
 1. ``TMPDIR`` exported in the shell you launch from (it reaches the jobs, since the SLURM plugin submits with ``sbatch --export=ALL``)
 2. ``TMPDIR`` set by the site: a SLURM prolog, ``job_container/tmpfs``, or an environment module
 3. ``TMPDIR`` set by the SLURM profile's ``precommand``, which takes effect only in this mode because nothing overwrites it afterwards
-4. Each tool's own default, usually ``/tmp``, only if nothing above set one
+4. ``/tmp``, when nothing above set one
 
-So directing temporary files at node-local scratch, or at a filesystem under less metadata pressure, is just ``export TMPDIR=...`` before the run.
+So directing temporary files at node-local scratch, or at a filesystem under less metadata pressure, is just ``export TMPDIR=...`` before the run. A job killed with ``SIGKILL`` leaves its folder there; ``epicc clean --tmp`` does not look outside the output directory.
 
 Some steps opt out in either mode: STAR (index building and RNA-seq alignment) keeps its temporary files in the ``genomes/`` tree and the sample cache, and Bismark keeps its temporary files in the sample cache. The routing therefore trades cluster ``/tmp`` pressure for metadata load on the project filesystem (one directory created and removed per job). If your filesystem administrators report metadata contention, ``use_node_tmpdir: true`` and a lower ``jobs:`` setting in the profile reduce EPICC's contribution.
 
@@ -211,7 +211,7 @@ Each scratch directory is removed by an ``EXIT`` trap when its job finishes, inc
 
    epicc clean --tmp
 
-A directory is removed only if it does not belong to a SLURM job that is still queued or running and it has been untouched for ``--tmp-min-age`` hours (default 6). Directories left alone are listed with the reason. If ``squeue`` is unavailable, SLURM-named directories are skipped rather than assumed dead.
+It looks in the run's output directory: ``--output-dir``, else ``output_dir`` from the options file, else ``results/``. A directory is removed only when its job is over and it has been untouched for ``--tmp-min-age`` hours (default 6). A SLURM job's directory is kept while the job is queued or running; if ``squeue`` is unavailable, SLURM-named directories are skipped rather than assumed dead. A local job's directory is kept while the shell named in it still runs, and one made on another host is left for ``epicc clean`` run there. Directories left alone are listed with the reason.
 
 
 Intermediate Target Rules
@@ -298,7 +298,7 @@ Finding motifs on target regions
 
 Given a BED file of regions, performs motif analysis with the MEME suite.
 
-By default motifs analysis is only performed on the final selected TF peak files (``motifs: true`` in the options file). To also run on all replicates and pairwise IDR peaks, set ``motifs_allreps: true``. Set ``motif_ref_genome`` in the options file to match the samples.
+With ``motifs: true`` (the default), a full run analyses the motifs of the selected peaks of every sample with narrow peaks (TFs, ATAC called narrow), and of its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate; with ``motifs: false`` it is ignored, with a warning. For ``epicc output --plot-type motifs``, the genome of the regions is ``--ref-genome`` (``motif_ref_genome`` in the options file).
 
 The motifs found are compared with JASPAR's CORE non-redundant collection by TOMTOM. Each genome takes its own database, ``genomes.<GENOME>.jaspar_db``:
 
