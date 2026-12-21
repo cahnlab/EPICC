@@ -58,7 +58,7 @@ The rule environments are created by Snakemake the first time they are needed. S
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
    ```
 
-   For a cluster, first adapt the profile to your site, in `profiles/slurm/config.yaml` or in a copy made with `epicc init-profile slurm my-cluster`. A UGE/SGE profile is in `profiles/uge/`.
+   For a cluster, first adapt the profile to your site, in `profiles/slurm/config.yaml` or in a copy made with `epicc init-profile slurm my-cluster`. A UGE/SGE profile is in `profiles/uge/`. See [Resources and Profiles](https://epicc-documentation.readthedocs.io/en/latest/configuration.html#resources-and-profiles) for the settings to adapt and how to give rules more memory or time.
 
 4. Once a run is done, make more plots on regions or genes of your choice:
 
