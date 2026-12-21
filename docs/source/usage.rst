@@ -49,46 +49,38 @@ If a run stops (an error, a closed terminal, a job killed on the cluster), fix t
 The ``epicc`` command
 =====================
 
-EPICC is used through one program, ``epicc``, typed in a terminal. The word after ``epicc`` is a *subcommand*, which says what to do. Options follow it, each starting with ``--``:
-
-.. code-block:: text
-
-   epicc   run          --samples my_samples.tsv --cores 8
-   ^       ^            ^
-   program subcommand   options
-
-The subcommands, in the order this page describes them:
+``epicc`` runs the pipeline through Snakemake and checks your files before it starts. Its subcommands:
 
 .. list-table::
    :header-rows: 1
-   :widths: 25 75
+   :widths: 22 78
 
    * - Subcommand
-     - Use it to
-   * - ``epicc init-profile``
-     - Set up a profile for your cluster, once, before the first cluster run.
-   * - ``epicc validate``
-     - Check your sample file and options file, and see what a run would do, without running anything.
-   * - ``epicc run``
+     - Use
+   * - ``init-profile``
+     - Set up a cluster profile.
+   * - ``validate``
+     - Check the sample and options files, and show what a run would do.
+   * - ``run``
      - Run the analysis.
-   * - ``epicc output``
-     - After a run, make one more plot or analysis on your own list of genes or regions.
-   * - ``epicc unlock``
-     - Unlock the folder after a run was interrupted.
-   * - ``epicc clean``
+   * - ``output``
+     - After a run, make a plot or analysis on your own genes or regions.
+   * - ``unlock``
+     - Unlock the folder after an interrupted run.
+   * - ``clean``
      - Remove files EPICC no longer needs.
-   * - ``epicc register``
-     - Look up your samples' input files without running anything, for clusters whose compute nodes have no internet access.
-   * - ``epicc cache status``
+   * - ``register``
+     - Look up the samples' inputs without running anything.
+   * - ``cache status``
      - List what is stored for each sample.
-   * - ``epicc perf``
-     - See how long each step of a run took.
+   * - ``perf``
+     - Report how long each step of a run took.
 
-``epicc --help`` lists the subcommands, and ``epicc <subcommand> --help`` (for example ``epicc run --help``) lists every option of one.
+``epicc <subcommand> --help`` lists the options of each.
 
 **File paths.** A file named on the command line (``--options``, ``--samples``, ``--output-dir``, ``--input-file``, ...) is looked for from the folder you type the command in. A file named inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) is looked for from the EPICC folder, as are the defaults (``results``, ``genomes``); with a copy of EPICC installed by conda, from the folder you type the command in. ``--profile`` is passed on as it is, since it can be the name of a profile. Absolute paths (starting with ``/``) work everywhere.
 
-**Snakemake.** EPICC is built on `Snakemake <https://snakemake.readthedocs.io/en/stable/>`__, a workflow manager: it works out which steps of the analysis still need to run from the files already made, and runs them, on your computer or as cluster jobs. ``epicc`` checks your files, then starts Snakemake with the right settings. Anything you type after a lone ``--`` is passed to Snakemake as it is, for example ``epicc run ... -- --resources mem_mb=64000``. Calling ``snakemake`` yourself also works, but skips EPICC's checks.
+**Snakemake options.** Anything after a lone ``--`` is passed to `Snakemake <https://snakemake.readthedocs.io/en/stable/>`__ as it is, for example ``epicc run ... -- --resources mem_mb=64000``. Calling ``snakemake`` yourself also works, but skips EPICC's checks.
 
 
 .. _ref-epicc-init-profile:
