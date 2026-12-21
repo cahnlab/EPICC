@@ -94,7 +94,7 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
    epicc validate --samples config/my_samples.tsv --dag dag.png
    epicc validate --samples config/my_samples.tsv --rulegraph rules.png
 
-``epicc validate`` checks the options file and sample file, then runs a Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or rule-level graph (format from the file extension; ``png``/``svg``/``pdf`` need Graphviz ``dot``).
+``epicc validate`` checks the options file and sample file, then runs a Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or rule-level graph (format from the file extension; ``png``/``svg``/``pdf`` need Graphviz ``dot``). It takes ``epicc run``'s ``--target``, ``--until``, ``--forcerun`` and ``--no-rerun-incomplete`` too, so the dry-run, the graphs and ``--build-envs`` cover the same jobs as the run with that command line.
 
 A Snakemake lock left by an earlier run does not stop ``epicc validate``, but ``epicc run`` would refuse to start. When the directory is locked, validate says so after "Validation passed" and tells you how to clear it. ``epicc validate`` accepts ``--auto-unlock``, so a run's command line can be reused unchanged, but it never removes the lock, since a run may still be active; ``epicc run --auto-unlock`` or ``epicc unlock`` does.
 

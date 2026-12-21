@@ -2711,7 +2711,11 @@ def add_lock_options(parser, *, validate=False):
 
 
 def add_run_options(parser):
-    """Add options specific to run."""
+    """Add the target and rerun options, on run and validate.
+
+    validate takes them so its dry-run, graphs and --build-envs plan exactly
+    the jobs the run with the same command line would.
+    """
     parser.add_argument(
         "--target", metavar="TARGET",
         help="Named target (default: all)",
@@ -3358,6 +3362,7 @@ def build_parser():
                     "then run a snakemake dry-run for full DAG validation.",
     )
     add_common_options(p_val)
+    add_run_options(p_val)
     add_lock_options(p_val, validate=True)
     add_graph_options(p_val)
     add_analysis_options(p_val)
