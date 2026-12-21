@@ -205,3 +205,45 @@ def test_passthrough_lists_alone_are_left_as_they_are(tmp_path, monkeypatch):
     cmd = epicc.build_snakemake_cmd(args, ["-R", "align_chip", "--", "results/a.txt"])
     i = cmd.index("-R")
     assert cmd[i:i + 4] == ["-R", "align_chip", "--", "results/a.txt"]
+
+
+@pytest.mark.parametrize("extra,targets", [
+    (["--keep-going", "results/a.txt"], {"map_only", "results/a.txt"}),
+    (["--cores", "4", "results/a.txt", "-p", "results/b.txt"],
+     {"map_only", "results/a.txt", "results/b.txt"}),
+    (["--allowed-rules", "align_chip", "count_rna", "--", "results/a.txt"],
+     {"map_only", "results/a.txt"}),
+])
+def test_named_target_joins_the_passthrough_targets(extra, targets, tmp_path, monkeypatch):
+    """Snakemake takes positional targets in one block: a passthrough file
+    after an option was refused next to --target ("unrecognized arguments")."""
+    pytest.importorskip("snakemake.cli")
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("validate") + ["--target", "map_only"])
+    parsed = _snakemake_args(epicc.build_snakemake_cmd(args, extra, dry_run=True))
+    assert set(parsed.targets) == targets
+    if "--allowed-rules" in extra:
+        assert set(parsed.allowed_rules) == {"align_chip", "count_rna"}
+
+
+@pytest.mark.parametrize("extra", [
+    ["--until=", "results/a.txt"],      # an explicit empty value is the only one
+    ["-U=", "results/a.txt"],
+])
+def test_explicit_empty_value_keeps_the_next_target(extra, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("run") + ["--until", "align_rna"])
+    parsed = _snakemake_args(epicc.build_snakemake_cmd(args, extra))
+    assert set(parsed.until) == {"align_rna"}
+    assert set(parsed.targets) == {"results/a.txt"}
+
+
+@pytest.mark.parametrize("extra", [["-pR", "align_chip"], ["-pRalign_chip"], ["-kpR=align_chip"]])
+def test_grouped_short_flag_is_merged(extra, tmp_path, monkeypatch):
+    pytest.importorskip("snakemake.cli")
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("run") + ["--forcerun", "trim_reads_pe"])
+    cmd = epicc.build_snakemake_cmd(args, extra)
+    parsed = _snakemake_args(cmd)
+    assert set(parsed.forcerun) == {"trim_reads_pe", "align_chip"}
+    assert parsed.printshellcmds    # the flags grouped before -R stay

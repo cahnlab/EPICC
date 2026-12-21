@@ -355,8 +355,7 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     # --config, which takes the passthrough's --config entries too).
     passthrough_config, extra = _split_passthrough_config(list(extra_args))
     until, forcerun, extra = _merged_rerun_lists(args, extra)
-    target = [args.target] if getattr(args, "target", None) else []
-    cmd = (["snakemake"] + target + extra
+    cmd = (["snakemake"] + _named_target_first(args, extra)
            + [snakemake_flag, "--configfile", options_file, "--cores", "1", "--quiet"])
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
@@ -1584,18 +1583,47 @@ _RERUN_LIST_OPTIONS = {
 }
 
 
+_SNAKEMAKE_OPTIONS = []
+
+
+def _snakemake_options():
+    """{option string: nargs} of Snakemake's own parser (nargs 0 for a flag,
+    None for one value), or None when it can't be imported. Imported on first
+    use only (it takes most of a second), and kept."""
+    if not _SNAKEMAKE_OPTIONS:
+        try:
+            from snakemake.cli import get_argument_parser
+            actions = get_argument_parser()._option_string_actions
+            _SNAKEMAKE_OPTIONS.append({o: a.nargs for o, a in actions.items()})
+        except Exception:
+            _SNAKEMAKE_OPTIONS.append(None)
+    return _SNAKEMAKE_OPTIONS[0]
+
+
 def _list_option_value(tok, long, prefix, short):
-    """None when passthrough token ``tok`` is not this list option; else the
-    value attached to it, '' when none is. Takes the
-    spellings Snakemake's argparse does: the long flag or an abbreviation of
-    it down to ``prefix``, the short flag, with a value attached or not
-    (--forcerun=x, -Rx, -R=x)."""
+    """None when passthrough token ``tok`` is not this list option, else
+    (attached, value): whether a value is attached to it, and that value.
+    Takes the spellings Snakemake's argparse does: the long flag or an
+    abbreviation of it down to ``prefix``, the short flag, alone, after
+    other short flags (-pR) or with a value attached (--forcerun=x, -Rx,
+    -R=x). Grouped short flags need Snakemake's parser to tell flags from
+    options that take a value, and are not matched without it."""
     if tok.startswith("--"):
-        flag, _, value = tok.partition("=")
-        return value if len(flag) >= len(prefix) and long.startswith(flag) else None
-    if tok.startswith(short):
-        rest = tok[len(short):]
-        return rest[1:] if rest.startswith("=") else rest
+        flag, eq, value = tok.partition("=")
+        if len(flag) >= len(prefix) and long.startswith(flag):
+            return bool(eq), value
+        return None
+    if not tok.startswith("-") or len(tok) < 2:
+        return None
+    body = tok[1:]
+    for j, c in enumerate(body):
+        if "-" + c == short:
+            rest = body[j + 1:]
+            return (True, rest[1:]) if rest.startswith("=") else (bool(rest), rest)
+        # only a flag can come before it in a group: an option that takes a
+        # value takes the rest of the token as that value
+        if (_snakemake_options() or {}).get("-" + c) != 0:
+            return None
     return None
 
 
@@ -1603,8 +1631,10 @@ def _pop_passthrough_list(tokens, option):
     """Take every occurrence of list option ``option`` (a key of
     _RERUN_LIST_OPTIONS) out of passthrough ``tokens``: ([their values],
     [the other tokens]). As argparse reads them, an attached value is the
-    only one (--forcerun=x keeps the next token a target), else the values
-    run to the next token that starts with '-'; an empty one is dropped.
+    only one, even an empty one (--forcerun=x keeps the next token a
+    target), else the values run to the next token that starts with '-'.
+    Empty values are dropped. Other short flags grouped with it (-pR x)
+    stay in the passthrough.
 
     Snakemake keeps only the last occurrence of a list option, so epicc's
     --forcerun / --until, emitted after the passthrough, would drop the
@@ -1612,17 +1642,78 @@ def _pop_passthrough_list(tokens, option):
     long, prefix, short = _RERUN_LIST_OPTIONS[option]
     values, rest, i = [], [], 0
     while i < len(tokens):
-        attached = _list_option_value(tokens[i], long, prefix, short)
+        tok = tokens[i]
         i += 1
-        if attached is None:
-            rest.append(tokens[i - 1])
-        elif attached:
-            values.append(attached)
-        else:
-            while i < len(tokens) and not tokens[i].startswith("-"):
-                values.append(tokens[i])
-                i += 1
+        found = _list_option_value(tok, long, prefix, short)
+        if found is None:
+            rest.append(tok)
+            continue
+        if not tok.startswith("--") and not tok.startswith(short):
+            rest.append(tok[:tok.index(short[1:])])     # the flags grouped before it
+        attached, value = found
+        if attached:
+            if value:
+                values.append(value)
+            continue
+        while i < len(tokens) and not tokens[i].startswith("-"):
+            values.append(tokens[i])
+            i += 1
     return values, rest
+
+
+def _passthrough_targets(tokens):
+    """Split passthrough ``tokens`` into (targets, the rest), reading them
+    as Snakemake's parser does: an option's values stay with it, everything
+    after a bare -- is a target. Snakemake takes positional targets in one
+    block, so epicc's named target and the passthrough's have to be emitted
+    together. Without Snakemake's parser the tokens are left as they are."""
+    options = _snakemake_options()
+    if options is None:
+        return [], list(tokens)
+    longs = [o for o in options if o.startswith("--")]
+
+    def nargs_of(tok):
+        """(nargs, value attached) of option token ``tok``."""
+        if tok.startswith("--"):
+            flag, eq, _ = tok.partition("=")
+            hits = [flag] if flag in options else [o for o in longs if o.startswith(flag)]
+            return (options[hits[0]] if len(hits) == 1 else 0), bool(eq)
+        body = tok[1:]
+        for j, c in enumerate(body):
+            n = options.get("-" + c, 0)
+            if n != 0:
+                return n, j + 1 < len(body)
+        return 0, False
+
+    targets, rest, i = [], [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        i += 1
+        if tok == "--":
+            targets += tokens[i:]
+            break
+        if not tok.startswith("-") or tok == "-":
+            targets.append(tok)
+            continue
+        rest.append(tok)
+        n, attached = nargs_of(tok)
+        if attached or n == 0:
+            continue
+        if n is None or n == 1:
+            if i < len(tokens):
+                rest.append(tokens[i])
+                i += 1
+            continue
+        if isinstance(n, int):
+            rest += tokens[i:i + n]
+            i += n
+            continue
+        while i < len(tokens) and not tokens[i].startswith("-"):
+            rest.append(tokens[i])
+            i += 1
+            if n == "?":
+                break
+    return targets, rest
 
 
 def _merged_rerun_lists(args, tokens):
@@ -1638,6 +1729,20 @@ def _merged_rerun_lists(args, tokens):
             own += theirs
         lists[option] = own
     return lists["until"], lists["forcerun"], tokens
+
+
+def _named_target_first(args, tokens):
+    """The passthrough ``tokens`` with epicc's --target in front, and, when
+    there is one, the passthrough's own targets moved next to it: Snakemake
+    takes positional targets in one block, so `--target map_only -- -p
+    file` would otherwise be refused ("unrecognized arguments")."""
+    target = getattr(args, "target", None)
+    if not target:
+        return list(tokens)
+    if not tokens:
+        return [target]
+    targets, rest = _passthrough_targets(tokens)
+    return [target] + targets + rest
 
 
 def _rerun_list_args(until, forcerun):
@@ -1717,13 +1822,10 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     if args.verbose:
         cmd.append("--printshellcmds")
 
-    # The named target goes right before the passthrough, whose files are
-    # targets too: Snakemake's parser takes positional targets in one block.
-    # --until and --forcerun go after the passthrough (below): Snakemake
-    # reads both as lists, so a target given after -- would otherwise become
-    # another rule to force.
-    if getattr(args, "target", None):
-        cmd.append(args.target)
+    # The named target goes with the passthrough's targets (below):
+    # Snakemake's parser takes positional targets in one block. --until and
+    # --forcerun go after the passthrough: Snakemake reads both as lists, so
+    # a target given after -- would otherwise become another rule to force.
 
     # Passthrough arguments (everything after --).
     # Extract any --config key=value tokens and merge into config_overrides so
@@ -1740,7 +1842,7 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # entries have to be defined as name=value pairs"). Putting --config last
     # keeps its overrides self-contained.
     until, forcerun, filtered_extra = _merged_rerun_lists(args, filtered_extra)
-    cmd += _with_local_memory(profile, filtered_extra)
+    cmd += _with_local_memory(profile, _named_target_first(args, filtered_extra))
     cmd += _rerun_list_args(until, forcerun)
     if config_overrides:
         cmd += ["--config"] + config_overrides
