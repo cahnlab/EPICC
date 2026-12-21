@@ -457,7 +457,7 @@ An aligned BAM used as it is:
   - sRNA: clusters from ShortStack on the BAM, which places multi-mapped reads as your aligner did. Give one primary alignment per read: alignments flagged secondary are ignored, but an aligner that writes extra alignments as further primary records (bowtie 1 with ``-k`` or ``-a``) has each one counted as a read.
   - Bisulfite mC: the BAM must come from Bismark (the methylation extractor reads its ``XM``, ``XR`` and ``XG`` tags; a BAM without them stops). Deduplicate it first (``deduplicate_bismark``) if it should be.
 
-- is linked into the sample cache rather than copied when it is a coordinate-sorted local file, so keep it where it is: a later step may read it again. If you move it, give its new path in the sample file: its content keeps its UID, and the next run points the link at the new place, so nothing is imported again. With ``keep_final_bams: false``, only EPICC's link or copy is removed at the end of a run, never your file.
+- is linked into the sample cache rather than copied when it is a coordinate-sorted local file, so keep it where it is: a later step may read it again. If you move it, give its new path in the sample file: its content keeps its UID (unless ``hash_local_inputs`` is off), and the next run points the link at the new place, so nothing is imported again. With ``keep_final_bams: false``, only EPICC's link or copy is removed at the end of a run, never your file.
 
 Trimming
 ^^^^^^^^
