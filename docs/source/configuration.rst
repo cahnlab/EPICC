@@ -686,7 +686,7 @@ These options change only the plots: nothing upstream is recomputed when they ch
 Heatmaps and metaplots
 ^^^^^^^^^^^^^^^^^^^^^^
 
-- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns; ``sample`` gives each sample its own range, the same way. ``default`` gives each data type one range (all ChIP marks together), from the 1st to the 98th percentile of its values, the limits deeptools uses when given none; ``shared`` gives every column that one range.
+- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns; ``sample`` gives each sample its own range, the same way. ``shared`` gives every column one range, set the same way as deeptools (from the 1st to the 98th percentile of its values); ``default`` gives each data type one range (all ChIP marks together), using deeptools calculations.
 - ``heatmaps_sort_options`` (default ``mean``): regions are sorted by their ``mean`` or ``median`` signal, highest first, or kept in the order of the regions file with ``no``.
 - ``profiles_scale`` (default ``mean``): profile curves average the regions with their ``mean`` or ``median``.
 - ``stranded_heatmaps`` (default ``true``): stranded data (RNA-seq, sRNA) contribute the track of the region's own strand.
