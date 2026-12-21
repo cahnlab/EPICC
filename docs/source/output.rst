@@ -87,7 +87,7 @@ Output tree
 	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates)
 	├── plots/	# Fingerprints (IP vs control for each IP sample); IDR plots if at least two biological replicates
 	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics and peak statistics
-	└── tracks/	# Bigwigs: log2FC of IP/Input for each replicate and merged if at least 2 biological replicates
+	└── tracks/	# Bigwigs: coverage of each replicate (coverage__<Sample_ID>__<ref_genome>.bw), and log2FC of IP/Input for each replicate and merged if at least 2 biological replicates
 
 
 Mapping metrics
