@@ -78,6 +78,10 @@ To look for novel splicing changes that occurred within the mC reader mutants, t
   * **Approach**: Add `bedMethyl` as a valid Assay in `VALID_ASSAYS` (maps to `mC` env). Modify `define_cx_report_input()` and wildcard constraints to route bedMethyl samples to the conversion pipeline. Reuse existing `get_dmc_input` → `copy_bedmethyl_input` → `convert_bedmethyl_to_cx_report` chain.
   * **Alternative**: Add an optional `Input_format` column (FASTQ/BAM/bedMethyl) to separate assay type from input format. More flexible but larger change.
 
+#### SRA Original Format downloads (Requester Pays S3)
+
+* [ ] **Defer** (from issue #60, closed) Fetch SRA's "Original Format" files, the files as submitted, which for an ONT/PacBio run is the only form that keeps the MM/ML base-modification tags the dmC route needs: the bare accession goes through fasterq-dump, whose FASTQ drops them. These files sit in the `sra-pub-src-*` buckets, which are Requester Pays and refuse anonymous requests (403 AccessDenied), unlike the public `sra-pub-run-odp` that fasterq-dump reads. Needs: AWS credentials (the standard chain; EPICC has no credential handling), SigV4 signing with `x-amz-request-payer: requester` on every request (the `aws` CLI or boto3 as a dependency, not hand-rolled signing), and an explicit opt-in option with documentation, since the user's AWS account pays the egress (an ONT BAM is about 10 GB). Open choice: take an accession plus an "original format" flag and resolve the object key through the SDL/eutils API, or require the full `s3://sra-pub-src-N/<acc>/<file>` URI. Already done in #56: SRA's `.<digits>` version suffix (`…Nanopore.bam.1`) is stripped when reading the input's kind.
+
 #### ATAC-seq input sample support
 
 * [ ] **Defer** Support calling ATAC peaks with Input
