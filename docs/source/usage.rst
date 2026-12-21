@@ -173,7 +173,7 @@ Start cluster runs from a login or development node, not from inside a job: ``ep
 
 (``nohup``, ``screen`` or ``tmux`` keep it running after you log out; see :ref:`faq-turn-off`.)
 
-When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores.
+When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores. When you give both, ``--profile`` is used and ``--cores`` is ignored, without a message; to run on the node you are on, give ``--cores`` alone.
 
 The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it, or asking you to remove the entry when no step did. Any other name that matches no step, such as a typo, is ignored without a message, so check the names against the workflow.
 
@@ -182,8 +182,7 @@ Main options
 
 - ``--options my_options.yaml``: the options file (default: ``config/epicc-options.yaml``).
 - ``--samples my_samples.tsv``: the sample file (overrides ``sample_file`` of the options file).
-- ``--cores N``: cores for a run on your computer (default: half of the machine's).
-- ``--profile DIR``: the cluster profile, a folder or the name of one made by ``epicc init-profile``.
+- ``--cores N`` or ``--profile DIR``, one or the other: ``--cores`` runs on your computer with ``N`` cores; ``--profile`` sends the steps to a cluster with that profile (a folder, or the name of one made by ``epicc init-profile``). Given both, ``--profile`` is used and ``--cores`` is ignored: how many jobs run at once then comes from the profile's ``jobs:``. Given neither, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, else your computer with half of its cores.
 - ``--workflow-profile DIR``: the memory, time and threads of each step (default: ``profiles/default``).
 - ``--output-dir DIR``: where results go (default: ``results``).
 - ``--genome-dir DIR``: where the prepared reference genomes go (default: ``genomes``).

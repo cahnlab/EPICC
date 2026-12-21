@@ -813,7 +813,7 @@ The following profiles are included under ``profiles/``:
 - ``slurm/`` — SLURM cluster (sbatch) template
 - ``uge/`` — UGE/SGE cluster (qsub) template
 
-Pass the cluster profile via ``epicc run --profile profiles/slurm``. If ``--profile`` and ``--cores`` are both omitted, ``epicc`` uses ``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on half of the available cores.
+Pass the cluster profile via ``epicc run --profile profiles/slurm``. If ``--profile`` and ``--cores`` are both omitted, ``epicc`` uses ``profiles/slurm`` when ``sbatch`` is available and otherwise runs locally on half of the available cores. If both are given, ``--profile`` is used and ``--cores`` is ignored.
 
 To keep a site profile outside the repository (the usual choice for conda-installed copies, and for sharing one profile across projects), install a template with ``epicc init-profile``:
 
