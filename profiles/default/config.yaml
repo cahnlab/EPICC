@@ -33,8 +33,10 @@ intermediate_resources: &intermediate
 # thread, not per file size), and the ENA path (curl to disk) under 85 MB.
 # A paired BAM whose reads are taken out of it goes through samtools collate,
 # which holds 1/64 of the reads in memory at a time: 964 MB for those 150 M
-# reads in an unaligned BAM, so 4 GB covers about 600 M reads. Raise it in a
-# site profile for a deeper BAM, or with more set-threads for these rules.
+# reads in an unaligned BAM, so 4 GB covers about 600 M unaligned reads, and
+# fewer of an aligned BAM, whose records carry CIGAR and tags (Bismark's XM
+# among them). Raise it in a site profile for a deeper BAM, or with more
+# set-threads for these rules.
 download_resources: &download
   mem_mb: 4000
   runtime: "12h"

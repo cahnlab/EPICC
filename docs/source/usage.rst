@@ -59,7 +59,7 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
    - ``--use-node-tmpdir`` — skip the workflow's TMPDIR override and inherit the cluster's default (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
    - ``--target TARGET`` — named target (default: ``all``), e.g. ``map_only``
    - ``--until RULE`` — stop after this rule completes
-   - ``--forcerun RULE [RULE ...]`` — force re-execution of specific rules
+   - ``--forcerun RULE [RULE ...]`` — force re-execution of specific rules. A ``--forcerun`` (or ``--until``) also given after ``--`` is added to this one rather than replacing it
    - ``--auto-unlock`` — if a stale Snakemake lock is found at startup, clear it and continue. By default the run halts and reports the lock, like Snakemake. Use only when no other run is active in the directory; ``epicc unlock`` clears a lock manually.
    - ``--no-rerun-incomplete`` — skip re-running jobs flagged incomplete by a prior interrupted run
    - ``--verbose`` / ``-v``, ``--quiet`` / ``-q`` — print shell commands, or keep output minimal

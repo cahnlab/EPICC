@@ -151,7 +151,7 @@ Paths given on the command line (`--options`, `--samples`, `--output-dir`, `--ge
    - `--use-node-tmpdir` — put each job's temporary folder under the cluster's TMPDIR instead of the output directory (see TMPDIR routing below)
    - `--target TARGET` — named target (default: `all`), e.g. `map_only`
    - `--until RULE` — stop after this rule completes
-   - `--forcerun RULE [RULE ...]` — force re-execution of specific rules
+   - `--forcerun RULE [RULE ...]` — force re-execution of specific rules. A `--forcerun` (or `--until`) also given after `--` is added to this one rather than replacing it
    - `--no-rerun-incomplete` — skip re-running Snakemake-flagged incomplete jobs from prior interrupted runs
    - These four are also on `epicc validate`, whose dry-run (and `--dag`, `--rulegraph`, `--build-envs`) then plans the same jobs as the run
    - `--ref-genome GENOME` — analyze only the samples mapped to `GENOME` (sets `only_genome`); other genomes in a multi-genome sample sheet are skipped and need no entry in the options file

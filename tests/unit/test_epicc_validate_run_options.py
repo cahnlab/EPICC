@@ -149,21 +149,40 @@ def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
     assert (tmp_path / "g.dot").read_text() == "digraph {}"
 
 
-def test_graphs_default_to_all(tmp_path, monkeypatch):
+def _graph_cmd(argv, extra, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    args = epicc.build_parser().parse_args(_base("validate") + ["--dag", "g.dot"])
+    args = epicc.build_parser().parse_args(_base("validate") + argv + ["--dag", "g.dot"])
     cmds = []
     monkeypatch.setattr(epicc.subprocess, "run", lambda cmd, *a, **k: cmds.append(list(cmd))
                         or types.SimpleNamespace(returncode=0, stdout="", stderr=""))
-    epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.dot"))
-    parsed = _snakemake_args(cmds[0])
-    assert set(parsed.targets) == {"all"} and not parsed.until and not parsed.forcerun
+    epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.dot"), extra)
+    return cmds[0]
+
+
+def test_graphs_default_to_rule_all(tmp_path, monkeypatch):
+    # no target: Snakemake's default, the Snakefile's first rule (all)
+    parsed = _snakemake_args(_graph_cmd([], [], tmp_path, monkeypatch))
+    assert not parsed.targets and not parsed.until and not parsed.forcerun
+
+
+def test_graphs_take_the_passthrough(tmp_path, monkeypatch):
+    """Targets, flags and a --config after -- reach the graph as they reach
+    the dry-run; a --forcerun there joins validate's own."""
+    cmd = _graph_cmd(["--target", "map_only", "--forcerun", "trim_reads_pe"],
+                     ["results/a.txt", "-R", "align_chip", "--config", "analysis_name=x"],
+                     tmp_path, monkeypatch)
+    parsed = _snakemake_args(cmd)
+    assert set(parsed.targets) == {"map_only", "results/a.txt"}
+    assert set(parsed.forcerun) == {"trim_reads_pe", "align_chip"}
+    assert cmd.count("--config") == 1 and "analysis_name=x" in cmd[cmd.index("--config"):]
 
 
 @pytest.mark.parametrize("extra", [
     ["--forcerun", "align_chip", "--until", "count_rna"],
     ["-R", "align_chip", "-U", "count_rna", "--keep-going"],
     ["--forcerun=align_chip", "--until=count_rna"],
+    ["--forcer", "align_chip", "--unt", "count_rna"],       # argparse abbreviations
+    ["-Ralign_chip", "-U=count_rna", "--until="],           # attached values, an empty one
 ])
 def test_passthrough_lists_are_merged(extra, tmp_path, monkeypatch):
     """Snakemake keeps the last --forcerun / --until, and epicc's own come
@@ -172,7 +191,8 @@ def test_passthrough_lists_are_merged(extra, tmp_path, monkeypatch):
     args = epicc.build_parser().parse_args(
         _base("run") + ["--forcerun", "trim_reads_pe", "--until", "align_rna"])
     cmd = epicc.build_snakemake_cmd(args, ["results/a.txt"] + extra)
-    assert sum(t in ("--forcerun", "-R") or t.startswith("--forcerun=") for t in cmd) == 1
+    assert cmd.count("--forcerun") == 1 and cmd.count("--until") == 1
+    assert "" not in cmd
     parsed = _snakemake_args(cmd)
     assert set(parsed.forcerun) == {"trim_reads_pe", "align_chip"}
     assert set(parsed.until) == {"align_rna", "count_rna"}
