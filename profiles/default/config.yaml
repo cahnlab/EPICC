@@ -62,20 +62,21 @@ dmr_resources: &dmr
   mem_mb: 64000
   runtime: "2d"
 
-# One-thread rules whose memory grows with the data and was not measured at
-# scale: the matrix, profile and browser plots (S. pombe: 0.1-1.3 GB, which
-# says little about large matrices), the bowtie1 indices and GO.
+# One-thread rules whose memory grows with the data: the matrix, profile and
+# browser plots (S. pombe: 0.1-1.3 GB, which says little about large
+# matrices), the bowtie1 indices and GO, not measured at scale, and the DEG
+# rules, whose heatmap of every DEG has a distance matrix growing with the
+# square of their number (R_call_DEGs.R, 30,000 genes x 12 libraries:
+# 0.4 GB at 3,082 DEGs, 2.4 GB at 12,005, 5.9 GB at 19,929).
 single_thread: &single
   mem_mb: 32000
   runtime: "8h"
 
 # Rules whose memory doesn't grow with the data, or barely: FastQC (its Java
 # heap is fixed), fastp, streaming genome checks, JASPAR and TaxId lookups,
-# the mC bigwigs, and the R steps on count tables. Measured 2026-12-21:
-# FastQC 0.5 GB and fastp 1.35 GB (4 threads) on a 12.2 GB paired-end run;
-# track_mc 105 MB for 50 M covered cytosines, growing with the whole track
-# (~2 GB for a whole human CHH track, ~0.7 billion covered cytosines);
-# the others at most 0.3 GB on S. pombe. fastp's memory grows with its
+# and the R steps on count tables other than the DEG calls. Measured
+# 2026-12-21: FastQC 0.5 GB and fastp 1.35 GB (4 threads) on a 12.2 GB
+# paired-end run; the others at most 0.3 GB on S. pombe. fastp's memory grows with its
 # threads (each worker holds its own reads): a site profile that raises
 # set-threads for trim_reads_* above 4 should raise their mem_mb with it.
 light_resources: &light
@@ -149,8 +150,11 @@ set-resources:
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
-  track_merged_mc: *light
-  track_mc: *light
+  # bedGraphToBigWig grows with the whole track: 240 MB for 50 M sites ~5 bp
+  # apart, 931 MB for 200 M, so ~3.3 GB for a whole human CHH track (0.7
+  # billion sites) and more for larger plant genomes
+  track_merged_mc: *heavy
+  track_mc: *heavy
   cache_mc_replicate_for_context: *heavy
   calibrate_dmr_min_diff: *heavy
   call_DMRs_for_pair_context: *dmr
@@ -181,8 +185,8 @@ set-resources:
   track_rna_stranded: *heavy
   track_rna_unstranded: *heavy
   prep_files_for_DEGs: *light
-  call_all_DEGs: *light
-  call_all_differential_srna_clusters: *light
+  call_all_DEGs: *single   # the heatmap of every DEG grows with their number squared
+  call_all_differential_srna_clusters: *single
   gather_gene_expression_rpkm: *light
   plot_expression_levels: *light
   create_GO_database: *single

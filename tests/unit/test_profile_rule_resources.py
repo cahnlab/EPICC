@@ -280,8 +280,14 @@ def test_shipped_workflow_profile_reservations():
     for rule in ("fetch_reads_pe", "fetch_reads_se", "fetch_aligned_input"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "12h"}, rule
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",
-                 "trim_reads_se", "track_mc", "call_all_DEGs"):
+                 "trim_reads_se", "gather_gene_expression_rpkm"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "8h"}, rule
+    # grow with the data, measured at scale (PR #190 review): the mC tracks
+    # with the whole track, the DEG heatmap with the DEG count squared
+    for rule in ("track_mc", "track_merged_mc"):
+        assert res[rule] == {"mem_mb": 16000, "runtime": "8h"}, rule
+    for rule in ("call_all_DEGs", "call_all_differential_srna_clusters"):
+        assert res[rule] == {"mem_mb": 32000, "runtime": "8h"}, rule
 
 
 def test_unknown_rules_warned_once_per_profile(tmp_path, monkeypatch, capsys):
