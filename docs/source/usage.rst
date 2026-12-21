@@ -269,7 +269,7 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
 - ``--ref-genome``: the genome of your genes or regions.
 - ``--dry-run``: show what would be made, without making it.
 
-Give it the same ``--options`` and ``--samples`` as the run. The ``--analysis-name`` may differ from the run's: it only names the outputs. The per-sample work and the tracks are reused either way; under another name, the analysis-level files the plot needs (the heatmap matrix, or the differential expression analysis behind ``rnaseq-histogram`` and ``go``) are made again under that name. A ``-- --config key=value`` after the ``--`` is combined with the settings ``epicc output`` passes itself.
+Give it the same ``--options`` and ``--samples`` as the run. A ``-- --config key=value`` after the ``--`` is combined with the settings ``epicc output`` passes itself.
 
 .. list-table::
    :header-rows: 1
