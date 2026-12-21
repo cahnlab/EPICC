@@ -27,8 +27,13 @@ intermediate_resources: &intermediate
   mem_mb: 8000
   runtime: "4h"
   
+# fetch_reads_* and fetch_aligned_input. Measured 2026-12-21 on SRR4421756
+# (paired-end RNA-seq, 12.2 GB compressed): the fasterq-dump fallback
+# (-e 8) peaked at 789 MB, as on S. pombe runs (its buffers are per thread,
+# not per file size), and the ENA path (curl to disk) under 85 MB. Raise it
+# in a site profile only with more set-threads for these rules.
 download_resources: &download
-  mem_mb: 16000
+  mem_mb: 2000
   runtime: "12h"
 
 heavy_resources: &heavy

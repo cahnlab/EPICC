@@ -201,6 +201,14 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) Documenting `--resources` for users to pass: a local run would still overcommit by default. (2) Free rather than physical memory: it changes from run to run, and the page cache makes it look small.
 
+### `epicc validate` takes run's target and rerun options
+
+**Decision**: `epicc validate` accepts `--target`, `--until`, `--forcerun` and `--no-rerun-incomplete`, as `epicc run` does (`add_run_options` on both subparsers). Its dry-run, `--dag`, `--rulegraph` and `--build-envs` all carry them, since all four build their command with `build_snakemake_cmd`.
+
+**Rationale**: `validate` is meant to check the run a command line will start, so it takes the run's options. Without these four, a run started with `--target map_only` or `--forcerun` could not be checked as typed, a dry-run of one target needed raw `snakemake`, and `--build-envs` always built the envs of the full run. `build_snakemake_cmd` already passed them on for any subcommand; only the parser left them out of `validate`.
+
+**Alternatives considered**: (1) Passing them after `--`: `--forcerun` and a target work there, but `--no-rerun-incomplete` is an `epicc` option (it drops the `--rerun-incomplete` `epicc` adds), and the run's command line could still not be reused as it is. (2) Keeping `--build-envs` on the full run whatever the target: building envs the targeted run never uses is what the target is there to avoid.
+
 ---
 
 ## Configuration
