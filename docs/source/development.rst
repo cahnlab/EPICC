@@ -27,10 +27,10 @@ What a pull request includes
 - **This documentation** (``docs/source/``) for anything a user could notice or use: sample-file columns and values, options and their defaults, ``epicc`` subcommands and flags, output files and paths, plots, error messages, and behaviour changes. Look for every page that mentions what you changed (``grep -rn <name> docs/source/``), and fix or remove each sentence the change made wrong. See `Building the documentation`_.
 - **The README**, when the change touches what it describes (installation, quick start, data types).
 - **A design-decision entry** in ``dev/docs/design-decisions.md`` for a design choice: what was decided, why, and the alternatives considered. Add it at the end of the topic section it belongs to.
-- **The TODO list**, ``dev/docs/TODO.md``: tick the item the pull request completes and move it to the "Complete" section.
+- **The TODO list**, ``dev/docs/TODO.md``: remove the item the pull request completes, if it was listed.
 - **A Testing section** in the pull request's description, with the tests run, their pass and skip counts, and what was not run (for example, no full run on a cluster).
 
-Until the first release, EPICC keeps no backward compatibility: a renamed or removed option stops the run and names its replacement, rather than being translated. Changing a rule's commands may rerun steps of existing results. A change of a *setting*, however, must rerun only the steps it affects: a plot setting reruns plots, never alignments.
+Changes must stay backward compatible: options files, sample files and results folders made with an earlier version must keep working, and a change must not rerun steps of existing results that it does not affect. A change of a *setting* must rerun only the steps it affects: a plot setting reruns plots, never alignments.
 
 Where to find things
 ====================
@@ -53,7 +53,7 @@ Developer notes
 The ``dev/docs/`` folder holds the notes for developers:
 
 - `README.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/README.md>`__: setting up the development environments, running the tests, profiling a run, and the conventions.
-- `TODO.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/TODO.md>`__: the work planned. "Pending" lists what is being worked on or comes next (testing, performance, documentation, Bioconda distribution), "Deferred" the ideas kept for later, grouped by topic (analyses, interface, plots, caching, performance), and "Complete" what is done, with the pull request of each. Items marked with a maintainer's name, or "Either", are planned by the maintainers: open an issue to discuss one before starting on it. Deferred items are a good place to look for something to work on.
+- ``TODO.md``: the work planned. Before starting on a change, check whether it is already listed there.
 - `design-decisions.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/design-decisions.md>`__: why things are built the way they are, by topic. Read the entries on the part you change before changing it.
 - `upstream_blockers.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/upstream_blockers.md>`__: version pins and workarounds tied to bugs in other tools, and when each can go.
 - ``sample-sheet-spec.md``, ``sample-uid-cache.md`` and ``r-plotting-plan.md``: the specifications of the sample file, of the per-sample cache, and of the move of the plots from deeptools to R.
