@@ -635,6 +635,18 @@ class TestAddDerivedColumns:
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert read_source(row) == ("SRR20678305", "SRA")
 
+    def test_source_present(self, tmp_path):
+        from sample_sheet import source_present
+        a, b = tmp_path / "a.fq.gz", tmp_path / "b.fq.gz"
+        a.write_text("x")
+        assert source_present("SRA")
+        assert source_present(f"{a}")
+        assert not source_present(f"{a},{b}")
+        b.write_text("x")
+        assert source_present(f"{a},{b}+{a}")
+        assert source_present(f"https://host/r.fq.gz+{a}")
+        assert not source_present(str(tmp_path / "gone.bam"))
+
     def test_levels_label(self, pombe_df):
         result = add_derived_columns(pombe_df)
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]

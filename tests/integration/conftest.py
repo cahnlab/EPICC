@@ -51,11 +51,14 @@ def _local_paths_from_sheet(sheet_path):
 
 
 def _stage_mock_inputs():
-    """Create empty placeholders for every Read_files path that the
-    dry-run sample sheets reference but which isn't already on disk.
+    """Create a placeholder for every Read_files path that the dry-run
+    sample sheets reference but which isn't already on disk.
 
     Snakemake's dry-run never reads the file contents, and our sample-sheet
-    validation only checks for existence, so empty stubs are sufficient.
+    validation only checks for existence. Registration keys a local input
+    on its content, though, so each stub holds its own path: empty stubs
+    would all be one input with one UID. An empty one left by an older
+    checkout is filled in the same way.
     """
     for sheet_name in _DRYRUN_SAMPLE_SHEETS:
         sheet_path = DATA_DIR / sheet_name
@@ -63,10 +66,10 @@ def _stage_mock_inputs():
             continue
         for rel in _local_paths_from_sheet(sheet_path):
             target = (REPO_ROOT / rel).resolve()
-            if target.exists():
+            if target.exists() and target.stat().st_size > 0:
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.touch()
+            target.write_text(f"{rel}\n")
 
 
 @pytest.fixture(scope="session", autouse=True)

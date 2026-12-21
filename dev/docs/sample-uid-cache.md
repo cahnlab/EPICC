@@ -394,6 +394,9 @@ eliminate. The opt-out is for sites where the filesystem is the bottleneck. Note
 cost is bulk sequential read, not metadata churn — the cheaper of the two on a shared
 parallel filesystem.
 
+*As built (§15):* local inputs only, hashed with BLAKE2b, and the hash is the key
+rather than a check behind a path key; the opt-out is `hash_local_inputs: false`.
+
 ### 11.2 What happens on a short-prefix collision?
 
 **Decided: hard error only.** No automatic migration.
@@ -428,6 +431,9 @@ directories in place. No re-download, no re-alignment, no recomputed hashes. Tha
 what makes the strict choice cheap: the loud failure costs a config edit and a
 directory rename, and the implementation is a rename loop rather than a migration
 framework.
+
+*As built (§15):* the loop also rewrites the links into the tree and Snakemake's
+own job records, without which the jobs linking the tree would rerun.
 
 ### 11.3 How does the UID tree get evicted?
 
@@ -465,10 +471,10 @@ nothing to ship.
 
 - **Startup-time network dependency** (§7) — mitigated by incrementality, but it is a
   genuine change in failure character.
-- **Silent staleness on weak probes.** Generic HTTP and local files are keyed on a
-  size proxy. The mtime re-verification rule (§4.2) covers the realistic cases, and
-  relies on the tier-2 hash of §11.1; a same-size in-place edit with a preserved mtime would not be
-  caught.
+- **Silent staleness on weak probes.** Generic HTTP inputs are keyed on a size
+  proxy, and so are local files under `hash_local_inputs: false`. Hashed local
+  files are rehashed when their path, size or mtime moves (§15); a same-size
+  in-place edit with a preserved mtime is still not caught.
 - **ENA/`fasterq-dump` route divergence** (§4.2) — recorded, not prevented.
 - **Scope creep into a shared cache.** Explicitly out of scope; the permission and
   concurrency model that would require is visible in what `--cache` had to do.
@@ -478,9 +484,9 @@ nothing to ship.
 - **Sample_ID is now derived (#91, after this proposal).** It is built from Levels,
   so renaming a level renames the sample, and with it the download and trim
   outputs today. §1's case is therefore the common one, not an edge case.
-- **Tier-2 hashing is not in step 2.** Until it lands, a local file whose mtime
-  moved at the same size keeps its UID and registration prints a note: the
-  content check of §4.2 has nothing to compare against yet.
+- **Tier-2 hashing is not in step 2.** Until it landed (§15), a local file whose
+  mtime moved at the same size kept its UID and registration printed a note: the
+  content check of §4.2 had nothing to compare against yet.
 - **SRA probe falls back to NCBI.** ENA's filereport returns only a header for a
   run it does not mirror; NCBI `esearch` then confirms the accession exists, so
   only an accession unknown to both stops registration. The key is the
@@ -671,3 +677,123 @@ nothing to ship.
   sample cache are copied into results/ with the sample's names in").
 - **`epicc cache status`** is the reporting of §11.3: size per UID, the samples
   that have used it, and each digest's settings. Nothing is evicted.
+
+## 15. Implementation notes (tier-2 hashing and the prefix rename)
+
+- **Local inputs are keyed on their content.** A local file's key is
+  `local:blake2b:<hex>`, the BLAKE2b-256 of the whole file, in place of its real
+  path and size. §4.2 kept the path key and used the hash only to settle a moved
+  mtime, giving changed content a new UID; that needs a key that is neither the
+  path nor the content once the content changes, so it would depend on the
+  manifest's history. Keying on the hash costs no extra read (every file is
+  hashed on first sight anyway), and a moved, copied or remounted file keeps its
+  UID, which the path key lost (see `design-decisions.md`, "Local inputs are
+  keyed on their content").
+- **When a file is read.** In the main process only, in every registration mode
+  (no network is needed), when the manifest has no record for its real path, or
+  its size or mtime (in nanoseconds, so a rewrite within the second of
+  registration is seen) differs from the record, or the record is a path key. Up to
+  eight files at once; past 1 GB in one batch registration says so first. A moved
+  mtime with the same hash updates the record silently; a new hash gives a note
+  and the samples reading the file a new UID. Two files with identical bytes are
+  one input with one UID, wherever they sit (the download rules read the first
+  copy still there, so deleting one breaks no rerun). Registration names the
+  files of the sheet that share content, every run, since a FASTQ pasted under
+  a second name (or one given as both mates) would otherwise be aligned once
+  for two samples without a word; the integration tests' placeholder inputs
+  therefore hold their own names. A cluster job neither hashes nor
+  looks at a file the manifest holds; one it reaches under another path (a
+  different mount) is hashed, and the content key gives the main process's UID.
+- **BLAKE2b, not BLAKE3.** The registry is standard library only, for `epicc
+  register`, and BLAKE2b is the fastest hash there on nodes without SHA
+  extensions (about 750 MB/s against 495 MB/s for SHA-256). Records name the
+  algorithm, so another can be added.
+- **Opt-out.** `hash_local_inputs: false` (`epicc --no-hash-local-inputs`) keys
+  local files on real path and size as in step 2; their UIDs differ from the
+  hashed ones, as `sample_registration: off` changes URL UIDs.
+- **Remote inputs are not hashed.** Downloads are temp files of cluster jobs, which
+  cannot write the manifest, and ENA and `fasterq-dump` give different bytes for
+  one run (§4.2), so their hash would be provenance only.
+- **The prefix rename** (`workflow/scripts/uid_rename.py`). When the options'
+  `uid_prefix_length` differs from the manifest's, `register` works out
+  `{old UID: new UID}` from every full digest the manifest has given a UID
+  (`sample_digests`: also samples not in the sheet, and the inputs a Sample_ID
+  had before it was given others, as when two sheets sharing an output
+  directory derive one Sample_ID from different inputs) and, under the
+  manifest lock, records the rename it starts (`renaming`: the lengths it
+  renames from and to, and the digests it plans from), then:
+  1. renames `sample_cache/<old>` to `<new>`;
+  2. rewrites every symlink under the output directory whose target names an old
+     UID, keeping the link's own times;
+  3. renames Snakemake's records of jobs whose output names an old UID
+     (`.snakemake/metadata/` and `incomplete/` in the working directory, filed by
+     the base64 of the output path) and rewrites the old UID in the inputs,
+     params, input checksums and shell command of each record whose output lies
+     in this output directory: projects share the working directory (`epicc`
+     runs them all from the repo), and one input has one UID in each, so another
+     project's records name its own, unrenamed folders;
+  4. moves `uid_samples` to the new UIDs, records `former_uids` (new UID to the
+     old ones), and writes the new length last, dropping `renaming`.
+
+  Step 3 is what makes the rename free. Snakemake compares a job's recorded input
+  paths and params with the current ones, and the link jobs' input and `relpath`
+  param name the UID, so after a bare folder rename they, and every job
+  downstream, would rerun. A UID is replaced only as a whole word, since the old
+  UID is the start of the new one when the length grows. Every step can be
+  repeated. A rename stopped part-way (Ctrl-C, a killed job) leaves `renaming`
+  in the manifest and the tree under two lengths; the next run plans from both,
+  over the digests the stopped rename planned from (the manifest it wrote holds
+  that run's samples too, and one that collided under the old length, the
+  usual reason for a rename, has no folder there), to the length it asks for,
+  so it finishes the rename, undoes it (the old
+  length set back) or takes it on to a third, and a dry-run in between changes
+  nothing. A shorter length that would give two existing folders one name is
+  refused before anything changes. It is refused while
+  `.snakemake/locks` holds a lock naming a path in this output directory and the
+  tree exists (also when its folders were
+  already renamed by a stopped attempt: links and records may be left), or when
+  an old and a new folder both exist. Snakemake's lock appears only once the
+  DAG is built, so each registering main process also leaves a marker in
+  `.epicc/runs/` (`<host>@<pid>`, written under the manifest lock and removed
+  when it exits; written again by every registration, so a killed run's
+  marker whose PID a new run has gets the new run's time), and a live marker of another process refuses the rename too:
+  on this host one whose process is alive (a dead one's is removed), on
+  another host one written in the last 6 hours (`PLANNING_SECONDS`: its process
+  cannot be looked at, a run past planning holds Snakemake's lock, and a job
+  killed by SIGTERM leaves its marker); the message says a marker of a run that
+  is gone can be removed. The working directory is not the only one:
+  installed `epicc` runs from the caller's directory, so each run that may rename
+  records its own in the manifest (`workdirs`), and the lock check and record
+  rewrite (step 3) cover all of them, each compared by real path, so a directory
+  reached through a mount and through a link to it is one. Before anything is
+  renamed, every folder, link and record to change is checked for write access:
+  one that can't be changed (another user's records in a shared working
+  directory) refuses the rename, naming it and the `workdirs` entry to drop,
+  rather than leaving it half done. Folders of no digest the manifest has recorded (made under
+  another manifest) keep their names, with a note listing them. Runs that execute nothing (`-n`, `-S`,
+  `-D`, `-l`, `--dry-run`, `--dag`, `--summary`, the `--list-*` flags, `--lint`,
+  `--conda-create-envs-only`, `--list-conda-envs`, `--conda-cleanup-envs`, …, or
+  one of them cut short as argparse takes it (`--dry-r`, taken as no-exec when
+  Snakemake's parser can't be reached); `.epicc/bam_inputs.json`, keyed by UID, is
+  rekeyed with the folders; `no_exec` in `uid_rename.py`; a dry-run set in
+  a profile is not seen) rename nothing, since `epicc validate` runs beside live runs: they plan with the
+  current UIDs, keep the manifest's length, and say how many folders the next
+  run renames (with the new UIDs, writing nothing, when the current ones
+  collide, or a rename was stopped part-way). Setting the old length back renames the tree back, after a stopped rename too. Snakemake's database backend
+  (`metadata.db`) is not rewritten: a note says the link jobs run once more.
+  Files ShortStack names after the UID, and its condensed read names, keep the
+  old UID (`former_uids` names it). The report copies in `results/`
+  (`name_report.py`) replace a UID's `former_uids` along with it, read from
+  the manifest beside the cache, so a log written before the rename names the
+  sample too.
+- **Moved inputs.** The fetch rules (`fetch_reads_*`, `fetch_aligned_input`,
+  `fetch_dmc_input`) read where their input is from resources, not params (a
+  param change would fetch again and rerun the sample). The cache places a local
+  input as a link to its real path: a kept `input.*`, and a BAM or bedMethyl
+  used as it is (`final.bam` of `import_bam` / `import_bismark_bam`,
+  `aligned.bam`, `pileup.bedmethyl.gz`, and `cluster_srna_bam`'s
+  `condensed.bam`, a hard link to the import's link, which repointing
+  `final.bam` alone leaves dangling). The main process points every such
+  link a moved file left dangling at its new place, the link's times kept
+  (`repoint_moved`, only links of those names: `PLACED_NAMES`, so a future link
+  to, say, a genome file is never pointed at an input), dry-runs included, so that they plan what the run does.

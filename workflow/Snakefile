@@ -51,18 +51,20 @@ from scripts.te_files import (
     te_suffix_from_target,
 )
 from scripts.sample_registry import (
-    RegistrationError, registration_settings, register, sheet_rows,
+    ProbeError, RegistrationError, hash_setting, registration_settings, register,
+    sheet_rows,
 )
 from scripts.aligned_input import (
     IMPORT_KIND, bam_route, cache_route, genome_errors, header_references, is_bam,
     is_remote, load_kinds, read_local_header, read_remote_header, save_kinds, sheet_errors,
 )
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
+from scripts.uid_rename import no_exec, repoint_moved
 from scripts.sample_sheet import (
     NEW_COLNAMES,
     VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
     parse_levels, levels_to_label, levels_to_factors,
-    parse_read_files, get_seq_id_and_path, read_source,
+    parse_read_files, get_seq_id_and_path, read_source, source_present,
     read_sample_sheet, restrict_to_genome, trimming_setting, sample_set_digest,
     build_analysis_key, build_analysis_name,
     build_analysis_to_replicates, get_replicate_sample_ids,
@@ -353,6 +355,14 @@ DIRECT_ASSAYS = ("dmC",)
 # which lets the rule modules parse (their module-level sample lookups are
 # empty-safe) and skip sample validation entirely.
 UNLOCKING = "--unlock" in sys.argv
+# Runs that execute no job (a dry-run, a DAG, summary or listing, building
+# conda envs): registration then renames no UID folder (uid_rename.py), since
+# they run beside live runs.
+def _snakemake_long_options():
+    from snakemake.cli import get_argument_parser
+    return [o for a in get_argument_parser()._actions for o in a.option_strings
+            if o.startswith("--")]
+NO_EXEC = no_exec(sys.argv[1:], _snakemake_long_options)
 
 if not config.get("sample_file"):
     if not UNLOCKING:
@@ -394,10 +404,14 @@ else:
             _reg_mode, _uid_prefix = registration_settings(config)
             _uids, _reg_notes = register(
                 sheet_rows(samples), RESULTS_DIR, _reg_mode, _uid_prefix,
-                write=workflow.is_main_process)
-        except RegistrationError as e:
+                write=workflow.is_main_process, hash_local=hash_setting(config),
+                log=lambda m: print(f"EPICC: {m}", file=sys.stderr, flush=True),
+                rename=not NO_EXEC)
+        except ProbeError as e:
             sys.exit(f"Error: {e}\n(sample_registration: off uses no network; a URL "
                      "or S3 input not registered yet is then keyed on its string.)")
+        except RegistrationError as e:
+            sys.exit(f"Error: {e}")
         for _note in _reg_notes:
             print(f"EPICC: {_note}", file=sys.stderr)
         samples["uid"] = samples["Sample_ID"].map(_uids)
@@ -1085,6 +1099,7 @@ def _register_alignment(row, adir):
             f"{RESULTS_DIR}/mC/methylcall/{m}.deduplicated.CX_report.txt.gz")
 
 UID_SOURCE = {}     # uid -> (seq_id, path) of its input (read_source), for the download rules
+_UID_SOURCES = {}   # uid -> every row's (seq_id, path): copies of one file share a UID
 _UID_USERS = {}     # uid -> Sample_IDs, recorded for `epicc cache status`
 TREE_DIGESTS = {}   # digest -> its settings
 TREE_TRIM = {}      # Sample_ID -> its trim directory in the tree
@@ -1101,7 +1116,7 @@ TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
 TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _uid = _row["uid"]
-    UID_SOURCE.setdefault(_uid, read_source(_row))
+    _UID_SOURCES.setdefault(_uid, []).append(read_source(_row))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
     if _row["Assay"] in DIRECT_ASSAYS:
         _m, _g = _row["mapped_name"], _row["ref_genome"]
@@ -1160,6 +1175,25 @@ for _, _row in samples[in_sample_cache(samples)].iterrows():
     _adig = settings_digest(_align_letter(_row), _as)
     TREE_DIGESTS[_adig] = _as
     _register_alignment(_row, f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}")
+# Rows whose inputs are copies of one file share its UID; the download rules
+# read the first copy still there, so deleting one copy breaks no rerun.
+UID_SOURCE.update({_u: next((_s for _s in _srcs if source_present(_s[1])), _srcs[0])
+                   for _u, _srcs in _UID_SOURCES.items()})
+# The cache places a local input as a link to its real path (the fetched
+# input, and an import or modBAM claimed as it is: DMC_PLACE). A file moved
+# since keeps its UID (its content), so links it left dangling are pointed
+# at its new place, their own times kept: otherwise the import, and
+# everything after it, would run again. Dry-runs too, so that they plan
+# what the run will do; nothing a run reads is a dangling link.
+if workflow.is_main_process and not UNLOCKING:
+    _moved = []
+    for _u, (_, _src) in sorted(UID_SOURCE.items()):
+        if (_src != "SRA" and not re.search(r"[+,]|://", _src)
+                and os.path.isfile(_src) and os.path.isdir(f"{SAMPLES_DIR}/{_u}")):
+            _moved += repoint_moved(f"{SAMPLES_DIR}/{_u}", os.path.realpath(_src))
+    if _moved:
+        print(f"EPICC: {len(_moved)} link(s) in {SAMPLES_DIR} to inputs moved since "
+              "they were made point at their new place.", file=sys.stderr)
 # Per-replicate tracks, under the directory each reads.
 for _, _row in samples[in_sample_cache(samples)].iterrows():
     _m = _row["mapped_name"]
