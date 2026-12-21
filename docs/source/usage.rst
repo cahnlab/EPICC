@@ -2,356 +2,301 @@
 Usage
 =====
 
-
-.. _ref-running-pipeline:
-
-Running the pipeline
-====================
-
-The main entry point is the ``epicc`` CLI wrapper at the repository root. It is a thin argparse wrapper around Snakemake that handles configuration validation, placeholder detection, and TMPDIR routing automatically. The subcommands are ``run``, ``validate``, ``output``, ``unlock``, ``register``, ``cache``, ``perf``, ``clean`` and ``init-profile``; run ``epicc --help`` or ``epicc <subcommand> --help`` for the full option list. Raw ``snakemake ...`` invocations still work but bypass these checks.
-
-1. To run the pipeline locally:
-
-.. code-block:: bash
-
-   epicc run --samples my_samples.tsv --cores 12
-
-A local run is also limited to the machine's memory (inside a SLURM allocation, to the allocation's memory): jobs that together would need more wait, and a job asking for more than there is gets what there is. To set another limit, pass it after ``--``: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
-
-2. To run the pipeline on a SLURM cluster:
-
-.. code-block:: bash
-
-   epicc run --samples my_samples.tsv --profile profiles/slurm
-
-Launch cluster runs from a login or development node, not from inside an ``sbatch`` job (see :ref:`Resources and Profiles <ref-resources-profiles>`). To reduce terminal output, redirect to a log file and run in the background:
-
-.. code-block:: bash
-
-   epicc run --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
-
-3. To run the pipeline on a UGE cluster (using qsub):
-
-.. code-block:: bash
-
-   epicc run --samples my_samples.tsv --profile profiles/uge
-
-If using a profile, review and adapt the profile configuration to your cluster before running. ``epicc init-profile slurm NAME`` (or ``uge``) copies a bundled template to ``~/.config/snakemake/NAME/config.yaml``, after which ``--profile NAME`` selects it; this is the recommended setup for conda-installed copies and for sharing a profile across projects. Use ``--force`` to overwrite an existing profile.
-
-Paths given on the command line (``--options``, ``--samples``, ``--output-dir``, ``--genome-dir``, ``--te-file``, ``--extra-tracks``, and ``epicc output``'s ``--input-file`` and ``--background``) are relative to the directory you type the command in, whether ``epicc`` runs from a clone or an install. Paths written inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) stay relative to the repository root, as do the defaults (``config/epicc-options.yaml``, ``results``, ``genomes``). ``--profile`` is passed on as given, since it can be a profile name.
-
-Per-rule ``set-resources:`` and ``set-threads:`` entries in the profile you use are merged over the shipped per-rule defaults (``profiles/default``), key by key. A profile that sets only ``runtime: "4d"`` for one rule keeps that rule's default memory and threads. An entry under the old name of a renamed rule gets a warning that names the new rule; for the old per-replicate track rules (``make_coverage_chip``, ``make_mc_bigwig_files``, ...), the run stops and names the rules that replaced them. Any other name that matches no rule, such as a typo, is ignored without a message, so check rule names against the workflow.
-
-When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profiles/slurm`` if ``sbatch`` is available and otherwise runs locally on half of the available cores.
-
-4. Key ``epicc run`` flags:
-
-   - ``--options my_options.yaml`` — path to the options file (default: ``config/epicc-options.yaml``)
-   - ``--samples my_samples.tsv`` — path to the sample file (overrides the value in the options file)
-   - ``--cores N`` — number of cores for local execution (default: half of available CPUs)
-   - ``--profile DIR`` — cluster (execution) profile directory or name
-   - ``--workflow-profile DIR`` — workflow profile with per-rule resources and threads (default: ``profiles/default``)
-   - ``--output-dir DIR`` — results directory prefix (default: ``results``)
-   - ``--genome-dir DIR`` — genome directory prefix (default: ``genomes``)
-   - ``--analysis-name NAME`` — override ``analysis_name`` (also accepted by ``epicc validate`` and ``epicc output``). It names the run's combined outputs, so it must not contain ``__``, ``/``, whitespace or shell-special characters, or start or end with ``_``
-   - ``--keep-intermediates TIER`` — intermediate file retention: ``none``, ``standard`` (default), ``custom``, ``all``. Every tier except ``all`` deletes the processed reads (trimmed FASTQs; for sRNA also the deduplicated and depleted reads) once they are aligned. If you may add a reference genome or change alignment settings in a later run, use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``; otherwise that run downloads, trims and realigns every sample again
-   - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample file are skipped and need no entry in the options file
-   - ``--te-file PATH`` — TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, local or URL) used instead of ``genomes.<GENOME>.te_file`` for this run. It applies to ``--ref-genome``, or to the sheet's genome when there is only one. Its outputs carry a tag taken from the file name, so the options-file TE file and its results are left alone and nothing reruns when you switch back. Combine with ``--te-analysis``
-   - ``--registration {on,offline,off}`` — sample registration mode (see :ref:`Sample registration <ref-sample-registration>`)
-   - ``--hash-local-inputs`` / ``--no-hash-local-inputs`` — key local inputs on their content (the default) or on their path and size (also accepted by ``epicc validate``, ``epicc output`` and ``epicc register``; see :ref:`Sample registration <ref-sample-registration>`)
-   - ``--use-node-tmpdir`` — make each job's temporary folder under the TMPDIR it inherits instead of the output directory (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
-   - ``--force-bam-realign`` / ``--no-force-bam-realign`` — start BAM samples new to the output directory from their reads instead of using their alignment as it is (also accepted by ``epicc validate`` and ``epicc output``; see :ref:`BAM inputs <ref-bam-inputs>`)
-   - ``--target TARGET`` — named target (default: ``all``), e.g. ``map_only``
-   - ``--until RULE`` — stop after this rule completes
-   - ``--forcerun RULE [RULE ...]`` — force re-execution of specific rules
-   - ``--auto-unlock`` — if a stale Snakemake lock is found at startup, clear it and continue. By default the run halts and reports the lock, like Snakemake. Use only when no other run is active in the directory; ``epicc unlock`` clears a lock manually.
-   - ``--no-rerun-incomplete`` — skip re-running jobs flagged incomplete by a prior interrupted run
-   - ``--verbose`` / ``-v``, ``--quiet`` / ``-q`` — print shell commands, or keep output minimal
-   - ``-- SNAKEMAKE_ARGS`` — anything after ``--`` is forwarded verbatim to Snakemake
-
-5. Named overrides for commonly tuned options. These take precedence over the options file and are accepted by both ``epicc run`` and ``epicc validate``:
-
-   - ``--chip-aligner {bowtie2,chromap}``, ``--atac-aligner {bowtie2,chromap}``
-   - ``--chip-mapping-strategy STRATEGY``, ``--atac-mapping-strategy STRATEGY`` (``default``, ``repeat``, ``repeatall``, ``all``)
-   - ``--full-analysis`` / ``--no-full-analysis``
-   - ``--te-analysis`` / ``--no-te-analysis``
-   - ``--go`` / ``--no-go``
-   - ``--rna-deduplicate {none,pe,all}`` (bare flag = ``pe``) / ``--no-rna-deduplicate``
-   - ``--methylation-contexts CONTEXTS`` — comma-separated, e.g. ``CG`` (default ``CG,CHG,CHH``)
-   - ``--dmr-caller {metilene,dmrcaller}``
-   - ``--dmr-min-diff SPEC`` — ``auto``, a single float for all contexts (e.g. ``0.2``), or ``CG=0.3,CHG=0.2,CHH=0.1``
-   - ``--dmr-min-cytosines N``, ``--dmr-q-value Q``, ``--dmr-sigma-n N``
-   - ``--chip-callpeaks-params STR`` — MACS2 parameters for ChIP peak calling
-   - ``--cut-broad-caller {epic2,seacr,macs2}``, ``--cut-narrow-caller {seacr,macs2}``
-   - ``--pseudorep-control {matched,halves,full}`` — control of the pseudo-replicate peak calls (see :ref:`Peak calling <ref-peak-calling>`)
-   - ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` — edgeR calls for RNA-seq genes; ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters (also accepted by ``epicc output``)
-   - ``--heatmaps KINDS``, ``--profiles KINDS`` — which heatmaps and metaplots a full run draws: ``all``, ``none`` or a comma list of ``regions,tss,tes``
-   - ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2``, ``--[no-]jaspar-pin-release`` — JASPAR database used for motif comparison (also accepted by ``epicc output``; see :ref:`Finding motifs <ref-motifs-usage>`)
-   - ``--[no-]rfam-pin-release`` — Rfam release used for structural RNA depletion (also accepted by ``epicc output``: give it the setting the run had, so its sRNA targets use the same release; see :ref:`Small RNA processing <ref-srna-processing>`)
-   - Plot looks, all accepted by ``epicc output`` too: ``--heatmap-colors KEY=MAP,...``, ``--browser-colors KEY=VALUE,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER`` and ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`)
-
-   See :ref:`Configuration <ref-named-overrides>` for what each setting does.
-
-6. Validate configuration and optionally generate a workflow graph before running:
-
-.. code-block:: bash
-
-   epicc validate --samples my_samples.tsv
-   epicc validate --samples my_samples.tsv --dag dag.png
-   epicc validate --samples my_samples.tsv --rulegraph rules.png
-
-``epicc validate`` checks the options file and sample file, then runs a Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or rule-level graph (format from the file extension; ``png``/``svg``/``pdf`` need Graphviz ``dot``).
-
-A Snakemake lock left by an earlier run does not stop ``epicc validate``, but ``epicc run`` would refuse to start. When the directory is locked, validate says so after ``EPICC: Validation passed.`` and tells you how to clear it. ``epicc validate`` accepts ``--auto-unlock``, so a run's command line can be reused unchanged, but it never removes the lock, since a run may still be active; ``epicc run --auto-unlock`` or ``epicc unlock`` does.
-
-7. Other subcommands:
-
-   - ``epicc register`` — register the samples' inputs without running anything (see :ref:`Sample registration <ref-sample-registration>`).
-   - ``epicc cache status`` — list the per-sample cache (see :ref:`The per-sample cache <ref-sample-cache>`).
-
-   - ``epicc unlock`` — remove Snakemake's directory lock after a failed or interrupted run (equivalent to ``snakemake --unlock``).
-   - ``epicc perf [LOGFILE]`` — timing report (per-rule timing, slowest jobs, parallelism) from Snakemake logs. By default all logs from the most recent resumed run are aggregated; pass a ``.snakemake.log`` file or a run's results directory, ``--single`` for the newest log only, or ``--html FILE`` for an HTML report with a Gantt timeline.
-   - ``epicc clean`` — remove pipeline artifacts: ``--intermediates`` (checkpoint files, forcing reanalysis on the next run), ``--conda-envs`` (unused conda environments), ``--logs`` (old Snakemake logs, keeping the most recent), ``--tmp`` (see :ref:`TMPDIR routing <ref-tmpdir-routing>`), or ``--all``. They work in the run's output directory: ``--output-dir``, else ``output_dir`` from the options file, else ``results/``.
-   - ``epicc output`` — generate a single targeted output (see `Additional Output Options`_). A ``-- --config key=value`` passed after the ``--`` is merged with the options ``epicc output`` sets itself.
-
-For full Snakemake documentation: https://snakemake.readthedocs.io/en/stable/
+This page explains how to start EPICC and what each of its commands does. It starts with the few commands most analyses need, then describes each command in turn. The last section, :ref:`Advanced topics <ref-advanced-topics>`, explains what EPICC does behind the scenes; you do not need it for a first run.
 
 
-.. _ref-sample-registration:
+.. _ref-quick-start:
 
-Sample registration
-===================
+Quick start
+===========
 
-At startup, ``epicc run``, ``validate`` and ``output`` register each sample's inputs. An SRA run is looked up at ENA (with NCBI as a fallback), a URL or public S3 object is asked for its size and ETag, and a local file is read once to hash its content. Nothing is downloaded. Each sample gets a short ID (a UID such as ``s7k2m9qhx``) derived from its input data, never from its name. The results go to ``<output_dir>/.epicc/manifest.json``. An input is probed once, so a rerun or a dry-run of an already registered sheet makes no network request. Later runs only ``stat`` local files, and hash one again only when its path, size or modification time changed.
+Before you start, you need:
 
-Because a local file is keyed on its content, moving or copying your FASTQs or BAMs keeps the UID and everything cached for it; edited content gets a new UID. The first registration of large local files reads each one once (roughly 750 MB/s per file, eight files at a time). ``--no-hash-local-inputs`` (``hash_local_inputs: false``) keys them on their path and size instead, without reading them, which gives them different UIDs.
+- EPICC installed (see :doc:`installation`);
+- a sample file, ``my_samples.tsv``, listing your samples, and an options file, ``my_options.yaml``, with your settings and reference genomes (see :doc:`configuration`; the `EPICC builder <https://cahnlab.github.io/EPICC/>`__ makes both).
 
-An unreachable URL, or an accession that neither ENA nor NCBI knows, stops the run before any job starts and lists every failing input. If compute nodes have no outbound network, register from a node that has it, then run without the network:
+Type the commands below in a terminal, in the EPICC folder.
+
+1. **Check your files.** This reads both files, reports any mistake, and works out every step of the analysis without running any:
+
+   .. code-block:: bash
+
+      epicc validate --options my_options.yaml --samples my_samples.tsv
+
+   When everything is right, it ends with ``EPICC: Validation passed.`` See :ref:`epicc validate <ref-epicc-validate>`.
+
+2. **Start the analysis.** On your own computer, give the number of processor cores to use:
+
+   .. code-block:: bash
+
+      epicc run --options my_options.yaml --samples my_samples.tsv --cores 8
+
+   On a SLURM cluster, start it from a login node and give the cluster profile instead, so each step is sent as a job of its own:
+
+   .. code-block:: bash
+
+      epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
+
+   See :ref:`epicc run <ref-running-pipeline>`, and :ref:`epicc init-profile <ref-epicc-init-profile>` to set up a cluster profile.
+
+3. **Read the results** in the ``results/`` folder (see :doc:`output`).
+
+If a run stops (an error, a closed terminal, a job killed on the cluster), fix the cause and type the same command again: the steps already finished are kept, and only the rest runs.
+
+
+.. _ref-epicc-command:
+
+The ``epicc`` command
+=====================
+
+EPICC is used through one program, ``epicc``, typed in a terminal. The word after ``epicc`` is a *subcommand*, which says what to do. Options follow it, each starting with ``--``:
+
+.. code-block:: text
+
+   epicc   run          --samples my_samples.tsv --cores 8
+   ^       ^            ^
+   program subcommand   options
+
+The subcommands, in the order this page describes them:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Subcommand
+     - Use it to
+   * - ``epicc init-profile``
+     - Set up a profile for your cluster, once, before the first cluster run.
+   * - ``epicc validate``
+     - Check your sample file and options file, and see what a run would do, without running anything.
+   * - ``epicc run``
+     - Run the analysis.
+   * - ``epicc output``
+     - After a run, make one more plot or analysis on your own list of genes or regions.
+   * - ``epicc unlock``
+     - Unlock the folder after a run was interrupted.
+   * - ``epicc clean``
+     - Remove files EPICC no longer needs.
+   * - ``epicc register``
+     - Look up your samples' input files without running anything, for clusters whose compute nodes have no internet access.
+   * - ``epicc cache status``
+     - List what is stored for each sample.
+   * - ``epicc perf``
+     - See how long each step of a run took.
+
+``epicc --help`` lists the subcommands, and ``epicc <subcommand> --help`` (for example ``epicc run --help``) lists every option of one.
+
+**File paths.** A file named on the command line (``--options``, ``--samples``, ``--output-dir``, ``--input-file``, ...) is looked for from the folder you type the command in. A file named inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) is looked for from the EPICC folder, as are the defaults (``config/epicc-options.yaml``, ``results``, ``genomes``). Absolute paths (starting with ``/``) work everywhere.
+
+**Snakemake.** EPICC is built on `Snakemake <https://snakemake.readthedocs.io/en/stable/>`__, a workflow manager: it works out which steps of the analysis still need to run from the files already made, and runs them, on your computer or as cluster jobs. ``epicc`` checks your files, then starts Snakemake with the right settings. Anything you type after a lone ``--`` is passed to Snakemake as it is, for example ``epicc run ... -- --resources mem_mb=64000``. Calling ``snakemake`` yourself also works, but skips EPICC's checks.
+
+
+.. _ref-epicc-init-profile:
+
+``epicc init-profile``
+======================
+
+You need a profile only to run EPICC on a cluster. A profile is a small file telling Snakemake how to send jobs to the cluster's scheduler: which scheduler it is, how many jobs may run at once, and settings of your site such as the account or the partition (queue).
+
+EPICC comes with two profiles: ``profiles/slurm`` for SLURM clusters (``sbatch``) and ``profiles/uge`` for UGE or Grid Engine clusters (``qsub``). If you cloned EPICC, read the one for your cluster, adapt it, and use it with ``--profile profiles/slurm``.
+
+``epicc init-profile`` copies one of them to your home folder, where it serves every project and survives an update of EPICC. Use it when EPICC was installed with conda, or to share one profile between several projects:
 
 .. code-block:: bash
 
-   epicc register --samples my_samples.tsv
-   epicc run --samples my_samples.tsv --registration offline
+   epicc init-profile slurm mycluster
 
-The modes (``--registration`` or ``sample_registration`` in the options file):
+This writes ``~/.config/snakemake/mycluster/config.yaml``. Edit it (in the SLURM profile, the lines marked ``EDIT:``), then run with ``--profile mycluster``. The name is optional and defaults to the type (``slurm`` or ``uge``). ``--force`` replaces a profile of the same name.
 
-- ``on`` (default): probe new inputs, and stop on an unreachable or missing one.
-- ``offline``: use no network. Every remote input must already be registered.
-- ``off``: use no network. An SRA run or a local file gets the same UID as under ``on``. A URL or S3 object that is not registered yet is keyed on its string alone, so its UID differs from the one ``on`` gives. A later run under ``on`` probes it.
+See :ref:`Resources and Profiles <ref-resources-profiles>` for how to set each step's memory, time and threads.
 
-A local input that was registered and has since been deleted keeps its registered record, so removing raw FASTQs after a run does not stop later runs.
 
-``uid_prefix_length`` (default 8) sets the UID length. Raise it only if registration reports two samples sharing a UID. The next run then renames the existing folders in ``sample_cache/``, the links into them and Snakemake's records of their jobs, so nothing is redone. The rename is refused while another run on the same output directory holds a lock or is still planning, from whichever directory it was started. If a rename is stopped part-way, the next run finishes it, or undoes it if the old length was set back. ``epicc validate`` and other dry-runs rename nothing: they say how many folders the next run will rename.
+.. _ref-epicc-validate:
 
-.. _ref-sample-cache:
+``epicc validate``
+==================
 
-The per-sample cache
-====================
-
-Per-sample work (download, trimming, alignment, methylation calling, per-replicate tracks) runs under ``<output_dir>/sample_cache/``. Each sample has a directory named by its UID, with sub-directories for the settings that change the output of each step. For example, for a ChIP-seq sample::
-
-   sample_cache/s7k2m9qhx/                    downloads (temporary), raw-read FastQC
-   sample_cache/s7k2m9qhx/txpty6je0/          trimmed reads, fastp report, FastQC
-   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
-   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/w4c8n2r7k/   coverage.bw (replicate track)
-
-The data files with sample names under ``results/<env>/`` (for example ``mapped/final__…bam``, the bigwig tracks of each replicate and the methylation reports) are relative links into this tree. The reports you read (trimming, alignment and FastQC reports in ``results/<env>/reports/``) are copies, with the sample's name where the cache's copy names only its UID or a generic file such as ``trim__R1.fastq.gz``. Merged-replicate tracks and ChIP fold-change tracks are made in ``results/<env>/tracks/``. This has three consequences:
-
-- Renaming a sample, changing its levels or regrouping samples reruns nothing per sample. The new names link to the same data, and only the report copies are made again.
-- Changing a trimming, alignment or other per-sample setting makes a new sub-directory, and only the steps it affects rerun.
-- Adding a genome later aligns only for that genome, as long as the reads are still available (see ``keep_trimmed_fastqs``).
-
-``epicc cache status`` lists the tree: the size of each UID, the samples that use it, and the settings behind each sub-directory. It removes nothing.
-
-**The cache holds the data.** Deleting ``sample_cache/`` or one UID in it deletes the alignments that ``results/`` links to. When you copy or archive a results directory, keep ``sample_cache/`` and ``.epicc/`` (which holds the registration manifest) with it, or follow the links (``rsync -L``, ``cp -L``, ``tar -h``). Reports and logs inside the cache name a sample only by its UID; the copies in ``results/`` name it.
-
-With ``keep_final_bams: false`` (set it under ``keep_intermediates: custom``, or use ``none``), the ``final__`` links in ``results/`` are removed once peaks, bigwigs and merging are done. At the end of a successful run, the BAMs behind them are deleted from the cache. A renamed sample still gets its tracks from the cache, but a step that reads its BAM again (peak calling, merging) realigns it. A BAM is kept while any ``final__`` link under ``results/`` still points at it, and a BAM from a run that failed before linking it is kept for the next run. A failed run deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX reports, and dmC aligned BAMs are removed unless ``keep_dmc_intermediates`` is set.
-
-Conda environment maintenance
-==============================
-
-Rule-specific conda environments are defined under ``workflow/envs/`` and are created automatically on first use by Snakemake. To clean up orphaned environment directories that accumulate under ``.snakemake/conda/`` after pipeline upgrades:
+``epicc validate`` checks your files and shows what a run would do, without running anything. Run it before every long run:
 
 .. code-block:: bash
 
-   snakemake --sdm conda --conda-cleanup-envs
+   epicc validate --options my_options.yaml --samples my_samples.tsv
 
-The shipped SLURM profile sets ``conda-cleanup-pkgs: tarballs``, which frees downloaded package archives after each environment is built without removing the installed environment.
+It checks the options file and the sample file, reports the mistakes it finds, then works out all the steps of the run (a Snakemake *dry-run*) and lists them. When everything is right, it ends with ``EPICC: Validation passed.``
+
+``epicc validate`` takes the same options as ``epicc run``, so you can check the exact command you are about to run by writing ``validate`` in place of ``run``.
+
+To see the steps as a graph, add ``--dag dag.png`` (every job) or ``--rulegraph rules.png`` (one box per kind of step). The format comes from the file extension; ``png``, ``svg`` and ``pdf`` need Graphviz (the ``dot`` command).
+
+If an earlier run left the folder locked (see :ref:`epicc unlock <ref-epicc-unlock>`), ``epicc validate`` still runs, and says after ``EPICC: Validation passed.`` that ``epicc run`` would refuse to start and how to unlock. It accepts ``--auto-unlock``, so a run's command line can be checked unchanged, but never removes the lock itself, since a run may still be active.
 
 .. _ref-build-envs:
 
-Pre-building environments before sbatch-wrapped runs
------------------------------------------------------
+Installing the software before a run
+------------------------------------
 
-On some clusters, ``conda env create --prefix`` fails when invoked from inside a SLURM job allocation while the same command works from a login node. If you launch ``epicc run`` via ``sbatch``, build all rule environments once from a login or development node first:
-
-.. code-block:: bash
-
-   epicc validate --build-envs --samples my_samples.tsv
-
-This runs standard configuration checks and a dry-run, then calls ``snakemake --conda-create-envs-only`` to populate ``.snakemake/conda/``. Subsequent sbatch-wrapped runs will reuse the pre-built environments and skip the failing creation step. If you do this, launch the run itself from the login node too, rather than from inside a job (see :ref:`Resources and Profiles <ref-resources-profiles>`).
-
-
-.. _ref-tmpdir-routing:
-
-TMPDIR routing
-==============
-
-By default, every pipeline job sets ``TMPDIR`` (and ``TMP``, ``TEMP`` and ``TEMPDIR``, which some tools read instead) to a folder of its own under ``{output_dir}/.tmp/``: ``results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX``, or ``results/.tmp/local@<host>.<PID>.XXXXXX`` for a job outside a SLURM job of its own. Tools that spill large temporary data through ``TMPDIR`` — such as ``samtools sort``, ``fasterq-dump``, and deeptools — therefore write to the project filesystem rather than the cluster's ``/tmp``. This avoids ``ENOSPC`` errors on sites where ``/tmp`` is a tmpfs sized to the job's RAM allocation (e.g. SLURM ``JobContainerType=job_container/tmpfs``).
-
-To use the cluster's own temporary space instead, pass ``--use-node-tmpdir`` on the command line or set ``use_node_tmpdir: true`` in the options file. This does **not** mean "use ``/tmp``": each job's folder is then made under the ``TMPDIR`` it inherits (``<TMPDIR>/epicc.XXXXXX``, removed when the job ends). It is still a folder of its own, since two jobs sharing one temporary folder, as they would on a node whose ``/tmp`` is shared, can corrupt each other's output. The inherited ``TMPDIR`` is, in order of precedence:
-
-1. ``TMPDIR`` exported in the shell you launch from (it reaches the jobs, since the SLURM plugin submits with ``sbatch --export=ALL``)
-2. ``TMPDIR`` set by the site: a SLURM prolog, ``job_container/tmpfs``, or an environment module
-3. ``TMPDIR`` set by the SLURM profile's ``precommand``, which takes effect only in this mode because nothing overwrites it afterwards
-4. ``/tmp``, when nothing above set one
-
-So directing temporary files at node-local scratch, or at a filesystem under less metadata pressure, is just ``export TMPDIR=...`` before the run. A job killed with ``SIGKILL`` leaves its folder there; ``epicc clean --tmp`` does not look outside the output directory.
-
-Some steps opt out in either mode: STAR (index building and RNA-seq alignment) keeps its temporary files in the ``genomes/`` tree and the sample cache, and Bismark keeps its temporary files in the sample cache. The routing therefore trades cluster ``/tmp`` pressure for metadata load on the project filesystem (one directory created and removed per job). If your filesystem administrators report metadata contention, ``use_node_tmpdir: true`` and a lower ``jobs:`` setting in the profile reduce EPICC's contribution.
-
-Each scratch directory is removed by an ``EXIT`` trap when its job finishes, including on most failures, but ``SIGKILL`` (a SLURM timeout, an OOM kill, or a node failure) bypasses the trap and leaks the directory. Reclaim leaked directories with:
+Each step of EPICC runs its tools in a conda environment of its own, which Snakemake installs the first time the step runs. On some clusters, installing an environment fails from inside a job, while the same command works from a login node. If you start ``epicc run`` from inside a job (for example with ``sbatch``), install every environment first from a login node:
 
 .. code-block:: bash
 
-   epicc clean --tmp
+   epicc validate --build-envs --options my_options.yaml --samples my_samples.tsv
 
-It looks in the run's output directory: ``--output-dir``, else ``output_dir`` from the options file, else ``results/``. A directory is removed only when its job is over and it has been untouched for ``--tmp-min-age`` hours (default 6). A SLURM job's directory is kept while the job is queued or running; if ``squeue`` is unavailable, SLURM-named directories are skipped rather than assumed dead. A local job's directory is kept while the shell named in it still runs, and one made on another host is left for ``epicc clean`` run there. Directories left alone are listed with the reason.
+This checks your files as above, then installs the environments into ``.snakemake/conda/``, where later runs find them. Even then, it is best to start the run itself from the login node (see :ref:`Resources and Profiles <ref-resources-profiles>`).
 
 
-Intermediate Target Rules
-=========================
+.. _ref-running-pipeline:
 
-Two named intermediate targets are available when only part of the analysis is needed:
+``epicc run``
+=============
 
-- ``map_only`` — performs alignment only for all samples; returns BAM files, QC files, and mapping metrics.
+``epicc run`` runs the analysis: it prepares the reference genomes, processes each sample, then makes the analyses and plots that combine them. Steps whose results already exist and are up to date are not run again, so the same command can be typed again to finish a run that stopped, or after adding samples.
+
+Running on your computer
+------------------------
+
+.. code-block:: bash
+
+   epicc run --options my_options.yaml --samples my_samples.tsv --cores 12
+
+``--cores`` is how many processor cores EPICC may use at once (default: half of the machine's). A local run is also limited to the machine's memory (inside a SLURM job, to the job's memory): steps that together would need more wait for each other, and a step asking for more than there is gets what there is. To set another limit, pass it to Snakemake: ``epicc run ... -- --resources mem_mb=64000``.
+
+Running on a cluster
+--------------------
+
+On a SLURM cluster:
+
+.. code-block:: bash
+
+   epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
+
+On a UGE cluster (``qsub``), use ``--profile profiles/uge``. With a profile made by ``epicc init-profile``, give its name (``--profile mycluster``). Read and adapt the profile to your cluster before the first run (see :ref:`epicc init-profile <ref-epicc-init-profile>`).
+
+Start cluster runs from a login or development node, not from inside a job: ``epicc`` stays running to send the jobs and follow them. A run can take hours, so write its messages to a file and keep it running in the background:
+
+.. code-block:: bash
+
+   epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
+
+(``nohup``, ``screen`` or ``tmux`` keep it running after you log out.)
+
+When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores.
+
+The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it. Any other name that matches no step, such as a typo, is ignored without a message, so check the names against the workflow.
+
+Main options
+------------
+
+- ``--options my_options.yaml``: the options file (default: ``config/epicc-options.yaml``).
+- ``--samples my_samples.tsv``: the sample file (overrides ``sample_file`` of the options file).
+- ``--cores N``: cores for a run on your computer (default: half of the machine's).
+- ``--profile DIR``: the cluster profile, a folder or the name of one made by ``epicc init-profile``.
+- ``--output-dir DIR``: where results go (default: ``results``).
+- ``--genome-dir DIR``: where the prepared reference genomes go (default: ``genomes``).
+- ``--analysis-name NAME``: the name of the analysis (``analysis_name``), part of the name of every combined output. It must not contain ``__``, ``/``, spaces or shell-special characters, or start or end with ``_``.
+- ``--ref-genome GENOME``: analyse only the samples of ``GENOME``. The other genomes of the sample file are skipped and need no entry in the options file.
+- ``--keep-intermediates TIER``: which intermediate files to keep: ``none``, ``standard`` (default), ``custom`` or ``all``. Every tier but ``all`` deletes the processed reads once they are aligned. If you may add a reference genome or change alignment settings in a later run, use ``all``, or ``custom`` with ``keep_trimmed_fastqs: true``; otherwise that run downloads, trims and aligns every sample again.
+- ``--te-file PATH``: a TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, a file or a URL) used instead of the genome's ``te_file`` for this run, for ``--ref-genome`` or for the only genome of the sample file. Its outputs carry a tag taken from the file name, so nothing is overwritten and nothing reruns when you switch back. Combine it with ``--te-analysis``.
+- ``--force-bam-realign`` / ``--no-force-bam-realign``: start BAM samples new to the output folder from their reads instead of using their alignment as it is (see :ref:`BAM inputs <ref-bam-inputs>`).
+- ``--registration {on,offline,off}`` and ``--hash-local-inputs`` / ``--no-hash-local-inputs``: how input files are looked up (see :ref:`Sample registration <ref-sample-registration>`).
+- ``--use-node-tmpdir``: where temporary files go (see :ref:`Temporary files <ref-tmpdir-routing>`).
+- ``--verbose`` / ``-v`` prints the command of each step; ``--quiet`` / ``-q`` prints less.
+- ``-- SNAKEMAKE_ARGS``: anything after ``--`` is passed to Snakemake as it is.
+
+Changing a setting for one run
+------------------------------
+
+These options change a setting of the options file for one run, without editing the file. ``epicc validate`` takes them too. :ref:`Named overrides <ref-named-overrides>` in the Configuration page explains each setting.
+
+- Aligners: ``--chip-aligner {bowtie2,chromap}``, ``--atac-aligner {bowtie2,chromap}``, ``--chip-mapping-strategy STRATEGY``, ``--atac-mapping-strategy STRATEGY`` (``default``, ``repeat``, ``repeatall``, ``all``).
+- What the analysis includes: ``--full-analysis`` / ``--no-full-analysis``, ``--te-analysis`` / ``--no-te-analysis``, ``--go`` / ``--no-go``, ``--heatmaps KINDS`` and ``--profiles KINDS`` (which heatmaps and metaplots to draw: ``all``, ``none``, or some of ``regions,tss,tes``).
+- RNA-seq: ``--rna-deduplicate {none,pe,all}`` (the flag alone means ``pe``) / ``--no-rna-deduplicate``; ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` for differentially expressed genes, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters.
+- Methylation: ``--methylation-contexts CONTEXTS`` (for example ``CG``; default ``CG,CHG,CHH``), ``--dmr-caller {metilene,dmrcaller}``, ``--dmr-min-diff SPEC`` (``auto``, one number for all contexts such as ``0.2``, or ``CG=0.3,CHG=0.2,CHH=0.1``), ``--dmr-min-cytosines N``, ``--dmr-q-value Q``, ``--dmr-sigma-n N``.
+- Peak calling: ``--chip-callpeaks-params STR`` (MACS2 parameters for ChIP-seq), ``--cut-broad-caller {epic2,seacr,macs2}``, ``--cut-narrow-caller {seacr,macs2}``, ``--pseudorep-control {matched,halves,full}`` (see :ref:`Peak calling <ref-peak-calling>`).
+- Databases: ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2`` and ``--[no-]jaspar-pin-release`` for motifs (see :ref:`Finding motifs <ref-motifs-usage>`); ``--[no-]rfam-pin-release`` for structural RNAs (see :ref:`Small RNA processing <ref-srna-processing>`).
+- Plot looks: ``--heatmap-colors KEY=MAP,...``, ``--browser-colors KEY=VALUE,...``, ``--heatmaps-scales {type,sample,default,shared}``, ``--[no-]heatmap-profile``, ``--plot-group-by {mark,sample}``, ``--sample-order ORDER``, ``--mark-order ORDER`` (see :ref:`Plot appearance <ref-plot-appearance>`).
+
+Running part of the analysis
+----------------------------
+
+``--target`` makes only part of the analysis:
+
+- ``map_only``: aligns every sample and makes its quality reports and mapping statistics, nothing more.
 
   .. code-block:: bash
 
-     epicc run --samples my_samples.tsv --target map_only
+     epicc run --options my_options.yaml --samples my_samples.tsv --target map_only
 
-- ``coverage_chip`` — creates bigwig coverage tracks for all ChIP, CUT&RUN and CUT&Tag samples. Bin size defaults to 1 bp (configurable via ``chip_tracks: binsize:`` in the options file).
+- ``coverage_chip``: makes the coverage tracks (bigwig files) of every ChIP-seq, CUT&RUN and CUT&Tag sample. The bin size is 1 bp unless ``chip_tracks: binsize:`` sets another.
 
   .. code-block:: bash
 
-     epicc run --samples my_samples.tsv --target coverage_chip
+     epicc run --options my_options.yaml --samples my_samples.tsv --target coverage_chip
+
+Two more options act on single steps: ``--until STEP`` stops after that step, and ``--forcerun STEP [STEP ...]`` runs those steps again even if their results are up to date.
+
+.. _ref-rerun-analysis:
+
+Rerunning an analysis
+---------------------
+
+EPICC reruns what a change affects: after you edit the options file or the sample file, the next run redoes the steps whose settings or samples changed, and only those.
+
+To make one file again, name it after ``--`` with ``--force``:
+
+.. code-block:: bash
+
+   epicc run --options my_options.yaml --samples my_samples.tsv -- results/combined/plots/srna_sizes_stats_myanalysis_sRNA.pdf --force
+
+To redo the combined analyses (not the per-sample steps), delete the checkpoint files in ``results/combined/chkpts/`` and the data type's ``results/<env>/chkpts/<env>_analysis__<analysis_name>__<ref_genome>.done``. ``epicc clean --intermediates`` deletes every checkpoint file, so the next run repeats all the analyses.
+
+If a run was interrupted, the next one redoes the steps that were cut off; ``--no-rerun-incomplete`` skips them instead. If it refuses to start because the folder is locked, see :ref:`epicc unlock <ref-epicc-unlock>`.
 
 
 .. _ref-additional-output:
 
-Additional Output Options
-=========================
+``epicc output``
+================
 
-The following outputs can be generated once the whole pipeline has run at least once. Use ``epicc output --plot-type TYPE --input-file PATH [options]`` to generate them. ``--plot-type`` is one of ``rnaseq-histogram``, ``go``, ``motifs``, ``srna-clusters``, ``heatmap``, ``metaplot``, ``browser``; ``--plot-label`` names the output files (default: the input file's basename). ``--analysis-name NAME`` overrides ``analysis_name`` and ``--dry-run`` prints the Snakemake plan without running.
-
-
-Plotting RNAseq expression levels on target genes
--------------------------------------------------
-
-Given a list of genes (and optional labels), plots expression levels across all samples in the analysis. Genes uniquely differentially regulated in one sample versus others are color coded. Requires the RData file created during the differential expression analysis.
-
-Provide a target gene list file (one column of gene IDs matching the GTF of the reference genome; an optional second column provides gene labels) and run:
+After a full run, ``epicc output`` makes one more plot or analysis on a file of your own: a list of genes, or a BED file of regions. It reuses the run's results, so only the new plot is computed.
 
 .. code-block:: bash
 
-   epicc output --plot-type rnaseq-histogram \
-     --input-file my_genes.txt \
-     --plot-label my_genes_of_interest \
-     --ref-genome TAIR10
+   epicc output --plot-type TYPE --input-file FILE --plot-label LABEL --ref-genome GENOME [options]
 
-Output is a single PDF file: ``results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__<label>.pdf``
+- ``--plot-type``: what to make, one of the types below.
+- ``--input-file``: your genes or regions.
+- ``--plot-label``: a name for the outputs (default: the input file's name).
+- ``--ref-genome``: the genome of your genes or regions.
+- ``--dry-run``: show what would be made, without making it.
 
-The separator between variables is two underscores ``__``.
+Give it the same ``--options`` and ``--samples`` as the run, and the same ``--analysis-name`` if the run had one. A ``-- --config key=value`` after the ``--`` is combined with the settings ``epicc output`` passes itself.
 
-See :ref:`Example output <fig-rna-exp-level>`.
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
 
-.. _ref-new-go-analysis:
-
-Performing GO analysis on target genes
---------------------------------------
-
-Given a file containing a list of genes, performs Gene Ontology enrichment analysis (optionally against a custom background; default is all genes in the reference genome).
-
-By default, GO analysis is not performed because it needs two files that you prepare for each genome. To activate it, set ``GO: true`` in the options file and define ``gaf_file`` and ``gene_info_file`` under the corresponding genome block (or pass ``--go``). See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to create them.
-
-.. code-block:: bash
-
-   epicc output --plot-type go \
-     --input-file my_genes.txt \
-     --plot-label my_genes_of_interest \
-     --ref-genome ColCEN
-
-By default the enrichment background is all genes in the genome. To restrict it (e.g. to the genes expressed in your experiment), pass a tab-delimited file whose first column is gene IDs matching the reference GFF with ``--background``; this sets ``rnaseq_background_file`` for this run:
-
-.. code-block:: bash
-
-   epicc output --plot-type go \
-     --input-file my_genes.txt \
-     --plot-label my_genes_of_interest \
-     --ref-genome ColCEN \
-     --background data/expressed_genes.txt
-
-Output includes two PDF treemaps under ``results/RNA/plots/``: ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``topGO__<analysis_name>__<ref_genome>__<label>__MF_treemap.pdf`` (molecular function), plus corresponding enrichment tables under ``results/RNA/GO/``.
-
-See :ref:`Example output <ref-go-analysis>`.
+   * - ``--plot-type``
+     - Makes
+   * - ``heatmap``
+     - A heatmap of every sample's signal over your regions (`Plotting a heatmap on target regions`_).
+   * - ``metaplot``
+     - Average profiles of every sample over your regions (`Plotting metaplot profiles on target regions`_).
+   * - ``browser``
+     - Genome browser views of your regions (`Plotting browser screenshots on target regions`_).
+   * - ``rnaseq-histogram``
+     - The expression of your genes in every sample (`Plotting RNA-seq expression levels on target genes`_).
+   * - ``go``
+     - A Gene Ontology enrichment of your genes (`Performing GO analysis on target genes`_).
+   * - ``motifs``
+     - The DNA motifs enriched in your regions (`Finding motifs on target regions`_).
+   * - ``srna-clusters``
+     - A differential analysis of small RNAs on your regions (`Performing sRNA differential analysis on target regions`_).
 
 
-.. _ref-motifs-usage:
+Plotting a heatmap on target regions
+------------------------------------
 
-Finding motifs on target regions
---------------------------------
-
-Given a BED file of regions, performs motif analysis with the MEME suite.
-
-With ``motifs: true`` (the default), a full run analyses the motifs of the selected peaks of every sample with narrow peaks (TFs, ATAC called narrow), and of its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate; with ``motifs: false`` it is ignored, with a warning. For ``epicc output --plot-type motifs``, the genome of the regions is ``--ref-genome`` (``motif_ref_genome`` in the options file).
-
-The motifs found are compared with JASPAR's CORE non-redundant collection by TOMTOM. Each genome takes its own database, ``genomes.<GENOME>.jaspar_db``:
-
-- ``auto`` (default, also when blank or absent): the JASPAR group of the genome's taxonomy. EPICC reads the lineage of the NCBI TaxId it already looks up for GO and picks ``plants``, ``fungi``, ``insects``, ``nematodes``, ``urochordates`` or ``vertebrates``. A genome in none of them gets the all-taxa collection, with a warning.
-- a group name (``plants``, ``fungi``, ``insects``, ``nematodes``, ``urochordates``, ``vertebrates``), or ``all`` for the all-taxa collection;
-- a URL or a local MEME motif file, used as given.
-
-Group files are downloaded once into ``genomes/JASPAR/`` and shared by every genome of the group. A run over several taxa needs nothing more: each motif analysis uses the database of its own genome. ``--jaspar-db`` sets the database for one run, for every genome or genome by genome (``--jaspar-db plants`` or ``--jaspar-db ColCEN=plants,Hsapiens=vertebrates``). If the taxonomy lookup fails (NCBI unreachable), that job fails and the next run retries. A TaxId NCBI does not recognise stops the run and names ``ncbi_taxid``.
-
-The release is pinned to JASPAR 2026 (``jaspar_pin_release: true``). Set it to ``false``, or pass ``--no-jaspar-pin-release``, for the latest release; a new release changes the database file and reruns the TOMTOM comparison of every motif analysis. EPICC no longer ships a JASPAR file. A top-level ``jaspar_db`` in an older options file stops the run with a message giving the line to write under each genome entry instead.
-
-.. code-block:: bash
-
-   epicc output --plot-type motifs \
-     --input-file my_regions.bed \
-     --plot-label my_regions_of_interest \
-     --ref-genome ColCEN
-
-Output is the folder ``results/ChIP/<label>`` containing a ``meme`` subdirectory and optionally a ``tomtom`` subdirectory, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__.
-
-For regions over 500 bp, only the middle 400 bp will be used.
-
-See :ref:`Example output <ref-motifs-analysis>`.
-
-
-Performing sRNA differential analysis on target regions
--------------------------------------------------------
-
-Given a BED or GFF file, runs ShortStack followed by differential expression with edgeR, limiting mapping and counts to the provided loci. ShortStack runs once over all the sRNA libraries of the genome, in ``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``. The key is a short code for the set of libraries, so a run under another ``--analysis-name`` over the same samples reuses it. The test and cutoffs come from ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr`` and ``--srna-deg-min-log2fc``).
-
-.. code-block:: bash
-
-   epicc output --plot-type srna-clusters \
-     --input-file my_regions.gff \
-     --plot-label miRNAs \
-     --ref-genome ColCEN
-
-Output: ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``.
-
-The BED or GFF file **must have** a column called ``Name`` (the 4th column of a BED file or the 9th column of a GFF3).
-
-See :ref:`Example output <ref-cluster-diff-expression>`.
-
-
-Plotting heatmap on target regions
-----------------------------------
-
-Given a BED file, plots a heatmap. The matrix is computed with deeptools ``computeMatrix`` and the heatmap is drawn in R. Edit ``heatmap_target_file`` and ``heatmap_target_file_label`` in the options file, or pass them via the ``--input-file`` and ``--plot-label`` flags.
+Given a BED file, plots a heatmap: one column per sample, one row per region.
 
 .. code-block:: bash
 
@@ -362,32 +307,30 @@ Given a BED file, plots a heatmap. The matrix is computed with deeptools ``compu
      --matrix regions \
      --env all
 
-- ``--matrix`` can be ``regions`` (scaled features), ``tss`` (reference point on TSS), or ``tes`` (reference point on TES).
-- ``--env`` selects the data types: ``all`` puts every data type in one figure (this is the heatmap a full analysis makes); ``most`` includes all data types except mC; ``mC``, ``mCG``, ``mCHG`` or ``mCHH`` make methylation-only heatmaps; other choices are ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
-- Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as region groups of one heatmap, in the order given (the first on top). Each group is sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to the names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused. In the options file, ``heatmap_target_file`` takes the same list and ``heatmap_target_labels`` the names.
-- Comment lines in a target BED (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A browser regions file must not hold ``track`` or ``browser`` lines. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
+- ``--matrix`` is ``regions`` (each region scaled to one length), ``tss`` (centred on the start of each region) or ``tes`` (centred on its end).
+- ``--env`` picks the data types: ``all`` puts every data type in one figure (the heatmap a full run makes); ``most`` all but methylation; ``mC``, ``mCG``, ``mCHG`` or ``mCHH`` methylation only; or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
+- Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as groups of rows in one heatmap, in the order given (the first on top), each sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to those names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused.
+- In the BED file, comment lines (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
 
-With ``--env all``, every sample column sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed in their colour ramp. mC columns are drawn as blocks, with uncovered cytosines in grey. The rows are sorted on the non-mC columns, so methylation is read against the other marks. To sort on methylation itself, make the mC-only heatmap with ``--env mC``. A full analysis makes ``Heatmap__{regions,tss,tes}__all__…`` on all genes (and on TEs when ``te_analysis`` is true), and the metaplots the same way, for ``all``. The ``heatmap_sort_mc_after_others`` option and the ``Heatmap_sorted__`` plots no longer exist; an options file that sets the option stops the run.
+With ``--env all``, every sample sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed; methylation columns are drawn as blocks, with cytosines without coverage in grey. Rows are sorted on the non-methylation columns, so methylation is read against the other marks; to sort on methylation itself, make the methylation heatmap with ``--env mC``. A full run makes ``Heatmap__{regions,tss,tes}__all__…`` on all genes, and on TEs when ``te_analysis`` is true.
 
-Each column has the average profile of its region groups drawn above it. Turn this off with ``--no-heatmap-profile``.
+Above each column, the average profile of each group of rows is drawn. ``--no-heatmap-profile`` leaves it out.
 
-By default, heatmaps are scaled by data type (``heatmaps_scales: "type"``: each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size and each mC context on its own scale). Change it to ``"default"`` for automatic limits per data type, ``"shared"`` for one range over every column, or ``"sample"`` for per-sample scaling. ``--heatmaps-scales`` sets it for one run.
+**Scales.** By default, each data type has its own colour scale (``heatmaps_scales: "type"``: each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size and each methylation context). ``"default"`` sets the limits automatically per data type, ``"shared"`` uses one range for every column, and ``"sample"`` one per sample. ``--heatmaps-scales`` sets it for one plot.
 
-To fix the colour scale, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type. Example: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The flag can be repeated, but a key only once. A key that names no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns; the two are separate because a colour scale and a mean profile rarely share a range. Both apply to one ``epicc output`` plot at a time and are given only as flags: ``epicc run``, ``validate`` and ``output`` all refuse an options file that sets ``plot_ranges``.
+To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The option can be repeated, each key once. A key matching no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns. Plot ranges are given only on the ``epicc output`` command line, one plot at a time; an options file that sets ``plot_ranges`` is refused.
 
-By default, regions are sorted by mean signal (``heatmaps_sort_options: "mean"``). Change to ``"median"`` or ``"no"`` to preserve the BED file order.
+**Row order.** Rows are sorted by their mean signal (``heatmaps_sort_options: "mean"``); ``"median"`` sorts by median, and ``"no"`` keeps the order of the BED file.
 
-If the BED file is stranded, heatmaps use the sense-strand track for properly stranded data types (RNAseq, sRNA), so each region contributes one column per sample rather than separate plus and minus columns. Regions whose strand column is neither ``+`` nor ``-`` (GFF3 ``?``, or ``.``) have no sense strand and are plotted as their own region group (named ``<label>_nostrand``); a TE annotation with a handful of these is still treated as stranded. Disable with ``stranded_heatmaps: false`` in the options file.
+**Strands.** If the BED file has a strand column, RNA-seq and sRNA heatmaps show the signal of each region's own strand, so each sample has one column rather than separate plus and minus columns. Regions with neither ``+`` nor ``-`` (``.`` or ``?``) have no strand of their own and form a group of their own, ``<label>_nostrand``. ``stranded_heatmaps: false`` turns this off.
 
-Window sizes (``before``, ``after``, scaled-region ``middle``) and bin size (``bs``, and ``bs_mc`` for mC) are configurable in ``heatmaps`` per matrix type in the options file (see :ref:`Heatmaps and metaplots <ref-heatmap-options>`). See :ref:`Plot appearance <ref-plot-appearance>` for colours and column order.
-
-See :ref:`Example output <fig-heatmap-deeptools>`.
+The window around each region (``before``, ``after``, and ``middle`` for scaled regions) and the bin size (``bs``, and ``bs_mc`` for methylation) are set per kind of matrix under ``heatmaps`` in the options file (see :ref:`Heatmaps and metaplots <ref-heatmap-options>`). See :ref:`Plot appearance <ref-plot-appearance>` for colours and column order, and :ref:`an example <fig-heatmap-deeptools>`.
 
 
 Plotting metaplot profiles on target regions
 --------------------------------------------
 
-Given a BED file, plots metaplot profiles. They are drawn in R from the same deeptools matrix as the heatmap. Uses the same ``heatmap_target_file`` / ``heatmap_target_file_label`` options file entries as the heatmap above.
+Given a BED file, plots the average signal of each sample over the regions. It takes the same options as the heatmap:
 
 .. code-block:: bash
 
@@ -398,33 +341,21 @@ Given a BED file, plots metaplot profiles. They are drawn in R from the same dee
      --matrix regions \
      --env all
 
-``--matrix`` and ``--env`` options are identical to the heatmap command above. Use ``--env all`` to include all samples including mC. Several BED files (``--input-file my_regions1.bed,my_regions2.bed``) are region groups, as for the heatmap.
+It makes three PDF files:
 
-Output is three PDF files. A full analysis draws them with every data type (``--env all``), on all genes and on TEs when ``te_analysis`` is true; profiles of one data type, or of all but mC (``--env most``), come from ``epicc output``.
+- ``Profile__``: one panel per sample, with a line per group of regions, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), at most 6 per row.
+- ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other.
+- ``Profile_permark__``: one panel per mark (with ``--env all``, every mark, each methylation context included), with a line per sample and groups of regions told apart by dash pattern.
 
-- ``Profile__``: one panel per sample, with a line per region group, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), wrapped at 6 panels per row.
-- ``Profile_pergroup__``: one panel per region group, with a line per sample and mark. The colour names the sample and the dash pattern the mark. For mC and ``all``, there is one panel per mark (CG, CHG, CHH, each ChIP mark, ...) in each region-group row, each on its own y axis, so marks are never overlaid.
-- ``Profile_permark__``: one panel per mark (with ``--env all``, every mark on its own, each mC context included), with a line per sample in its colour and region groups told apart by dash pattern.
+A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true.
 
-``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of the panels of a data type or mark. A panel with several columns spans the ranges given, widened to the range of its other columns, and a curve beyond the range runs along the panel's edge.
-
-By default, profiles are scaled by data type (``heatmaps_scales: "type"``). By default, profiles represent the mean across all regions (``profiles_scale: "mean"``; change to ``"median"``), and the y-axis limits use the same average. The style defaults to lines; set ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) for another. The old ``profiles_plot_params`` option no longer exists; an options file that sets it stops the run.
-
-Window sizes and bin size are configured in ``heatmaps`` per matrix type in the options file (same settings as heatmap).
-
-See :ref:`Example output <fig-metaplot-deeptools>`.
-
-
-Plot appearance
----------------
-
-Colours, themes, sample colours and the column order of heatmaps, metaplots and browsers are options of the options file. See :ref:`Plot appearance <ref-plot-appearance>` in the Configuration page. For one run, ``epicc output`` also takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``.
+Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median) and are scaled per data type (``heatmaps_scales``, as for the heatmap). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it. See :ref:`an example <fig-metaplot-deeptools>`.
 
 
 Plotting browser screenshots on target regions
 ----------------------------------------------
 
-Given a region file, plots browser screenshots using R packages. Edit ``browser_target_file`` and ``browser_target_file_label`` in the options file.
+Given a file of regions, draws a genome browser view of each, with every sample's tracks, the genes and the TEs, and puts them together in one PDF.
 
 .. code-block:: bash
 
@@ -434,7 +365,7 @@ Given a region file, plots browser screenshots using R packages. Edit ``browser_
      --ref-genome ColCEN \
      --env all
 
-The target file is a BED-like file with the following columns:
+The regions file has these columns, without ``track`` or ``browser`` lines:
 
 +------+-------+------+-------+-----------------+----------------------------+----------------------------+
 | Chr  | Start | End  | ID    | Binsize (in bp) | Highlight_starts (optional)| Highlight_widths (optional)|
@@ -442,39 +373,108 @@ The target file is a BED-like file with the following columns:
 | chr1 | 1000  | 5000 | Peak1 | 1               | 3000,4000                  | 50,200                     |
 +------+-------+------+-------+-----------------+----------------------------+----------------------------+
 
-Each region is printed individually and merged into a final PDF.
+The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
 
-Highlight columns are optional; they mark regions of the browser view with colored boxes. As many highlights as needed can be provided as comma-separated lists — the first highlight is blue and all others are red. Positions in ``Highlight_starts`` are absolute chromosome coordinates (not relative to the region ``Start``). For example, for a region ``chr1:1000-5000``, ``col6=3000,4000`` and ``col7=50,200`` produces a blue box at ``chr1:3000-3050`` and a red box at ``chr1:4000-4200``.
+- ``--env`` picks the data types: ``all``, ``most`` (all but methylation), or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``.
+- The genome's TEs are drawn below the genes (``browser_TE_file: true``, the default); ``false`` leaves them out. ``--te-file PATH`` draws another TE file for this plot, and turns the TE track on.
+- ``--extra-tracks a.bed,b.bed`` adds BED files (peaks, DMRs, ...) as rows of their own, named with ``--extra-tracks-labels`` and coloured with ``--extra-tracks-colors``. They replace ``browser_extra_tracks`` of the options file for this plot.
+- ``--browser-plot-range KEY=MIN:MAX,...`` fixes the y axis of the tracks of a data type or mark (keys as for the heatmap).
 
-Use ``--env all`` to include all samples, ``most`` for all data types except mC, or any single environment (``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``).
-
-By default (``browser_TE_file: true``), the genome's TE annotation (``genomes.<GENOME>.te_file``) is drawn as a track below the genes; set it to ``false`` to leave it out. ``--te-file PATH`` draws another TE file for one run and turns the TE track on.
-
-The gene track shows every transcript when there is room. In a region with many genes or isoforms, it falls back to one collapsed model per gene (labelled by gene ID), and then to a dense track without labels, so the plot is always drawn. A region that needs the fallback takes longer to plot.
-
-Extra BED tracks (peaks, DMRs, ...) can be drawn as annotation rows with ``--extra-tracks a.bed,b.bed``, and ``--extra-tracks-labels`` and ``--extra-tracks-colors`` name and colour them. They replace ``browser_extra_tracks`` for that run. Extra tracks are drawn on the plotted chromosome whatever the chromosome naming of the genome (``Chr1``, ``I``, ``scaffold_1``).
-
-``--browser-plot-range KEY=MIN:MAX,...`` fixes the y axis of the tracks of a data type or mark, in place of the range ``browser_scales`` works out (keys as for the heatmap). For track colours, see :ref:`Plot appearance <ref-plot-appearance>`.
-
-See :ref:`Example output <fig-browser-plot>`.
+The gene track shows every transcript when there is room. In a region with many genes or isoforms, it shows one model per gene, and then a compact track without names, so the plot is always drawn; such a region takes longer. For track colours, see :ref:`Plot appearance <ref-plot-appearance>`, and :ref:`an example <fig-browser-plot>`.
 
 
-.. _ref-rerun-analysis:
+Plotting RNA-seq expression levels on target genes
+--------------------------------------------------
 
-Rerunning a specific analysis
------------------------------
+Given a list of genes, plots their expression in every sample, colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis.
 
-Changing parameters in the options file or sample file will trigger a rerun of affected outputs. To force Snakemake to recreate a specific target:
+The file has one column of gene IDs, as in the genome's annotation, and an optional second column of names to show:
 
 .. code-block:: bash
 
-   epicc run --samples my_samples.tsv -- results/combined/plots/srna_sizes_stats_myanalysis_sRNA.pdf --force
+   epicc output --plot-type rnaseq-histogram \
+     --input-file my_genes.txt \
+     --plot-label my_genes_of_interest \
+     --ref-genome TAIR10
 
-If only the combined analysis needs to be rerun (not data-type-specific steps), delete the checkpoint files in ``results/combined/chkpts/`` and in the relevant environment directory ``results/<env>/chkpts/<env>_analysis__<analysis_name>__<ref_genome>.done``.
+The result is one PDF, ``results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__<label>.pdf`` (parts of output names are separated by two underscores, ``__``). See :ref:`an example <fig-rna-exp-level>`.
 
-Alternatively, ``epicc clean --intermediates`` removes all checkpoint files so the next run repeats the analyses.
 
-Several ``epicc output`` invocations can be chained in a script to iterate over parameter values:
+.. _ref-new-go-analysis:
+
+Performing GO analysis on target genes
+--------------------------------------
+
+Given a list of genes, tests which Gene Ontology terms are enriched among them. GO analysis needs two files you prepare for each genome, so it is off by default: set ``GO: true`` in the options file (or pass ``--go``) and give ``gaf_file`` and ``gene_info_file`` in the genome's entry. See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to make them.
+
+.. code-block:: bash
+
+   epicc output --plot-type go \
+     --input-file my_genes.txt \
+     --plot-label my_genes_of_interest \
+     --ref-genome ColCEN
+
+The genes are compared with all genes of the genome. To compare them with a smaller set, such as the genes expressed in your experiment, add ``--background expressed_genes.txt``, a tab-separated file whose first column holds gene IDs of the genome's annotation (this sets ``rnaseq_background_file`` for this analysis).
+
+The results are two PDF treemaps in ``results/RNA/plots/``, ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``..._MF_treemap.pdf`` (molecular function), and the enrichment tables in ``results/RNA/GO/``. See :ref:`an example <ref-go-analysis>`.
+
+
+.. _ref-motifs-usage:
+
+Finding motifs on target regions
+--------------------------------
+
+Given a BED file of regions, looks for enriched DNA motifs with the MEME suite and compares them with known motifs of the JASPAR database.
+
+.. code-block:: bash
+
+   epicc output --plot-type motifs \
+     --input-file my_regions.bed \
+     --plot-label my_regions_of_interest \
+     --ref-genome ColCEN
+
+The result is the folder ``results/ChIP/<label>``, with a ``meme`` folder and, when motifs were found, a ``tomtom`` folder, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__. Of a region longer than 500 bp, only the middle 400 bp are used. See :ref:`an example <ref-motifs-analysis>`.
+
+A full run also looks for motifs (``motifs: true``, the default) in the peaks of every sample with narrow peaks (transcription factors, and ATAC-seq called narrow), and in its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate.
+
+**The JASPAR database.** Motifs are compared with JASPAR's CORE non-redundant collection, chosen per genome with ``genomes.<GENOME>.jaspar_db``:
+
+- ``auto`` (default, also when blank): the JASPAR group of the genome's species, found from its NCBI taxonomy: ``plants``, ``fungi``, ``insects``, ``nematodes``, ``urochordates`` or ``vertebrates``. A species in none of them gets the collection of all species, with a warning.
+- a group name, or ``all`` for the collection of all species;
+- a URL or a MEME motif file of your own.
+
+The files are downloaded once into ``genomes/JASPAR/`` and shared by the genomes of one group, so a run over several species needs nothing more. ``--jaspar-db`` sets the database for one run, for every genome (``--jaspar-db plants``) or genome by genome (``--jaspar-db ColCEN=plants,Hsapiens=vertebrates``). If the taxonomy lookup fails (NCBI unreachable), that step fails and the next run tries again; a TaxId NCBI does not know stops the run and names ``ncbi_taxid``.
+
+The release is JASPAR 2026 (``jaspar_pin_release: true``). ``false``, or ``--no-jaspar-pin-release``, takes the latest release instead; a new release reruns the motif comparison of every motif analysis.
+
+
+Performing sRNA differential analysis on target regions
+-------------------------------------------------------
+
+Given a BED or GFF file, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. The file **must have** a column called ``Name``: the 4th column of a BED file, or the 9th column of a GFF3.
+
+.. code-block:: bash
+
+   epicc output --plot-type srna-clusters \
+     --input-file my_regions.gff \
+     --plot-label miRNAs \
+     --ref-genome ColCEN
+
+The results are in ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``. The test and cutoffs are those of ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``).
+
+ShortStack runs once over all the sRNA libraries of the genome, in ``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``, where the key stands for the set of libraries; an analysis under another ``--analysis-name`` over the same samples reuses it. See :ref:`an example <ref-cluster-diff-expression>`.
+
+
+Plot appearance
+---------------
+
+Colours, themes and the order of the columns of heatmaps, metaplots and browsers are set in the options file; see :ref:`Plot appearance <ref-plot-appearance>` in the Configuration page. For one plot, ``epicc output`` also takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``.
+
+
+Making several plots in a loop
+------------------------------
+
+``epicc output`` commands can be repeated in a shell loop, for example to compare the heatmap scales:
 
 .. code-block:: bash
 
@@ -487,3 +487,156 @@ Several ``epicc output`` invocations can be chained in a script to iterate over 
        --matrix regions \
        --env most
    done
+
+
+.. _ref-epicc-unlock:
+
+``epicc unlock``
+================
+
+While a run is active, Snakemake locks the folder, so that two runs cannot write the same files. If a run is cut off (a closed terminal, a killed job), the lock stays, and the next ``epicc run`` refuses to start and says so. Make sure no other run is active in the folder, then:
+
+.. code-block:: bash
+
+   epicc unlock
+
+Or add ``--auto-unlock`` to ``epicc run``, which removes such a lock and starts. Use either only when no other run is active in the folder.
+
+
+.. _ref-epicc-clean:
+
+``epicc clean``
+===============
+
+``epicc clean`` removes files EPICC no longer needs. Say what to remove:
+
+- ``--tmp``: temporary folders left by steps that were killed (see :ref:`Temporary files <ref-tmpdir-routing>`). A folder is removed only once its step is over and it has been untouched for ``--tmp-min-age`` hours (default 6).
+- ``--logs``: old Snakemake logs (the most recent is kept).
+- ``--conda-envs``: software environments no step uses any more.
+- ``--intermediates``: the checkpoint files, so the next run repeats every analysis (see :ref:`Rerunning an analysis <ref-rerun-analysis>`).
+- ``--all``: all of the above.
+
+It cleans the output folder of ``--output-dir``, else the ``output_dir`` of the options file given with ``--options``, else ``results/``.
+
+
+.. _ref-epicc-register:
+
+``epicc register``
+==================
+
+At the start of every run, EPICC looks up each sample's input files: the size of a download, the content of a local file (see :ref:`Sample registration <ref-sample-registration>`). ``epicc register`` does only that, without running anything. Use it when the compute nodes of your cluster have no internet access: register from a node that has it, then run without the network:
+
+.. code-block:: bash
+
+   epicc register --options my_options.yaml --samples my_samples.tsv
+   epicc run --options my_options.yaml --samples my_samples.tsv --registration offline
+
+``--ref-genome GENOME`` registers only that genome's samples, and ``--offline`` checks, without the network, that every remote input is registered already.
+
+
+.. _ref-epicc-cache:
+
+``epicc cache``
+===============
+
+``epicc cache status`` lists what is stored for each sample in ``<output_dir>/sample_cache/``: its size, the samples that use it, and the settings behind each folder (see :ref:`The per-sample cache <ref-sample-cache>`). It removes nothing. ``--output-dir`` or ``--options`` picks the output folder, as for ``epicc clean``.
+
+
+.. _ref-epicc-perf:
+
+``epicc perf``
+==============
+
+``epicc perf`` reports how long a run took, from Snakemake's logs: the time of each kind of step, the slowest jobs, and how many ran at once.
+
+.. code-block:: bash
+
+   epicc perf                      # the latest run, all its logs
+   epicc perf results/             # the run whose output folder is results/
+   epicc perf --html report.html   # an HTML report with a timeline
+
+A run that was restarted has several logs; by default they are read together. ``--single`` reads only the newest log, and a ``.snakemake.log`` file given by name is read alone. ``--multi LABEL=LOG ...`` puts several runs side by side in one HTML report.
+
+
+.. _ref-advanced-topics:
+
+Advanced topics
+===============
+
+You do not need this section to run EPICC. It explains how EPICC keeps track of samples, where it stores their files, and where temporary files go, for when you move results, run out of space, or set up a cluster.
+
+.. _ref-sample-registration:
+
+Sample registration
+-------------------
+
+At startup, ``epicc run``, ``validate`` and ``output`` register each sample's inputs. An SRA run is looked up at ENA (with NCBI as a fallback), a URL or public S3 object is asked for its size and ETag, and a local file is read once to compute a checksum of its content. Nothing is downloaded. Each sample gets a short ID (a UID such as ``s7k2m9qhx``) made from its input data, never from its name, and recorded in ``<output_dir>/.epicc/manifest.json``. An input is looked up once, so a rerun or a dry-run of a registered sample file uses no network. Later runs read a local file again only when its path, size or modification time changed.
+
+Because a local file is known by its content, moving or copying your FASTQs or BAMs keeps the UID and everything stored for it; changed content gets a new UID. The first registration of large local files reads each one once (roughly 750 MB/s per file, eight files at a time). ``--no-hash-local-inputs`` (``hash_local_inputs: false``) knows them by path and size instead, without reading them, which gives them different UIDs.
+
+An unreachable URL, or an accession neither ENA nor NCBI knows, stops the run before any step starts, listing every failing input. If the compute nodes have no network, see :ref:`epicc register <ref-epicc-register>`.
+
+The modes (``--registration``, or ``sample_registration`` in the options file):
+
+- ``on`` (default): look up new inputs, and stop on an unreachable or missing one.
+- ``offline``: use no network. Every remote input must be registered already.
+- ``off``: use no network. An SRA run or a local file gets the same UID as under ``on``. A URL or S3 object not registered yet is known by its address alone, so its UID differs from the one ``on`` gives; a later run under ``on`` looks it up.
+
+A registered local input that has since been deleted keeps its record, so removing raw FASTQs after a run does not stop later runs.
+
+``uid_prefix_length`` (default 8) sets the UID length. Raise it only if registration reports two samples sharing a UID. The next run then renames the existing folders in ``sample_cache/``, the links into them and Snakemake's records of their steps, so nothing is redone. The rename is refused while another run on the same output folder is active or still starting, from whichever folder it was started. If a rename is stopped part-way, the next run finishes it, or undoes it if the old length was set back. ``epicc validate`` and other dry-runs rename nothing: they say how many folders the next run will rename.
+
+.. _ref-sample-cache:
+
+The per-sample cache
+--------------------
+
+The work done for each sample (download, trimming, alignment, methylation calls, the tracks of each replicate) is stored under ``<output_dir>/sample_cache/``. Each sample has a folder named by its UID, with sub-folders for the settings that change each step's results. For a ChIP-seq sample, for example::
+
+   sample_cache/s7k2m9qhx/                    downloads (temporary), raw-read FastQC
+   sample_cache/s7k2m9qhx/txpty6je0/          trimmed reads, fastp report, FastQC
+   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/   final.bam, alignment reports, logs
+   sample_cache/s7k2m9qhx/txpty6je0/ColCEN/an31frd1t/w4c8n2r7k/   coverage.bw (replicate track)
+
+The data files named after your samples in ``results/<env>/`` (for example ``mapped/final__…bam``, each replicate's tracks and the methylation reports) are links into this tree. The reports you read (trimming, alignment and FastQC reports in ``results/<env>/reports/``) are copies, with the sample's name where the cache names only its UID. Merged-replicate tracks and ChIP fold-change tracks are made in ``results/<env>/tracks/``. So:
+
+- Renaming a sample, changing its levels or regrouping samples reruns no per-sample step. The new names link to the same data, and only the report copies are made again.
+- Changing a trimming, alignment or other per-sample setting makes a new sub-folder, and only the steps it affects rerun.
+- Adding a genome later aligns only for that genome, as long as the reads are still there (see ``keep_trimmed_fastqs``).
+
+``epicc cache status`` lists the tree (see :ref:`epicc cache <ref-epicc-cache>`).
+
+**The cache holds the data.** Deleting ``sample_cache/``, or one UID in it, deletes the alignments ``results/`` links to. When you copy or archive a results folder, keep ``sample_cache/`` and ``.epicc/`` (which holds the registration manifest) with it, or copy the files the links point to (``rsync -L``, ``cp -L``, ``tar -h``). Reports and logs inside the cache name a sample only by its UID; the copies in ``results/`` name it.
+
+With ``keep_final_bams: false`` (set under ``keep_intermediates: custom``, or with ``none``), the ``final__`` links in ``results/`` are removed once peaks, tracks and merging are done, and at the end of a successful run the BAMs behind them are deleted from the cache. A renamed sample still gets its tracks from the cache, but a step that reads its BAM again (peak calling, merging) aligns it again. A BAM is kept while any ``final__`` link in ``results/`` still points at it, and a BAM from a run that failed before linking it is kept for the next run; a failed run deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX reports, and the aligned dmC BAMs are removed unless ``keep_dmc_intermediates`` is set.
+
+Software environments
+---------------------
+
+The conda environments of the steps are defined in ``workflow/envs/`` and installed by Snakemake into ``.snakemake/conda/`` the first time a step needs them (see :ref:`Installing the software before a run <ref-build-envs>` to install them all at once). After an update of EPICC, environments no step uses any more stay there; ``epicc clean --conda-envs`` removes them. The SLURM profile sets ``conda-cleanup-pkgs: tarballs``, which removes the downloaded package archives once each environment is installed.
+
+.. _ref-tmpdir-routing:
+
+Temporary files
+---------------
+
+By default, every step sets ``TMPDIR`` (and ``TMP``, ``TEMP`` and ``TEMPDIR``, which some tools read instead) to a folder of its own under ``<output_dir>/.tmp/``: ``results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX``, or ``results/.tmp/local@<host>.<PID>.XXXXXX`` for a step that is not a SLURM job of its own. Tools that write large temporary files there (``samtools sort``, ``fasterq-dump``, deeptools) then use the project's disk rather than the cluster's ``/tmp``. This avoids "No space left on device" errors on clusters where ``/tmp`` is a small space in memory sized to the job (for example SLURM ``JobContainerType=job_container/tmpfs``).
+
+To use the cluster's own temporary space instead, pass ``--use-node-tmpdir`` or set ``use_node_tmpdir: true`` in the options file. This does **not** mean "use ``/tmp``": each step's folder is then made under the ``TMPDIR`` it inherits (``<TMPDIR>/epicc.XXXXXX``, removed when the step ends). It is still a folder of its own, since two steps sharing one temporary folder, as they would on a node whose ``/tmp`` is shared, can spoil each other's results. The inherited ``TMPDIR`` is, first found first:
+
+1. ``TMPDIR`` exported in the shell you start the run from (it reaches the jobs, since the SLURM plugin submits with ``sbatch --export=ALL``);
+2. ``TMPDIR`` set by the site: a SLURM prolog, ``job_container/tmpfs``, or an environment module;
+3. ``TMPDIR`` set by the SLURM profile's ``precommand``, which counts only in this mode, since nothing overwrites it afterwards;
+4. ``/tmp``, when nothing above sets one.
+
+So sending temporary files to a node's local disk, or to a less busy filesystem, is just ``export TMPDIR=...`` before the run. A step killed with ``SIGKILL`` leaves its folder there; ``epicc clean --tmp`` does not look outside the output folder.
+
+Some steps keep their temporary files elsewhere in either mode: STAR (index building and RNA-seq alignment) in the ``genomes/`` tree and the sample cache, Bismark in the sample cache. One folder is made and removed per step, which loads the project's filesystem with many small operations. If your administrators report this, ``use_node_tmpdir: true`` and a lower ``jobs:`` setting in the profile reduce it.
+
+Each temporary folder is removed when its step ends, failures included, but ``SIGKILL`` (a SLURM time limit, running out of memory, a node failure) skips that and leaves the folder. Remove such folders with:
+
+.. code-block:: bash
+
+   epicc clean --tmp
+
+It looks in the output folder (``--output-dir``, else ``output_dir`` of the options file, else ``results/``). A folder is removed only once its step is over and it has been untouched for ``--tmp-min-age`` hours (default 6). A SLURM job's folder is kept while the job is queued or running, and if ``squeue`` is unavailable, SLURM folders are skipped rather than assumed finished. A local step's folder is kept while its shell still runs, and one made on another computer is left for ``epicc clean`` run there. Folders left alone are listed with the reason.

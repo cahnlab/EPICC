@@ -121,6 +121,8 @@ These pages are built with Sphinx from ``docs/source/``. Build them in a virtual
 
 The build must end with no warning. Open ``docs/_build/html/index.html`` to read the result. Read the Docs also builds a preview of every pull request, linked from its checks.
 
+**Who the pages are for.** These pages are written for beginners in bioinformatics first, and for experts second. Explain things in simple words, and explain a term the first time it is needed. Describe what to do step by step, so a reader can actually run the pipeline by following the page. Put the simple, common case first and the details and advanced options after it, further down the page or in a section of their own, so a beginner can stop reading once they have what they need.
+
 A new page goes in the table of contents of ``docs/source/index.rst``. In the text:
 
 - Write in ``code`` style (double backquotes) anything typed or read as it is: options and their values, file names and paths, commands, sample-file columns and values, messages EPICC prints, and the builder's buttons (``+ Add``, ``Export YAML``).

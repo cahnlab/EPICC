@@ -415,7 +415,7 @@ Main output options
 
 - ``sample_registration``, ``uid_prefix_length``, ``hash_local_inputs``: see :ref:`Sample registration <ref-sample-registration>`.
 
-- ``use_node_tmpdir``: Default ``false``. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+- ``use_node_tmpdir``: Default ``false``. See :ref:`Temporary files <ref-tmpdir-routing>`.
 
 .. _ref-intermediate-input:
 
@@ -802,7 +802,7 @@ Each rule is bound to a resource tier in the ``set-resources:`` block of ``profi
 
 Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive.
 
-Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`Running the pipeline <ref-running-pipeline>`).
+Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`epicc run <ref-running-pipeline>`).
 
 Profiles
 --------
@@ -839,11 +839,11 @@ Run ``epicc run`` from a login or development node, not from inside an ``sbatch`
 
    conda install -n epicc 'snakemake-executor-plugin-slurm-jobstep<0.6.1'
 
-If conda environment creation fails inside allocations on your cluster, build the environments first from the login node (see :ref:`Pre-building environments <ref-build-envs>`) and then launch from the login node as well.
+If conda environment creation fails inside allocations on your cluster, build the environments first from the login node (see :ref:`Installing the software before a run <ref-build-envs>`) and then launch from the login node as well.
 
 For schedulers not covered by the included profiles, copy the closest existing profile, adapt it for your site, and install the corresponding Snakemake executor plugin (see `executor plugin catalog <https://snakemake.github.io/snakemake-plugin-catalog/index.html>`__).
 
-Temporary files are routed to the project filesystem by default; see :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+Temporary files are routed to the project filesystem by default; see :ref:`Temporary files <ref-tmpdir-routing>`.
 
 
 In-line customization
@@ -1050,7 +1050,7 @@ TMPDIR routing
 --------------
 
 ``use_node_tmpdir``
-   Default: ``false``. ``false`` puts temporary files in the results folder; ``true`` puts each job's temporary folder under the TMPDIR the job inherits. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+   Default: ``false``. ``false`` puts temporary files in the results folder; ``true`` puts each job's temporary folder under the TMPDIR the job inherits. See :ref:`Temporary files <ref-tmpdir-routing>`.
 
    **Builder:** Optional › Folders › Use the cluster's own temporary folder
 

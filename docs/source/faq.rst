@@ -12,7 +12,7 @@ Setting up an analysis
 Do I have to use the EPICC builder?
 -----------------------------------
 
-No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`Running the pipeline <ref-running-pipeline>`).
+No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`epicc validate <ref-epicc-validate>`).
 
 Some options have no field in the builder: :ref:`faq-yaml-only`. More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
 
@@ -121,7 +121,7 @@ Prepare from a node that has internet access, then run without it:
 
 Jobs still download what they need from the internet: SRA runs and URLs in ``Read_files``, genome files given as URLs, and reference data such as Rfam, JASPAR and the NCBI taxonomy. Without network on the nodes, download these first and give local paths.
 
-See :ref:`Sample registration <ref-sample-registration>` and :ref:`Pre-building environments <ref-build-envs>`.
+See :ref:`Sample registration <ref-sample-registration>` and :ref:`Installing the software before a run <ref-build-envs>`.
 
 .. _faq-download-failed:
 
@@ -143,7 +143,7 @@ Run the same command again. Finished steps are kept, and steps that were interru
 
 If EPICC refuses to start because the folder is locked, make sure no other run is active in it, then run ``epicc unlock``, or add ``--auto-unlock`` to your command.
 
-See :ref:`Running the pipeline <ref-running-pipeline>`.
+See :ref:`Rerunning an analysis <ref-rerun-analysis>` and :ref:`epicc unlock <ref-epicc-unlock>`.
 
 .. _faq-modify-samples:
 
@@ -180,7 +180,7 @@ Jobs fail with ``No space left on device``. What should I do?
 
 This usually means a job filled its temporary folder. By default, EPICC puts temporary files in the results folder (``results/.tmp/``), so they don't fill a small ``/tmp`` on the nodes. If you set ``use_node_tmpdir: true``, jobs use the ``TMPDIR`` of your shell or cluster instead: point it at a large disk with ``export TMPDIR=...`` before the run, or set the option back to ``false``. If the results folder itself is full, free space there or move it with ``--output-dir``.
 
-See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+See :ref:`Temporary files <ref-tmpdir-routing>`.
 
 Results and plots
 =================
@@ -208,7 +208,7 @@ See :ref:`Plot appearance <ref-plot-appearance>`.
 How do I rerun only one analysis or plot?
 -----------------------------------------
 
-To make one plot or analysis on your own regions, use ``epicc output`` (see :ref:`Additional Output Options <ref-additional-output>`). To force one file to be made again, name it after ``--`` with ``--force``:
+To make one plot or analysis on your own regions, use :ref:`epicc output <ref-additional-output>`. To force one file to be made again, name it after ``--`` with ``--force``:
 
 .. code-block:: bash
 
@@ -216,7 +216,7 @@ To make one plot or analysis on your own regions, use ``epicc output`` (see :ref
 
 To redo all the analyses that combine samples, ``epicc clean --intermediates`` removes the checkpoint files, and the next run repeats them.
 
-See :ref:`Rerunning a specific analysis <ref-rerun-analysis>`.
+See :ref:`Rerunning an analysis <ref-rerun-analysis>`.
 
 Contributing and citing
 =======================

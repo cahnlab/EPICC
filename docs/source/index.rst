@@ -45,7 +45,7 @@ Features
   - Configurable analysis options
   - Resource management
   - Parallel processing
-  - One ``epicc`` command-line wrapper (``run``, ``validate``, ``output``, ``unlock``, ``perf``, ``clean``, ``init-profile``) with cluster profiles for SLURM and UGE
+  - One ``epicc`` command-line wrapper (``init-profile``, ``validate``, ``run``, ``output``, ``unlock``, ``clean``, ``register``, ``cache``, ``perf``) with cluster profiles for SLURM and UGE
   - Map one sample to several reference genomes
 
 Contents

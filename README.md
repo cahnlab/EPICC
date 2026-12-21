@@ -72,7 +72,7 @@ The rule environments are created by Snakemake the first time they are needed. S
 
 - [Installation](https://epicc-documentation.readthedocs.io/en/latest/installation.html): install, test, environments and cluster profiles
 - [Configuration](https://epicc-documentation.readthedocs.io/en/latest/configuration.html): the builder, the sample sheet, every option, resources and profiles
-- [Usage](https://epicc-documentation.readthedocs.io/en/latest/usage.html): `epicc` subcommands and flags, the sample cache, extra outputs with `epicc output`
+- [Usage](https://epicc-documentation.readthedocs.io/en/latest/usage.html): a quick start, then each `epicc` subcommand and its options, extra outputs with `epicc output`, the sample cache
 - [Output](https://epicc-documentation.readthedocs.io/en/latest/output.html): the results folder, quality reports, and the outputs of each data type
 - [FAQ](https://epicc-documentation.readthedocs.io/en/latest/faq.html)
 - [Help - GO and Rfam](https://epicc-documentation.readthedocs.io/en/latest/help.html): preparing Gene Ontology files and a structural RNA file
