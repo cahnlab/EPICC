@@ -1625,13 +1625,11 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     if args.quiet:
         cmd.append("--quiet")
 
-    # Subcommand-specific options
+    # Subcommand-specific options. --until and --forcerun go after the
+    # passthrough (below): Snakemake reads both as lists, so a target given
+    # after -- would otherwise become another rule to force.
     if hasattr(args, 'target') and args.target:
         cmd.append(args.target)
-    if hasattr(args, 'until') and args.until:
-        cmd += ["--until", args.until]
-    if hasattr(args, 'forcerun') and args.forcerun:
-        cmd += ["--forcerun"] + args.forcerun
 
     # Passthrough arguments (everything after --).
     # Extract any --config key=value tokens and merge into config_overrides so
@@ -1648,6 +1646,10 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # entries have to be defined as name=value pairs"). Putting --config last
     # keeps its overrides self-contained.
     cmd += _with_local_memory(profile, filtered_extra)
+    if getattr(args, 'until', None):
+        cmd += ["--until", args.until]
+    if getattr(args, 'forcerun', None):
+        cmd += ["--forcerun"] + args.forcerun
     if config_overrides:
         cmd += ["--config"] + config_overrides
 

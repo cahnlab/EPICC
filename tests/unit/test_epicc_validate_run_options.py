@@ -89,3 +89,22 @@ def test_dry_run_without_the_options(monkeypatch, tmp_path):
     (dry,) = _validate_cmds(monkeypatch, tmp_path, [])
     assert "--rerun-incomplete" in dry
     assert "--until" not in dry and "--forcerun" not in dry
+
+
+@pytest.mark.parametrize("command", ["run", "validate"])
+def test_passthrough_targets_stay_targets(command, tmp_path, monkeypatch):
+    """Snakemake reads --until and --forcerun as lists: emitted before the
+    passthrough, they took a target given after -- as one more rule, and the
+    run planned `all` (found measuring PR190's reservations)."""
+    cli = pytest.importorskip("snakemake.cli")
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(
+        _base(command) + ["--until", "align_chip", "--forcerun", "trim_reads_pe", "trim_reads_se"])
+    targets = ["results/a.txt", "results/b.txt"]
+    cmd = epicc.build_snakemake_cmd(args, targets + ["--keep-going"], dry_run=(command == "validate"))
+    start = next(i for i, tok in enumerate(cmd) if tok.endswith("snakemake")) + 1
+    parsed = cli.get_argument_parser().parse_args(cmd[start:])
+    assert set(parsed.targets) == set(targets)
+    assert set(parsed.forcerun) == {"trim_reads_pe", "trim_reads_se"}
+    assert set(parsed.until) == {"align_chip"}
+    assert parsed.keep_going
