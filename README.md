@@ -28,6 +28,7 @@ git clone https://github.com/cahnlab/EPICC.git
 cd EPICC
 conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt
 conda activate epicc
+export PATH="$PWD:$PATH"   # makes the epicc command available (see Installation to keep it)
 ```
 
 The rule environments are created by Snakemake the first time they are needed. See [Installation](https://epicc-documentation.readthedocs.io/en/latest/installation.html) for testing the install, building the environments ahead of time, and setting up a cluster profile.

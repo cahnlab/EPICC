@@ -28,6 +28,13 @@ Then enter the directory:
 
 If you do not have conda yet, follow the directions `on the conda website linked here`_.
 
+Then make the ``epicc`` command available from any folder, by adding the EPICC folder to your ``PATH`` (type this in the EPICC folder). The first line is for this session; the second adds it to ``~/.bashrc`` for the next ones:
+
+.. code-block:: bash
+
+   export PATH="$PWD:$PATH"
+   echo "export PATH=\"$PWD:\$PATH\"" >> ~/.bashrc
+
 .. _on the conda website linked here: https://docs.conda.io/projects/conda/en/stable/user-guide/install/
 
 Name both channels: Snakemake and its executor plugins come from bioconda, and a Miniforge install searches only conda-forge, so unless bioconda is already in your conda configuration, the command fails without ``-c bioconda``.

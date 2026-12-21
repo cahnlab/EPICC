@@ -12,7 +12,7 @@ Quick start
 
 Before you start, you need:
 
-- EPICC installed (see :doc:`installation`);
+- EPICC installed, with the ``epicc`` command on your PATH (see :doc:`installation`);
 - a sample file, ``my_samples.tsv``, listing your samples, and an options file, ``my_options.yaml``, with your settings and reference genomes (see :doc:`configuration`; the `EPICC builder <https://cahnlab.github.io/EPICC/>`__ makes both).
 
 Type the commands below in a terminal, in the EPICC folder.
@@ -41,7 +41,7 @@ Type the commands below in a terminal, in the EPICC folder.
 
 3. **Read the results** in the ``results/`` folder (see :doc:`output`).
 
-If a run stops (an error, a closed terminal, a job killed on the cluster), fix the cause and type the same command again: the steps already finished are kept, and only the rest runs.
+If a run stops (an error, a closed terminal, a job killed on the cluster), fix the cause and type the same command again: the steps already finished are kept, and only the rest runs. If it refuses to start because the folder is locked, see :ref:`epicc unlock <ref-epicc-unlock>`.
 
 
 .. _ref-epicc-command:
@@ -86,7 +86,7 @@ The subcommands, in the order this page describes them:
 
 ``epicc --help`` lists the subcommands, and ``epicc <subcommand> --help`` (for example ``epicc run --help``) lists every option of one.
 
-**File paths.** A file named on the command line (``--options``, ``--samples``, ``--output-dir``, ``--input-file``, ...) is looked for from the folder you type the command in. A file named inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) is looked for from the EPICC folder, as are the defaults (``config/epicc-options.yaml``, ``results``, ``genomes``). Absolute paths (starting with ``/``) work everywhere.
+**File paths.** A file named on the command line (``--options``, ``--samples``, ``--output-dir``, ``--input-file``, ...) is looked for from the folder you type the command in. A file named inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) is looked for from the EPICC folder, as are the defaults (``results``, ``genomes``); with a copy of EPICC installed by conda, from the folder you type the command in. ``--profile`` is passed on as it is, since it can be the name of a profile. Absolute paths (starting with ``/``) work everywhere.
 
 **Snakemake.** EPICC is built on `Snakemake <https://snakemake.readthedocs.io/en/stable/>`__, a workflow manager: it works out which steps of the analysis still need to run from the files already made, and runs them, on your computer or as cluster jobs. ``epicc`` checks your files, then starts Snakemake with the right settings. Anything you type after a lone ``--`` is passed to Snakemake as it is, for example ``epicc run ... -- --resources mem_mb=64000``. Calling ``snakemake`` yourself also works, but skips EPICC's checks.
 
@@ -124,7 +124,7 @@ See :ref:`Resources and Profiles <ref-resources-profiles>` for how to set each s
 
 It checks the options file and the sample file, reports the mistakes it finds, then works out all the steps of the run (a Snakemake *dry-run*) and lists them. When everything is right, it ends with ``EPICC: Validation passed.``
 
-``epicc validate`` takes the same options as ``epicc run``, so you can check the exact command you are about to run by writing ``validate`` in place of ``run``.
+``epicc validate`` takes the same options as ``epicc run``, except ``--target``, ``--until``, ``--forcerun`` and ``--no-rerun-incomplete``, so you can check the command you are about to run by writing ``validate`` in place of ``run`` (leave those four out).
 
 To see the steps as a graph, add ``--dag dag.png`` (every job) or ``--rulegraph rules.png`` (one box per kind of step). The format comes from the file extension; ``png``, ``svg`` and ``pdf`` need Graphviz (the ``dot`` command).
 
@@ -158,7 +158,7 @@ Running on your computer
 
    epicc run --options my_options.yaml --samples my_samples.tsv --cores 12
 
-``--cores`` is how many processor cores EPICC may use at once (default: half of the machine's). A local run is also limited to the machine's memory (inside a SLURM job, to the job's memory): steps that together would need more wait for each other, and a step asking for more than there is gets what there is. To set another limit, pass it to Snakemake: ``epicc run ... -- --resources mem_mb=64000``.
+``--cores`` is how many processor cores EPICC may use at once (default: half of the machine's). A local run is also limited to the machine's memory (inside a SLURM job, to the job's memory): steps that together would need more wait for each other, and a step asking for more than there is gets what there is. To set another limit, pass it to Snakemake: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
 
 Running on a cluster
 --------------------
@@ -181,7 +181,7 @@ Start cluster runs from a login or development node, not from inside a job: ``ep
 
 When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores.
 
-The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it. Any other name that matches no step, such as a typo, is ignored without a message, so check the names against the workflow.
+The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it, or asking you to remove the entry when no step did. Any other name that matches no step, such as a typo, is ignored without a message, so check the names against the workflow.
 
 Main options
 ------------
@@ -190,6 +190,7 @@ Main options
 - ``--samples my_samples.tsv``: the sample file (overrides ``sample_file`` of the options file).
 - ``--cores N``: cores for a run on your computer (default: half of the machine's).
 - ``--profile DIR``: the cluster profile, a folder or the name of one made by ``epicc init-profile``.
+- ``--workflow-profile DIR``: the memory, time and threads of each step (default: ``profiles/default``).
 - ``--output-dir DIR``: where results go (default: ``results``).
 - ``--genome-dir DIR``: where the prepared reference genomes go (default: ``genomes``).
 - ``--analysis-name NAME``: the name of the analysis (``analysis_name``), part of the name of every combined output. It must not contain ``__``, ``/``, spaces or shell-special characters, or start or end with ``_``.
@@ -257,7 +258,7 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
 ``epicc output``
 ================
 
-After a full run, ``epicc output`` makes one more plot or analysis on a file of your own: a list of genes, or a BED file of regions. It reuses the run's results, so only the new plot is computed.
+After a full run, ``epicc output`` makes one more plot or analysis on a file of your own: a list of genes, or a BED file of regions. It reuses the run's results, so only what the new plot or analysis needs is computed.
 
 .. code-block:: bash
 
@@ -307,7 +308,7 @@ Given a BED file, plots a heatmap: one column per sample, one row per region.
      --matrix regions \
      --env all
 
-- ``--matrix`` is ``regions`` (each region scaled to one length), ``tss`` (centred on the start of each region) or ``tes`` (centred on its end).
+- ``--matrix`` is ``regions`` (each region scaled to one length), ``tss`` (centred on the start of each region, read on its strand: the transcription start site of a gene) or ``tes`` (centred on its end, read the same way).
 - ``--env`` picks the data types: ``all`` puts every data type in one figure (the heatmap a full run makes); ``most`` all but methylation; ``mC``, ``mCG``, ``mCHG`` or ``mCHH`` methylation only; or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
 - Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as groups of rows in one heatmap, in the order given (the first on top), each sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to those names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused.
 - In the BED file, comment lines (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
@@ -494,7 +495,7 @@ Making several plots in a loop
 ``epicc unlock``
 ================
 
-While a run is active, Snakemake locks the folder, so that two runs cannot write the same files. If a run is cut off (a closed terminal, a killed job), the lock stays, and the next ``epicc run`` refuses to start and says so. Make sure no other run is active in the folder, then:
+While a run is active, Snakemake locks the folder, so that two runs cannot write the same files. If ``epicc`` itself is cut off (a closed terminal, the ``epicc`` process killed), the lock can stay, and the next ``epicc run`` refuses to start and says so. Make sure no other run is active in the folder, then:
 
 .. code-block:: bash
 
@@ -516,7 +517,7 @@ Or add ``--auto-unlock`` to ``epicc run``, which removes such a lock and starts.
 - ``--intermediates``: the checkpoint files, so the next run repeats every analysis (see :ref:`Rerunning an analysis <ref-rerun-analysis>`).
 - ``--all``: all of the above.
 
-It cleans the output folder of ``--output-dir``, else the ``output_dir`` of the options file given with ``--options``, else ``results/``.
+``--tmp`` and ``--intermediates`` clean the output folder of ``--output-dir``, else the ``output_dir`` of the options file given with ``--options``, else ``results/``. ``--logs`` and ``--conda-envs`` clean ``.snakemake/`` of the EPICC folder (with a copy installed by conda, of the folder you type the command in).
 
 
 .. _ref-epicc-register:
@@ -620,7 +621,7 @@ The conda environments of the steps are defined in ``workflow/envs/`` and instal
 Temporary files
 ---------------
 
-By default, every step sets ``TMPDIR`` (and ``TMP``, ``TEMP`` and ``TEMPDIR``, which some tools read instead) to a folder of its own under ``<output_dir>/.tmp/``: ``results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX``, or ``results/.tmp/local@<host>.<PID>.XXXXXX`` for a step that is not a SLURM job of its own. Tools that write large temporary files there (``samtools sort``, ``fasterq-dump``, deeptools) then use the project's disk rather than the cluster's ``/tmp``. This avoids "No space left on device" errors on clusters where ``/tmp`` is a small space in memory sized to the job (for example SLURM ``JobContainerType=job_container/tmpfs``).
+By default, every step sets ``TMPDIR`` (and ``TMP``, ``TEMP`` and ``TEMPDIR``, which some tools read instead) to a folder of its own under ``<output_dir>/.tmp/``: ``results/.tmp/<SLURM_JOB_ID>.<PID>.XXXXXX``, or ``results/.tmp/local@<host>.<PID>.XXXXXX`` for a step that is not a SLURM job of its own. Tools that write large temporary files there (``samtools sort``, ``fasterq-dump``, deeptools) then use the project's disk rather than the cluster's ``/tmp``. This avoids ``No space left on device`` errors on clusters where ``/tmp`` is a small space in memory sized to the job (for example SLURM ``JobContainerType=job_container/tmpfs``).
 
 To use the cluster's own temporary space instead, pass ``--use-node-tmpdir`` or set ``use_node_tmpdir: true`` in the options file. This does **not** mean "use ``/tmp``": each step's folder is then made under the ``TMPDIR`` it inherits (``<TMPDIR>/epicc.XXXXXX``, removed when the step ends). It is still a folder of its own, since two steps sharing one temporary folder, as they would on a node whose ``/tmp`` is shared, can spoil each other's results. The inherited ``TMPDIR`` is, first found first:
 
