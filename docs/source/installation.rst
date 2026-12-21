@@ -32,7 +32,7 @@ If you do not have conda yet, follow the directions `on the conda website linked
 
 Name both channels: Snakemake and its executor plugins come from bioconda, and a Miniforge install searches only conda-forge, so unless bioconda is already in your conda configuration, the command fails without ``-c bioconda``.
 
-``config/epicc-env.txt`` installs Snakemake (9.0 or later) and the SLURM and generic-cluster executor plugins (the latter is used by the UGE profile). The SLURM jobstep plugin is pinned below 0.6.1; see :ref:`Resources and Profiles <ref-resources-profiles>`. If you want to run the pipeline on another platform, also install the corresponding Snakemake executor plugin (`executor plugin options here`_).
+``config/epicc-env.txt`` installs Snakemake (9.0 or later) and the SLURM and generic-cluster executor plugins (the latter is used by the UGE profile). It leaves out release 0.6.1 of the SLURM jobstep plugin; see :ref:`Resources and Profiles <ref-resources-profiles>`. If you want to run the pipeline on another platform, also install the corresponding Snakemake executor plugin (`executor plugin options here`_).
 
 .. _executor plugin options here: https://snakemake.github.io/snakemake-plugin-catalog/index.html
 
