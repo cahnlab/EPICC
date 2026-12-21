@@ -116,7 +116,7 @@ See :ref:`Resources and Profiles <ref-resources-profiles>` for how to set each s
 
 It checks the options file and the sample file, reports the mistakes it finds, then works out all the steps of the run (a Snakemake *dry-run*) and lists them. When everything is right, it ends with ``EPICC: Validation passed.``
 
-``epicc validate`` takes the same options as ``epicc run``, except ``--target``, ``--until``, ``--forcerun`` and ``--no-rerun-incomplete``, so you can check the command you are about to run by writing ``validate`` in place of ``run`` (leave those four out).
+``epicc validate`` takes the same options as ``epicc run``, so you can check the command you are about to run by writing ``validate`` in place of ``run``. With ``--target``, ``--until``, ``--forcerun`` or ``--no-rerun-incomplete``, the dry-run, the graphs and ``--build-envs`` cover the same jobs as the run with that command line.
 
 To see the steps as a graph, add ``--dag dag.png`` (every job) or ``--rulegraph rules.png`` (one box per kind of step). The format comes from the file extension; ``png``, ``svg`` and ``pdf`` need Graphviz (the ``dot`` command).
 
@@ -175,7 +175,7 @@ Start cluster runs from a login or development node, not from inside a job: ``ep
 
 When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores. When you give both, ``--profile`` is used and ``--cores`` is ignored, without a message; to run on the node you are on, give ``--cores`` alone.
 
-The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it, or asking you to remove the entry when no step did. Any other name that matches no step, such as a typo, is ignored without a message, so check the names against the workflow.
+The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it, or asking you to remove the entry when no step did. Any other name that matches no step, such as a typo, is reported in a warning that lists the unknown names, in your profile or in the workflow profile; the run goes on, and Snakemake ignores those entries.
 
 Main options
 ------------
@@ -232,7 +232,7 @@ Running part of the analysis
 
      epicc run --options my_options.yaml --samples my_samples.tsv --target coverage_chip -- --config 'chip_tracks={binsize: 10}'
 
-Two more options act on single steps: ``--until STEP`` stops after that step, and ``--forcerun STEP [STEP ...]`` runs those steps again even if their results are up to date.
+Two more options act on single steps: ``--until STEP`` stops after that step, and ``--forcerun STEP [STEP ...]`` runs those steps again even if their results are up to date. A ``--forcerun`` (or ``--until``) also given after ``--`` is added to this one rather than replacing it.
 
 .. _ref-rerun-analysis:
 
