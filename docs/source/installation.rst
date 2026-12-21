@@ -28,13 +28,6 @@ Then enter the directory:
 
 If you do not have conda yet, follow the directions `on the conda website linked here`_.
 
-Then make the ``epicc`` command available from any folder, by adding the EPICC folder to your ``PATH`` (type this in the EPICC folder). The first line is for this session; the second adds it to ``~/.bashrc`` for the next ones:
-
-.. code-block:: bash
-
-   export PATH="$PWD:$PATH"
-   echo "export PATH=\"$PWD:\$PATH\"" >> ~/.bashrc
-
 .. _on the conda website linked here: https://docs.conda.io/projects/conda/en/stable/user-guide/install/
 
 Name both channels: Snakemake and its executor plugins come from bioconda, and a Miniforge install searches only conda-forge, so unless bioconda is already in your conda configuration, the command fails without ``-c bioconda``.
@@ -42,6 +35,13 @@ Name both channels: Snakemake and its executor plugins come from bioconda, and a
 ``config/epicc-env.txt`` installs Snakemake (9.0 or later) and the SLURM and generic-cluster executor plugins (the latter is used by the UGE profile). The SLURM jobstep plugin is pinned below 0.6.1; see :ref:`Resources and Profiles <ref-resources-profiles>`. If you want to run the pipeline on another platform, also install the corresponding Snakemake executor plugin (`executor plugin options here`_).
 
 .. _executor plugin options here: https://snakemake.github.io/snakemake-plugin-catalog/index.html
+
+Then make the ``epicc`` command available from any folder, by adding the EPICC folder to your ``PATH`` (type this in the EPICC folder). The first line is for this session; the second adds it to ``~/.bashrc`` for the next ones (with zsh, the default shell on macOS, write ``~/.zshrc`` instead):
+
+.. code-block:: bash
+
+   export PATH="$PWD:$PATH"
+   echo "export PATH=\"$PWD:\$PATH\"" >> ~/.bashrc
 
 3. Test the installation and pre-build the rule environments (optional, but required if you will launch runs from inside a cluster job):
 
