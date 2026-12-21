@@ -282,3 +282,13 @@ def test_shipped_workflow_profile_reservations():
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",
                  "trim_reads_se", "track_mc", "call_all_DEGs"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "8h"}, rule
+
+
+def test_unknown_rules_warned_once_per_profile(tmp_path, monkeypatch, capsys):
+    # validate builds a snakemake call for the dry-run and another for
+    # --build-envs: the same profile is reported once
+    monkeypatch.chdir(tmp_path)
+    wp = _profile(tmp_path / "default", {**BASE, "set-threads": {"map_srnaa": 8}})
+    epicc._workflow_profile_with_user_rules(str(wp), None)
+    epicc._workflow_profile_with_user_rules(str(wp), None)
+    assert capsys.readouterr().err.count("does not have") == 1

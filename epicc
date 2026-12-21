@@ -347,9 +347,12 @@ def render_graph(args, kind, snakemake_flag, output_path):
 
     options_file = _prepare_options_file(args)
     repo = find_repo_root()
-    cmd = ["snakemake", snakemake_flag,
+    # The graph shows the jobs of the run validate checks: its target (first,
+    # since --dag/--rulegraph and --quiet take optional values and would read
+    # it as one), and its --until and --forcerun (below, before --config).
+    cmd = ["snakemake", getattr(args, "target", None) or "all", snakemake_flag,
            "--configfile", options_file,
-           "--cores", "1", "--quiet", "all"]
+           "--cores", "1", "--quiet"]
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
     # Honor the same workflow profile and config overrides as the run.
@@ -362,6 +365,10 @@ def render_graph(args, kind, snakemake_flag, output_path):
     if getattr(args, "samples", None):
         overrides.append(f"sample_file={args.samples}")
     overrides.extend(_collect_config_overrides(args))
+    if getattr(args, "until", None):
+        cmd += ["--until", args.until]
+    if getattr(args, "forcerun", None):
+        cmd += ["--forcerun"] + args.forcerun
     if overrides:
         cmd += ["--config"] + overrides
 
@@ -1343,6 +1350,9 @@ def _workflow_rule_names(repo):
     return names
 
 
+_UNKNOWN_RULES_REPORTED = set()
+
+
 def _warn_unknown_rules(cfg, cfg_path, known):
     """Warn about per-rule entries of a profile that name no rule of the
     workflow (a typo, a rule of another workflow): Snakemake ignores them
@@ -1354,7 +1364,10 @@ def _warn_unknown_rules(cfg, cfg_path, known):
              | set(_per_rule_entries(cfg.get("set-threads"), "set-threads")))
     unknown = sorted(r for r in named
                      if r not in known and r not in RENAMED_RULES and r not in REMOVED_TRACK_RULES)
-    if unknown:
+    # once per profile: a command can build several snakemake calls
+    # (validate's dry-run and --build-envs, run's unlock and run)
+    if unknown and str(cfg_path) not in _UNKNOWN_RULES_REPORTED:
+        _UNKNOWN_RULES_REPORTED.add(str(cfg_path))
         print(f"EPICC: warning: {cfg_path} sets resources/threads for rules the workflow "
               f"does not have, which Snakemake ignores: {', '.join(unknown)}", file=sys.stderr)
 
@@ -1363,7 +1376,12 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     """The --workflow-profile to pass: ``workflow_profile`` itself, or, when
     the --profile in use sets per-rule resources or threads, a copy with them
     merged in (written under the run directory's .snakemake/epicc/ and removed
-    at exit, like the merged options file)."""
+    at exit, like the merged options file).
+
+    On the way it stops on entries for renamed or removed rules in the
+    --profile (_refuse_removed_rules) and warns about entries, in either
+    profile, that name no rule of the workflow (_warn_unknown_rules), with or
+    without a --profile."""
     import atexit
     import tempfile
     try:
@@ -1555,6 +1573,32 @@ def _split_passthrough_config(extra_args):
     return config_entries, rest
 
 
+def _pop_passthrough_list(tokens, flags):
+    """Take every ``flags`` list option (``--forcerun a b``, ``-R a``,
+    ``--forcerun=a``) out of passthrough ``tokens``: ([their values],
+    [the other tokens]). A list option's values run to the next token that
+    starts with '-', as Snakemake reads them.
+
+    Snakemake keeps only the last occurrence of a list option, so epicc's
+    --forcerun / --until, emitted after the passthrough, would drop the
+    user's; build_snakemake_cmd merges the two instead."""
+    values, rest, i = [], [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        flag, eq, first = tok.partition("=")
+        if flag in flags:
+            if eq:
+                values.append(first)
+            i += 1
+            while i < len(tokens) and not tokens[i].startswith("-"):
+                values.append(tokens[i])
+                i += 1
+            continue
+        rest.append(tok)
+        i += 1
+    return values, rest
+
+
 def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """Construct the snakemake command line from parsed arguments.
 
@@ -1566,7 +1610,12 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """
     repo = find_repo_root()
 
+    # --quiet comes first, closed by the option after it: it takes an
+    # optional list of levels, so a target right after it (where it used to
+    # be emitted) was read as a level and refused.
     cmd = ["snakemake"]
+    if args.quiet:
+        cmd.append("--quiet")
     # Installed mode (conda/pip): must point snakemake at the installed
     # Snakefile explicitly since we don't os.chdir to the repo.
     if _is_installed_mode():
@@ -1622,13 +1671,13 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # Verbosity
     if args.verbose:
         cmd.append("--printshellcmds")
-    if args.quiet:
-        cmd.append("--quiet")
 
-    # Subcommand-specific options. --until and --forcerun go after the
-    # passthrough (below): Snakemake reads both as lists, so a target given
-    # after -- would otherwise become another rule to force.
-    if hasattr(args, 'target') and args.target:
+    # The named target goes right before the passthrough, whose files are
+    # targets too: Snakemake's parser takes positional targets in one block.
+    # --until and --forcerun go after the passthrough (below): Snakemake
+    # reads both as lists, so a target given after -- would otherwise become
+    # another rule to force.
+    if getattr(args, "target", None):
         cmd.append(args.target)
 
     # Passthrough arguments (everything after --).
@@ -1645,11 +1694,19 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # mis-parsed as a key=value config entry and Snakemake aborts ("Config
     # entries have to be defined as name=value pairs"). Putting --config last
     # keeps its overrides self-contained.
+    until = [args.until] if getattr(args, 'until', None) else []
+    forcerun = list(getattr(args, 'forcerun', None) or [])
+    if until:
+        user_until, filtered_extra = _pop_passthrough_list(filtered_extra, ("--until", "-U"))
+        until += user_until
+    if forcerun:
+        user_forcerun, filtered_extra = _pop_passthrough_list(filtered_extra, ("--forcerun", "-R"))
+        forcerun += user_forcerun
     cmd += _with_local_memory(profile, filtered_extra)
-    if getattr(args, 'until', None):
-        cmd += ["--until", args.until]
-    if getattr(args, 'forcerun', None):
-        cmd += ["--forcerun"] + args.forcerun
+    if until:
+        cmd += ["--until"] + until
+    if forcerun:
+        cmd += ["--forcerun"] + forcerun
     if config_overrides:
         cmd += ["--config"] + config_overrides
 

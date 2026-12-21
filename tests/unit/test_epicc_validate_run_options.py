@@ -108,3 +108,80 @@ def test_passthrough_targets_stay_targets(command, tmp_path, monkeypatch):
     assert set(parsed.forcerun) == {"trim_reads_pe", "trim_reads_se"}
     assert set(parsed.until) == {"align_chip"}
     assert parsed.keep_going
+
+
+def _snakemake_args(cmd):
+    cli = pytest.importorskip("snakemake.cli")
+    start = next(i for i, tok in enumerate(cmd) if tok.endswith("snakemake")) + 1
+    return cli.get_argument_parser().parse_args(cmd[start:])
+
+
+@pytest.mark.parametrize("command", ["run", "validate"])
+def test_quiet_leaves_the_target_alone(command, tmp_path, monkeypatch):
+    # --quiet takes an optional list of levels: a target or a passthrough
+    # file right after it was read as a level, and Snakemake refused it
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base(command) + ["-q", "--target", "map_only"])
+    parsed = _snakemake_args(epicc.build_snakemake_cmd(args, ["results/a.txt"]))
+    assert set(parsed.targets) == {"map_only", "results/a.txt"}
+    assert parsed.quiet
+
+
+@pytest.mark.parametrize("kind,flag", [("dag", "--dag"), ("rulegraph", "--rulegraph")])
+def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
+    """--dag and --rulegraph draw the jobs of the run validate checks: its
+    target, --until and --forcerun (they drew `all` whatever was given)."""
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("validate") + RUN_OPTIONS + [f"--{kind}", "g.dot"])
+    cmds = []
+
+    def fake_run(cmd, *a, **k):
+        cmds.append(list(cmd))
+        return types.SimpleNamespace(returncode=0, stdout="digraph {}", stderr="")
+
+    monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    assert epicc.render_graph(args, kind, flag, str(tmp_path / "g.dot")) == 0
+    parsed = _snakemake_args(cmds[0])
+    assert set(parsed.targets) == {"map_only"}
+    assert set(parsed.until) == {"align_chip"}
+    assert set(parsed.forcerun) == {"trim_reads_pe", "trim_reads_se"}
+    assert getattr(parsed, kind) and parsed.quiet
+    assert (tmp_path / "g.dot").read_text() == "digraph {}"
+
+
+def test_graphs_default_to_all(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("validate") + ["--dag", "g.dot"])
+    cmds = []
+    monkeypatch.setattr(epicc.subprocess, "run", lambda cmd, *a, **k: cmds.append(list(cmd))
+                        or types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.dot"))
+    parsed = _snakemake_args(cmds[0])
+    assert set(parsed.targets) == {"all"} and not parsed.until and not parsed.forcerun
+
+
+@pytest.mark.parametrize("extra", [
+    ["--forcerun", "align_chip", "--until", "count_rna"],
+    ["-R", "align_chip", "-U", "count_rna", "--keep-going"],
+    ["--forcerun=align_chip", "--until=count_rna"],
+])
+def test_passthrough_lists_are_merged(extra, tmp_path, monkeypatch):
+    """Snakemake keeps the last --forcerun / --until, and epicc's own come
+    after the passthrough: the user's are merged into them, not dropped."""
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(
+        _base("run") + ["--forcerun", "trim_reads_pe", "--until", "align_rna"])
+    cmd = epicc.build_snakemake_cmd(args, ["results/a.txt"] + extra)
+    assert sum(t in ("--forcerun", "-R") or t.startswith("--forcerun=") for t in cmd) == 1
+    parsed = _snakemake_args(cmd)
+    assert set(parsed.forcerun) == {"trim_reads_pe", "align_chip"}
+    assert set(parsed.until) == {"align_rna", "count_rna"}
+    assert set(parsed.targets) == {"results/a.txt"}
+
+
+def test_passthrough_lists_alone_are_left_as_they_are(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    args = epicc.build_parser().parse_args(_base("run"))
+    cmd = epicc.build_snakemake_cmd(args, ["-R", "align_chip", "--", "results/a.txt"])
+    i = cmd.index("-R")
+    assert cmd[i:i + 4] == ["-R", "align_chip", "--", "results/a.txt"]

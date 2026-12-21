@@ -69,7 +69,9 @@ single_thread: &single
 # the mC bigwigs, and the R steps on count tables. Measured 2026-12-21:
 # FastQC 0.5 GB and fastp 1.35 GB (4 threads) on a 12.2 GB paired-end run;
 # track_mc 105 MB on a 100 Mb chromosome (linear, ~0.3 GB for human chr1);
-# the others at most 0.3 GB on S. pombe.
+# the others at most 0.3 GB on S. pombe. fastp's memory grows with its
+# threads (each worker holds its own reads): a site profile that raises
+# set-threads for trim_reads_* above 4 should raise their mem_mb with it.
 light_resources: &light
   mem_mb: 4000
   runtime: "8h"
