@@ -201,6 +201,6 @@ it before merging the entry; otherwise the file will rot.
   snakemake_executor_plugin_slurm as m; print(m.__file__)') | grep -Eq
   'None assigned|duplicates'` — starts succeeding once upstream fixes the
   lookup.
-- **Remove when:** a release fixes the lookup; then drop README known-issue 6.
+- **Remove when:** a release fixes the lookup; then drop the FAQ entry on "Unable to open file assigned" (`docs/source/faq.rst`).
   Keep `slurm-requeue: true` — it is what stops the duplicate retry.
 

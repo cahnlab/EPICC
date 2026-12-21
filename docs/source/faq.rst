@@ -12,7 +12,7 @@ Setting up an analysis
 Do I have to use the EPICC builder?
 -----------------------------------
 
-No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`Running the pipeline <ref-running-pipeline>`).
+No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`epicc validate <ref-epicc-validate>`).
 
 Some options have no field in the builder: :ref:`faq-yaml-only`. More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
 
@@ -53,7 +53,7 @@ The builder has fields for the options most users change, but not for all of the
 
 Keep that edited file: if you import it into the builder again, the builder drops the options it has no field for, and its next export leaves them out.
 
-The :ref:`Full list of options <ref-full-options>` marks each such option "YAML only".
+The :ref:`Full list of options <ref-full-options>` marks each such option **YAML only**.
 
 .. _faq-one-run:
 
@@ -69,6 +69,11 @@ Yes. The most common options have their own ``epicc run`` flag, such as ``--chip
 A flag takes precedence over the options file, for that run only.
 
 See :ref:`Named overrides <ref-named-overrides>`.
+
+Can I start from BAM files?
+---------------------------
+
+Yes, for every assay: give the BAM in ``Read_files``, mixed with FASTQs and SRA runs as you like. An aligned BAM is used as it is (no trimming, MAPQ filter or deduplication), and an unaligned one starts from its reads. ``force_bam_realign: true`` (or ``--force-bam-realign``) starts every new BAM sample from its reads instead. See :ref:`BAM inputs <ref-bam-inputs>`.
 
 .. _faq-relative-paths:
 
@@ -98,6 +103,11 @@ Each step of the pipeline has a memory and time limit, set in ``profiles/default
 
 See :ref:`Resources and Profiles <ref-resources-profiles>`.
 
+Jobs fail at submission with ``sbatch: error: Unable to open file assigned``. What happened?
+------------------------------------------------------------------------------------------------
+
+After a SLURM node failure, every remaining job can fail at submission with ``sbatch: error: Unable to open file assigned,<node>`` and no SLURM log. This is a bug in ``snakemake-executor-plugin-slurm``, which passes the placeholder node list ``None assigned`` of the requeued job to later submissions. Jobs already running are not affected and the run drains; relaunching resumes it. The shipped SLURM profile sets ``slurm-requeue: true`` so the plugin keeps tracking the requeued job instead of also retrying it. With a site profile that lacks that setting, the old run's job and its retry can both run in the same output directory: ``scancel`` the leftover jobs of the old run before relaunching.
+
 .. _faq-offline:
 
 My compute nodes have no internet access. What can I do?
@@ -111,7 +121,7 @@ Prepare from a node that has internet access, then run without it:
 
 Jobs still download what they need from the internet: SRA runs and URLs in ``Read_files``, genome files given as URLs, and reference data such as Rfam, JASPAR and the NCBI taxonomy. Without network on the nodes, download these first and give local paths.
 
-See :ref:`Sample registration <ref-sample-registration>` and :ref:`Pre-building environments <ref-build-envs>`.
+See :ref:`Sample registration <ref-sample-registration>` and :ref:`Installing the software before a run <ref-build-envs>`.
 
 .. _faq-download-failed:
 
@@ -133,7 +143,34 @@ Run the same command again. Finished steps are kept, and steps that were interru
 
 If EPICC refuses to start because the folder is locked, make sure no other run is active in it, then run ``epicc unlock``, or add ``--auto-unlock`` to your command.
 
-See :ref:`Running the pipeline <ref-running-pipeline>`.
+See :ref:`Rerunning an analysis <ref-rerun-analysis>` and :ref:`epicc unlock <ref-epicc-unlock>`.
+
+.. _faq-turn-off:
+
+How do I keep EPICC running if I want to turn off my computer?
+--------------------------------------------------------------
+
+You can't while EPICC runs on your computer itself: the analysis runs there, and it stops when the computer is turned off or goes to sleep. Type the same command again once it is back on; the finished steps are kept (see :ref:`faq-restart`).
+
+To run EPICC without your computer, start it on a cluster or a server you reach with ``ssh``. Closing the connection stops a command started in it, so start ``epicc`` in ``tmux`` (or ``screen``), which keeps running after you disconnect:
+
+.. code-block:: bash
+
+   ssh my-cluster
+   tmux new -s epicc
+   cd EPICC
+   conda activate epicc
+   epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
+
+Press ``Ctrl-b``, then ``d``, to leave the run in the background, then log out and turn off your computer. Later, ``ssh my-cluster`` and ``tmux attach -t epicc`` show the run again. A cluster may have several login nodes: come back to the one you started from (``hostname`` shows its name).
+
+Without ``tmux``, ``nohup`` also keeps a command running after you log out, with its messages in a file you can follow with ``tail -f epicc.log``:
+
+.. code-block:: bash
+
+   nohup epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
+
+See :ref:`Running on a cluster <ref-running-cluster>`.
 
 .. _faq-modify-samples:
 
@@ -145,6 +182,7 @@ Edit your sample file, then run EPICC again with it. In the builder, import it w
 - **New samples**: only the new samples are downloaded, trimmed and aligned. The analyses that combine samples are redone.
 - **Renamed samples, changed levels or factors**: nothing is redone per sample, since each sample's data is stored under an ID built from its input files, not from its name.
 - **Changed per-sample settings** (trimming, alignment, ...): only the steps they affect are redone.
+- **Moved or copied input files**: give the new paths. A local file is known by its content, so nothing is redone (unless ``hash_local_inputs`` is off, which keys files on their path); a file whose content changed is a new sample.
 - **Samples to leave out for now**: start their row with ``#`` (``Comment Selected`` in the builder).
 
 Adding a genome later realigns the reads, which must then be downloaded and trimmed again unless they were kept (``keep_trimmed_fastqs``).
@@ -164,12 +202,12 @@ See :ref:`Main output options <ref-main-output-options>` and :ref:`The per-sampl
 
 .. _faq-no-space:
 
-Jobs fail with "No space left on device". What should I do?
------------------------------------------------------------
+Jobs fail with ``No space left on device``. What should I do?
+-------------------------------------------------------------
 
 This usually means a job filled its temporary folder. By default, EPICC puts temporary files in the results folder (``results/.tmp/``), so they don't fill a small ``/tmp`` on the nodes. If you set ``use_node_tmpdir: true``, jobs use the ``TMPDIR`` of your shell or cluster instead: point it at a large disk with ``export TMPDIR=...`` before the run, or set the option back to ``false``. If the results folder itself is full, free space there or move it with ``--output-dir``.
 
-See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
+See :ref:`Temporary files <ref-tmpdir-routing>`.
 
 Results and plots
 =================
@@ -188,7 +226,7 @@ See :ref:`The per-sample cache <ref-sample-cache>`.
 How do I change plot colours or the order of samples in plots?
 --------------------------------------------------------------
 
-In the options file: ``plot_theme_overrides`` sets heatmap colours, ``browser_colors`` the browser track colours, and ``plot_order`` the order of samples and marks. The builder has the same settings under Plotting Options. For one plot, ``epicc output`` takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``. Changing them redraws the plots only.
+In the options file: ``plot_theme_overrides`` sets heatmap colours, ``browser_colors`` the browser track colours, and ``plot_order`` the order of samples and marks. The builder has the same settings under "Plotting Options". For one plot, ``epicc output`` takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``. Changing them redraws the plots only.
 
 See :ref:`Plot appearance <ref-plot-appearance>`.
 
@@ -197,7 +235,7 @@ See :ref:`Plot appearance <ref-plot-appearance>`.
 How do I rerun only one analysis or plot?
 -----------------------------------------
 
-To make one plot or analysis on your own regions, use ``epicc output`` (see :ref:`Additional Output Options <ref-additional-output>`). To force one file to be made again, name it after ``--`` with ``--force``:
+To make one plot or analysis on your own regions, use :ref:`epicc output <ref-additional-output>`. To force one file to be made again, name it after ``--`` with ``--force``:
 
 .. code-block:: bash
 
@@ -205,10 +243,10 @@ To make one plot or analysis on your own regions, use ``epicc output`` (see :ref
 
 To redo all the analyses that combine samples, ``epicc clean --intermediates`` removes the checkpoint files, and the next run repeats them.
 
-See :ref:`Rerunning a specific analysis <ref-rerun-analysis>`.
+See :ref:`Rerunning an analysis <ref-rerun-analysis>`.
 
-Help
-====
+Contributing and citing
+=======================
 
 .. _faq-modify-epicc:
 
@@ -220,19 +258,19 @@ Yes, in several ways, from the simplest to the most involved.
 - **Change a tool's settings**: many tools take their options straight from the options file, as text passed to the tool (for example ``chip_callpeaks.params`` for MACS2, ``shortstack_params`` for ShortStack, or the Bowtie2 options in ``bt2_mapping_strategy``). Check the :ref:`Full list of options <ref-full-options>` before changing the pipeline.
 - **Run your own analysis on EPICC's results**: the alignments, coverage tracks, peaks, count tables and methylation reports are standard file types, so other software can read them directly. See :ref:`Output Structure <ref-output-structure>` for where each file is, and keep ``sample_cache/`` with the results (see :ref:`The per-sample cache <ref-sample-cache>`).
 - **Suggest an analysis or a tool**: open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__, describing what you want to do and on which data.
-- **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests (``pytest``), and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in.
+- **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests, and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in. :doc:`development` explains each step.
 - **Improve this documentation**: its pages are in the ``docs/`` folder of the `EPICC repository <https://github.com/cahnlab/EPICC/tree/main/docs/source>`__. Open a pull request there, or an issue if you'd rather describe the change.
 
-See :ref:`Contributing <ref-contributing>` and :ref:`License <ref-license>`.
+See :doc:`development` and :ref:`License <ref-license>`.
 
 .. _faq-report-bug:
 
 Where do I report a bug or ask a question?
 ------------------------------------------
 
-Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :ref:`Contributing <ref-contributing>`).
+Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
 
-See :doc:`help` for known setup questions.
+See :doc:`help` for preparing Gene Ontology files and a structural RNA file for a new genome.
 
 .. _faq-cite:
 
