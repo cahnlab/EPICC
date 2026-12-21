@@ -113,7 +113,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
-- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same Levels stay two controls.
+- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same ``Levels`` stay two controls.
 
 - **Read_files**: Path to input data. Accepts:
 
@@ -190,7 +190,7 @@ CUT&RUN and CUT&Tag
 
 - **IP_target**: Required for all CUT&x samples including controls. Use the antibody target for IPs and ``IgG`` for controls.
 
-- **Control**: For IP samples, the :ref:`derived Sample_ID <ref-derived-sample-id>` of the IgG control. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). One IgG can serve broad and narrow IPs at once. CUT&RUN and CUT&Tag IgG replicates are never merged together, even with the same Levels.
+- **Control**: For IP samples, the :ref:`derived Sample_ID <ref-derived-sample-id>` of the IgG control. Multiple IPs commonly share a single IgG (the typical CUT&RUN convention is one IgG per batch, not per replicate). One IgG can serve broad and narrow IPs at once. CUT&RUN and CUT&Tag IgG replicates are never merged together, even with the same ``Levels``.
 
 - **Peak callers**: Defaults are shape-aware — ``broad`` → epic2; ``narrow`` → SEACR. MACS2 is also supported. Override via ``cut_callpeaks.broad_caller`` / ``cut_callpeaks.narrow_caller`` in the options file, or ``--cut-broad-caller`` / ``--cut-narrow-caller`` on the command line.
 
@@ -755,7 +755,7 @@ In the builder, the "Plotting Options" section has a "Browser colors" block: the
      samples: {genotype: [WT, met1, ddm1], tissue: [leaf, root]}
      marks: [H3K9me2, ATAC, RNAseq, mC]
 
-- ``group_by: sample`` puts every mark of one sample (its Levels) side by side.
+- ``group_by: sample`` puts every mark of one sample (its ``Levels``) side by side.
 - ``samples`` is ``alphabetical`` (default), ``sheet`` (the order of the sample sheet), or a list of levels per factor, first factor first. Levels you leave out come last, alphabetically.
 - ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``, ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order, and marks no sample has are ignored.
 
@@ -763,7 +763,7 @@ For one run: ``--plot-group-by sample --sample-order genotype=WT:met1 --mark-ord
 
 **Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 
-**Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each Levels value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their ``Sample_ID`` appended. A plot of one sample is labelled by its full Levels. Changing labels reruns only the plots.
+**Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each ``Levels`` value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their ``Sample_ID`` appended. A plot of one sample is labelled by its full ``Levels``. Changing labels reruns only the plots.
 
 The builder has the same settings in its plotting section, including a preview of the column order.
 

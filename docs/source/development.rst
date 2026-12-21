@@ -106,7 +106,7 @@ A full run on real data checks what dry-runs cannot. ``scripts/validate_pombe.sh
 
    scripts/validate_pombe.sh --all
 
-It downloads its reads and genome the first time. On a cluster, give it your profile (``--profile <name>``). The larger test cases (*A. thaliana* ColCEN and human chr21, all data types) are described in ``tests/README.md``.
+It downloads its reads (SRA runs) the first time; its genome is in the repository. On a cluster, give it your profile (``--profile <name>``). The larger test cases, *A. thaliana* ColCEN and human chr21, cover most data types between them and are described in ``tests/README.md``.
 
 Building the documentation
 ==========================

@@ -654,7 +654,7 @@ Heatmaps and metaplots
 
 Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots are drawn in R (ComplexHeatmap and ggplot2).
 
-- Each sample is labelled with what tells it apart from the other samples of the plot: its Levels values, the mark (e.g. ``mCG``), and, where they differ, the assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same for every sample in the plot is left off. Colours stay keyed on Levels, so samples that differ only in assay share a colour but not a name.
+- Each sample is labelled with what tells it apart from the other samples of the plot: its ``Levels`` values, the mark (e.g. ``mCG``), and, where they differ, the assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same for every sample in the plot is left off. Colours stay keyed on ``Levels``, so samples that differ only in assay share a colour but not a name.
 
 - Heatmaps and metaplots are made on all genes in the reference genome, and on all TEs in the TE file if the optional TE analysis is selected.
 - By default, three sets are made with a corresponding prefix, aligning all regions on their Transcription Start Sites (*tss*), Transcription End sites (*tes*) and scaling all regions to the same length (*regions*) (used for examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the three a full run draws.
