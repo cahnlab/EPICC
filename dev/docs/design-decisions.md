@@ -805,6 +805,14 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 
 **Alternatives considered**: (1) Stopping the run with an error naming the genome: it fails a run for a genome where depletion has nothing to remove, and the user's only way on would be `filter: []` for every genome. (2) Building an index on a placeholder sequence: bowtie2 could still align reads to it, and the index would no longer say what it holds. (3) Deciding at startup: the FASTA is not known until cmscan has run.
 
+### Differential-cluster tables are written even with no cluster called
+
+**Decision**: `R_call_srna_DEGs.R` writes the `DEG_<s1>_vs_<s2>.txt` table of every pair and `sRNA/reports/summary_DEG_stats__…__on_<target>.txt` whatever the calls, with only their header when no cluster is called, as `R_call_DEGs.R` always did for genes. `unique_DEGs.txt` is still written only when a cluster is uniquely regulated.
+
+**Rationale**: With the qlf test and a 2-fold cutoff (#124), no pombe cluster on `all_genes` passes (lowest FDR 0.11), so neither file was written and the run looked as if the step had failed or been skipped; the post-run test asked for the table and failed on a complete run. A header-only table says the comparison ran and called nothing, and RNA-seq and sRNA now give the same files.
+
+**Alternatives considered**: (1) Leaving the files out and making the test accept their absence: a missing file can't be told from a step that never ran. (2) Writing `unique_DEGs.txt` header-only too: no step reads it, and the summary already shows that no cluster is unique; it was left as it is.
+
 ---
 
 ## DNA Methylation

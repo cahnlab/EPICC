@@ -266,7 +266,7 @@ These need a completed run and skip without one.
 
 | File | What it validates |
 |------|-------------------|
-| `test_pombe_postrun.py` | Outputs of a pombe run: BAMs, bigwigs, peaks, DEG tables, reports (`-m slow`) |
+| `test_pombe_postrun.py` | Outputs of a pombe run: BAMs, bigwigs, peaks, DEG tables, reports (`-m slow`); the results folder is the pombe options' `output_dir`, or `EPICC_POMBE_RESULTS` for a run under another `--output-dir` |
 | `test_colcen_postrun.py` | The per-genome GO package of a ColCEN run (#33) |
 
 ## Test Data Sets

@@ -336,3 +336,106 @@ def test_rules_declare_one_mds_pdf():
                          "MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf")):
         text = (SCRIPTS.parent / "rules" / rules).read_text()
         assert name in text and "_d12" not in text
+
+
+# --- the DEG scripts end to end, where R has their packages ------------------
+
+def _rscript_with_deg_packages():
+    """An Rscript that can run R_call_DEGs.R / R_call_srna_DEGs.R (CONDA_ENV_RNA)."""
+    pkgs = ("edgeR", "ggplot2", "gplots", "dplyr", "tidyr", "stringr", "RColorBrewer")
+    candidates = [shutil.which("Rscript")]
+    conda = REPO / ".snakemake" / "conda"
+    if conda.is_dir():
+        candidates += [str(p / "bin" / "Rscript") for p in sorted(conda.iterdir())
+                       if all((p / "lib" / "R" / "library" / k).is_dir() for k in pkgs)]
+    check = "suppressMessages({" + "; ".join(f"library({k})" for k in pkgs) + "})"
+    for rs in candidates:
+        if rs and os.path.exists(rs) and subprocess.run(
+                [rs, "-e", check], capture_output=True).returncode == 0:
+            return rs
+    return None
+
+
+RSCRIPT_DEG = _rscript_with_deg_packages()
+needs_deg_r = pytest.mark.skipif(RSCRIPT_DEG is None,
+                                 reason="no Rscript with the DEG scripts' packages")
+
+
+def _synthetic_counts(differential, n=600, reps=3, seed=3):
+    """Counts of two groups (WT, mut), every gene alike unless ``differential``,
+    which makes the first 60 genes 8-fold higher in mut."""
+    import random
+    rnd = random.Random(seed)
+    libs = [(g, f"{g}__rep{r}") for g in ("WT", "mut") for r in range(1, reps + 1)]
+    rows = []
+    for i in range(n):
+        mu = rnd.uniform(50, 500)
+        vals = []
+        for g, _ in libs:
+            m = mu * (8 if differential and g == "mut" and i < 60 else 1)
+            vals.append(max(0, int(rnd.gauss(m, m ** 0.5 * 1.2))))
+        rows.append((f"g{i}", vals))
+    return libs, rows
+
+
+def _samples_table(path, libs):
+    path.write_text("Replicate\tSample\tColor\n"
+                    + "".join(f"{rep}\t{g}\t{1 if g == 'WT' else 2}\n" for g, rep in libs))
+
+
+@needs_deg_r
+@pytest.mark.parametrize("differential", [False, True])
+def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
+    """With no differential cluster the DEG table of every pair and the
+    summary are written header only, as the RNA-seq ones are (pombe's
+    all_genes target: no cluster passes, and both files used to be missing)."""
+    libs, rows = _synthetic_counts(differential)
+    counts = tmp_path / "counts.txt"
+    counts.write_text("Name\t" + "\t".join(r for _, r in libs) + "\n"
+                      + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
+    _samples_table(tmp_path / "samples.txt", libs)
+    regions = tmp_path / "regions.txt"
+    regions.write_text("Chr\tStart\tStop\tName\n"
+                       + "".join(f"I\t{i * 100}\t{i * 100 + 50}\tg{i}\n" for i in range(len(rows))))
+    out = tmp_path / "results"
+    cluster_dir = out / "sRNA" / "clusters" / "an__G__on_tgt"
+    cluster_dir.mkdir(parents=True)
+    (out / "combined" / "plots").mkdir(parents=True)
+    proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts),
+                           str(tmp_path / "samples.txt"), "an", "G", "tgt", str(regions),
+                           str(out), str(tmp_path / "genomes"), "qlf", "0.05", "1", "2"],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    deg = cluster_dir / "DEG_WT_vs_mut.txt"
+    summary = out / "sRNA" / "reports" / "summary_DEG_stats__an__G__on_tgt.txt"
+    deg_lines = deg.read_text().splitlines()
+    summary_lines = summary.read_text().splitlines()
+    assert "DEG" in deg_lines[0].split("\t") and "Name" in deg_lines[0].split("\t")
+    assert summary_lines[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
+    if differential:
+        assert len(deg_lines) > 1 and len(summary_lines) > 1
+    else:
+        assert len(deg_lines) == 1 and len(summary_lines) == 1
+
+
+@needs_deg_r
+def test_rna_deg_table_and_summary_written_without_degs(tmp_path):
+    libs, rows = _synthetic_counts(False)
+    counts = tmp_path / "counts.txt"
+    counts.write_text("GID\t" + "\t".join(r for _, r in libs) + "\n"
+                      + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
+    _samples_table(tmp_path / "samples.txt", libs)
+    genes = tmp_path / "genes.txt"
+    genes.write_text("GID\tChr\tStart\tStop\tStrand\tLength\n"
+                     + "".join(f"g{i}\tI\t{i * 100}\t{i * 100 + 50}\t+\t50\n" for i in range(len(rows))))
+    out = tmp_path / "results"
+    (out / "RNA" / "DEG").mkdir(parents=True)
+    (out / "combined" / "plots").mkdir(parents=True)
+    proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_DEGs.R"), str(counts),
+                           str(tmp_path / "samples.txt"), "an", "G", str(genes), str(out),
+                           "qlf", "0.05", "1", "2"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    deg = (out / "RNA" / "DEG" / "DEG_an__G__WT_vs_mut.txt").read_text().splitlines()
+    summary = (out / "RNA" / "DEG" / "summary_DEG_stats__an__G.txt").read_text().splitlines()
+    assert len(deg) == 1 and "DEG" in deg[0].split("\t")
+    assert len(summary) == 1 and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]

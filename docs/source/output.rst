@@ -291,7 +291,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 	results/RNA/DEG/FC_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # all genes in logFC sample1/sample2 and their differential statistics
 	results/RNA/DEG/DEG_<analysis_name>__<ref_genome>__<levels_label_1>_vs_<levels_label_2>.txt # only DEGs
 
-  Both tables give each gene's chromosome, start (0-based), end and strand, from its exons as featureCounts counted them.
+  Both tables give each gene's chromosome, start (0-based), end and strand, from its exons as featureCounts counted them. The DEG table is written for every pair, with only its header when the pair has no DEG.
 
   Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
   sample file ``Levels`` column (e.g. ``Col0__seedling`` for
@@ -489,6 +489,8 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/FC_<levels_label_1>_vs_<levels_label_2>.txt # log Fold Change between each pairs of samples at all clusters
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
+
+  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated.
 
 - For each differential analysis (e.g. on new clusters), similar output than for RNAseq DEGs will be generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters`` pattern. It includes::
 	

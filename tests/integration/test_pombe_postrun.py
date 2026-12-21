@@ -2,14 +2,18 @@
 Post-run validation tests for S. pombe pipeline outputs.
 
 These tests validate that a completed pipeline run produced the expected
-files with correct formats. They require an existing completed run in
-results/ and are skipped automatically if no results are found.
+files with correct formats. They read the run's results folder, the
+output_dir of test_options_pombe.yaml (relative to the repository), or the
+folder EPICC_POMBE_RESULTS names, for a run made under another --output-dir,
+and are skipped automatically if no results are found there.
 
 Run with: pytest tests/integration/test_pombe_postrun.py -v -m slow
+or:       EPICC_POMBE_RESULTS=test_runs/<run>/results pytest ... -m slow
 """
 
 import gzip
 import json
+import os
 import struct
 import sys
 
@@ -20,6 +24,7 @@ from pathlib import Path
 from tests.integration.conftest import DATA_DIR, REPO_ROOT, load_output_dir
 
 sys.path.insert(0, str(REPO_ROOT / "workflow" / "scripts"))
+from deg_inputs import edger_samples  # noqa: E402
 from sample_sheet import (  # noqa: E402
     add_derived_columns,
     build_analysis_name,
@@ -33,7 +38,11 @@ from sample_sheet import (  # noqa: E402
 # Constants: repo root, results directory, run identity
 # ---------------------------------------------------------------------------
 OPTIONS_FILE = "test_options_pombe.yaml"
-RESULTS = REPO_ROOT / load_output_dir(OPTIONS_FILE)
+# EPICC_POMBE_RESULTS: a run's results folder, absolute or relative to the
+# repository (the pipeline's own paths are), for a run made under another
+# --output-dir; else the options file's output_dir.
+RESULTS = REPO_ROOT / (os.environ.get("EPICC_POMBE_RESULTS")
+                       or load_output_dir(OPTIONS_FILE))
 
 with open(DATA_DIR / OPTIONS_FILE) as _fh:
     _OPTIONS = yaml.safe_load(_fh)
@@ -135,6 +144,39 @@ SRNA_CHECKPOINTS = [
 # '{analysis_name}__{genome}': the run-level tag on DEG, cluster and combined outputs
 RUN = f"{ANALYSIS_NAME}__{GENOME}"
 
+
+def _deg_pairs(rows):
+    """'{sample1}_vs_{sample2}' for every pair the DEG scripts test, in their
+    order: the samples (levels labels) of the samples table edger_samples
+    writes for ``rows``, each with every later one."""
+    table, _ = edger_samples(rows)
+    names = list(dict.fromkeys(table["Sample"]))
+    return [f"{a}_vs_{b}" for i, a in enumerate(names) for b in names[i + 1:]]
+
+
+# the rows prep_files_for_DEGs / prep_files_for_differential_srna_clusters take:
+# RNA-seq libraries only (not RAMPAGE), every sRNA library
+RNA_DEG_PAIRS = _deg_pairs(SAMPLES[SAMPLES["Assay"] == "RNAseq"])
+SRNA_DEG_PAIRS = _deg_pairs(_env_rows("sRNA"))
+
+
+def _pca_envs():
+    """The PCA matrices the full run asks for (define_final_combined_output):
+    each listed mC context with >= 3 mC rows, all_chip only with both ChIP
+    and ATAC rows (>= 3 together), and ChIP and ATAC each with >= 3 rows."""
+    envs = []
+    if len(_env_rows("mC")) >= 3:
+        contexts = _OPTIONS.get("methylation_contexts") or ["CG", "CHG", "CHH"]
+        envs += [f"m{c}" for c in contexts]
+    chip_atac = SAMPLES[SAMPLES["env"].isin(["ChIP", "ATAC"])]
+    if len(chip_atac) >= 3 and set(chip_atac["env"]) == {"ChIP", "ATAC"}:
+        envs.append("all_chip")
+    envs += [e for e in ("ChIP", "ATAC") if len(_env_rows(e)) >= 3]
+    return envs
+
+
+PCA_ENVS = _pca_envs()
+
 COMBINED_CHECKPOINTS = [
     f"combined_analysis__{ANALYSIS_NAME}__{GENOME}.done",
     f"final_analysis__{ANALYSIS_NAME}.done",
@@ -163,13 +205,13 @@ def _read_bigwig_magic(path):
 
 @pytest.fixture(scope="session")
 def results_exist():
-    """Skip all tests if results/ has no completed pipeline output."""
+    """Skip all tests if the results folder has no completed pipeline output."""
     chip_dir = RESULTS / "ChIP" / "mapped"
     rna_dir = RESULTS / "RNA" / "mapped"
     if not chip_dir.exists() or not any(chip_dir.glob("final__*.bam")):
-        pytest.skip("No completed pipeline run found in results/")
+        pytest.skip(f"No completed pipeline run found in {RESULTS}")
     if not rna_dir.exists() or not any(rna_dir.glob("final__*.bam")):
-        pytest.skip("No completed pipeline run found in results/")
+        pytest.skip(f"No completed pipeline run found in {RESULTS}")
 
 
 # ===========================================================================
@@ -285,17 +327,18 @@ class TestRNAOutputs:
         assert "RPKM" in header, f"RPKM column missing from header: {header}"
 
     def test_deg_file(self, results_exist):
-        """DEG file is non-empty and has expected header columns.
-
-        Note: with a single factor (genotype), sample labels get a trailing
-        underscore from the empty 2nd factor, producing WT___vs_dcr1__.
-        """
-        deg = RESULTS / "RNA" / "DEG" / f"DEG_{RUN}__WT___vs_dcr1__.txt"
-        assert _file_exists_nonempty(deg), f"Missing or empty: {deg}"
-        with open(deg) as f:
-            header = f.readline().strip()
-        assert "logFC" in header, f"DEG header missing logFC: {header}"
-        assert "DEG" in header, f"DEG header missing DEG column: {header}"
+        """A DEG table for every pair of samples, named by their levels
+        labels as the DEG script names them, with the expected header."""
+        assert RNA_DEG_PAIRS, "the sheet should give at least one RNA pair"
+        for pair in RNA_DEG_PAIRS:
+            deg = RESULTS / "RNA" / "DEG" / f"DEG_{RUN}__{pair}.txt"
+            assert _file_exists_nonempty(deg), f"Missing or empty: {deg}"
+            with open(deg) as f:
+                header = f.readline().strip().split("\t")
+            assert "logFC" in header, f"DEG header missing logFC: {header}"
+            assert "DEG" in header, f"DEG header missing DEG column: {header}"
+        summary = RESULTS / "RNA" / "DEG" / f"summary_DEG_stats__{RUN}.txt"
+        assert _file_exists_nonempty(summary), f"Missing or empty: {summary}"
 
     def test_rna_checkpoints(self, results_exist):
         """All RNA checkpoints present."""
@@ -336,10 +379,19 @@ class TestSRNAOutputs:
                     assert _file_exists_nonempty(bw), f"Missing or empty: {bw}"
 
     def test_cluster_deg_results(self, results_exist):
-        """Cluster DEG results for on_new_clusters and on_all_genes."""
+        """A differential-cluster table for every pair and a summary, for
+        on_new_clusters and on_all_genes, header only when no cluster is
+        called (on_all_genes on pombe: none passes the cutoffs)."""
+        assert SRNA_DEG_PAIRS, "the sheet should give at least one sRNA pair"
         for mode in ["on_new_clusters", "on_all_genes"]:
-            deg = RESULTS / "sRNA" / "clusters" / f"{RUN}__{mode}" / "DEG_WT_vs_dcr1.txt"
-            assert _file_exists_nonempty(deg), f"Missing or empty: {deg}"
+            for pair in SRNA_DEG_PAIRS:
+                deg = RESULTS / "sRNA" / "clusters" / f"{RUN}__{mode}" / f"DEG_{pair}.txt"
+                assert _file_exists_nonempty(deg), f"Missing or empty: {deg}"
+                with open(deg) as f:
+                    header = f.readline().strip().split("\t")
+                assert "DEG" in header, f"DEG header missing DEG column: {header}"
+            summary = RESULTS / "sRNA" / "reports" / f"summary_DEG_stats__{RUN}__{mode}.txt"
+            assert _file_exists_nonempty(summary), f"Missing or empty: {summary}"
 
     def test_cluster_count_files(self, results_exist):
         """Cluster count files exist for both modes."""
@@ -407,9 +459,11 @@ class TestCombinedOutputs:
         assert _file_exists_nonempty(pdf), f"Missing or empty: {pdf}"
 
     def test_pca_matrices(self, results_exist):
-        """PCA matrices (.npz) exist."""
-        for prefix in ["pca_matrix__all_chip", "pca_matrix__ChIP"]:
-            npz = RESULTS / "combined" / "matrix" / f"{prefix}__{RUN}.npz"
+        """The PCA matrices (.npz) the sheet yields: pombe has ChIP but no
+        ATAC, so pca_matrix__ChIP and no all_chip."""
+        assert PCA_ENVS, "the sheet should give at least one PCA"
+        for env in PCA_ENVS:
+            npz = RESULTS / "combined" / "matrix" / f"pca_matrix__{env}__{RUN}.npz"
             assert _file_exists_nonempty(npz), f"Missing or empty: {npz}"
 
     def test_bed_annotation_files(self, results_exist):
