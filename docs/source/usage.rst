@@ -64,7 +64,7 @@ The ``epicc`` command
    * - ``run``
      - Run the analysis.
    * - ``output``
-     - After a run, make a plot or analysis on your own genes or regions.
+     - Make a plot or analysis on your own genes or regions.
    * - ``unlock``
      - Unlock the folder after an interrupted run.
    * - ``clean``
@@ -257,7 +257,7 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
 ``epicc output``
 ================
 
-After a full run, ``epicc output`` makes one more plot or analysis on a file of your own: a list of genes, or a BED file of regions. It reuses the run's results, so only what the new plot or analysis needs is computed.
+``epicc output`` makes one plot or analysis on a file of your own: a list of genes, or a BED file of regions. After ``epicc run``, it reuses the run's results, so only what the new plot or analysis needs is computed. It can also be run first, without ``epicc run``: it then makes everything the plot needs (downloads, alignments, tracks), as long as the input file exists.
 
 .. code-block:: bash
 
