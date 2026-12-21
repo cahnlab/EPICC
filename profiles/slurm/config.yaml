@@ -63,24 +63,18 @@ default-resources:
 # routing TMPDIR to /tmp there trades an NFS bottleneck for ENOSPC. Detect with
 # `scontrol show config | grep JobContainerType` on a login node.
 #
-# SLURM_CONF: two separate upstream bugs strip it, and both end the same way --
-# every job dies with
+# SLURM_CONF: snakemake-executor-plugin-slurm deletes every SLURM_* variable
+# when snakemake itself runs inside an allocation, and every job then dies with
 #   srun: fatal: Could not establish a configuration source
 # on clusters where SLURM_CONF is the only route to slurm.conf (no
 # /etc/slurm/slurm.conf on the compute nodes; the path comes from a module).
+# Prefer launching from a login/dev node. If you must submit from within a
+# job, restore the path here -- precommand runs downstream of that wipe:
 #
-#   1. snakemake-executor-plugin-slurm deletes every SLURM_* variable when
-#      snakemake itself runs inside an allocation. Prefer launching from a
-#      login/dev node. If you must submit from within a job, restore the path
-#      here -- precommand runs downstream of that wipe:
+#   precommand: 'export SLURM_CONF=/path/to/slurm.conf'
 #
-#        precommand: 'export SLURM_CONF=/path/to/slurm.conf'
-#
-#   2. snakemake-executor-plugin-slurm-jobstep 0.6.1 strips it from the inner
-#      srun's environment on *every* run, wherever it was launched. precommand
-#      does NOT help -- the strip happens inside the job. Pin the plugin to
-#      <0.6.1 (config/epicc-env.txt does this).
-#
+# (snakemake-executor-plugin-slurm-jobstep 0.6.1 stripped it too, on every
+# run; config/epicc-env.txt excludes that release.)
 # See dev/docs/upstream_blockers.md.
 
 # Per-rule cluster-specific overrides go here if any rule needs different
