@@ -1,6 +1,6 @@
-====
-Help
-====
+==================
+Help - GO and Rfam
+==================
 
 .. _ref-help-go-analysis:
 
@@ -32,8 +32,8 @@ The GO analysis matches genes by their ID, the ``GID``. It must be the same in t
 
 Genes whose IDs do not match are left out of the analysis, so check them (step 3).
 
-Step 1: the GO annotation file (gaf_file)
-+++++++++++++++++++++++++++++++++++++++++
+Step 1: the GO annotation file (``gaf_file``)
++++++++++++++++++++++++++++++++++++++++++++++
 
 This file lists the GO terms of each gene, one line per gene and term. EPICC reads it as a tab-separated file without a header, and uses only three of its columns:
 
@@ -57,8 +57,8 @@ Most of them come in the standard GAF format, which has the gene ID in column 2,
 
 Use ``cat`` instead of ``zcat`` if the file is not gzipped. In a standard GAF file, column 2 is the ID used by the database the file comes from. If it is not the gene ID of your GFF file (for example a UniProt accession), column 3 (the gene symbol) or the last column sometimes is: print that column instead of ``$2``.
 
-Step 2: the gene information file (gene_info_file)
-++++++++++++++++++++++++++++++++++++++++++++++++++
+Step 2: the gene information file (``gene_info_file``)
+++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 This file lists the genes of the genome. It is a tab-separated file with a header line and six columns:
 
@@ -118,7 +118,7 @@ Add both files to the genome's entry, and turn on the GO analysis:
        gaf_file: "data/MyGenome_infoGO.tab"
        gene_info_file: "data/MyGenome_genes_info.tab"
 
-Both files can be gzipped, and both can be given as URLs. In the builder, set them under the genome's entry on the "Reference Genomes" page (Optional files), and turn on "Gene Ontology analysis" in Output Options. ``--go`` turns the analysis on for one run.
+Both files can be gzipped, and both can be given as URLs. In the builder, set them under the genome's entry on the "Reference Genomes" page ("Optional files"), and turn on "Gene Ontology analysis" in "Output Options". ``--go`` turns the analysis on for one run.
 
 The database
 ++++++++++++
@@ -131,18 +131,20 @@ To build the database before a run, for example to check the two files, name it 
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv -- genomes/ColCEN/GO/org.Athaliana.eg.db
+   epicc run --samples my_samples.tsv -- genomes/ColCEN/GO/org.Athaliana.eg.db
 
 If the files were added after a run, the GO analysis of a gene list can be run on its own with ``epicc output --plot-type go``; see :ref:`Performing GO analysis on target genes <ref-new-go-analysis>`.
 
 .. _ref-help-structural-rna:
 
-How to create your own Rfam library (legacy; new system works automatically)
-============================================================================
+How to create your own Rfam library
+===================================
+
+.. note::
+
+   You do not need this page for a standard run. EPICC finds the structural RNAs of each genome itself, with Infernal and Rfam, and depletes the classes in ``structural_rna_classes.filter`` (see :ref:`Small RNA processing <ref-srna-processing>`). Follow the steps below only to supply your own file through ``structural_rna_fafile`` in the genome block of the options file; it is then used as given.
 
 How to get the file of structural RNAs from the Rfam database to filter from sRNA-seq in the EPICC pipeline.
-
-By default the file is derived automatically for each genome via Infernal and Rfam (only the classes in ``structural_rna_classes.filter`` are depleted), so no action is needed. Follow the steps below only to supply your own file through ``structural_rna_fafile`` in the genome block of the options file.
 
 Help: `Rfam sequence extraction <https://docs.rfam.org/en/latest/sequence-extraction.html>`__
 

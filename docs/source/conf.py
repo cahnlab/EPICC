@@ -60,6 +60,7 @@ templates_path = ['_templates']
 html_theme = 'sphinx_rtd_theme'
 html_static_path = ['_static']
 html_js_files = ['external-links.js']
+html_css_files = ['tables.css']
 
 # -- Options for EPUB output
 epub_show_urls = 'footnote'

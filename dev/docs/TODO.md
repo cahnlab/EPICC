@@ -22,7 +22,7 @@
 
 ### Documentation (Either)
 
-* [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README still calls the pipeline "EpigeneticButton" in its introduction and citation.
+* [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README was cut down in #189, which also dropped the "EpigeneticButton" name.
 
 * [ ] Restructure CLAUDE.md (to settle with Evan: CLAUDE.md is his working memory):
   - "Snakemake Structure" leaves out `sample_tree.smk` and `sample_tracks.smk`, and still places mapping in `ChIPseq.smk`, `RNAseq.smk` and `mC.smk`;
@@ -32,10 +32,6 @@
   - paragraphs run to 10 KB.
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
-
-* [ ] Simplify the README and link to the builder and Read the Docs for more information (split from the docs move, #188).
-
-* [ ] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #183, #185 and #186 (#184 is still open), in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them.
 
 ### Distribution (Evan)
 
@@ -167,6 +163,10 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it. **Done** (#186): seqtk is dropped from `epibutton_rnaseq.yaml`. The read-length tables, the fetch and BAM counts and the size stats keep their awk and samtools pipelines: seqkit has no exact per-length count, and `fx2tab | awk` saves only seconds a library, from threaded decompression in the one job that reads a compressed file. See design-decisions.md.
 
 ### Documentation
+
+* [x] Simplify the README and link to the builder and Read the Docs for more information (split from the docs move, #188). **Done** (#189): the README keeps what EPICC is, a table of the data types, install, a quick start, a map of the docs, and the citation; everything else is in `docs/source/`, the tool references only in the Credits page. `Help/` is gone (its pages were already the docs' Help page), and the README calls the pipeline EPICC, "formerly the Epigenetic Button" in its citation. The same PR added a Development page for contributors (`docs/source/development.rst`: fork, branch, tests, docs build, where the developer notes and this list are), renamed the FAQ's last section "Contributing and citing" and the Help page "Help - GO and Rfam", and set one markup for the pages (code style for anything typed or read as it is, builder buttons included; double quotes for builder page, section and field names), written down at the end of the Development page. The Usage page now opens with a quick start (`epicc validate`, then `epicc run`), lists the `epicc` subcommands, then has a section per subcommand (`init-profile`, `validate`, `run`, `output`, then `unlock`, `clean`, `register`, `cache`, `perf`), and ends with the advanced topics (registration, the sample cache, software environments, temporary files); the Development page and CLAUDE.md say the pages are written for beginners first, simple case first.
+
+* [x] Catch the Read the Docs pages up with the PRs merged since the last sync (cahnlab/EPICC-docs#7 documented up to #169 and #168): #170 to #186, in a follow-up PR once the docs are in `docs/`. Check each against the pages rather than the PR titles: the options reference of cahnlab/EPICC-docs#10 may already cover some of them. **Done** (#189): BAM inputs and `force_bam_realign` (#180) replace `aligned_bams`; the per-job folder under `use_node_tmpdir` (#176); the Rfam pin (#171); merged and pseudo-replicate controls (#174); RPKM and the DEG table coordinates (#172); `motifs_allreps` (#173); report copies named after the sample (#183); replaced options stop the run (#181); the local memory limit and the alignment's memory warning (#177); a Quality control section in `output.rst` (FastQC, conversion controls, imported BAMs); FAQ entries on BAM inputs and the SLURM "Unable to open file assigned" error. Also: the advice to run one library under both peak types is gone (the sheet refuses the copy), the Rfam help title has no parenthesis, and the Credits references are rebuilt from the tools the workflow calls, each with a checked link.
 
 * [x] Bring the READTHEDOCS into this repo and add a rule to always update them in PR that have user-facing consequences. **Done** (#188): the pages are in `docs/` and `.readthedocs.yaml` at the root, imported from cahnlab/EPICC-docs with their history; the rule is CLAUDE.md's "User Documentation" section (anything useful to users, FAQ entries included, and every other page the change touches); the decision is in `design-decisions.md` ("Documentation and Websites"). Left to the maintainers after the merge: point the Read the Docs project at this repository and archive EPICC-docs. The README simplification and the catch-up of the pages are the two items under Pending > Documentation.
 
