@@ -354,7 +354,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 (the actual output is in pdf format)
 
-- Plots of expression level in all samples for the top 100 DEGs (if present)::
+- Plots of expression level in all samples for the first 100 genes of ``unique_DEGs`` (listed by sample, not by significance), if there are any::
 	
 	results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__unique_DEGs.pdf
 
