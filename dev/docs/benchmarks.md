@@ -162,7 +162,7 @@ Memory and runtime tiers of `profiles/default/config.yaml` (threads are set per 
 | `low` | 1 GB | 1h | Stats, dispatchers |
 | `standard` | 2 GB | 2h | Index checks, links, light processing |
 | `light` | 4 GB | 8h | FastQC, fastp, streaming genome checks, JASPAR/TaxId lookups, mC bigwigs, R steps on count tables |
-| `download` | 2 GB | 12h | Read downloads (ENA, fasterq-dump fallback), BAM fetches |
+| `download` | 4 GB | 12h | Read downloads (ENA, fasterq-dump fallback, reads taken out of a BAM), BAM fetches |
 | `intermediate` | 8 GB | 4h | Read counting, sRNA tracks, UpSet plots |
 | `heavy` | 16 GB | 8h | Peak calling, merging, STAR index |
 | `heavier` | 32 GB | 8h | Alignment, coverage tracks |
@@ -170,4 +170,4 @@ Memory and runtime tiers of `profiles/default/config.yaml` (threads are set per 
 | `dmr` | 64 GB | 48h | DMR calling |
 | `single` | 32 GB | 8h | One-thread rules whose memory grows with the data: matrix, profile and browser plots, bowtie1 indices, GO |
 
-Measured peaks behind `download` and `light` (2026-12-21, a WSL2 laptop with 16 CPUs and 31 GB of memory, run locally): on SRR4421756 (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed), the fasterq-dump fallback with 8 threads peaked at 789 MB (as on S. pombe runs: its buffers are per thread) over 1 h 14 min, with 63 GB of disk at its peak (uncompressed FASTQs and their compressed copies); the ENA path (curl to disk) stayed under 85 MB; FastQC took 0.5 GB on its 6.4 GB R1 and fastp 1.35 GB with 4 threads. The mC tracks (`track_mc`) took 105 MB on a synthetic 100 Mb chromosome with 50 M covered cytosines, growing linearly. The other `light` rules peaked at 0.3 GB or less on S. pombe.
+Measured peaks behind `download` and `light` (2026-12-21, a WSL2 laptop with 16 CPUs and 31 GB of memory, run locally): on SRR4421756 (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed), the fasterq-dump fallback with 8 threads peaked at 789 MB (as on S. pombe runs: its buffers are per thread) over 1 h 14 min, with 63 GB of disk at its peak (uncompressed FASTQs and their compressed copies); the ENA path (curl to disk) stayed under 85 MB; taking the reads out of the same data as an unaligned BAM (`samtools collate` piped into `samtools fastq`, as `fetch_reads.sh` does for a paired BAM) peaked at 964 MB, since collate holds 1/64 of the reads at a time, so the 4 GB tier covers about 600 M reads; FastQC took 0.5 GB on its 6.4 GB R1 and fastp 1.35 GB with 4 threads. The mC tracks (`track_mc`) took 105 MB for a synthetic track of 50 M covered cytosines, the same on one 100 Mb chromosome as on four of 25 Mb: memory grows with the whole track, about 2 GB for a whole human CHH track (some 0.7 billion covered cytosines). The other `light` rules peaked at 0.3 GB or less on S. pombe.

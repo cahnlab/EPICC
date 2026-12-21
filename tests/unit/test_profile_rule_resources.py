@@ -278,7 +278,7 @@ def test_shipped_workflow_profile_reservations():
             assert isinstance(r.get("mem_mb"), int), rule
     assert "mem_mb" not in res["plotting_heatmap_on_targetfile"]
     for rule in ("fetch_reads_pe", "fetch_reads_se", "fetch_aligned_input"):
-        assert res[rule] == {"mem_mb": 2000, "runtime": "12h"}, rule
+        assert res[rule] == {"mem_mb": 4000, "runtime": "12h"}, rule
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",
                  "trim_reads_se", "track_mc", "call_all_DEGs"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "8h"}, rule

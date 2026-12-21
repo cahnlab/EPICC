@@ -1190,6 +1190,14 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 **Rationale**: Intermediate unsorted merged BAMs are large (sum of all replicate BAM sizes) and immediately consumed by sort. Writing them to disk provides no benefit and doubles the transient disk footprint of the merge operation.
 
+### Rule reservations follow measured peaks, with headroom
+
+**Decision**: The downloads (`fetch_reads_*`, `fetch_aligned_input`) reserve 4 GB, and a `light` tier of 4 GB (8 h) holds FastQC, fastp, the streaming genome checks, the JASPAR and TaxId lookups, the mC bigwigs and the R steps on count tables. Rules whose memory grows with the data and was not measured at scale (the matrix, profile and browser plots, the bowtie1 indices, GO) keep the 32 GB `single` tier. The measurements are in `dev/docs/benchmarks.md` and beside each tier in `profiles/default/config.yaml`.
+
+**Rationale**: `epicc` caps a local run at the machine's memory, and Snakemake starts only the jobs whose reservations fit together, so a 16 or 32 GB reservation let one download or one FastQC run at a time on a 32 GB laptop (S. pombe, 2026-12-21: 11 of 494 steps after an hour). On a cluster an oversized reservation waits longer in the queue. Measured on a 12.2 GB paired-end run, the largest peaks of these rules are below 1 GB, except fastp (1.35 GB with 4 threads) and the mC tracks (about 2 GB for a whole human CHH track); 4 GB covers them with room, and covers a paired BAM of about 600 M reads, which `samtools collate` holds 1/64 of at a time.
+
+**Alternatives considered**: (1) Reservations sized from the input, as `plotting_heatmap_on_targetfile` does (`heatmap_memory.py`): these rules' memory barely depends on it, except collate's, and a rule edit for each would touch the cache rules. (2) Lowering every one-thread rule: the plots and indices that grow with the data were measured only on S. pombe, which says little about large matrices or genomes. (3) 2 GB for the downloads, 2.5 times the ENA and fasterq-dump peak: a paired BAM of more than about 300 M reads would outgrow it.
+
 ---
 
 ## Testing Strategy
