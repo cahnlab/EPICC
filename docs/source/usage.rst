@@ -226,6 +226,12 @@ Running part of the analysis
 
      epicc run --options my_options.yaml --samples my_samples.tsv --target coverage_chip
 
+  To make them with 10 bp bins for this run only, pass the bin size to Snakemake after ``--`` (or set ``binsize: 10`` under ``chip_tracks:`` in the options file):
+
+  .. code-block:: bash
+
+     epicc run --options my_options.yaml --samples my_samples.tsv --target coverage_chip -- --config 'chip_tracks={binsize: 10}'
+
 Two more options act on single steps: ``--until STEP`` stops after that step, and ``--forcerun STEP [STEP ...]`` runs those steps again even if their results are up to date.
 
 .. _ref-rerun-analysis:
