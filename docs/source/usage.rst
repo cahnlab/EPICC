@@ -53,7 +53,7 @@ The ``epicc`` command
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 78
+   :widths: auto
 
    * - Subcommand
      - Use
@@ -232,8 +232,6 @@ Running part of the analysis
 
      epicc run --options my_options.yaml --samples my_samples.tsv --target coverage_chip -- --config 'chip_tracks={binsize: 10}'
 
-  Snakemake reads a bin size given this way as text, so these tracks are stored apart from those of ``binsize: 10`` in the options file: switching from one to the other makes the tracks again.
-
 Two more options act on single steps: ``--until STEP`` stops after that step, and ``--forcerun STEP [STEP ...]`` runs those steps again even if their results are up to date.
 
 .. _ref-rerun-analysis:
@@ -275,7 +273,7 @@ Give it the same ``--options`` and ``--samples`` as the run, and the same ``--an
 
 .. list-table::
    :header-rows: 1
-   :widths: 25 75
+   :widths: auto
 
    * - ``--plot-type``
      - Makes

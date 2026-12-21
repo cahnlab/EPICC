@@ -1,0 +1,12 @@
+/* Tables: the first column (a name, an option, a subcommand) stays on one
+   line, header included; the other columns wrap. */
+.rst-content table.docutils td,
+.rst-content table.docutils th {
+  white-space: normal;
+}
+.rst-content table.docutils td:first-child,
+.rst-content table.docutils th:first-child,
+.rst-content table.docutils td:first-child code.literal,
+.rst-content table.docutils th:first-child code.literal {
+  white-space: nowrap;
+}
