@@ -182,7 +182,7 @@ Main options
 
 - ``--options my_options.yaml``: the options file (default: ``config/epicc-options.yaml``).
 - ``--samples my_samples.tsv``: the sample file (overrides ``sample_file`` of the options file).
-- ``--cores N`` or ``--profile DIR``, one or the other: ``--cores`` runs on your computer with ``N`` cores; ``--profile`` sends the steps to a cluster with that profile (a folder, or the name of one made by ``epicc init-profile``). Given both, ``--profile`` is used and ``--cores`` is ignored: how many jobs run at once then comes from the profile's ``jobs:``. Given neither, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, else your computer with half of its cores.
+- ``--cores N`` or ``--profile DIR``, one or the other: ``--cores`` runs on your computer with ``N`` cores; ``--profile`` sends the steps to a cluster with that profile (a folder, or the name of one made by ``epicc init-profile``).
 - ``--workflow-profile DIR``: the memory, time and threads of each step (default: ``profiles/default``).
 - ``--output-dir DIR``: where results go (default: ``results``).
 - ``--genome-dir DIR``: where the prepared reference genomes go (default: ``genomes``).
