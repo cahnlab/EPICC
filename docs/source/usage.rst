@@ -573,7 +573,7 @@ For example, on the *S. pombe* test set (shortened)::
 
 ``epicc perf`` reports how long a run took, from the logs Snakemake writes in ``.snakemake/log/`` of the EPICC folder, one per start of a run (``2026-12-21T101500.123456.snakemake.log``, named by the time it started).
 
-By default it prints a report in the terminal: the run's start and end, its wall time, the number of jobs, their total CPU time and how many ran at once on average, then the time of each phase (setup, download, QC, alignment, merge, tracks, peak calling, differential analyses, visualization), the slowest jobs, and the time of each step. A run that was stopped and started again has several logs; ``epicc perf`` reads every log of the latest run together, recognising them by the output folder and analysis name written in them.
+By default it prints a report in the terminal: the run's start and end, its wall time, the number of jobs, their total CPU time and how many ran at once on average, then the time of each phase (download, alignment, QC, tracks, peak calling, sRNA, ..., and Other for the steps in none of them), the slowest jobs, and the time of each step. A run that was stopped and started again has several logs; ``epicc perf`` reads every log of the latest run together, recognising them by the output folder and analysis name written in them.
 
 .. code-block:: bash
 
@@ -582,6 +582,41 @@ By default it prints a report in the terminal: the run's start and end, its wall
    epicc perf --single             # only the newest log
    epicc perf .snakemake/log/2026-12-21T101500.123456.snakemake.log   # this log alone
    epicc perf --html report.html   # the same report as an HTML page, with a timeline of the jobs
+
+For example, on the *S. pombe* test set (shortened):
+
+.. code-block:: text
+
+   # Snakemake Execution Profile
+
+   | Run period | Wall time | Total jobs | Total CPU time | Avg parallelism |
+   |------------|-----------|------------|----------------|-----------------|
+   | 2026-12-21 10:22:22 — 14:37:11 | 4h 14m 49s | 510 | 25h 28m 33s | 6.0x |
+
+   ## Phase Summary
+
+   | Phase | Jobs | Total time | % of total |
+   |-------|------|-----------|------------|
+   | Download | 34 | 1h 49m 35s | 42.1% |
+   | Alignment | 87 | 53m 54s | 20.7% |
+   | Other | 176 | 39m 46s | 15.3% |
+   ...
+
+   ## Slowest Individual Jobs
+
+   | # | Rule | Duration | Wildcards |
+   |---|------|----------|-----------|
+   | 1 | fetch_reads_pe | 45m 40s | uid=sm07wf292 |
+   | 2 | align_chip | 17m 5s | uid=sm07wf292, tdig=tcbz622bt, genome=Spombe, adig=a9wma7v8m |
+   ...
+
+   ## Per-Rule Breakdown
+
+   | Rule | Count | Total | Mean | Max |
+   |------|-------|-------|------|-----|
+   | fetch_reads_pe | 7 | 52m 0s | 7m 25s | 45m 40s |
+   | fetch_reads_se | 10 | 50m 4s | 5m 0s | 11m 44s |
+   ...
 
 A log file given by name is read alone, even when its run has other logs. Its path is read from the EPICC folder, so a path such as ``.snakemake/log/...`` works from anywhere.
 
