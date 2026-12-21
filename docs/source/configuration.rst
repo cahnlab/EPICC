@@ -4,7 +4,7 @@
 Configuration
 =============
 
-Two files are necessary to run EPICC: an options file, in YAML format (passed with ``--options FILE.yaml``), and a sample file, in TSV format (passed with ``--samples FILE.tsv``, or named in the options file). To create these files, it is recommended to use the EPICC builder tool.
+Two files are necessary to run EPICC: an options file, in YAML format (passed with ``--options my_options.yaml``), and a sample file, in TSV format (passed with ``--samples my_samples.tsv``, or named in the options file). To create these files, it is recommended to use the EPICC builder tool.
 
 .. _ref-epicc-builder:
 
@@ -77,13 +77,13 @@ The "Options" page holds the configuration details of your run.
 
 **Required options**: the name of the analysis (default: "epicc") and the name and path of the sample file created previously (automatically updated from the name given in the "Samples" page).
 
-**Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda. A file passed through the command-line with ``--samples FILE.tsv`` takes priority over the file named here.
+**Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda. A file passed through the command-line with ``--samples my_samples.tsv`` takes priority over the file named here.
 
 **Optional options**: the other parameters are optional, which means that the pipeline will run with some default values (see the :ref:`Full list of options <ref-full-options>`). These defaults should be adapted to the specifics of your analysis. Advanced options per data type can also be edited, as well as plot appearance options.
 
 **Help text**: plain help text below each option details what it does, and can change when you change an option from its default. A good rule to follow is that if you don't know what a setting does, do not change it.
 
-**Export**: the options file can then be exported (upper right-hand corner ``Export YAML``) to pass to the pipeline with ``--options FILE.yaml``.
+**Export**: the options file can then be exported (upper right-hand corner ``Export YAML``) to pass to the pipeline with ``--options my_options.yaml``.
 
 **Defaults**: options left out of your file keep the values of the default options file, ``config/epicc-options.yaml``, which ``epicc`` uses alone when ``--options`` is not given.
 
@@ -99,7 +99,7 @@ Sample file
 Summary
 -------
 
-You can also prepare your sample file manually, without using EPICC builder. Prepare your sample file (start from the documented template at ``config/example_samples.tsv``). It is a tab-separated file (TSV) **with a header row** and up to 10 columns; each row defines one sample. Pass it to the pipeline via ``epicc run --samples your_samples.tsv``.
+You can also prepare your sample file manually, without using EPICC builder. Prepare your sample file (start from the documented template at ``config/example_samples.tsv``). It is a tab-separated file (TSV) **with a header row** and up to 10 columns; each row defines one sample. Pass it to the pipeline via ``epicc run --samples my_samples.tsv``.
 
 .. code-block:: text
 
@@ -304,7 +304,7 @@ Options file
 Summary
 -------
 
-The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options FILE.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
+The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options my_options.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
 
 An option that was renamed or removed (for example ``aligned_bams``, ``structural_rna_depletion`` or a top-level ``jaspar_db``) stops the run at startup, with a message naming what replaces it. The builder names such options when it imports a file, and leaves them out.
 
@@ -323,7 +323,7 @@ Analysis name
 Sample file path
 ^^^^^^^^^^^^^^^^
 
-``sample_file`` sets the path to the sample file. Passing ``epicc run --samples your_samples.tsv`` on the command line takes precedence.
+``sample_file`` sets the path to the sample file. Passing ``epicc run --samples my_samples.tsv`` on the command line takes precedence.
 
 .. _ref-output-folders:
 
@@ -857,7 +857,7 @@ Any other configuration option can be overridden by passing it after ``--`` to `
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv -- --config chip_mapping_strategy="repeatall"
+   epicc run --samples my_samples.tsv -- --config chip_mapping_strategy="repeatall"
 
 
 .. _ref-full-options:

@@ -14,7 +14,7 @@ The main entry point is the ``epicc`` CLI wrapper at the repository root. It is 
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv --cores 12
+   epicc run --samples my_samples.tsv --cores 12
 
 A local run is also limited to the machine's memory (inside a SLURM allocation, to the allocation's memory): jobs that together would need more wait, and a job asking for more than there is gets what there is. To set another limit, pass it after ``--``: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
 
@@ -22,19 +22,19 @@ A local run is also limited to the machine's memory (inside a SLURM allocation, 
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv --profile profiles/slurm
+   epicc run --samples my_samples.tsv --profile profiles/slurm
 
 Launch cluster runs from a login or development node, not from inside an ``sbatch`` job (see :ref:`Resources and Profiles <ref-resources-profiles>`). To reduce terminal output, redirect to a log file and run in the background:
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
+   epicc run --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
 
 3. To run the pipeline on a UGE cluster (using qsub):
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv --profile profiles/uge
+   epicc run --samples my_samples.tsv --profile profiles/uge
 
 If using a profile, review and adapt the profile configuration to your cluster before running. ``epicc init-profile slurm NAME`` (or ``uge``) copies a bundled template to ``~/.config/snakemake/NAME/config.yaml``, after which ``--profile NAME`` selects it; this is the recommended setup for conda-installed copies and for sharing a profile across projects. Use ``--force`` to overwrite an existing profile.
 
@@ -46,8 +46,8 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
 
 4. Key ``epicc run`` flags:
 
-   - ``--options FILE`` — path to the options file (default: ``config/epicc-options.yaml``)
-   - ``--samples FILE`` — path to the sample file (overrides the value in the options file)
+   - ``--options my_options.yaml`` — path to the options file (default: ``config/epicc-options.yaml``)
+   - ``--samples my_samples.tsv`` — path to the sample file (overrides the value in the options file)
    - ``--cores N`` — number of cores for local execution (default: half of available CPUs)
    - ``--profile DIR`` — cluster (execution) profile directory or name
    - ``--workflow-profile DIR`` — workflow profile with per-rule resources and threads (default: ``profiles/default``)
@@ -96,9 +96,9 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
 
 .. code-block:: bash
 
-   epicc validate --samples config/my_samples.tsv
-   epicc validate --samples config/my_samples.tsv --dag dag.png
-   epicc validate --samples config/my_samples.tsv --rulegraph rules.png
+   epicc validate --samples my_samples.tsv
+   epicc validate --samples my_samples.tsv --dag dag.png
+   epicc validate --samples my_samples.tsv --rulegraph rules.png
 
 ``epicc validate`` checks the options file and sample file, then runs a Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or rule-level graph (format from the file extension; ``png``/``svg``/``pdf`` need Graphviz ``dot``).
 
@@ -130,8 +130,8 @@ An unreachable URL, or an accession that neither ENA nor NCBI knows, stops the r
 
 .. code-block:: bash
 
-   epicc register --samples your_samples.tsv
-   epicc run --samples your_samples.tsv --registration offline
+   epicc register --samples my_samples.tsv
+   epicc run --samples my_samples.tsv --registration offline
 
 The modes (``--registration`` or ``sample_registration`` in the options file):
 
@@ -187,7 +187,7 @@ On some clusters, ``conda env create --prefix`` fails when invoked from inside a
 
 .. code-block:: bash
 
-   epicc validate --build-envs --samples your_samples.tsv
+   epicc validate --build-envs --samples my_samples.tsv
 
 This runs standard configuration checks and a dry-run, then calls ``snakemake --conda-create-envs-only`` to populate ``.snakemake/conda/``. Subsequent sbatch-wrapped runs will reuse the pre-built environments and skip the failing creation step. If you do this, launch the run itself from the login node too, rather than from inside a job (see :ref:`Resources and Profiles <ref-resources-profiles>`).
 
@@ -228,13 +228,13 @@ Two named intermediate targets are available when only part of the analysis is n
 
   .. code-block:: bash
 
-     epicc run --samples config/my_samples.tsv --target map_only
+     epicc run --samples my_samples.tsv --target map_only
 
 - ``coverage_chip`` — creates bigwig coverage tracks for all ChIP, CUT&RUN and CUT&Tag samples. Bin size defaults to 1 bp (configurable via ``chip_tracks: binsize:`` in the options file).
 
   .. code-block:: bash
 
-     epicc run --samples config/my_samples.tsv --target coverage_chip
+     epicc run --samples my_samples.tsv --target coverage_chip
 
 
 .. _ref-additional-output:
@@ -255,7 +255,7 @@ Provide a target gene list file (one column of gene IDs matching the GTF of the 
 .. code-block:: bash
 
    epicc output --plot-type rnaseq-histogram \
-     --input-file data/target_genes.txt \
+     --input-file my_genes.txt \
      --plot-label my_genes_of_interest \
      --ref-genome TAIR10
 
@@ -277,7 +277,7 @@ By default, GO analysis is not performed because it needs two files that you pre
 .. code-block:: bash
 
    epicc output --plot-type go \
-     --input-file data/target_genes.txt \
+     --input-file my_genes.txt \
      --plot-label my_genes_of_interest \
      --ref-genome ColCEN
 
@@ -286,7 +286,7 @@ By default the enrichment background is all genes in the genome. To restrict it 
 .. code-block:: bash
 
    epicc output --plot-type go \
-     --input-file data/target_genes.txt \
+     --input-file my_genes.txt \
      --plot-label my_genes_of_interest \
      --ref-genome ColCEN \
      --background data/expressed_genes.txt
@@ -318,7 +318,7 @@ The release is pinned to JASPAR 2026 (``jaspar_pin_release: true``). Set it to `
 .. code-block:: bash
 
    epicc output --plot-type motifs \
-     --input-file data/target_peaks.bed \
+     --input-file my_regions.bed \
      --plot-label my_regions_of_interest \
      --ref-genome ColCEN
 
@@ -337,7 +337,7 @@ Given a BED or GFF file, runs ShortStack followed by differential expression wit
 .. code-block:: bash
 
    epicc output --plot-type srna-clusters \
-     --input-file data/miRNA.gff \
+     --input-file my_regions.gff \
      --plot-label miRNAs \
      --ref-genome ColCEN
 
@@ -356,7 +356,7 @@ Given a BED file, plots a heatmap. The matrix is computed with deeptools ``compu
 .. code-block:: bash
 
    epicc output --plot-type heatmap \
-     --input-file data/target_genes.bed \
+     --input-file my_regions.bed \
      --plot-label interesting_genes \
      --ref-genome ColCEN \
      --matrix regions \
@@ -392,13 +392,13 @@ Given a BED file, plots metaplot profiles. They are drawn in R from the same dee
 .. code-block:: bash
 
    epicc output --plot-type metaplot \
-     --input-file data/target_genes.bed \
+     --input-file my_regions.bed \
      --plot-label interesting_genes \
      --ref-genome ColCEN \
      --matrix regions \
      --env all
 
-``--matrix`` and ``--env`` options are identical to the heatmap command above. Use ``--env all`` to include all samples including mC. Several BED files (``--input-file a.bed,b.bed``) are region groups, as for the heatmap.
+``--matrix`` and ``--env`` options are identical to the heatmap command above. Use ``--env all`` to include all samples including mC. Several BED files (``--input-file my_regions1.bed,my_regions2.bed``) are region groups, as for the heatmap.
 
 Output is three PDF files. A full analysis draws them with every data type (``--env all``), on all genes and on TEs when ``te_analysis`` is true; profiles of one data type, or of all but mC (``--env most``), come from ``epicc output``.
 
@@ -429,7 +429,7 @@ Given a region file, plots browser screenshots using R packages. Edit ``browser_
 .. code-block:: bash
 
    epicc output --plot-type browser \
-     --input-file data/target_loci.bed \
+     --input-file my_regions.bed \
      --plot-label target_loci \
      --ref-genome ColCEN \
      --env all
@@ -468,7 +468,7 @@ Changing parameters in the options file or sample file will trigger a rerun of a
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv -- results/combined/plots/srna_sizes_stats_myanalysis_sRNA.pdf --force
+   epicc run --samples my_samples.tsv -- results/combined/plots/srna_sizes_stats_myanalysis_sRNA.pdf --force
 
 If only the combined analysis needs to be rerun (not data-type-specific steps), delete the checkpoint files in ``results/combined/chkpts/`` and in the relevant environment directory ``results/<env>/chkpts/<env>_analysis__<analysis_name>__<ref_genome>.done``.
 
@@ -480,7 +480,7 @@ Several ``epicc output`` invocations can be chained in a script to iterate over 
 
    for scale in default sample type; do
      epicc output --plot-type heatmap \
-       --input-file data/target_genes.bed \
+       --input-file my_regions.bed \
        --plot-label interesting_genes_${scale} \
        --ref-genome ColCEN \
        --matrix regions \

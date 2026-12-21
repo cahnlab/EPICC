@@ -131,7 +131,7 @@ To build the database before a run, for example to check the two files, name it 
 
 .. code-block:: bash
 
-   epicc run --samples config/my_samples.tsv -- genomes/ColCEN/GO/org.Athaliana.eg.db
+   epicc run --samples my_samples.tsv -- genomes/ColCEN/GO/org.Athaliana.eg.db
 
 If the files were added after a run, the GO analysis of a gene list can be run on its own with ``epicc output --plot-type go``; see :ref:`Performing GO analysis on target genes <ref-new-go-analysis>`.
 

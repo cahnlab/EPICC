@@ -48,7 +48,7 @@ To build only the environments your own samples need, run the same command with 
 
 .. code-block:: bash
 
-   epicc validate --build-envs --options your_options.yaml --samples your_samples.tsv
+   epicc validate --build-envs --options my_options.yaml --samples my_samples.tsv
 
 Without this step, each environment is created automatically the first time a rule needs it. That fails on some clusters when the run is launched from inside a job (for example with ``sbatch``): there, build the environments with the command above from a login node first. See :ref:`Pre-building environments <ref-build-envs>`.
 

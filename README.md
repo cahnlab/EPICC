@@ -63,7 +63,7 @@ The rule environments are created by Snakemake the first time they are needed. S
 4. Once a run is done, make more plots on regions or genes of your choice:
 
    ```bash
-   epicc output --plot-type heatmap --input-file my_genes.bed --ref-genome ColCEN --env all
+   epicc output --plot-type heatmap --input-file my_regions.bed --ref-genome ColCEN --env all
    ```
 
    See [Usage](https://epicc-documentation.readthedocs.io/en/latest/usage.html) for every subcommand and plot type, and [Output](https://epicc-documentation.readthedocs.io/en/latest/output.html) for what the results folder holds.
