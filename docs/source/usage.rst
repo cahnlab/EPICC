@@ -316,7 +316,12 @@ With ``--env all``, every sample sits in one figure with one row order. ChIP, AT
 
 Above each column, the average profile of each group of rows is drawn. ``--no-heatmap-profile`` leaves it out.
 
-**Scales.** By default, each data type has its own colour scale (``heatmaps_scales: "type"``: each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size and each methylation context). ``"default"`` sets the limits automatically per data type, ``"shared"`` uses one range for every column, and ``"sample"`` one per sample. ``--heatmaps-scales`` sets it for one plot.
+**Scales.** ``heatmaps_scales`` sets which columns share a colour scale and how its limits are set (``--heatmaps-scales`` for one plot):
+
+- ``"type"`` (used unless you set another): one scale per mark (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each methylation context), from the 10th to the 90th percentile of its columns. Methylation columns, which have cytosines without coverage, go from 0 to ``heat_mcg``, ``heat_mchg`` or ``heat_mchh``.
+- ``"sample"``: one scale per sample, set the same way.
+- ``"default"``: one scale per data type (all ChIP marks together, all sRNA sizes together, each methylation context apart), from the 1st to the 98th percentile of its values: the limits deeptools' ``plotHeatmap`` uses when it is given none. Where values are missing, as in methylation, the scale spans the whole range of the values.
+- ``"shared"``: one scale for every column, set the same way as ``"default"``.
 
 To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The option can be repeated, each key once. A key matching no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns. Plot ranges are given only on the ``epicc output`` command line, one plot at a time; an options file that sets ``plot_ranges`` is refused.
 
@@ -349,7 +354,7 @@ It makes three PDF files (:ref:`examples <fig-metaplot-deeptools>`):
 
 A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
-Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median) and are scaled per data type (``heatmaps_scales``, as for the heatmap). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
+Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median). ``heatmaps_scales`` also sets their y axes: one range per mark under ``"type"``, per sample under ``"sample"``, and one for every panel under ``"shared"``. Under ``"default"``, each panel fits its own curves, with a 5% margin, as ggplot2 and deeptools' ``plotProfile`` do when given no limits. ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
 
 
 Plotting browser screenshots on target regions
