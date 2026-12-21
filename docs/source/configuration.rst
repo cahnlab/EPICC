@@ -28,9 +28,9 @@ The "Reference Genomes" page records details about the files to use for the alig
 
 **Multiple genomes**: multiple genomes can be created and used in the same sample file, and the same reads can be mapped on multiple genomes in parallel. See :ref:`Mapping one sample to several genomes <ref-multi-genome>` for how the genome then appears in file names.
 
-**Genome names**: the name of the reference chosen (e.g. ColCEN, B73_v4, hg38) must be identical in the sample file and will be used to identify output files.
+**Genome names**: the name of the reference chosen (e.g. ``ColCEN``, ``B73_v4``, ``hg38``) must be identical in the sample file and will be used to identify output files.
 
-**New genome**: to create a new reference, add its name in the text box and click on the '+ Add' button. For each new reference, you need to provide some information, such as species name and where to find the sequence and annotation files. More details about the reference genome files below: :ref:`Reference genome files <ref-reference-genomes>`.
+**New genome**: to create a new reference, add its name in the text box and click on the ``+ Add`` button. For each new reference, you need to provide some information, such as species name and where to find the sequence and annotation files. More details about the reference genome files below: :ref:`Reference genome files <ref-reference-genomes>`.
 
 **Export**: the "Reference Genomes" information will be exported with the rest of the options file from the "Options" page (``Export YAML``).
 
@@ -41,9 +41,9 @@ Samples
 
 The "Samples" page helps you build the table containing the samples metadata.
 
-**Rows**: each row of this table should describe a single sequencing library. Several replicates (biological or technical) should be listed individually, while reads coming from resequencing the same library can be given in the same row to be merged prior to any processing (see the Read_files column in the :ref:`sample file description <ref-sample-file>` below).
+**Rows**: each row of this table should describe a single sequencing library. Several replicates (biological or technical) should be listed individually, while reads coming from resequencing the same library can be given in the same row to be merged prior to any processing (see the ``Read_files`` column in the :ref:`sample file description <ref-sample-file>` below).
 
-**Editing rows**: you can create new rows with the '+ Add Row' button; duplicate, comment or delete rows by selecting the rows with the tick boxes on the left-hand side and clicking the corresponding button; and reorder rows by dragging them.
+**Editing rows**: you can create new rows with the ``+ Add Row`` button; duplicate, comment or delete rows by selecting the rows with the tick boxes on the left-hand side and clicking ``Duplicate Selected``, ``Comment Selected`` or ``Delete Selected``; and reorder rows by dragging them.
 
 **Column help**: hover over a column title to see its description above the table. Clicking a column title sorts the table by that column.
 
@@ -51,7 +51,7 @@ The "Samples" page helps you build the table containing the samples metadata.
 
 **Sample ID**: the Sample ID column is not editable. It is automatically derived from the information present in the other columns, and is only shown as a preview of the names given to each sample. See :ref:`Derived Sample_ID <ref-derived-sample-id>` for more details about the names. It is not exported in the sample file, and is rebuilt internally during a run.
 
-**Factors**: the "Factors" entries allow you to customize the names of the different levels that matter for your experimental design. By default, the factors are "genotype" and "tissue"; they can be deleted, reordered, and others can be added with the '+ Add' button. At least one factor is required. Each factor is a column of the table, where you enter only the level (e.g. ``WT`` in the "genotype" column). The exported sample file stores them in a single ``Levels`` column, as ``factor:level`` pairs (e.g. ``genotype:WT,tissue:leaf``). Without any factor, the table shows that ``Levels`` column instead, to fill with the pairs.
+**Factors**: the "Factors" entries allow you to customize the names of the different levels that matter for your experimental design. By default, the factors are ``genotype`` and ``tissue``; they can be deleted, reordered, and others can be added with the ``+ Add`` button. At least one factor is required. Each factor is a column of the table, where you enter only the level (e.g. ``WT`` in the ``genotype`` column). The exported sample file stores them in a single ``Levels`` column, as ``factor:level`` pairs (e.g. ``genotype:WT,tissue:leaf``). Without any factor, the table shows that ``Levels`` column instead, to fill with the pairs.
 
 **Use of factors**: these factors will be used to identify the output files, and to know how to process the samples:
 
@@ -66,7 +66,7 @@ More details about the different columns can also be found below: :ref:`Sample f
 
 **Import**: a sample file can be imported (upper right-hand corner ``Import TSV``) for samples to be edited, commented or deleted, or for addition of new samples.
 
-**Renaming factors**: you can safely change the names of your factors even after running the pipeline on some samples, to correct a mistake or after adding new samples that require a different factor (e.g. to compare your data with a different study so you need to add the new factor "site"). Per-sample processing (trimming, mapping, ...) will not be repeated for existing data; only the new samples will be processed, and the resulting new analysis will be performed. See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
+**Renaming factors**: you can safely change the names of your factors even after running the pipeline on some samples, to correct a mistake or after adding new samples that require a different factor (e.g. to compare your data with a different study so you need to add the new factor ``site``). Per-sample processing (trimming, mapping, ...) will not be repeated for existing data; only the new samples will be processed, and the resulting new analysis will be performed. See :ref:`Sample registration <ref-sample-registration>` for why that is the case.
 
 .. _ref-builder-options:
 
@@ -75,7 +75,7 @@ Options
 
 The "Options" page holds the configuration details of your run.
 
-**Required options**: the name of the analysis (default: "epicc") and the name and path of the sample file created previously (automatically updated from the name given in the "Samples" page).
+**Required options**: the name of the analysis (default: ``epicc``) and the name and path of the sample file created previously (automatically updated from the name given in the "Samples" page).
 
 **Sample file path**: a relative sample file path is read from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda. A file passed through the command-line with ``--samples my_samples.tsv`` takes priority over the file named here.
 
@@ -87,7 +87,7 @@ The "Options" page holds the configuration details of your run.
 
 **Defaults**: options left out of your file keep the values of the default options file, ``config/epicc-options.yaml``, which ``epicc`` uses alone when ``--options`` is not given.
 
-**YAML-only options**: the builder does not have a field for every option. Options without a field must be added to the exported file by hand, and an options file imported into the builder loses them on its next export. The :ref:`Full list of options <ref-full-options>` says which options are "YAML only".
+**YAML-only options**: the builder does not have a field for every option. Options without a field must be added to the exported file by hand, and an options file imported into the builder loses them on its next export. The :ref:`Full list of options <ref-full-options>` marks them **YAML only**.
 
 More details can also be found below: :ref:`Options file <ref-configuration-file>`.
 
@@ -105,15 +105,15 @@ You can also prepare your sample file manually, without using EPICC builder. Pre
 
    Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
-The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its **Comment Selected** button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Trailing whitespace on any field is stripped.
+The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Trailing whitespace on any field is stripped.
 
 - **Assay**: The experimental method only. Must be one of: ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
 
 - **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file and must not contain ``__``. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
-- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the "genotype" column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
+- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
-- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same Assay, Levels, IP_target, and Genome are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same Levels stay two controls.
+- **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same Levels stay two controls.
 
 - **Read_files**: Path to input data. Accepts:
 
@@ -179,7 +179,7 @@ Example (dual-role control; H3 is normalized against Input and also serves as th
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR2  PE  H3       WT_leaf_ChIP_Input_rep1  broad
    ChIP  ColCEN  genotype:WT,tissue:leaf  rep1  SRR3  PE  H3K9me2  WT_leaf_ChIP_H3_rep1     broad
 
-Differential nucleosome sensitivity (DNS-seq) can be analyzed with ``Assay=ChIP`` and ``Peak_type=broad``, naming the light digest IP_target as "DNS" or "MNAse" and using the heavy digest as Control.
+Differential nucleosome sensitivity (DNS-seq) can be analyzed with ``Assay=ChIP`` and ``Peak_type=broad``, giving the light digest ``DNS`` or ``MNase`` as ``IP_target`` and the heavy digest as ``Control``.
 
 CUT&RUN and CUT&Tag
 ^^^^^^^^^^^^^^^^^^^^
@@ -265,7 +265,7 @@ Direct Methylation from Long-Read Sequencing (dmC)
   - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy)
   - **bedMethyl**: Pre-computed methylation calls in bedMethyl format (e.g. from ``modkit pileup``)
 
-  The pipeline automatically detects the format, from the file name and then from the content. modBAM files are aligned (or used as they are, if already aligned and sorted against the reference) and processed through ``modkit pileup``. Both formats are converted to Bismark-compatible CX_report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
+  The pipeline automatically detects the format, from the file name and then from the content. modBAM files are aligned (or used as they are, if already aligned and sorted against the reference) and processed through ``modkit pileup``. Both formats are converted to Bismark's CX report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
 
 - **Read_layout**: Only ``SE`` is currently supported.
 - **IP_target**: Leave blank.
@@ -281,7 +281,7 @@ The sample file has no ``Sample_ID`` column; the builder only shows one, read-on
 - For ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``: ``{level values}_{tag}_{IP_target}_{Replicate_ID}``. The tag is ``ChIP``, ``CR`` (``CUT_RUN``) or ``CT`` (``CUT_TAG``). Control rows follow the same rule. Examples: ``WT_leaf_ChIP_H3K9me2_rep1``, ``WT_leaf_ChIP_Input_rep1``, ``WT_leaf_CR_IgG_rep1``.
 - For every other assay: ``{level values}_{assay}_{Replicate_ID}``, where the assay is ``ATAC``, ``RNA`` (for ``RNAseq``), ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq`` or ``dmC``. Example: ``WT_leaf_RNA_rep1``.
 
-``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the Sample_ID.
+``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the ``Sample_ID``.
 
 A sample file that still has a ``Sample_ID`` column (from an older EPICC) is refused. To convert it, delete the column and set each ``Control`` to the derived ID of its control row; the builder shows the derived IDs when it imports the file, and leaves the column out of its export.
 
@@ -744,7 +744,7 @@ A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``, ``RAMPA
    epicc output --plot-type browser ... \
      --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
 
-In the builder, the Plotting Options have a Browser colors block: the palette, genes and TEs, then, folded, a row per data type and per mark of the sample file, each with a drawing of the track. Two buttons push colours between the heatmap and browser blocks: a heatmap's top colour (or the first one below it that shows) becomes a browser line, and a browser line (or its fill) a ``white:<colour>`` heatmap ramp.
+In the builder, the "Plotting Options" section has a "Browser colors" block: the palette, genes and TEs, then, folded, a row per data type and per mark of the sample file, each with a drawing of the track. Two buttons, ``Push to browser colors`` and ``Push to heatmap colors``, copy colours between the heatmap and browser blocks: a heatmap's top colour (or the first one below it that shows) becomes a browser line, and a browser line (or its fill) a ``white:<colour>`` heatmap ramp.
 
 **Column order.** By default, heatmap and profile columns and browser tracks are grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC), with samples in alphabetical order. ``plot_order`` in the options file changes that:
 
@@ -763,7 +763,7 @@ For one run: ``--plot-group-by sample --sample-order genotype=WT:met1 --mark-ord
 
 **Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 
-**Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each Levels value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their Sample_ID appended. A plot of one sample is labelled by its full Levels. Changing labels reruns only the plots.
+**Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each Levels value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their ``Sample_ID`` appended. A plot of one sample is labelled by its full Levels. Changing labels reruns only the plots.
 
 The builder has the same settings in its plotting section, including a preview of the column order.
 
@@ -1075,7 +1075,7 @@ Sample registration
 Read trimming
 -------------
 
-Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_). In the builder, each data type's values are in its Advanced Options section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA". The ChIP-seq section also has CUT&RUN and CUT&Tag entries. Entries for other assays (``PBAT``, ``RAMPAGE``, ...) are YAML only.
+Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_). In the builder, each data type's values are in its "Advanced Options" section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA". The ChIP-seq section also has CUT&RUN and CUT&Tag entries. Entries for other assays (``PBAT``, ``RAMPAGE``, ...) are YAML only.
 
 ``quality_threshold.<TYPE>``
    Default: ``10`` for every type. The Phred score for 3' quality trimming.

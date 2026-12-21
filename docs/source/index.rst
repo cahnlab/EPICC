@@ -26,7 +26,7 @@ Features
   - RNA-seq
   - RAMPAGE
   - small RNA-seq
-  - Whole-genome bisulfite sequencing (MethylC-seq): WGBS, WGBS_nd, PBAT, EMseq
+  - Whole-genome bisulfite sequencing (MethylC-seq): ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``
   - Direct methylation from long-read sequencing (dmC): Oxford Nanopore, PacBio
 
 - **Automated Analysis**:
@@ -59,4 +59,5 @@ Contents
    output
    faq
    help
+   development
    credits

@@ -75,12 +75,13 @@ The rule environments are created by Snakemake the first time they are needed. S
 - [Usage](https://epicc-documentation.readthedocs.io/en/latest/usage.html): `epicc` subcommands and flags, the sample cache, extra outputs with `epicc output`
 - [Output](https://epicc-documentation.readthedocs.io/en/latest/output.html): the results folder, quality reports, and the outputs of each data type
 - [FAQ](https://epicc-documentation.readthedocs.io/en/latest/faq.html)
-- [Help](https://epicc-documentation.readthedocs.io/en/latest/help.html): preparing Gene Ontology files and a structural RNA file
+- [Help - GO and Rfam](https://epicc-documentation.readthedocs.io/en/latest/help.html): preparing Gene Ontology files and a structural RNA file
+- [Development](https://epicc-documentation.readthedocs.io/en/latest/development.html): how to contribute, run the tests and build the documentation
 - [Credits](https://epicc-documentation.readthedocs.io/en/latest/credits.html): citation and the tools EPICC uses
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request. The user documentation is in [`docs/`](docs/source/); a change that users would notice updates it in the same pull request.
+Contributions are welcome! Please feel free to submit a Pull Request. [Development](https://epicc-documentation.readthedocs.io/en/latest/development.html) explains how to set up, test and submit a change. The user documentation is in [`docs/`](docs/source/); a change that users would notice updates it in the same pull request.
 
 ## License
 

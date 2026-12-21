@@ -1,6 +1,6 @@
-====
-Help
-====
+==================
+Help - GO and Rfam
+==================
 
 .. _ref-help-go-analysis:
 
@@ -32,8 +32,8 @@ The GO analysis matches genes by their ID, the ``GID``. It must be the same in t
 
 Genes whose IDs do not match are left out of the analysis, so check them (step 3).
 
-Step 1: the GO annotation file (gaf_file)
-+++++++++++++++++++++++++++++++++++++++++
+Step 1: the GO annotation file (``gaf_file``)
++++++++++++++++++++++++++++++++++++++++++++++
 
 This file lists the GO terms of each gene, one line per gene and term. EPICC reads it as a tab-separated file without a header, and uses only three of its columns:
 
@@ -57,8 +57,8 @@ Most of them come in the standard GAF format, which has the gene ID in column 2,
 
 Use ``cat`` instead of ``zcat`` if the file is not gzipped. In a standard GAF file, column 2 is the ID used by the database the file comes from. If it is not the gene ID of your GFF file (for example a UniProt accession), column 3 (the gene symbol) or the last column sometimes is: print that column instead of ``$2``.
 
-Step 2: the gene information file (gene_info_file)
-++++++++++++++++++++++++++++++++++++++++++++++++++
+Step 2: the gene information file (``gene_info_file``)
+++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 This file lists the genes of the genome. It is a tab-separated file with a header line and six columns:
 
@@ -118,7 +118,7 @@ Add both files to the genome's entry, and turn on the GO analysis:
        gaf_file: "data/MyGenome_infoGO.tab"
        gene_info_file: "data/MyGenome_genes_info.tab"
 
-Both files can be gzipped, and both can be given as URLs. In the builder, set them under the genome's entry on the "Reference Genomes" page (Optional files), and turn on "Gene Ontology analysis" in Output Options. ``--go`` turns the analysis on for one run.
+Both files can be gzipped, and both can be given as URLs. In the builder, set them under the genome's entry on the "Reference Genomes" page ("Optional files"), and turn on "Gene Ontology analysis" in "Output Options". ``--go`` turns the analysis on for one run.
 
 The database
 ++++++++++++

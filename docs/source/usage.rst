@@ -102,7 +102,7 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
 
 ``epicc validate`` checks the options file and sample file, then runs a Snakemake dry-run. ``--dag`` and ``--rulegraph`` write the job-level or rule-level graph (format from the file extension; ``png``/``svg``/``pdf`` need Graphviz ``dot``).
 
-A Snakemake lock left by an earlier run does not stop ``epicc validate``, but ``epicc run`` would refuse to start. When the directory is locked, validate says so after "Validation passed" and tells you how to clear it. ``epicc validate`` accepts ``--auto-unlock``, so a run's command line can be reused unchanged, but it never removes the lock, since a run may still be active; ``epicc run --auto-unlock`` or ``epicc unlock`` does.
+A Snakemake lock left by an earlier run does not stop ``epicc validate``, but ``epicc run`` would refuse to start. When the directory is locked, validate says so after ``Validation passed`` and tells you how to clear it. ``epicc validate`` accepts ``--auto-unlock``, so a run's command line can be reused unchanged, but it never removes the lock, since a run may still be active; ``epicc run --auto-unlock`` or ``epicc unlock`` does.
 
 7. Other subcommands:
 
@@ -343,7 +343,7 @@ Given a BED or GFF file, runs ShortStack followed by differential expression wit
 
 Output: ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``.
 
-The BED or GFF file **must have** a column called "Name" (the 4th column of a BED file or the 9th column of a GFF3).
+The BED or GFF file **must have** a column called ``Name`` (the 4th column of a BED file or the 9th column of a GFF3).
 
 See :ref:`Example output <ref-cluster-diff-expression>`.
 

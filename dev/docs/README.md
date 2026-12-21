@@ -1,6 +1,6 @@
 # Developer Guide
 
-Setup and conventions for developing and testing EPICC.
+Setup and conventions for developing and testing EPICC. The user documentation's [Development](https://epicc-documentation.readthedocs.io/en/latest/development.html) page (`docs/source/development.rst`) gives contributors the overview; keep the two in step.
 
 ## Environment setup
 

@@ -53,7 +53,7 @@ The builder has fields for the options most users change, but not for all of the
 
 Keep that edited file: if you import it into the builder again, the builder drops the options it has no field for, and its next export leaves them out.
 
-The :ref:`Full list of options <ref-full-options>` marks each such option "YAML only".
+The :ref:`Full list of options <ref-full-options>` marks each such option **YAML only**.
 
 .. _faq-one-run:
 
@@ -103,8 +103,8 @@ Each step of the pipeline has a memory and time limit, set in ``profiles/default
 
 See :ref:`Resources and Profiles <ref-resources-profiles>`.
 
-Jobs fail at submission with "sbatch: error: Unable to open file assigned". What happened?
---------------------------------------------------------------------------------------------
+Jobs fail at submission with ``sbatch: error: Unable to open file assigned``. What happened?
+------------------------------------------------------------------------------------------------
 
 After a SLURM node failure, every remaining job can fail at submission with ``sbatch: error: Unable to open file assigned,<node>`` and no SLURM log. This is a bug in ``snakemake-executor-plugin-slurm``, which passes the placeholder node list ``None assigned`` of the requeued job to later submissions. Jobs already running are not affected and the run drains; relaunching resumes it. The shipped SLURM profile sets ``slurm-requeue: true`` so the plugin keeps tracking the requeued job instead of also retrying it. With a site profile that lacks that setting, the old run's job and its retry can both run in the same output directory: ``scancel`` the leftover jobs of the old run before relaunching.
 
@@ -175,8 +175,8 @@ See :ref:`Main output options <ref-main-output-options>` and :ref:`The per-sampl
 
 .. _faq-no-space:
 
-Jobs fail with "No space left on device". What should I do?
------------------------------------------------------------
+Jobs fail with ``No space left on device``. What should I do?
+-------------------------------------------------------------
 
 This usually means a job filled its temporary folder. By default, EPICC puts temporary files in the results folder (``results/.tmp/``), so they don't fill a small ``/tmp`` on the nodes. If you set ``use_node_tmpdir: true``, jobs use the ``TMPDIR`` of your shell or cluster instead: point it at a large disk with ``export TMPDIR=...`` before the run, or set the option back to ``false``. If the results folder itself is full, free space there or move it with ``--output-dir``.
 
@@ -199,7 +199,7 @@ See :ref:`The per-sample cache <ref-sample-cache>`.
 How do I change plot colours or the order of samples in plots?
 --------------------------------------------------------------
 
-In the options file: ``plot_theme_overrides`` sets heatmap colours, ``browser_colors`` the browser track colours, and ``plot_order`` the order of samples and marks. The builder has the same settings under Plotting Options. For one plot, ``epicc output`` takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``. Changing them redraws the plots only.
+In the options file: ``plot_theme_overrides`` sets heatmap colours, ``browser_colors`` the browser track colours, and ``plot_order`` the order of samples and marks. The builder has the same settings under "Plotting Options". For one plot, ``epicc output`` takes ``--heatmap-colors``, ``--browser-colors``, ``--plot-group-by``, ``--sample-order`` and ``--mark-order``. Changing them redraws the plots only.
 
 See :ref:`Plot appearance <ref-plot-appearance>`.
 
@@ -218,8 +218,8 @@ To redo all the analyses that combine samples, ``epicc clean --intermediates`` r
 
 See :ref:`Rerunning a specific analysis <ref-rerun-analysis>`.
 
-Help
-====
+Contributing and citing
+=======================
 
 .. _faq-modify-epicc:
 
@@ -231,19 +231,19 @@ Yes, in several ways, from the simplest to the most involved.
 - **Change a tool's settings**: many tools take their options straight from the options file, as text passed to the tool (for example ``chip_callpeaks.params`` for MACS2, ``shortstack_params`` for ShortStack, or the Bowtie2 options in ``bt2_mapping_strategy``). Check the :ref:`Full list of options <ref-full-options>` before changing the pipeline.
 - **Run your own analysis on EPICC's results**: the alignments, coverage tracks, peaks, count tables and methylation reports are standard file types, so other software can read them directly. See :ref:`Output Structure <ref-output-structure>` for where each file is, and keep ``sample_cache/`` with the results (see :ref:`The per-sample cache <ref-sample-cache>`).
 - **Suggest an analysis or a tool**: open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__, describing what you want to do and on which data.
-- **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests (``pytest``), and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in.
+- **Add it yourself**: EPICC is a Snakemake pipeline, and contributions are welcome. Fork the repository, make your change on a branch, run the tests, and open a pull request to `cahnlab/EPICC <https://github.com/cahnlab/EPICC>`__. Open an issue first for a large change, so we can agree on how it fits in. :doc:`development` explains each step.
 - **Improve this documentation**: its pages are in the ``docs/`` folder of the `EPICC repository <https://github.com/cahnlab/EPICC/tree/main/docs/source>`__. Open a pull request there, or an issue if you'd rather describe the change.
 
-See :ref:`Contributing <ref-contributing>` and :ref:`License <ref-license>`.
+See :doc:`development` and :ref:`License <ref-license>`.
 
 .. _faq-report-bug:
 
 Where do I report a bug or ask a question?
 ------------------------------------------
 
-Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :ref:`Contributing <ref-contributing>`).
+Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
 
-See :doc:`help` for known setup questions.
+See :doc:`help` for preparing Gene Ontology files and a structural RNA file for a new genome.
 
 .. _faq-cite:
 
