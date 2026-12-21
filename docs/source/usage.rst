@@ -320,8 +320,9 @@ Above each column, the average profile of each group of rows is drawn. ``--no-he
 
 - ``"type"`` (used unless you set another): one scale per mark (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each methylation context), from the 10th to the 90th percentile of its columns. Methylation columns, which have cytosines without coverage, go from 0 to ``heat_mcg``, ``heat_mchg`` or ``heat_mchh``.
 - ``"sample"``: one scale per sample, set the same way.
-- ``"default"``: one scale per data type (all ChIP marks together, all sRNA sizes together, each methylation context apart), from the 1st to the 98th percentile of its values: the limits deeptools' ``plotHeatmap`` uses when it is given none. Where values are missing, as in methylation, the scale spans the whole range of the values.
-- ``"shared"``: one scale for every column, set the same way as ``"default"``.
+- ``"shared"``: one scale for every column, set the same way as deeptools (from the 1st to the 98th percentile of its values).
+- ``"default"``: one scale per data type (all ChIP marks together, all sRNA sizes together, each methylation context apart), using deeptools calculations. For tracks with missing values (e.g. methylation), the scale spans the whole range of the values.
+
 
 To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The option can be repeated, each key once. A key matching no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns. Plot ranges are given only on the ``epicc output`` command line, one plot at a time; an options file that sets ``plot_ranges`` is refused.
 
