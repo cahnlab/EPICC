@@ -155,16 +155,19 @@ python dev/profile_snakemake_log.py --html dev/docs/profile_test_cases.html --mu
 
 ## Resource tiers
 
-Current resource presets defined in `config/epicc-options.yaml`:
+Memory and runtime tiers of `profiles/default/config.yaml` (threads are set per rule under `set-threads:`):
 
-| Tier | Threads | Memory | Tmp | Runtime | Used by |
-|------|---------|--------|-----|---------|---------|
-| `low` | 1 | 1 GB | 1 GB | 1h | Stats, dispatchers |
-| `standard` | 4 | 2 GB | 2 GB | 2h | Index checks, light processing |
-| `download` | 8 | 16 GB | 48 GB | 12h | SRA downloads, fastp |
-| `heavy` | 4 | 16 GB | 48 GB | 8h | Peak calling, filtering, STAR index |
-| `heavier` | 8 | 32 GB | 64 GB | 8h | BAM filtering, STAR mapping |
-| `max` | 16 | 32 GB | 96 GB | 48h | Bismark, DMR calling, modBAM alignment |
-| `single` | 1 | 32 GB | 48 GB | 8h | High-memory single-thread (genome stats) |
+| Tier | Memory | Runtime | Used by |
+|------|--------|---------|---------|
+| `low` | 1 GB | 1h | Stats, dispatchers |
+| `standard` | 2 GB | 2h | Index checks, links, light processing |
+| `light` | 4 GB | 8h | FastQC, fastp, streaming genome checks, JASPAR/TaxId lookups, mC bigwigs, R steps on count tables |
+| `download` | 2 GB | 12h | Read downloads (ENA, fasterq-dump fallback), BAM fetches |
+| `intermediate` | 8 GB | 4h | Read counting, sRNA tracks, UpSet plots |
+| `heavy` | 16 GB | 8h | Peak calling, merging, STAR index |
+| `heavier` | 32 GB | 8h | Alignment, coverage tracks |
+| `max` | 32 GB | 48h | Bismark, cmscan, modBAM alignment |
+| `dmr` | 64 GB | 48h | DMR calling |
+| `single` | 32 GB | 8h | One-thread rules whose memory grows with the data: matrix, profile and browser plots, bowtie1 indices, GO |
 
-Note: Bismark rules compute `tmp_mb` dynamically from input FASTQ sizes (overriding the tier default).
+Measured peaks behind `download` and `light` (2026-12-21, on this laptop): on SRR4421756 (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed), the fasterq-dump fallback with 8 threads peaked at 789 MB (as on S. pombe runs: its buffers are per thread) over 1 h 14 min, with 63 GB of disk at its peak (uncompressed FASTQs and their compressed copies); the ENA path (curl to disk) stayed under 85 MB; FastQC took 0.5 GB on its 6.4 GB R1 and fastp 1.35 GB with 4 threads. The mC tracks (`track_mc`) took 105 MB on a synthetic 100 Mb chromosome with 50 M covered cytosines, growing linearly. The other `light` rules peaked at 0.3 GB or less on S. pombe.
