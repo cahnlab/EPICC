@@ -65,6 +65,8 @@ A sample given as an aligned BAM and used as it is (see :ref:`BAM inputs <ref-ba
 **Methylation false-positive rate.** For mC samples, the ``False_positive_rate`` column of the mapping stats is the percentage of methylated calls on the genome's conversion-control chromosomes, whose cytosines are unmethylated: the chloroplast of a plant, or a lambda or pUC19 spike-in added to the library (add its sequence to the reference FASTA). They are set per genome with ``conversion_control_chroms`` (default ``[Pt, ChrC, chrC]``; ``[]`` for none), named as in the FASTA and matched exactly. The next column, ``False_positive_source``, says how the rate was measured and from which chromosomes: ``bisulfite non-conversion rate from ChrC`` (``enzymatic non-conversion rate`` for EM-seq, ``estimated`` for dmC). When none of the chromosomes has a call, the rate is ``NA`` and the source ``not applicable``; if chromosomes were listed, the log ``results/mC/logs/mapping_stats_<PE|SE|dmC>__<Sample_ID>__<ref_genome>.log`` also warns that no conversion control was found. That includes the default names on a genome without a plastid: set ``conversion_control_chroms: []`` and the rate is ``NA`` without a warning. dmC samples get the rate only when the genome sets the key.
 
 
+.. _ref-output-chip:
+
 ChIP-seq, CUT&RUN, and CUT&Tag
 ===============================
 
@@ -648,6 +650,8 @@ PCA
   ``PCA__all_chip__`` (ChIP and ATAC together) is made only when the genome has
   both.
 
+
+.. _ref-output-heatmaps:
 
 Heatmaps and metaplots
 ++++++++++++++++++++++

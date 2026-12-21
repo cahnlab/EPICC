@@ -214,13 +214,13 @@ Running part of the analysis
 
 ``--target`` makes only part of the analysis:
 
-- ``map_only``: aligns every sample and makes its quality reports and mapping statistics, nothing more.
+- ``map_only``: aligns every sample and makes its quality reports and mapping statistics (see :ref:`Quality control <ref-output-qc>`), nothing more.
 
   .. code-block:: bash
 
      epicc run --options my_options.yaml --samples my_samples.tsv --target map_only
 
-- ``coverage_chip``: makes the coverage tracks (bigwig files) of every ChIP-seq, CUT&RUN and CUT&Tag sample. The bin size is 1 bp unless ``chip_tracks: binsize:`` sets another.
+- ``coverage_chip``: makes the coverage tracks (bigwig files) of every ChIP-seq, CUT&RUN and CUT&Tag sample (see :ref:`ChIP-seq, CUT&RUN, and CUT&Tag <ref-output-chip>` in the Output page). The bin size is 1 bp unless ``chip_tracks: binsize:`` sets another.
 
   .. code-block:: bash
 
@@ -296,7 +296,7 @@ Give it the same ``--options`` and ``--samples`` as the run. A ``-- --config key
 Plotting a heatmap on target regions
 ------------------------------------
 
-Given a BED file, plots a heatmap: one column per sample, one row per region.
+Given a BED file, plots a heatmap: one column per sample, one row per region (:ref:`example <fig-heatmap-deeptools>`).
 
 .. code-block:: bash
 
@@ -312,7 +312,7 @@ Given a BED file, plots a heatmap: one column per sample, one row per region.
 - Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as groups of rows in one heatmap, in the order given (the first on top), each sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to those names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused.
 - In the BED file, comment lines (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
 
-With ``--env all``, every sample sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed; methylation columns are drawn as blocks, with cytosines without coverage in grey. Rows are sorted on the non-methylation columns, so methylation is read against the other marks; to sort on methylation itself, make the methylation heatmap with ``--env mC``. A full run makes ``Heatmap__{regions,tss,tes}__all__…`` on all genes, and on TEs when ``te_analysis`` is true.
+With ``--env all``, every sample sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed; methylation columns are drawn as blocks, with cytosines without coverage in grey. Rows are sorted on the non-methylation columns, so methylation is read against the other marks; to sort on methylation itself, make the methylation heatmap with ``--env mC``. A full run makes these heatmaps of every data type, one per kind of matrix (``Heatmap__{regions,tss,tes}__all__…``: regions scaled to one length, centred on the TSS, centred on the TES), on all genes, and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
 Above each column, the average profile of each group of rows is drawn. ``--no-heatmap-profile`` leaves it out.
 
@@ -324,7 +324,7 @@ To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A
 
 **Strands.** If the BED file has a strand column, RNA-seq and sRNA heatmaps show the signal of each region's own strand, so each sample has one column rather than separate plus and minus columns. Regions with neither ``+`` nor ``-`` (``.`` or ``?``) have no strand of their own and form a group of their own, ``<label>_nostrand``. ``stranded_heatmaps: false`` turns this off.
 
-The window around each region (``before``, ``after``, and ``middle`` for scaled regions) and the bin size (``bs``, and ``bs_mc`` for methylation) are set per kind of matrix under ``heatmaps`` in the options file (see :ref:`Heatmaps and metaplots <ref-heatmap-options>`). See :ref:`Plot appearance <ref-plot-appearance>` for colours and column order, and :ref:`an example <fig-heatmap-deeptools>`.
+The window around each region (``before``, ``after``, and ``middle`` for scaled regions) and the bin size (``bs``, and ``bs_mc`` for methylation) are set per kind of matrix under ``heatmaps`` in the options file (see :ref:`Heatmaps and metaplots <ref-heatmap-options>`). See :ref:`Plot appearance <ref-plot-appearance>` for colours and column order.
 
 
 Plotting metaplot profiles on target regions
@@ -341,21 +341,21 @@ Given a BED file, plots the average signal of each sample over the regions. It t
      --matrix regions \
      --env all
 
-It makes three PDF files:
+It makes three PDF files (:ref:`examples <fig-metaplot-deeptools>`):
 
 - ``Profile__``: one panel per sample, with a line per group of regions, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), at most 6 per row.
 - ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other.
 - ``Profile_permark__``: one panel per mark (with ``--env all``, every mark, each methylation context included), with a line per sample and groups of regions told apart by dash pattern.
 
-A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true.
+A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
-Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median) and are scaled per data type (``heatmaps_scales``, as for the heatmap). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it. See :ref:`an example <fig-metaplot-deeptools>`.
+Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median) and are scaled per data type (``heatmaps_scales``, as for the heatmap). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
 
 
 Plotting browser screenshots on target regions
 ----------------------------------------------
 
-Given a file of regions, draws a genome browser view of each, with every sample's tracks, the genes and the TEs, and puts them together in one PDF.
+Given a file of regions, draws a genome browser view of each, with every sample's tracks, the genes and the TEs, and puts them together in one PDF (:ref:`example <fig-browser-plot>`).
 
 .. code-block:: bash
 
@@ -380,13 +380,13 @@ The two highlight columns are optional: they mark parts of the view with coloure
 - ``--extra-tracks a.bed,b.bed`` adds BED files (peaks, DMRs, ...) as rows of their own, named with ``--extra-tracks-labels`` and coloured with ``--extra-tracks-colors``. They replace ``browser_extra_tracks`` of the options file for this plot.
 - ``--browser-plot-range KEY=MIN:MAX,...`` fixes the y axis of the tracks of a data type or mark (keys as for the heatmap).
 
-The gene track shows every transcript when there is room. In a region with many genes or isoforms, it shows one model per gene, and then a compact track without names, so the plot is always drawn; such a region takes longer. For track colours, see :ref:`Plot appearance <ref-plot-appearance>`, and :ref:`an example <fig-browser-plot>`.
+The gene track shows every transcript when there is room. In a region with many genes or isoforms, it shows one model per gene, and then a compact track without names, so the plot is always drawn; such a region takes longer. For track colours, see :ref:`Plot appearance <ref-plot-appearance>`.
 
 
 Plotting RNA-seq expression levels on target genes
 --------------------------------------------------
 
-Given a list of genes, plots their expression in every sample, colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis.
+Given a list of genes, plots their expression in every sample (:ref:`example <fig-rna-exp-level>`), colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis.
 
 The file has one column of gene IDs, as in the genome's annotation, and an optional second column of names to show:
 
@@ -397,7 +397,7 @@ The file has one column of gene IDs, as in the genome's annotation, and an optio
      --plot-label my_genes_of_interest \
      --ref-genome TAIR10
 
-The result is one PDF, ``results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__<label>.pdf`` (parts of output names are separated by two underscores, ``__``). See :ref:`an example <fig-rna-exp-level>`.
+The result is one PDF, ``results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__<label>.pdf`` (parts of output names are separated by two underscores, ``__``).
 
 
 .. _ref-new-go-analysis:
@@ -416,7 +416,7 @@ Given a list of genes, tests which Gene Ontology terms are enriched among them. 
 
 The genes are compared with all genes of the genome. To compare them with a smaller set, such as the genes expressed in your experiment, add ``--background expressed_genes.txt``, a tab-separated file whose first column holds gene IDs of the genome's annotation (this sets ``rnaseq_background_file`` for this analysis).
 
-The results are two PDF treemaps in ``results/RNA/plots/``, ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``..._MF_treemap.pdf`` (molecular function), and the enrichment tables in ``results/RNA/GO/``. See :ref:`an example <ref-go-analysis>`.
+The results are two PDF treemaps (:ref:`examples <ref-go-analysis>`) in ``results/RNA/plots/``, ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``..._MF_treemap.pdf`` (molecular function), and the enrichment tables in ``results/RNA/GO/``.
 
 
 .. _ref-motifs-usage:
@@ -433,7 +433,7 @@ Given a BED file of regions, looks for enriched DNA motifs with the MEME suite a
      --plot-label my_regions_of_interest \
      --ref-genome ColCEN
 
-The result is the folder ``results/ChIP/<label>``, with a ``meme`` folder and, when motifs were found, a ``tomtom`` folder, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__. Of a region longer than 500 bp, only the middle 400 bp are used. See :ref:`an example <ref-motifs-analysis>`.
+The result is the folder ``results/ChIP/<label>`` (:ref:`example <ref-motifs-analysis>`), with a ``meme`` folder and, when motifs were found, a ``tomtom`` folder, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__. Of a region longer than 500 bp, only the middle 400 bp are used.
 
 A full run also looks for motifs (``motifs: true``, the default) in the peaks of every sample with narrow peaks (transcription factors, and ATAC-seq called narrow), and in its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate.
 
@@ -460,9 +460,9 @@ Given a BED or GFF file, counts the small RNAs of every sample on these regions 
      --plot-label miRNAs \
      --ref-genome ColCEN
 
-The results are in ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``. The test and cutoffs are those of ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``).
+The results are in ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (:ref:`example <ref-cluster-diff-expression>`; counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``. The test and cutoffs are those of ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``).
 
-ShortStack runs once over all the sRNA libraries of the genome, in ``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``, where the key stands for the set of libraries; an analysis under another ``--analysis-name`` over the same samples reuses it. See :ref:`an example <ref-cluster-diff-expression>`.
+ShortStack runs once over all the sRNA libraries of the genome, in ``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``, where the key stands for the set of libraries; an analysis under another ``--analysis-name`` over the same samples reuses it.
 
 
 Plot appearance
