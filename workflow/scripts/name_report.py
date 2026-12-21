@@ -16,7 +16,13 @@ a replacement is never itself rewritten. The file is read as bytes: HTML,
 JSON and text reports alike, whatever their encoding. DST is written beside
 itself and renamed into place, so an existing link at DST (a results tree
 from before the copies) is replaced, never written through into the cache.
+
+A report read from the sample cache may name a UID the sample had before a
+uid_prefix_length change (uid_rename.py renames the folders, not what the
+tools wrote in them): the manifest's former_uids beside that cache are
+replaced as their current UID is.
 """
+import json
 import os
 import re
 import sys
@@ -42,7 +48,23 @@ def substitute(data, pairs):
     return pattern.sub(lambda m: table[m.group(0)], data)
 
 
+def former_pairs(src, pairs):
+    """(former UID, NEW) for each OLD of `pairs` that the manifest of the
+    sample cache holding `src` lists in former_uids (an older UID length)."""
+    parts = os.path.abspath(src).split(os.sep)
+    if "sample_cache" not in parts:
+        return []
+    root = os.sep.join(parts[:len(parts) - 1 - parts[::-1].index("sample_cache")]) or os.sep
+    try:
+        with open(os.path.join(root, ".epicc", "manifest.json")) as fh:
+            former = json.load(fh).get("former_uids", {})
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [(f, new) for old, new in pairs for f in former.get(old, []) if f != old]
+
+
 def name_report(src, dst, pairs):
+    pairs = list(pairs) + former_pairs(src, pairs)
     with open(src, "rb") as fh:
         data = fh.read()
     if dst == "-":

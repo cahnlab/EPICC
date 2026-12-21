@@ -65,7 +65,12 @@ def record_digests(output_dir, digests, users=None):
                 table[d] = settings
                 changed = True
         seen = current.setdefault("uid_samples", {})
+        # Only UIDs the manifest holds: a dry-run whose current UIDs collide
+        # plans with those of a uid_prefix_length not written yet.
+        known = {e.get("uid") for e in current.get("samples", {}).values()}
         for uid, sids in sorted((users or {}).items()):
+            if uid not in known:
+                continue
             merged = sorted(set(seen.get(uid, [])) | set(sids))
             if merged != seen.get(uid):
                 seen[uid] = merged

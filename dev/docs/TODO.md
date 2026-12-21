@@ -20,13 +20,6 @@
 * [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis. (Either)
   - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review.
 
-### Per-sample caching (Evan)
-
-* [ ] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). Done: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152), sRNA (#156, follow-ups in #161) and per-replicate bigwigs for every env (#158, #160: ChIP and ATAC coverage, RNA stranded and unstranded, sRNA per size, mC per context; fold-change and merged-replicate tracks stay in `results/`). Left, in order:
-  * [ ] Renaming cache folders in place when `uid_prefix_length` is raised (§11.2), and tier-2 content hashing (§11.1).
-  * [x] Name-substituted copies of the reports written inside the cache. Steps there know a sample only by its UID, so their own logs and tables name the UID or nothing (ShortStack's logs, its `Results.txt` and condensed read names, Bismark's reports, the FastQC pages). Produce copies in `results/` with the UID replaced by the pipeline's sample names (from the manifest's `uid_samples`), rather than links, where a reader would otherwise see only a UID. **Done**: `name_report.py` copies FastQC pages, fastp reports, alignment and Bismark reports (and the `bismark2report` page), the cache logs of the ChIP/ATAC/RNA stats and the ShortStack log into `results/` with the UID by the Sample_ID and generic file names by the old ones. ShortStack's condensed BAM read names and its `shortstack/` folder keep the UID (see design-decisions.md).
-* [x] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it. **Done**: seqtk is dropped from `epibutton_rnaseq.yaml`. The read-length tables, the fetch and BAM counts and the size stats keep their awk and samtools pipelines: seqkit has no exact per-length count, and `fx2tab | awk` saves only seconds a library, from threaded decompression in the one job that reads a compressed file. See design-decisions.md.
-      
 ### Documentation (Either)
 
 * [ ] Review the README and CLAUDE.md as a whole (the test docs were done apart, in #178; see Complete). The README was cut down in #189, which also dropped the "EpigeneticButton" name.
@@ -44,6 +37,7 @@
 
 * [~] **High priority** Prepare for bioconda distribution - sticking point: snakemake execution profiles, investigate snakemake default search paths for these profiles, update README with information on how users can adapt to their cluster. **Done**: Added `epicc init-profile TYPE [NAME]` subcommand (copies bundled profile template to `~/.config/snakemake/<name>/config.yaml`, the XDG path Snakemake searches when `--profile <name>` is used). `find_repo_root()` now detects conda-installed layout (`$PREFIX/share/epicc/`); all command handlers skip `os.chdir(repo)` in installed mode and inject `--snakefile` so Snakemake finds the workflow without needing CWD = repo root. `check_profile_placeholders()` resolves XDG-named profiles. README cluster-setup section updated with both setup paths (init-profile and in-place edit). Packaging infrastructure: `pyproject.toml` (metadata + note on pip-install gap), `conda-recipe/meta.yaml` (Bioconda-ready recipe skeleton). Remaining gap: pip wheel install requires renaming `epicc` → `epicc.py` for `console_scripts`; deferred until Bioconda submission is confirmed working.
   - Remaining blockers for a Bioconda submission: no `v1.0.0` tag exists, so the recipe's source tarball URL 404s and its `sha256` can't match anything yet — tag the release, then fill in the real hash and run `conda-build`/`bioconda-utils lint` on the recipe. `jobstep<0.6.1` must stay pinned until upstream jobstep PR #52 / issue #53 is released.
+  - [ ] **Soon**: upstream released jobstep 0.6.2 on 2026-12-16 with the fix (PR #52 keeps `SLURM_CONF`; #51 and #59 keep `SLURM_MEM_PER_CPU` and `SLURM_MEM_PER_NODE`, whose loss hung or OOM-killed rules sized by `mem_mb`). Bioconda had only 0.6.1 on 2026-12-17. Once 0.6.2 is on Bioconda, change the pin from `<0.6.1` to `!=0.6.1` in `config/epicc-env.txt`, `pyproject.toml` and `conda-recipe/meta.yaml`, update the README note on it ("Launching from a login node, not from inside a job"), rebuild the `epicc` env on gemmule and bamdev2, and confirm with a SLURM run submitted from a bamdev node.
 
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
@@ -74,6 +68,10 @@ To look for novel splicing changes that occurred within the mC reader mutants, t
   * **Current state**: A sample with `Assay: WGBS` and `Read_files: /path/to/precomputed.bed.gz` fails because (1) excluded from dmC rules by `_DMC_WC`, (2) `define_cx_report_input()` routes it to Bismark expecting FASTQs.
   * **Approach**: Add `bedMethyl` as a valid Assay in `VALID_ASSAYS` (maps to `mC` env). Modify `define_cx_report_input()` and wildcard constraints to route bedMethyl samples to the conversion pipeline. Reuse existing `get_dmc_input` → `copy_bedmethyl_input` → `convert_bedmethyl_to_cx_report` chain.
   * **Alternative**: Add an optional `Input_format` column (FASTQ/BAM/bedMethyl) to separate assay type from input format. More flexible but larger change.
+
+#### SRA Original Format downloads (Requester Pays S3)
+
+* [ ] **Defer** (from issue #60, closed) Fetch SRA's "Original Format" files, the files as submitted, which for an ONT/PacBio run is the only form that keeps the MM/ML base-modification tags the dmC route needs: the bare accession goes through fasterq-dump, whose FASTQ drops them. These files sit in the `sra-pub-src-*` buckets, which are Requester Pays and refuse anonymous requests (403 AccessDenied), unlike the public `sra-pub-run-odp` that fasterq-dump reads. Needs: AWS credentials (the standard chain; EPICC has no credential handling), SigV4 signing with `x-amz-request-payer: requester` on every request (the `aws` CLI or boto3 as a dependency, not hand-rolled signing), and an explicit opt-in option with documentation, since the user's AWS account pays the egress (an ONT BAM is about 10 GB). Open choice: take an accession plus an "original format" flag and resolve the object key through the SDL/eutils API, or require the full `s3://sra-pub-src-N/<acc>/<file>` URI. Already done in #56: SRA's `.<digits>` version suffix (`…Nanopore.bam.1`) is stripped when reading the input's kind.
 
 #### ATAC-seq input sample support
 
@@ -144,7 +142,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
   - Keep file times (`cp -p`), or copied outputs come out newer than what was built from them and rerun.
   - Leave out the source's `linked` markers, or `onsuccess` (`release_cached`) could delete a merged BAM or CX report before this run has linked it.
   - Temp reads deleted in the source aren't there to copy. Nothing reruns for that, but a later setting change that needs them downloads them again.
-  - Merging sources with a different `uid_prefix_length` needs the in-place rename (§11.2) first; until then, refuse.
+  - Merging sources with a different `uid_prefix_length`: rename the source's tree to this one's length first (`uid_rename.py`), or refuse.
 
 ### Performance/Resource Usage
 
@@ -157,6 +155,12 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [ ] **Defer** Investigate faster libraries than UCSC - [bigtools](https://github.com/jackh726/bigtools), others? Should be actively maintained.
 
 ## Complete
+
+### Per-sample caching
+
+* [x] Per-sample caching via derived sample UIDs (`dev/docs/sample-uid-cache.md`). **Done**: step 2, registration and UIDs (#142); step 3 for ChIP and ATAC (#145), RNA-seq (#148, gene counts from featureCounts in #149) bisulfite mC (#150), dmC (#152), sRNA (#156, follow-ups in #161) and per-replicate bigwigs for every env (#158, #160: ChIP and ATAC coverage, RNA stranded and unstranded, sRNA per size, mC per context; fold-change and merged-replicate tracks stay in `results/`), renaming cache folders in place on a new `uid_prefix_length` and tier-2 content hashing (§11.1, §11.2; #184). and name-substituted copies of the reports written inside the cache (#183: `name_report.py` copies FastQC pages, fastp, alignment and Bismark reports, the `bismark2report` page, the cache logs of the stats rules and the ShortStack log into `results/` with the UID by the Sample_ID; ShortStack's condensed read names and `shortstack/` folder keep the UID).
+
+* [x] Assess whether seqkit, now in `epibutton.yaml` for NEXTflex deduplication (`deduplicate_srna`), can replace other tools the envs carry for simple FASTA/FASTQ work: seqtk in `epibutton_rnaseq.yaml` (no rule uses it since deduplication moved to seqkit), and awk/zcat read-length and read-count pipelines (`SRNA_LENGTHS`, `make_srna_size_stats`, the size and count steps in the stats rules). Weigh each against the one-time rerun a change to an env YAML causes for every rule that uses it. **Done** (#186): seqtk is dropped from `epibutton_rnaseq.yaml`. The read-length tables, the fetch and BAM counts and the size stats keep their awk and samtools pipelines: seqkit has no exact per-length count, and `fx2tab | awk` saves only seconds a library, from threaded decompression in the one job that reads a compressed file. See design-decisions.md.
 
 ### Documentation
 

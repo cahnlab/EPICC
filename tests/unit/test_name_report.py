@@ -184,3 +184,25 @@ def test_bismark_reports_name_the_sample(tmp_path):
     assert res.returncode == 0, res.stderr[-2000:]
     page = (out / "report.html").read_text()
     assert sid in page and uid not in page
+
+
+def test_former_uids_are_named_too(tmp_path):
+    """A cache report written before a uid_prefix_length change names the
+    sample's former UID; the manifest's former_uids replace it as well."""
+    import json
+    (tmp_path / ".epicc").mkdir()
+    (tmp_path / ".epicc" / "manifest.json").write_text(
+        json.dumps({"former_uids": {"sabcdefgh12": ["sabcdefg"]}}))
+    src = tmp_path / "sample_cache" / "sabcdefgh12" / "logs" / "x.log"
+    src.parent.mkdir(parents=True)
+    src.write_text("reads sabcdefg.fastq.gz into sabcdefgh12/\n")
+    dst = tmp_path / "x.log"
+    nr.name_report(str(src), str(dst), [("sabcdefgh12", "WT_rep1")])
+    assert dst.read_text() == "reads WT_rep1.fastq.gz into WT_rep1/\n"
+
+
+def test_former_uids_need_a_manifest(tmp_path):
+    src = tmp_path / "sample_cache" / "s1" / "x.log"
+    src.parent.mkdir(parents=True)
+    assert nr.former_pairs(str(src), [("s1", "a")]) == []
+    assert nr.former_pairs(str(tmp_path / "elsewhere.log"), [("s1", "a")]) == []

@@ -14,16 +14,21 @@ input is probed cheaply (no download) and the probe is kept in a manifest,
   HTTP(S)         keyed on the URL and size; ETag and Last-Modified are
                   recorded (an ETag from a generic server is opaque, e.g.
                   Apache's inode-size-mtime).
-  Local file      keyed on its real path and size; mtime is recorded. A
-                  moved mtime at the same size is reported, not keyed: the
-                  content check that settles it needs the tier-2 hash.
+  Local file      keyed on its content: the BLAKE2b hash of the whole file
+                  (tier 2), so a moved, copied or remounted file keeps its
+                  UID and changed content gets a new one. Each file is read
+                  once; it is read again only when its real path, size or
+                  mtime changes. hash_local_inputs: false keys it on its
+                  real path and size instead (a moved mtime at the same size
+                  is then only reported).
 
 R1/R2 order counts; the order of '+'-merged parts does not. The digest is
 the SHA-256 of those keys in lowercase Crockford base32, and the UID is ``s``
 followed by its first ``uid_prefix_length`` characters (``s7k2m9qhx``): no
 case to fold, no character that could start an option, and never read as a
 number. The full digest is kept. Two samples whose different digests
-share a UID stop registration (raise uid_prefix_length).
+share a UID stop registration (raise uid_prefix_length); a changed
+uid_prefix_length renames the UID tree in place (uid_rename.py).
 
 The UID names the sample's directory in the per-sample cache (sample_cache.py). Stdlib only, so
 ``epicc register`` can run it without snakemake.
@@ -43,8 +48,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 try:                                    # as scripts.sample_registry (Snakefile)
     from .sample_sheet import SRA_ACCESSION, s3_uri_to_https
+    from .uid_rename import RenameError, mark_run, pending, rename_plan, rename_uids
 except ImportError:                     # by path (epicc register, tests)
     from sample_sheet import SRA_ACCESSION, s3_uri_to_https
+    from uid_rename import RenameError, mark_run, pending, rename_plan, rename_uids
 
 SCHEMA = 1
 KEY_VERSION = 1
@@ -54,7 +61,10 @@ MANIFEST = os.path.join(".epicc", "manifest.json")
 
 TIMEOUT = 20          # seconds per request
 ATTEMPTS = 3          # per request, backoff 1 s, 2 s
-WORKERS = 8           # parallel remote probes
+WORKERS = 8           # parallel remote probes, and parallel hashes
+HASH_ALGORITHM = "blake2b"
+HASH_CHUNK = 8 << 20  # bytes read at a time (hashlib drops the GIL on these)
+HASH_NOTE_BYTES = 1 << 30   # say so before hashing at least this much
 USER_AGENT = "epicc-registration"
 
 ENA_URL = ("https://www.ebi.ac.uk/ena/portal/api/filereport?accession={acc}"
@@ -66,6 +76,11 @@ NCBI_URL = ("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 
 class RegistrationError(Exception):
     """Registration cannot finish; the message lists every cause."""
+
+
+class ProbeError(RegistrationError):
+    """An input could not be probed, or (offline) was never probed: the
+    failures sample_registration: off would get past."""
 
 
 # --- settings -----------------------------------------------------------------
@@ -83,6 +98,21 @@ def registration_settings(config):
         raise RegistrationError(
             f"uid_prefix_length must be a whole number from 6 to {DIGEST_CHARS}; got {prefix!r}")
     return mode, prefix
+
+
+def hash_setting(config):
+    """hash_local_inputs as a boolean (default true), or RegistrationError."""
+    value = config.get("hash_local_inputs", True)
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "yes", "on", "1"):
+        return True
+    if text in ("false", "no", "off", "0"):
+        return False
+    raise RegistrationError(f"hash_local_inputs must be true or false; got {value!r}")
 
 
 def manifest_path(output_dir):
@@ -202,6 +232,26 @@ def probe_sra(acc):
 
 # --- probes -------------------------------------------------------------------
 
+def hash_file(path):
+    """Hex BLAKE2b-256 of a file's content."""
+    h = hashlib.blake2b(digest_size=32)
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(HASH_CHUNK)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def content_key(content_hash):
+    return f"local:{HASH_ALGORITHM}:{content_hash}"
+
+
+def _hashed(rec):
+    return str(rec.get("key", "")).startswith(f"local:{HASH_ALGORITHM}:")
+
+
 def probe(token):
     """The probe record of one input, with its identity key."""
     k = kind(token)
@@ -212,7 +262,8 @@ def probe(token):
         except OSError as e:
             raise RegistrationError(f"{token}: {e.strerror}")
         return {"kind": k, "method": "stat", "path": path, "size": st.st_size,
-                "mtime": int(st.st_mtime), "key": f"local:{path}:{st.st_size}"}
+                "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns,
+                "key": f"local:{path}:{st.st_size}"}
     if k == "sra":
         rec = probe_sra(token)
         return {"kind": k, **rec, "key": f"sra:{token}"}
@@ -309,7 +360,7 @@ def probe_declared(token):
 
 
 def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe,
-             write=True):
+             write=True, hash_local=True, workdir=None, log=None, rename=True):
     """Register the samples of a sheet in output_dir's manifest.
 
     sheet: (Sample_ID, Read_files, Read_layout) tuples, one per sample.
@@ -322,6 +373,21 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     under on probes it. A local input that has gone missing keeps the record
     it was registered with (a note says so); only a missing file that was
     never registered is an error.
+
+    hash_local: key local files on their content (hash_file), in every mode.
+    A file is hashed when first seen and again only when its real path, size
+    or mtime has changed since; log (a callable) is told before a large
+    batch. False keys them on real path and size.
+
+    A uid_prefix_length other than the manifest's renames the UID tree, the
+    links into it and Snakemake's records in workdir (default: the current
+    directory) and every working directory the manifest lists (workdirs: each
+    run that may rename records its own) before the new length is written
+    (uid_rename.py); a lock in any of them stops it. With
+    rename=False (dry-runs, which run beside live runs) nothing is renamed:
+    a note says what the next run renames, and the UIDs, and the length
+    written, stay the manifest's, unless they collide, when the new UIDs are
+    returned and the manifest is not written.
 
     write=False (cluster jobs, which parse the Snakefile again) returns the
     UIDs the main process stored, without looking at any input, so a job can
@@ -344,17 +410,19 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     known = manifest["sources"]
 
     tokens = {t for _, rf, _ in sheet for comp in components(rf) for t in comp}
-    # Local files are always looked at again (a stat is free); remote inputs
-    # when not probed before, or (under on) only declared by an off run.
+    # Local files are looked at again (a stat is free) except by a cluster job
+    # for a file the manifest holds; remote inputs when not probed before, or
+    # (under on) only declared by an off run.
     def needed(t):
         old = known.get(location(t))
-        return (kind(t) == "local" or old is None
-                or (mode == "on" and old.get("method") == "declared"))
+        if kind(t) == "local":
+            return write or old is None
+        return old is None or (mode == "on" and old.get("method") == "declared")
     todo = sorted(t for t in tokens if needed(t))
     errors, notes, probes = [], [], {}
     remote = [t for t in todo if kind(t) != "local"]
     if mode == "offline" and remote:
-        raise RegistrationError(
+        raise ProbeError(
             "sample_registration is offline, but these inputs were never registered:\n"
             + "\n".join(f"  {t}" for t in remote)
             + "\nRegister them where the network is reachable (epicc register), "
@@ -380,19 +448,39 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
                 errors.append(err)
                 continue
             if old and old.get("kind") == "local":
-                if (old["size"], old["mtime"]) == (rec["size"], rec["mtime"]):
+                # Nanoseconds: a rewrite within the second it was registered
+                # in must still be hashed again.
+                same = (old.get("size"), old.get("mtime_ns")) == (rec["size"], rec["mtime_ns"])
+                if same and _hashed(old) == hash_local:
                     continue                     # unchanged: nothing to record
-                if old["size"] == rec["size"]:
+                if (not hash_local and not same and old.get("size") == rec["size"]
+                        and old.get("mtime_ns") is not None):
                     notes.append(f"{loc} was modified since it was registered "
-                                 "(same size, new mtime); its UID is unchanged.")
+                                 "(same size, new mtime); its UID is unchanged "
+                                 "(hash_local_inputs is off, so its content was "
+                                 "not checked).")
             rec["probed"] = _now()
             probes[loc] = rec
     if errors:
-        raise RegistrationError("Sample inputs could not be registered:\n"
+        raise ProbeError("Sample inputs could not be registered:\n"
                                 + "\n".join(f"  {e}" for e in sorted(errors)))
+    if hash_local:
+        _hash_locals(probes, known, notes, log)
 
     sources = {**known, **probes}
     now = _now()
+    # Different files with the same bytes are one input (one UID, one
+    # download and alignment), which is right for copies of one file and
+    # wrong for a FASTQ pasted under a second name: say so.
+    by_content = {}
+    for t in sorted(tokens):
+        rec = sources.get(location(t)) or {}
+        if kind(t) == "local" and _hashed(rec):
+            by_content.setdefault(rec["key"], set()).add(location(t))
+    for locs in sorted(sorted(v) for v in by_content.values() if len(v) > 1):
+        notes.append("These files have the same content, so the samples reading them "
+                     "share one UID and one alignment (right for copies of one file, "
+                     "not for a file given twice by mistake): " + ", ".join(locs))
     entries = {}
     for sid, rf, layout in sheet:
         comps = components(rf)
@@ -416,8 +504,12 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     with open(path + ".lock", "w") as lock:
         fcntl.lockf(lock, fcntl.LOCK_EX)
         current = load_manifest(path)      # another run may have written since
+        before = dict(current["samples"])
+        here = os.path.abspath(workdir or os.getcwd())
+        old_prefix = current.get("uid_prefix_length")
         current["sources"].update(probes)
-        changed = bool(probes) or current.get("uid_prefix_length") != prefix
+        changed = bool(probes)
+        keep_file = False                   # a dry-run whose current UIDs collide
         for sid, e in entries.items():
             old = current["samples"].get(sid)
             same = old is not None and old["digest"] == e["digest"]
@@ -430,17 +522,133 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         lines = collisions(current["samples"], prefix)
         if lines:
             raise RegistrationError("\n".join(lines))
+        # Every digest ever given a UID here: a sample another sheet still
+        # uses may have been overwritten under its Sample_ID since, and its
+        # folder must be renamed too. The plan takes those given before this
+        # call (a digest new here has no folder under the old length); the
+        # record takes all of them.
+        given = set(current.get("sample_digests", [])) | {e["digest"] for e in before.values()}
+        seen = given | {e["digest"] for e in current["samples"].values()}
+        if sorted(seen) != current.get("sample_digests"):
+            current["sample_digests"] = sorted(seen)
+            changed = True
+        # A rename stopped part-way (Ctrl-C, a killed job) left the tree under
+        # two lengths: it is finished, or undone, or taken on to a third, from
+        # both, whatever the length asked for now. It is taken up from the
+        # digests it started from: the manifest it wrote already holds the
+        # samples of that run, and one that collided under the old length
+        # (the reason for most renames) has no folder to rename.
+        stopped = current.get("renaming")
+        if stopped:
+            given = set(stopped["digests"])
+        lengths = set(stopped["from"]) | {stopped["to"]} if stopped else {old_prefix}
+        lengths.discard(None)
+        use = prefix
+        if lengths and lengths != {prefix}:
+            users = {}
+            for sid, e in current["samples"].items():
+                users.setdefault(e["digest"], []).append(sid)
+            try:
+                plan = rename_plan({d: users.get(d, []) for d in given},
+                                   sorted(lengths), prefix, UID_LETTER)
+                if rename:
+                    def begin():
+                        current["renaming"] = {"from": sorted(lengths), "to": prefix,
+                                               "digests": sorted(given)}
+                        for e in current["samples"].values():
+                            e["uid"] = uid_for(e["digest"], old_prefix)
+                        _write_atomic(path, current)
+                    notes += rename_uids(output_dir, plan, here,
+                                         current.get("workdirs", []), begin=begin)
+            except (RenameError, OSError) as e:
+                raise RegistrationError(str(e))
+            if rename:
+                _rekey_uids(current, plan)
+                current.pop("renaming", None)
+                changed = True
+            else:
+                left = len(pending(output_dir, plan))
+                if stopped:
+                    keep_file = True
+                    how = (f"names of length {prefix} (a rename to "
+                           f"{stopped['to']} was stopped part-way)")
+                elif collisions(current["samples"], old_prefix):
+                    keep_file = True        # write nothing the run must redo
+                    how = "the new names (the current ones collide)"
+                else:
+                    use = old_prefix
+                    how = "the current names"
+                notes.append(
+                    f"uid_prefix_length is {prefix}, the UID tree's "
+                    f"{'/'.join(map(str, sorted(lengths)))}: the next run that is not "
+                    f"a dry-run (or epicc register) renames {left} folder(s) in "
+                    f"{os.path.join(output_dir, 'sample_cache')}; this one plans with "
+                    f"{how}.")
         for e in current["samples"].values():
-            e["uid"] = uid_for(e["digest"], prefix)
-        current["uid_prefix_length"] = prefix
+            e["uid"] = uid_for(e["digest"], use)
+        current["uid_prefix_length"] = use
         current["schema"] = SCHEMA
-        if changed:
+        # The working directories whose Snakemake records name this tree, for
+        # a later rename's lock check and record rewrite.
+        if rename and os.path.realpath(here) not in {
+                os.path.realpath(w) for w in current.get("workdirs", [])}:
+            current["workdirs"] = sorted(current.get("workdirs", []) + [here])
+            changed = True
+        if (changed or use != old_prefix) and not keep_file:
             _write_atomic(path, current)
+        # Left while the manifest is locked, so no rename can start between
+        # this registration and the run's own Snakemake lock.
+        mark_run(output_dir, use)
     new = sorted(loc for loc in probes if loc not in known)
     if new:
         notes.insert(0, f"Registered {len(new)} new input{'s' if len(new) != 1 else ''} "
                         f"in {path}")
     return {sid: current["samples"][sid]["uid"] for sid in entries}, notes
+
+
+def _hash_locals(probes, known, notes, log):
+    """Key each local probe on its content hash (read in parallel)."""
+    jobs = sorted((loc, rec) for loc, rec in probes.items() if rec.get("kind") == "local")
+    if not jobs:
+        return
+    total = sum(rec.get("size") or 0 for _, rec in jobs)
+    if log and total >= HASH_NOTE_BYTES:
+        log(f"Hashing {len(jobs)} local input{'s' if len(jobs) != 1 else ''} "
+            f"({total / 1e9:.1f} GB, {HASH_ALGORITHM}); each file is read once.")
+
+    def one(job):
+        try:
+            return hash_file(job[0]), None
+        except OSError as e:
+            return None, f"{job[0]}: {e.strerror or e}"
+    errors = []
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+        for (loc, rec), (digest, err) in zip(jobs, pool.map(one, jobs)):
+            if err:
+                errors.append(err)
+                continue
+            old = known.get(loc) or {}
+            rec.update(key=content_key(digest), content_hash=digest,
+                       hash_algorithm=HASH_ALGORITHM)
+            if old.get("content_hash") and old["content_hash"] != digest:
+                notes.append(f"{loc} has new content since it was registered; "
+                             "samples reading it get a new UID.")
+    if errors:
+        raise RegistrationError("Local inputs could not be read:\n"
+                                + "\n".join(f"  {e}" for e in errors))
+
+
+def _rekey_uids(manifest, plan):
+    """uid_samples under the new UIDs; former_uids: new UID -> old ones."""
+    users = manifest.get("uid_samples", {})
+    former = manifest.setdefault("former_uids", {})
+    for old, new in sorted(plan.items()):
+        if old in users:
+            users[new] = sorted(set(users.pop(old)) | set(users.get(new, [])))
+        history = (set(former.pop(old, [])) | set(former.get(new, [])) | {old}) - {new}
+        former[new] = sorted(history)
+    if not former:
+        manifest.pop("former_uids")
 
 
 def sheet_rows(samples):
