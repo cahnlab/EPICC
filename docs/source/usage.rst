@@ -537,7 +537,9 @@ At the start of every run, EPICC looks up each sample's input files: the size of
    epicc register --options my_options.yaml --samples my_samples.tsv
    epicc run --options my_options.yaml --samples my_samples.tsv --registration offline
 
-``--ref-genome GENOME`` registers only that genome's samples, and ``--offline`` checks, without the network, that every remote input is registered already.
+``--ref-genome GENOME`` registers only that genome's samples.
+
+``epicc register`` looks inputs up over the network whatever ``sample_registration`` says in the options file. ``--offline`` makes it work as ``--registration offline`` does for a run: it uses no network, registers local files (it reads them to compute their checksum), and stops, listing them, if any remote input (SRA run, URL, S3 object) is not registered yet. Use it on a node without network to check that a later ``epicc run --registration offline`` will find every input.
 
 
 .. _ref-epicc-cache:
@@ -553,15 +555,27 @@ At the start of every run, EPICC looks up each sample's input files: the size of
 ``epicc perf``
 ==============
 
-``epicc perf`` reports how long a run took, from Snakemake's logs: the time of each kind of step, the slowest jobs, and how many ran at once.
+``epicc perf`` reports how long a run took, from the logs Snakemake writes in ``.snakemake/log/`` of the EPICC folder, one per start of a run (``2026-12-21T101500.123456.snakemake.log``, named by the time it started).
+
+By default it prints a report in the terminal: the run's start and end, its wall time, the number of jobs, their total CPU time and how many ran at once on average, then the time of each phase (setup, download, QC, alignment, merge, tracks, peak calling, differential analyses, visualization), the slowest jobs, and the time of each step. A run that was stopped and started again has several logs; ``epicc perf`` reads every log of the latest run together, recognising them by the output folder and analysis name written in them.
 
 .. code-block:: bash
 
    epicc perf                      # the latest run, all its logs
    epicc perf results/             # the run whose output folder is results/
-   epicc perf --html report.html   # an HTML report with a timeline
+   epicc perf --single             # only the newest log
+   epicc perf .snakemake/log/2026-12-21T101500.123456.snakemake.log   # this log alone
+   epicc perf --html report.html   # the same report as an HTML page, with a timeline of the jobs
 
-A run that was restarted has several logs; by default they are read together. ``--single`` reads only the newest log, and a ``.snakemake.log`` file given by name is read alone. ``--multi LABEL=LOG ...`` puts several runs side by side in one HTML report.
+A log file given by name is read alone, even when its run has other logs. Its path is read from the EPICC folder, so a path such as ``.snakemake/log/...`` works from anywhere.
+
+``--multi`` makes one HTML page with a tab per log, to compare runs. Give each log as ``LABEL=LOG``: the label is the tab's name, any text you choose, and ``LOG`` one ``.snakemake.log`` file (not a folder), read alone. ``--html`` is required with it:
+
+.. code-block:: bash
+
+   epicc perf --html compare.html --multi \
+     bowtie2=.snakemake/log/2026-12-20T090000.000000.snakemake.log \
+     chromap=.snakemake/log/2026-12-21T101500.123456.snakemake.log
 
 
 .. _ref-advanced-topics:
