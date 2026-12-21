@@ -354,7 +354,7 @@ It makes three PDF files (:ref:`examples <fig-metaplot-deeptools>`):
 
 A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
-Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median). ``heatmaps_scales`` also sets their y axes: one range per mark under ``"type"``, per sample under ``"sample"``, and one for every panel under ``"shared"``. Under ``"default"``, each panel fits its own curves, with a 5% margin, as ggplot2 and deeptools' ``plotProfile`` do when given no limits. ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
+Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median). ``heatmaps_scales`` also sets their y axes: one range per mark under ``"type"``, per sample under ``"sample"``, and one for every panel under ``"shared"``. Under ``"default"``, each panel fits its own curves (the panels of ``Profile_pergroup__`` fit all their curves together), with a 5% margin, as ggplot2 and deeptools' ``plotProfile`` do when given no limits. ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
 
 
 Plotting browser screenshots on target regions
