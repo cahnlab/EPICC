@@ -269,7 +269,9 @@ def test_shipped_workflow_profile_reservations():
     """Every rule of profiles/default gets memory and a runtime from its tier
     (plotting_heatmap_on_targetfile sizes its memory itself), and the
     download and light tiers keep the reservations measured for them, so a
-    local run capped at a laptop's memory runs several at once."""
+    local run capped at a laptop's memory runs several at once. The mC tracks
+    (heavy) and the DEG calls (single) stay off light: measured at scale,
+    they grow with the whole track and with the DEG count squared."""
     cfg = yaml.safe_load((REPO / "profiles" / "default" / "config.yaml").read_text())
     res = cfg["set-resources"]
     for rule, r in res.items():
