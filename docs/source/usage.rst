@@ -58,6 +58,7 @@ When neither ``--profile`` nor ``--cores`` is given, ``epicc run`` uses ``profil
    - ``--ref-genome GENOME`` — analyze only the samples mapped to ``GENOME``. Other genomes of a multi-genome sample file are skipped and need no entry in the options file
    - ``--te-file PATH`` — TE annotation (``.bed(.gz)`` or ``.gff3(.gz)``, local or URL) used instead of ``genomes.<GENOME>.te_file`` for this run. It applies to ``--ref-genome``, or to the sheet's genome when there is only one. Its outputs carry a tag taken from the file name, so the options-file TE file and its results are left alone and nothing reruns when you switch back. Combine with ``--te-analysis``
    - ``--registration {on,offline,off}`` — sample registration mode (see :ref:`Sample registration <ref-sample-registration>`)
+   - ``--hash-local-inputs`` / ``--no-hash-local-inputs`` — key local inputs on their content (the default) or on their path and size (also accepted by ``epicc validate``, ``epicc output`` and ``epicc register``; see :ref:`Sample registration <ref-sample-registration>`)
    - ``--use-node-tmpdir`` — make each job's temporary folder under the TMPDIR it inherits instead of the output directory (see :ref:`TMPDIR routing <ref-tmpdir-routing>`)
    - ``--force-bam-realign`` / ``--no-force-bam-realign`` — start BAM samples new to the output directory from their reads instead of using their alignment as it is (also accepted by ``epicc validate`` and ``epicc output``; see :ref:`BAM inputs <ref-bam-inputs>`)
    - ``--target TARGET`` — named target (default: ``all``), e.g. ``map_only``
@@ -121,7 +122,9 @@ For full Snakemake documentation: https://snakemake.readthedocs.io/en/stable/
 Sample registration
 ===================
 
-At startup, ``epicc run``, ``validate`` and ``output`` register each sample's inputs. An SRA run is looked up at ENA (with NCBI as a fallback), a URL or public S3 object is asked for its size and ETag, and a local file is checked with ``stat``. Nothing is downloaded. Each sample gets a short ID (a UID such as ``s7k2m9qhx``) derived from its input data, never from its name. The results go to ``<output_dir>/.epicc/manifest.json``. An input is probed once, so a rerun or a dry-run of an already registered sheet makes no network request.
+At startup, ``epicc run``, ``validate`` and ``output`` register each sample's inputs. An SRA run is looked up at ENA (with NCBI as a fallback), a URL or public S3 object is asked for its size and ETag, and a local file is read once to hash its content. Nothing is downloaded. Each sample gets a short ID (a UID such as ``s7k2m9qhx``) derived from its input data, never from its name. The results go to ``<output_dir>/.epicc/manifest.json``. An input is probed once, so a rerun or a dry-run of an already registered sheet makes no network request. Later runs only ``stat`` local files, and hash one again only when its path, size or modification time changed.
+
+Because a local file is keyed on its content, moving or copying your FASTQs or BAMs keeps the UID and everything cached for it; edited content gets a new UID. The first registration of large local files reads each one once (roughly 750 MB/s per file, eight files at a time). ``--no-hash-local-inputs`` (``hash_local_inputs: false``) keys them on their path and size instead, without reading them, which gives them different UIDs.
 
 An unreachable URL, or an accession that neither ENA nor NCBI knows, stops the run before any job starts and lists every failing input. If compute nodes have no outbound network, register from a node that has it, then run without the network:
 
@@ -136,7 +139,9 @@ The modes (``--registration`` or ``sample_registration`` in the options file):
 - ``offline``: use no network. Every remote input must already be registered.
 - ``off``: use no network. An SRA run or a local file gets the same UID as under ``on``. A URL or S3 object that is not registered yet is keyed on its string alone, so its UID differs from the one ``on`` gives. A later run under ``on`` probes it.
 
-A local input that was registered and has since been deleted keeps its registered record, so removing raw FASTQs after a run does not stop later runs. ``uid_prefix_length`` (default 8) sets the UID length. Raise it only if registration reports two samples sharing a UID.
+A local input that was registered and has since been deleted keeps its registered record, so removing raw FASTQs after a run does not stop later runs.
+
+``uid_prefix_length`` (default 8) sets the UID length. Raise it only if registration reports two samples sharing a UID. The next run then renames the existing folders in ``sample_cache/``, the links into them and Snakemake's records of their jobs, so nothing is redone. The rename is refused while another run on the same output directory holds a lock or is still planning, from whichever directory it was started. If a rename is stopped part-way, the next run finishes it, or undoes it if the old length was set back. ``epicc validate`` and other dry-runs rename nothing: they say how many folders the next run will rename.
 
 .. _ref-sample-cache:
 

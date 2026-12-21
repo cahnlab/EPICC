@@ -413,7 +413,7 @@ Main output options
   - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``, ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation reports; default ``true``; ``false`` removes them from the sample cache at the end of a successful run, so a renamed sample extracts again), and ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned modBAM after a successful run, and the pileup stays cached). ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted reads.
   - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
 
-- ``sample_registration``, ``uid_prefix_length``: see :ref:`Sample registration <ref-sample-registration>`.
+- ``sample_registration``, ``uid_prefix_length``, ``hash_local_inputs``: see :ref:`Sample registration <ref-sample-registration>`.
 
 - ``use_node_tmpdir``: Default ``false``. See :ref:`TMPDIR routing <ref-tmpdir-routing>`.
 
@@ -457,7 +457,7 @@ An aligned BAM used as it is:
   - sRNA: clusters from ShortStack on the BAM, which places multi-mapped reads as your aligner did. Give one primary alignment per read: alignments flagged secondary are ignored, but an aligner that writes extra alignments as further primary records (bowtie 1 with ``-k`` or ``-a``) has each one counted as a read.
   - Bisulfite mC: the BAM must come from Bismark (the methylation extractor reads its ``XM``, ``XR`` and ``XG`` tags; a BAM without them stops). Deduplicate it first (``deduplicate_bismark``) if it should be.
 
-- is linked into the sample cache rather than copied when it is a coordinate-sorted local file, so keep it where it is: a later step may read it again. With ``keep_final_bams: false``, only EPICC's link or copy is removed at the end of a run, never your file.
+- is linked into the sample cache rather than copied when it is a coordinate-sorted local file, so keep it where it is: a later step may read it again. If you move it, give its new path in the sample file: its content keeps its UID, and the next run points the link at the new place, so nothing is imported again. With ``keep_final_bams: false``, only EPICC's link or copy is removed at the end of a run, never your file.
 
 Trimming
 ^^^^^^^^
@@ -1063,7 +1063,12 @@ Sample registration
    **Builder:** YAML only
 
 ``uid_prefix_length``
-   Default: ``8`` (6 to 52). The length of the sample UIDs. Raise it only if registration reports two samples sharing a UID.
+   Default: ``8`` (6 to 52). The length of the sample UIDs. Raise it only if registration reports two samples sharing a UID; the next run renames the cache folders, so nothing is redone.
+
+   **Builder:** YAML only
+
+``hash_local_inputs``
+   Default: ``true``. Keys local input files on their content, so a moved or copied file keeps its UID. ``false`` keys them on their path and size, which gives other UIDs. Same as ``--[no-]hash-local-inputs``.
 
    **Builder:** YAML only
 

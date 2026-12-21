@@ -155,6 +155,7 @@ Edit your sample file, then run EPICC again with it. In the builder, import it w
 - **New samples**: only the new samples are downloaded, trimmed and aligned. The analyses that combine samples are redone.
 - **Renamed samples, changed levels or factors**: nothing is redone per sample, since each sample's data is stored under an ID built from its input files, not from its name.
 - **Changed per-sample settings** (trimming, alignment, ...): only the steps they affect are redone.
+- **Moved or copied input files**: give the new paths. A local file is known by its content, so nothing is redone; a file whose content changed is a new sample.
 - **Samples to leave out for now**: start their row with ``#`` (``Comment Selected`` in the builder).
 
 Adding a genome later realigns the reads, which must then be downloaded and trimmed again unless they were kept (``keep_trimmed_fastqs``).
