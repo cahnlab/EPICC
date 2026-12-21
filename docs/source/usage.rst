@@ -549,6 +549,22 @@ At the start of every run, EPICC looks up each sample's input files: the size of
 
 ``epicc cache status`` lists what is stored for each sample in ``<output_dir>/sample_cache/``: its size, the samples that use it, and the settings behind each folder (see :ref:`The per-sample cache <ref-sample-cache>`). It removes nothing. ``--output-dir`` or ``--options`` picks the output folder, as for ``epicc clean``.
 
+For example, on the *S. pombe* test set (shortened)::
+
+   results/sample_cache: 6.1 GB in 17 UID(s)
+   s0jxz5ewj    46.2 MB  WT_ChIP_H3K9me2_rep1
+   s9sq0qvy1   880.0 MB  WT_RNA_rep2
+   sm07wf292     1.8 GB  WT_ChIP_WCE_rep1
+   ...
+
+   Digests:
+     an31frd1t  {"bowtie2": "--end-to-end", "fasta": "...", "genome": "Spombe", "layout": "SE", "mapq": 10, "step": "align", "tool": "bowtie2"}
+     txpty6je0  {"adapter1": "auto", "layout": "SE", "min_read_length": 20, "quality_threshold": 10, "step": "trim", "trim_front": 0, "trimmed_fastqs": false}
+     wmbejmn46  {"binsize": 1, "genome": "Spombe", "step": "tracks", "tool": "bamCoverage"}
+     ...
+
+   This tree holds the per-sample data; the results directory links into it. Deleting a UID removes its reads, trimming and alignments for every sample and run that uses it.
+
 
 .. _ref-epicc-perf:
 
