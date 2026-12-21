@@ -411,7 +411,7 @@ The result is one PDF, ``results/RNA/plots/plot_expression__<analysis_name>__<re
 Performing GO analysis on target genes
 --------------------------------------
 
-Given a list of genes, tests which Gene Ontology terms are enriched among them. GO analysis needs two files you prepare for each genome, so it is off by default: set ``GO: true`` in the options file (or pass ``--go``) and give ``gaf_file`` and ``gene_info_file`` in the genome's entry. See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to make them.
+Given a list of genes, tests which Gene Ontology terms are enriched among them. It needs two files you prepare for each genome, ``gaf_file`` and ``gene_info_file`` in the genome's entry; ``GO: true`` is not needed, since it only adds GO analyses to a full run. See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to make them.
 
 .. code-block:: bash
 
@@ -439,7 +439,7 @@ Given a BED file of regions, looks for enriched DNA motifs with the MEME suite a
      --plot-label my_regions_of_interest \
      --ref-genome ColCEN
 
-The result is the folder ``results/ChIP/<label>`` (:ref:`example <ref-motifs-analysis>`), with a ``meme`` folder and, when motifs were found, a ``tomtom`` folder, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__. Of a region longer than 500 bp, only the middle 400 bp are used.
+The result is the folder ``results/ChIP/motifs/<label>/`` (:ref:`example <ref-motifs-analysis>`), with a ``meme`` folder and, when motifs were found, a ``tomtom`` folder, as described in the `MEME suite documentation <https://meme-suite.org/meme/index.html>`__. Of a region longer than 500 bp, only the middle 400 bp are used.
 
 A full run also looks for motifs (``motifs: true``, the default) in the peaks of every sample with narrow peaks (transcription factors, and ATAC-seq called narrow), and in its IDR peaks when it has two replicates or more. ``motifs_allreps: true`` adds the peaks of each replicate.
 
