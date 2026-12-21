@@ -35,9 +35,6 @@ dmc_methylation:
     combine_mods: true
     min_coverage: 3
 
-# DMR calling method for dmC samples: "dmrcaller" (default) or "modkit"
-dmc_dmr_method: "dmrcaller"
-
 # Trimming parameters (fastp)
 quality_threshold:
   mC: 10

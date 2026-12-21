@@ -622,12 +622,10 @@ For animal genomes where non-CpG methylation is negligible, set:
 
 to skip empty CHG/CHH outputs. Subcontexts (CAG, CAA, etc.) are not yet supported.
 
-Two DMR callers are available for Bismark-aligned samples, selected with ``dmr_caller`` (or ``--dmr-caller``):
+Two DMR callers are available, selected with ``dmr_caller`` (or ``--dmr-caller``). The choice applies to every methylation sample, dmC included, since dmC calls go through the same CX report as Bismark's:
 
 - ``metilene`` (default): C++ binary segmentation, multi-threaded and significantly faster than DMRcaller on high-coverage replicate data.
 - ``dmrcaller``: R/Bioconductor `DMRcaller <https://www.bioconductor.org/packages/release/bioc/html/DMRcaller.html>`__ (DOI: 10.18129/B9.bioc.DMRcaller), using ``computeDMRsReplicates`` with beta regression and replicate variance. Slower on real data; use it when you want the beta-regression model. Pair-context jobs run serially (one chromosome at a time), so high-coverage multi-replicate pairs can take 1-4 hours.
-
-dmC samples use ``dmc_dmr_method`` (default ``"dmrcaller"``; ``"modkit"`` is experimental and only valid for dmC versus dmC comparisons) regardless of ``dmr_caller``.
 
 ``methylation_contexts`` covers every mC assay, dmC included. Most Oxford Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC sample with no call in a listed context stops at the bedMethyl conversion, and the message names the setting. Either list only the contexts the calls cover (``["CG"]``), or call the reads with an all-context model (Dorado's ``5mC_5hmC``).
 
@@ -1288,7 +1286,7 @@ DNA methylation
    **Builder:** YAML only. The builder's "Max insert length (PE)" field (mC Advanced Options) is not written to the exported file.
 
 ``dmr_caller``
-   Default: ``"metilene"``. The DMR caller for bisulfite and EM-seq samples: ``metilene`` or ``dmrcaller``.
+   Default: ``"metilene"``. The DMR caller for every methylation sample, dmC included: ``metilene`` or ``dmrcaller``.
 
    **Builder:** YAML only
 
@@ -1334,11 +1332,6 @@ DNA methylation
 
 ``dmc_methylation.pileup.min_coverage``
    Default: ``3``. Not read by the pipeline.
-
-   **Builder:** YAML only
-
-``dmc_dmr_method``
-   Default: ``"dmrcaller"``. The DMR caller for dmC samples: ``dmrcaller``, or ``modkit`` (experimental, dmC against dmC only).
 
    **Builder:** YAML only
 

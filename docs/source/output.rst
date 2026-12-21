@@ -356,7 +356,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Plots of expression level in all samples for the top 100 DEGs (if present)::
 	
-	results/combined/plots/plot_expression__<analysis_name>__<ref_genome>__unique_DEGs.pdf
+	results/RNA/plots/plot_expression__<analysis_name>__<ref_genome>__unique_DEGs.pdf
 
 .. _fig-rna-exp-level:
 
@@ -366,7 +366,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
    :alt: RNAseq_expression
    :align: center
 
-   Histogram of gene expression (RPKM) in the different samples (dots = biological replicates, bar = mean) for one differentially expressed gene
+   Histogram of gene expression (CPM) in the different samples (dots = biological replicates, bar = mean) for one differentially expressed gene
 
 .. _ref-go-analysis:
 
