@@ -209,6 +209,14 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) Passing them after `--`: `--forcerun` and a target work there, but `--no-rerun-incomplete` is an `epicc` option (it drops the `--rerun-incomplete` `epicc` adds), and the run's command line could still not be reused as it is. (2) Keeping `--build-envs` on the full run whatever the target: building envs the targeted run never uses is what the target is there to avoid.
 
+### A profile entry for an unknown rule gets a warning
+
+**Decision**: `epicc` reads the rule names the workflow defines (the `rule` and `checkpoint` lines of `workflow/Snakefile` and `workflow/rules/*.smk`, indented ones included) and warns, listing them, about every `set-resources` / `set-threads` entry of the `--profile` or the workflow profile that names none of them. The run goes on. Old names of renamed or removed rules keep stopping the run, as before.
+
+**Rationale**: Snakemake ignores an entry for a rule it doesn't have without a word, so a misspelt rule name in a site profile left the rule on its defaults, which showed only as a job running out of memory or time on the cluster. A warning is enough to point at the typo; stopping would refuse a profile shared by several workflows or kept across versions, whose extra entries do no harm.
+
+**Alternatives considered**: (1) Stopping the run, as for renamed rules: those entries certainly meant a rule of this workflow, while an unknown name may be meant for another one. (2) Asking Snakemake for the rule list (`--list-rules`): it parses the Snakefile, which reads the sample sheet and options and registers the samples, costing seconds on every command for a check a regex does on the rule files.
+
 ---
 
 ## Configuration

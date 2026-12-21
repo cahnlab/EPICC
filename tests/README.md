@@ -88,7 +88,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_epicc_tmp_reclaim.py` | `epicc clean --tmp` and its two safety gates |
 | `test_epicc_version_guard.py` | The Snakemake version guard |
 | `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs` |
-| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile (#131) |
+| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile (#131); entries for unknown rules named in a warning |
 | `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` (#98) |
 
 ### Builder (`tools/epicc-builder.html`)

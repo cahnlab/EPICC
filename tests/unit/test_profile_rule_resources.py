@@ -214,3 +214,52 @@ class TestWorkflowProfile:
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
     assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]') == 2
+
+
+class TestUnknownRules:
+    """A per-rule entry naming no rule of the workflow (a typo) is ignored by
+    Snakemake without a word; epicc names it, for either profile."""
+
+    def test_user_profile_typo_is_named(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {
+            "set-resources": {"map_srna": {"mem_mb": 77000},
+                              "align_chipp": {"mem_mb": 9000}},
+            "set-threads": ["trim_reeds_pe=8", "align_rna=8"]})
+        out = epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        assert out != str(wp)  # the run goes on, the entries still merged
+        err = capsys.readouterr().err
+        line = next(l for l in err.splitlines() if "does not have" in l)
+        assert str(user / "config.yaml") in line
+        assert line.endswith(": align_chipp, trim_reeds_pe")
+
+    def test_workflow_profile_typo_is_named(self, tmp_path, monkeypatch, capsys):
+        # no --profile at all: the workflow profile is checked too
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", {**BASE, "set-threads": {"map_srnaa": 8}})
+        assert epicc._workflow_profile_with_user_rules(str(wp), None) == str(wp)
+        err = capsys.readouterr().err
+        assert "does not have" in err and err.rstrip().endswith(": map_srnaa")
+
+    def test_known_and_renamed_rules_are_not_listed(self, tmp_path, monkeypatch, capsys):
+        # BASE names bismark_map_pe, a rule the sample cache renamed: it is
+        # refused in a user profile, never reported as unknown
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        epicc._workflow_profile_with_user_rules(str(wp), None)
+        assert "does not have" not in capsys.readouterr().err
+
+    def test_indented_rules_are_found(self):
+        # rules defined inside an if block (mC.smk's DMR rules) are rules too
+        names = epicc._workflow_rule_names(REPO)
+        assert {"call_DMRs_for_pair_context", "cache_mc_replicate_for_context",
+                "align_chip", "resolve_jaspar_group"} <= names
+
+    def test_shipped_profiles_name_only_rules(self):
+        names = epicc._workflow_rule_names(REPO)
+        for cfg_path in sorted((REPO / "profiles").glob("*/config.yaml")):
+            cfg = yaml.safe_load(cfg_path.read_text()) or {}
+            named = (set(epicc._per_rule_entries(cfg.get("set-resources"), "set-resources"))
+                     | set(epicc._per_rule_entries(cfg.get("set-threads"), "set-threads")))
+            assert named <= names, f"{cfg_path}: {sorted(named - names)}"
