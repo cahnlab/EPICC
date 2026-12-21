@@ -30,7 +30,7 @@ What a pull request includes
 - **The TODO list**, ``dev/docs/TODO.md``: remove the item the pull request completes, if it was listed.
 - **A Testing section** in the pull request's description, with the tests run, their pass and skip counts, and what was not run (for example, no full run on a cluster).
 
-Changes must stay backward compatible: options files, sample files and results folders made with an earlier version must keep working, and a change must not rerun steps of existing results that it does not affect. A change of a *setting* must rerun only the steps it affects: a plot setting reruns plots, never alignments.
+Changes must stay backward compatible: options files, sample files and results folders made with an earlier version must keep working, and a change, of the code or of a *setting*, must rerun only the steps of existing results it affects: a plot setting reruns plots, never alignments.
 
 Where to find things
 ====================
