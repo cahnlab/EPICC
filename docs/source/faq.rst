@@ -158,6 +158,7 @@ To run EPICC without your computer, start it on a cluster or a server you reach 
 
    ssh my-cluster
    tmux new -s epicc
+   cd EPICC
    conda activate epicc
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
 
