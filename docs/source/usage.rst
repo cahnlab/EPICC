@@ -482,6 +482,7 @@ Several ``epicc output`` invocations can be chained in a script to iterate over 
      epicc output --plot-type heatmap \
        --input-file my_regions.bed \
        --plot-label interesting_genes_${scale} \
+       --heatmaps-scales ${scale} \
        --ref-genome ColCEN \
        --matrix regions \
        --env most
