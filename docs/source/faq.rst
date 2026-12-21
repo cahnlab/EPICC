@@ -145,6 +145,32 @@ If EPICC refuses to start because the folder is locked, make sure no other run i
 
 See :ref:`Rerunning an analysis <ref-rerun-analysis>` and :ref:`epicc unlock <ref-epicc-unlock>`.
 
+.. _faq-turn-off:
+
+How do I keep EPICC running if I want to turn off my computer?
+--------------------------------------------------------------
+
+You can't while EPICC runs on your computer itself: the analysis runs there, and it stops when the computer is turned off or goes to sleep. Type the same command again once it is back on; the finished steps are kept (see :ref:`faq-restart`).
+
+To run EPICC without your computer, start it on a cluster or a server you reach with ``ssh``. Closing the connection stops a command started in it, so start ``epicc`` in ``tmux`` (or ``screen``), which keeps running after you disconnect:
+
+.. code-block:: bash
+
+   ssh my-cluster
+   tmux new -s epicc
+   conda activate epicc
+   epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
+
+Press ``Ctrl-b``, then ``d``, to leave the run in the background, then log out and turn off your computer. Later, ``ssh my-cluster`` and ``tmux attach -t epicc`` show the run again. A cluster may have several login nodes: come back to the one you started from (``hostname`` shows its name).
+
+Without ``tmux``, ``nohup`` also keeps a command running after you log out, with its messages in a file you can follow with ``tail -f epicc.log``:
+
+.. code-block:: bash
+
+   nohup epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
+
+See :ref:`Running on a cluster <ref-running-cluster>`.
+
 .. _faq-modify-samples:
 
 I want to modify my samples or add new samples. What should I do?

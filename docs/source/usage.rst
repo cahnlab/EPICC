@@ -152,6 +152,8 @@ Running on your computer
 
 ``--cores`` is how many processor cores EPICC may use at once (default: half of the machine's). A local run is also limited to the machine's memory (inside a SLURM job, to the job's memory): steps that together would need more wait for each other, and a step asking for more than there is gets what there is. To set another limit, pass it to Snakemake: ``epicc run ... -- --resources mem_mb=64000``. Other resources given there without ``mem_mb`` get the machine's memory added. A run sent to a cluster with ``-- --executor ...`` instead of a profile gets no limit.
 
+.. _ref-running-cluster:
+
 Running on a cluster
 --------------------
 
@@ -169,7 +171,7 @@ Start cluster runs from a login or development node, not from inside a job: ``ep
 
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm > epicc.log 2>&1 &
 
-(``nohup``, ``screen`` or ``tmux`` keep it running after you log out.)
+(``nohup``, ``screen`` or ``tmux`` keep it running after you log out; see :ref:`faq-turn-off`.)
 
 When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores.
 
