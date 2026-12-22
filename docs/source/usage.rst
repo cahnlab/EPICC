@@ -472,7 +472,7 @@ The release is JASPAR 2026 (``jaspar_pin_release: true``). ``false``, or ``--no-
 Performing sRNA differential analysis on target regions
 -------------------------------------------------------
 
-Given a BED or GFF file, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. Each region should have a name, which the results show: the 4th column of a BED file, or the ``ID=`` (else ``Name=``) of a GFF3. The file name must end in ``.bed``, ``.gff`` or ``.gff3``. EPICC ships an example, the miRNA genes of the ColCEN genome, ``data/example_miRNAs.gff3``, which starts with:
+Given a file of regions, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. Each region should have a name, which the results show: the 4th column of a BED file, or the ``ID=`` (else ``Name=``) of a GFF3. The end of the file name tells the format: ``.bed``, ``.gff`` or ``.gff3``; any other file is read as two tab-separated columns, the place (``Chr1:1000-2000``) and the name. Start a header line with ``#``, or leave it out. EPICC ships an example, the miRNA genes of the ColCEN genome, ``data/example_miRNAs.gff3``, which starts with:
 
 .. literalinclude:: ../../data/example_miRNAs.gff3
    :language: text

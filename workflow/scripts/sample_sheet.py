@@ -464,18 +464,26 @@ def read_sample_sheet(filepath):
     with open(filepath) as fh:
         lines = [ln for ln in fh if not ln.lstrip().startswith("#")]
     df = pd.read_csv(io.StringIO("".join(lines)), sep="\t", header=0, dtype=str)
-    df.columns = df.columns.str.strip()
-
-    # An empty column without a name (pandas calls it "Unnamed: N") is a
+    # pandas calls a column without a name "Unnamed: N". An empty one is a
     # trailing tab.
-    df = df.drop(columns=[c for c in df.columns
-                          if c.startswith("Unnamed: ") and df[c].isna().all()])
-    unknown = [c for c in df.columns if c not in SHEET_COLNAMES]
+    names = [re.sub(r"^Unnamed: \d+$", "", c.strip()) for c in df.columns]
+    keep = [i for i, name in enumerate(names) if name or df.iloc[:, i].notna().any()]
+    df, names = df.iloc[:, keep], [names[i] for i in keep]
+    # and the second column of one name "name.1"
+    names = [m[1] if (m := re.fullmatch(r"(.+)\.\d+", c)) and m[1] in names else c for c in names]
+    df.columns = names
+    unknown = list(dict.fromkeys(name or f"no. {i + 1} (without a name)"
+                                 for i, name in zip(keep, names) if name not in SHEET_COLNAMES))
     if unknown:
         many = len(unknown) > 1
         raise ValueError(
             f"Unknown column{'s' if many else ''} {', '.join(unknown)} in {filepath}. "
             f"Remove {'them or correct their names' if many else 'it or correct its name'}.")
+    repeated = list(dict.fromkeys(name for name in names if names.count(name) > 1))
+    if repeated:
+        raise ValueError(
+            f"Column{'s' if len(repeated) > 1 else ''} {', '.join(repeated)} given more than once "
+            f"in {filepath}. Keep one of each name.")
 
     # Fill optional columns with empty strings: Peak_type applies to only the
     # three pulldown assays and Comments to none, so a sheet may omit either

@@ -430,7 +430,8 @@ rule prep_files_for_DEGs:
     log:
         temp(return_log_rna("{ref_genome}", "prep_for_DEGs", "{analysis_name}"))
     run:
-        # Grouped by the full factor-level combination (see define_final_rna_output).
+        # Grouped by the full factor-level combination (see
+        # define_final_rna_output).
         filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
         rna_samples, mapped = edger_samples(filtered_samples)
         # mapped_name, not sample_name: the per-replicate counts are a

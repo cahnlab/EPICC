@@ -14,23 +14,23 @@ input is probed cheaply (no download) and the probe is kept in a manifest,
                   recorded (an ETag from a generic server is opaque, e.g.
                   Apache's inode-size-mtime).
   Local file      keyed on its content: the BLAKE2b hash of the whole file,
-                  so a moved, copied or remounted file keeps its
-                  UID and changed content gets a new one. Each file is read
-                  once; it is read again only when its real path, size or
-                  mtime changes. hash_local_inputs: false keys it on its
-                  real path and size instead (a moved mtime at the same size
-                  is then only reported).
+                  so a moved, copied or remounted file keeps its UID and
+                  changed content gets a new one. Each file is read once; it
+                  is read again only when its real path, size or mtime
+                  changes. hash_local_inputs: false keys it on its real path
+                  and size instead (a moved mtime at the same size is then
+                  only reported).
 
 R1/R2 order counts; the order of '+'-merged parts does not. The digest is
 the SHA-256 of those keys in lowercase Crockford base32, and the UID is ``s``
 followed by its first ``uid_prefix_length`` characters (``s7k2m9qhx``): no
 case to fold, no character that could start an option, and never read as a
-number. The full digest is kept. Two samples whose different digests
-share a UID stop registration (raise uid_prefix_length); a changed
-uid_prefix_length renames the UID tree in place (uid_rename.py).
+number. The full digest is kept. Two samples whose different digests share a
+UID stop registration (raise uid_prefix_length); a changed uid_prefix_length
+renames the UID tree in place (uid_rename.py).
 
-The UID names the sample's directory in the per-sample cache (sample_cache.py). Stdlib only, so
-``epicc register`` can run it without snakemake.
+The UID names the sample's directory in the per-sample cache (sample_cache.py).
+Stdlib only, so ``epicc register`` can run it without snakemake.
 """
 
 import datetime

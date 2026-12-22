@@ -37,7 +37,8 @@ def test_all_at_once_from_the_file_and_the_command_line(tmp_path):
 
 
 def test_the_config_entry_of_a_profile(tmp_path):
-    profile = tmp_path / "site"
+    """The option is the profile's, whatever its folder is called."""
+    profile = tmp_path / "browser_scale.site"
     profile.mkdir()
     (profile / "config.yaml").write_text("config:\n  - browser_scale=type\n")
     proc = subprocess.run(
@@ -46,6 +47,16 @@ def test_the_config_entry_of_a_profile(tmp_path):
     assert proc.returncode != 0
     assert ("Unknown option given in the config: entry of the Snakemake profile: browser_scale. "
             "Remove it and start a new run.") in proc.stdout + proc.stderr
+
+
+def test_the_short_form_of_config(tmp_path):
+    for typed in (["-C", "browser_scale=type"], ["-Cbrowser_scale=type"], ["-C=browser_scale=type"]):
+        proc = subprocess.run(
+            ["snakemake", "-n", "--nolock", "--cores", "1", "--configfile", str(OPTIONS), *typed],
+            cwd=REPO, capture_output=True, text=True, timeout=120)
+        assert proc.returncode != 0
+        assert ("Unknown option given on the command line (--config): browser_scale. "
+                "Remove it and start a new run.") in proc.stdout + proc.stderr
 
 
 def test_a_switch_turned_off_on_the_command_line_is_off(tmp_path):

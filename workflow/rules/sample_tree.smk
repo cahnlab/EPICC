@@ -466,8 +466,8 @@ rule align_bismark:
     # WGBS, WGBS_nd, PBAT and EMseq: Bismark (bowtie2, --local), duplicate
     # removal and bam2nuc's nucleotide stats, on the deduplicated reads.
     # Bismark's temp files and intermediate BAM stay in a work directory
-    # beside the outputs. Extraction is its own job (extract_bismark), so a released CX
-    # report re-extracts from this BAM rather than realigning.
+    # beside the outputs. Extraction is its own job (extract_bismark), so a
+    # released CX report re-extracts from this BAM rather than realigning.
     input:
         fastqs = lambda wildcards: _trimmed_reads(wildcards, wildcards.bdig),
         index = f"{GENOMES_DIR}/{{genome}}/Bisulfite_Genome"

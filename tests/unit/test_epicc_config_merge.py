@@ -216,3 +216,10 @@ def test_split_passthrough_config():
         ["-p", "--config", "a=1", "b=2", "--keep-going", "--config=c=3", "target.txt"])
     assert entries == ["a=1", "b=2", "c=3"]
     assert rest == ["-p", "--keep-going", "target.txt"]
+
+
+def test_split_passthrough_config_reads_the_short_form():
+    entries, rest = epicc._split_passthrough_config(
+        ["-C", "a=1", "b=2", "-p", "-Cc=3", "-C=d=4", "target.txt", "-C"])
+    assert entries == ["a=1", "b=2", "c=3", "d=4"]
+    assert rest == ["-p", "target.txt"]

@@ -100,9 +100,10 @@ apply_zranges <- function(zlim, display) {
 
 # heatmaps_scales: default -- 1st to 98th percentile, or the full range when a
 # value is missing (default_zlim_columns), from read_matrix_table's table
-# column by column. One scale per data type (the display table's type: ChIP, RNAseq, RAMPAGE,
-# sRNA, ATAC, mCG, ...), not one over the matrix: percentages, log2 ratios and
-# read counts on one range would leave all but one kind a single colour.
+# column by column. One scale per data type (the display table's type: ChIP,
+# RNAseq, RAMPAGE, sRNA, ATAC, mCG, ...), not one over the matrix: percentages,
+# log2 ratios and read counts on one range would leave all but one kind a
+# single colour.
 # heatmaps_scales: shared (`shared = TRUE`) -- the same, over every column at
 # once: one scale for the whole figure.
 default_heatmap_zlim <- function(m, display, shared = FALSE) {

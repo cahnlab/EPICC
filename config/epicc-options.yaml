@@ -554,7 +554,7 @@ plot_allreps: false # whether to use data from all individual replicates or from
 heatmaps_scales: "type" # options, for heatmap colours and profile y axes: [ 'default' = automatic limits (heatmaps: 1st-98th percentile per data type -- ChIP, ATAC, RNAseq, RAMPAGE, sRNA, each mC context -- or the full range where values are missing; profiles: each autoscaled) | 'shared' = one automatic range for every column | 'sample' = each sample on its own scale | 'type' = each type of data on a different scale (each ChIP mark, histone or TF + ATAC + RNA + RAMPAGE + each sRNA size + each mC context) ]. Also: epicc run/output --heatmaps-scales
 stranded_heatmaps: true # chose whether the heatmap should be done with stranded information or not. If true, stranded data types (RNAseq, sRNA) contribute their sense-strand track for each region. Regions whose 6th column is neither "+" nor "-" have no sense strand, so they are plotted as a separate region group rather than dropped.
 heatmaps_sort_options: "mean" # options: [ 'no' | 'mean' | 'median' ]; mean = "--sortRegions descend --sortUsing mean"
-profiles_scale: "mean" # options: [ 'mean' | median' ]; how profiles average regions, for both the curves and their y-limits
+profiles_scale: "mean" # options: [ 'mean' | 'median' ]; how profiles average regions, for both the curves and their y-limits
 heatmaps:
   regions:
     base: "scale-regions --missingDataAsZero --skipZeros"
@@ -612,26 +612,26 @@ motif_params:
 ## optional targets for extra output (epicc output, which takes them from its command line)
 # The files named here are examples of each format, on the ColCEN genome.
 # motifs analysis
-motif_target_file_label: "target_motifs" # This name will be used for the name of the results files and should used in the rule target
+motif_target_file_label: "target_motifs" # This name will be used for the name of the results files and should be used in the rule target
 motif_target_file: "data/example_target_genes.bed" # bed file containing the regions to use for motifs analysis
 motif_ref_genome: "ColCEN" # Reference genome corresponding to the motif target file
 
 # gene expression plots
-rnaseq_target_file_label: "target_genes" # This name will be used for the name of the results files and should used in the rule target.
+rnaseq_target_file_label: "target_genes" # This name will be used for the name of the results files and should be used in the rule target.
 rnaseq_target_file: "data/example_target_genes.txt" # tab-delimited file listing genes in rows where the first column is GID (matching the gene IDs in the reference genome gff) and optionally the second column are labels. Other columns will be ignored.
 rnaseq_background_file: "default" # tab-delimited file with a column of GID (matching the gene IDs in the reference genome gff). Other columns will be ignored. Will be used as background for GO enrichment analysis. Default is all genes. Can also be set per-run via `epicc output --plot-type go --background FILE`.
 
-# sRNA diffenrential expression analysis
+# sRNA differential expression analysis
 srna_target_file_label: "miRNAs" # This name will be used for the results folder and should be used in the rule target.
 srna_target_file: "data/example_miRNAs.gff3" # file of target regions for sRNA analysis. It will be used as LOCIFILE in ShortStack (from ShortStack: Can be simple tab-delimited, .bed, or .gff3. Tab-delimited format is column 1 with coordinates Chr:start-stop, column 2 with names. Input file assumed to be simple tab-delimited unless file name ends in .bed or .gff3.)
 
 # heatmaps and profiles
-heatmap_target_file_label: "target_genes" # This name will be used for the name of the results files and should used in the rule target.
+heatmap_target_file_label: "target_genes" # This name will be used for the name of the results files and should be used in the rule target.
 heatmap_target_file: "data/example_target_genes.bed" # bed file containing the regions to use for heatmaps. Can have a header; comment lines ('#', 'track', 'browser') are skipped. A list of files makes each one a region group of the same heatmap/profile, in that order (epicc output --input-file a.bed,b.bed).
 # heatmap_target_labels: ["Up genes", "Down genes"] # names of the region groups, one per heatmap_target_file in the same order (epicc output --region-labels). Default: each file's name, or heatmap_target_file_label for a single file.
 
 # browsers
-browser_target_file_label: "target_loci" # This name will be used for the name of the results files and should used in the rule target.
+browser_target_file_label: "target_loci" # This name will be used for the name of the results files and should be used in the rule target.
 browser_target_file: "data/example_target_loci.bed" # bed file containing the regions to use for browser shots: chromosome, start, end, label, bin size and, optionally, the starts and widths of highlighted parts. Each region will be a separate page in a pdf. Can have a header.
 browser_TE_file: true # Whether to use a file of TEs or not. The file is the genome's te_file (BED or GFF3, may be gzipped).
 browser_extra_tracks: [] # Extra BED files (plain or .gz) drawn as annotation rows under the TE track, in order. Each entry is a path, or {file, label, color}; label defaults to the file name, color to a fixed palette. Set per run with `epicc output --plot-type browser --extra-tracks a.bed,b.bed [--extra-tracks-labels ...] [--extra-tracks-colors ...]`.

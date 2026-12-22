@@ -7,6 +7,7 @@ each message names every unknown name and where it was given.
 """
 
 import importlib.util
+import os
 import re
 import subprocess
 import sys
@@ -256,6 +257,29 @@ def test_a_flag_with_its_value_is_named_without_it():
     assert proc.stderr == "Unknown option given on the command line: --samplez. Remove it and start a new run.\n"
 
 
+def test_the_short_form_of_config_is_read(tmp_path):
+    """`-C`, snakemake's short form of --config, after `--`."""
+    for typed in (["-C", "motif=1"], ["-Cmotif=1"]):
+        proc = run_epicc("run", "--samples", "s.tsv", "--", *typed)
+        assert proc.returncode == 1
+        assert proc.stderr == "Unknown option given on the command line: motif. Remove it and start a new run.\n"
+
+
+@pytest.mark.parametrize("argv", [
+    ["init-profile", "slurm", "mysite"], ["clean", "--tmp", "--output-dir", "out"], ["perf", "out"]])
+def test_commands_that_need_no_environment_run_without_pyyaml(tmp_path, argv):
+    """init-profile, clean and perf are used on machines that lack the epicc
+    environment, where only python itself is sure to be there."""
+    (tmp_path / "out").mkdir()
+    (tmp_path / "yaml.py").write_text("raise ImportError('no yaml here')\n")
+    env = {**os.environ, "PYTHONPATH": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "xdg")}
+    proc = subprocess.run([sys.executable, str(REPO / "epicc"), *argv], capture_output=True, text=True,
+                          cwd=tmp_path, env=env, timeout=120)
+    assert "Traceback" not in proc.stderr and "no yaml here" not in proc.stderr, proc.stderr
+    if argv[0] == "init-profile":
+        assert proc.returncode == 0 and (tmp_path / "xdg" / "snakemake" / "mysite" / "config.yaml").is_file()
+
+
 def test_shortened_flags_are_accepted():
     args, unknown = epicc.build_parser().parse_known_args(["run", "--analysis-n", "leaf"])
     assert args.analysis_name == "leaf" and unknown == []
@@ -322,9 +346,22 @@ def test_a_misspelt_required_column_is_named_first(tmp_path):
 
 def test_nameless_empty_columns_are_ignored(tmp_path):
     """A trailing tab, as a spreadsheet leaves it."""
-    df = read_sample_sheet(sheet(tmp_path, [*SHEET_COLNAMES, "", ""], [*ROW, "", ""]))
+    df = read_sample_sheet(sheet(tmp_path, [*SHEET_COLNAMES, "", " "], [*ROW, "", ""]))
     assert list(df["Sample_ID"]) == ["WT_RNA_rep1"]
-    assert not [c for c in df.columns if c.startswith("Unnamed")]
+    assert not [c for c in df.columns if c.startswith("Unnamed") or not c.strip()]
+
+
+def test_a_nameless_column_with_data_is_named_by_its_place(tmp_path):
+    f = sheet(tmp_path, [*SHEET_COLNAMES, "", "Batch", " "], [*ROW, "", "b1", "note"])
+    with pytest.raises(ValueError, match=r"^Unknown columns Batch, no\. 13 \(without a name\) in "):
+        read_sample_sheet(f)
+
+
+def test_a_column_given_twice_stops_the_run(tmp_path):
+    f = sheet(tmp_path, [*SHEET_COLNAMES, "Levels", "Control "], [*ROW, "genotype:mut", ""])
+    with pytest.raises(ValueError) as stop:
+        read_sample_sheet(f)
+    assert str(stop.value) == f"Columns Levels, Control given more than once in {f}. Keep one of each name."
 
 
 # --- values checked at the start ----------------------------------------------

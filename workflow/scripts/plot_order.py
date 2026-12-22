@@ -9,11 +9,11 @@
 after the other; `sample` puts every mark of one sample side by side, a
 sample here being its Levels (WT leaf), whatever the assays that profile it.
 `samples` orders the samples: `alphabetical` is the sample sheet sorted by
-Assay, then Levels; `sheet` is the
-order of each sample's first row in the sample sheet; a mapping gives, per
-factor, the order of its levels, the first factor sorting first. Levels a list
-leaves out go after the listed ones, alphabetically, and factors the mapping
-leaves out break ties in the alphabetical order. `marks` orders the marks:
+Assay, then Levels; `sheet` is the order of each sample's first row in the
+sample sheet; a mapping gives, per factor, the order of its levels, the first
+factor sorting first. Levels a list leaves out go after the listed ones,
+alphabetically, and factors the mapping leaves out break ties in the
+alphabetical order. `marks` orders the marks:
 `default` is ChIP marks, ATAC, RNA, sRNA, mC (alphabetical within each);
 `sheet` is the order of each mark's first row in the sheet (sRNA sizes and
 mC contexts in their default order); a list names marks (`H3K9me2`, `ATAC`,

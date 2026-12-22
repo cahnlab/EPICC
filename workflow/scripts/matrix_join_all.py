@@ -14,9 +14,9 @@ non-mC options an uncovered cytosine would read as 0 % methylation.
   resolution -- and it keeps one bin layout across the matrix. The R profiles
   (matrix_io.R) draw every line on one bin-index axis with the first sample's
   ticks, so mixed bin sizes would squeeze the mC lines into part of the panel.
-  computeMatrix requires every
-  segment (upstream, body, downstream, unscaled ends) to be a multiple of the
-  bin size, so it is a multiple of the common divisor too.
+  computeMatrix requires every segment (upstream, body, downstream, unscaled
+  ends) to be a multiple of the bin size, so it is a multiple of the common
+  divisor too.
 - rows: per region group, joined on (chrom, start, end, name, strand), a
   duplicated key matched in order. computeMatrixOperations cbind is not used:
   it joins on the region name alone, collapsing duplicate names, and keeps only

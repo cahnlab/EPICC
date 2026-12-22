@@ -46,8 +46,12 @@ def test_background_names_are_whole(tmp_path):
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
 @pytest.mark.parametrize("text", [
     "AT5G66750\nAT3G03300\n", "AT5G66750\tDDM1\nAT3G03300\tDCL2\n",
+    '"GID"\t"x"\n"1"\t"AT5G66750"\t"a"\n"2"\t"AT3G03300"\t"b"\n',
+    '"GID"\n"AT5G66750"\n"AT3G03300"\n', "\nGID\nAT5G66750\nAT3G03300\n", "\nAT5G66750\n\nAT3G03300\n",
     "GID\nAT5G66750\nAT3G03300\n", "GID\tSample\tDEG\nAT5G66750\tWT\tUP\nAT3G03300\tmut\tDOWN\n"])
 def test_gene_lists_with_and_without_a_header(tmp_path, text):
+    """Quoted or not (write.table quotes, and numbers the rows), empty lines or
+    none."""
     genes = tmp_path / "genes.txt"
     genes.write_text(text)
     reader = re.search(r"read_genes<-function.*?\n}\n", SCRIPT.read_text(), re.S).group(0)

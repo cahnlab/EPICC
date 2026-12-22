@@ -300,6 +300,30 @@ class TestNoDepletion:
 # TestSizeFiltering
 # ===========================================================================
 
+class TestTargetRegions:
+    """`epicc output --plot-type srna-clusters`: ShortStack counts on the
+    user's file, and edgeR's tables take the regions from its Results.txt,
+    whatever the format of the file."""
+
+    @pytest.mark.parametrize("name", ["miRNAs.gff3", "loci.bed", "loci.txt"])
+    def test_region_table(self, snakemake_available, repo_root, test_options, tmp_path, name):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        loci = tmp_path / name
+        loci.write_text("chr1\t100\t200\tr1\n")
+        out = f"{tmp_path}/results/sRNA"
+        result = run_snakemake_dryrun(
+            repo_root, test_options,
+            f"{out}/chkpts/calling_differential_sRNA_clusters__test_sRNA__test_genome__on_mine.done",
+            ["--printshellcmds", "--config", f"output_dir={tmp_path}/results", f"srna_target_file={loci}",
+             "srna_target_file_label=mine"])
+        said = result.stdout + result.stderr
+        assert result.returncode == 0, said
+        assert f"--locifile {loci} " in said
+        call = next(ln for ln in said.splitlines() if "R_call_srna_DEGs.R" in ln)
+        assert f'"mine" "{out}/clusters/test_sRNA__test_genome__on_mine/Results.txt"' in call
+
+
 class TestSizeFiltering:
     """Test size-filtered bigwig generation."""
 

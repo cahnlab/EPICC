@@ -47,6 +47,7 @@ PHASE_MAP = {
     "merging_matrix": "Visualization", "merging_": "Merge",
     "making_pseudo_replicates": "Merge", "matching_pseudo_replicate": "Merge",
     "calling_peaks": "Peak calling", "best_peaks": "Peak calling", "idr_analysis": "Peak calling",
+    "select_idr_peaks": "Peak calling",
     "atac_": "Peak calling", "call_rampage_TSS": "Peak calling", "create_empty_file": "Peak calling",
     "find_motifs": "Peak calling", "compare_motifs": "Peak calling",
     "perform_": "Differential", "summarize_diff_peaks": "Differential",

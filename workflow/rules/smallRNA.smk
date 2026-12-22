@@ -56,6 +56,15 @@ def define_srna_target_file(wildcards):
             "value of srna_target_file_label in the options file"
         )
 
+def srna_region_table(wildcards):
+    """The names and coordinates edgeR's tables give the regions of a target:
+    the BED file of genes or TEs, else ShortStack's Results.txt, which names
+    the regions as its counts do whatever the format of the loci file."""
+    if wildcards.target_name in ("new_clusters", config['srna_target_file_label']):
+        return (f"{RESULTS_DIR}/sRNA/clusters/{analysis_name}__{wildcards.ref_genome}"
+                f"__on_{wildcards.target_name}/Results.txt")
+    return define_srna_target_file(wildcards)
+
 def define_final_srna_output(ref_genome):
     analysis = config['full_analysis']
     te_analysis = config['te_analysis']
@@ -559,7 +568,7 @@ rule call_all_differential_srna_clusters:
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
-        region_file = lambda wildcards: f"{RESULTS_DIR}/sRNA/clusters/{analysis_name}__{wildcards.ref_genome}__on_{wildcards.target_name}/Results.txt" if define_srna_target_file(wildcards) == [] else define_srna_target_file(wildcards),
+        region_file = lambda wildcards: srna_region_table(wildcards),
         deg = DEG_ARGS_SRNA
     log:
         temp(return_log_smallrna("{ref_genome}", "{analysis_name}_cluster_degs", "{target_name}"))

@@ -126,7 +126,9 @@ def _unknown_options():
     lines = [unknown_options_error(names, f"in {f}") for f in given.values()
              if (names := unknown_options(load_configfile(f)))]
     names = unknown_options(workflow.config_settings.config)
-    typed = [n for n in names if any(n.split(".")[0] in arg for arg in sys.argv)]
+    # `name=value`, alone or joined to its flag (--config=name=value, -Cname=value)
+    typed = [n for n in names if any(
+        re.match(rf"(--config=|-C=?)?{re.escape(n.split('.')[0])}[.=]", arg) for arg in sys.argv)]
     if typed:
         lines.append(unknown_options_error(typed, "on the command line (--config)"))
     if len(typed) < len(names):
@@ -399,11 +401,11 @@ else:
     # The combined Assay token and the columns the rules key on
     samples = add_derived_columns(samples)
 
-    # Sample registration (sample_registry.py): a UID per sample
-    # from its input data, kept in <output_dir>/.epicc/manifest.json; the UID
-    # names the sample's directory in the UID tree (sample_tree.smk). Only the
-    # main process probes and writes: every cluster job parses the Snakefile
-    # again and reads the UIDs back from the manifest. --unlock needs neither.
+    # Sample registration (sample_registry.py): a UID per sample from its input
+    # data, kept in <output_dir>/.epicc/manifest.json; the UID names the
+    # sample's directory in the UID tree (sample_tree.smk). Only the main
+    # process probes and writes: every cluster job parses the Snakefile again
+    # and reads the UIDs back from the manifest. --unlock needs neither.
     if not UNLOCKING:
         try:
             _reg_mode, _uid_prefix = registration_settings(config)
@@ -715,9 +717,9 @@ def map_only_sample_targets(df):
         targets += [c for c, _ in read_qc(row)]
     return targets
         
-# The sample cache (sample_tree.smk): every env
-# does its per-sample work there. dmC (DIRECT_ASSAYS) has no reads to trim: it
-# fetches, aligns or imports, piles up and converts its modBAM or bedMethyl.
+# The sample cache (sample_tree.smk): every env does its per-sample work there.
+# dmC (DIRECT_ASSAYS) has no reads to trim: it fetches, aligns or imports, piles
+# up and converts its modBAM or bedMethyl.
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
 TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC", "sRNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
@@ -840,7 +842,8 @@ onstart:
 # --- UID tree tables (sample_tree.smk) -----------------------------------------
 # Built after the rule files, whose helpers (get_effective_aligner, ...)
 # resolve the alignment settings. A digest holds every setting that changes
-# its step's output bytes, resolved to values; names, thread counts and resources never enter it.
+# its step's output bytes, resolved to values; names, thread counts and
+# resources never enter it.
 
 def _trim_settings(row):
     st = {"step": "trim", "layout": row["paired"],

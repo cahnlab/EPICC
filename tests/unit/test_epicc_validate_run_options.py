@@ -146,6 +146,25 @@ def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
     assert (tmp_path / "g.dot").read_text() == "digraph {}"
 
 
+def test_a_graph_is_drawn_by_graphviz(tmp_path, monkeypatch):
+    """Any file but .dot goes through `dot`; without it, a message says so."""
+    monkeypatch.setattr(epicc, "_prepare_options_file", lambda args: "o.yaml")
+    ran = []
+
+    def fake_run(cmd, **kwargs):
+        ran.append((cmd, kwargs.get("input")))
+        return types.SimpleNamespace(returncode=0, stdout="digraph {}", stderr="")
+
+    monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    args = epicc.build_parser().parse_args(["validate", "--samples", "s.tsv"])
+    monkeypatch.setattr(epicc.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.svg")) == 0
+    assert ran[-1] == (["dot", "-Tsvg", "-o", str(tmp_path / "g.svg")], "digraph {}")
+    monkeypatch.setattr(epicc.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="graphviz 'dot' not found"):
+        epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.png"))
+
+
 def _graph_cmd(argv, extra, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     args = epicc.build_parser().parse_args(_base("validate") + argv + ["--dag", "g.dot"])

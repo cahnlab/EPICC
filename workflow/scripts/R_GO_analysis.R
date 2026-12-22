@@ -42,7 +42,8 @@ names(gene2GO)<-rn1
 
 # A gene list: IDs in the first column, under a GID header or none.
 read_genes<-function(path) {
-	header<-strsplit(readLines(path, n = 1), "\t")[[1]][1] == "GID"
+	first<-read.delim(path, header = FALSE, nrows = 1, colClasses = "character")[1,1]
+	header<-identical(first, "GID")
 	genes<-read.delim(path, header = header)
 	names(genes)[1]<-"GID"
 	genes

@@ -300,10 +300,10 @@ def define_key_for_plots(wildcards, string):
         # Display rows for the heatmap and profile plots, "key<TAB>label<TAB>
         # colour<TAB>track<TAB>series<TAB>type<TAB>row<TAB>colour_label<TAB>
         # dash_label<TAB>heatmap_min<TAB>heatmap_max<TAB>profile_min<TAB>
-        # profile_max" per matrix column (type: the
-        # data type that picks a heatmap column's colours and interpolation --
-        # ChIP, ATAC, RNAseq, RAMPAGE, sRNA, or the mC context; row: Profile__'s row of
-        # panels; colour_label / dash_label: the profile legends; heatmap_* /
+        # profile_max" per matrix column (type: the data type that picks a
+        # heatmap column's colours and interpolation -- ChIP, ATAC, RNAseq,
+        # RAMPAGE, sRNA, or the mC context; row: Profile__'s row of panels;
+        # colour_label / dash_label: the profile legends; heatmap_* /
         # profile_*: the epicc output --heatmap-plot-range / --profile-plot-range
         # of the column, blank for none), looked up by key at plot time
         # (matrix_sample_labels.py). The plot rules don't know whether the

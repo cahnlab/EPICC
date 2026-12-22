@@ -2599,7 +2599,13 @@ function importTSV(text) {
     return;
   }
 
-  var unknown = header.filter(function(c) { return c && COLUMNS.indexOf(c) < 0; });
+  var cells = lines.slice(headerIdx + 1).filter(function(l) { return !isCommentLine(l); })
+    .map(function(l) { return l.split("\t"); });
+  var unknown = header.map(function(c, i) {
+    if (!c) return cells.some(function(r) { return (r[i] || "").trim(); }) ? "no. " + (i + 1) + " (without a name)" : "";
+    if (COLUMNS.indexOf(c) < 0) return c;
+    return header.indexOf(c) < i ? "a second " + c : "";
+  }).filter(Boolean);
   if (unknown.length) alert(unknownMessage("column", unknown));
 
   var colIdx = {};

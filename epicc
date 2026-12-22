@@ -340,7 +340,6 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     ``dot -T<fmt>`` (png/svg/pdf/...). Requires the ``dot`` executable on PATH
     for non-``.dot`` outputs.
     """
-
     out = Path(output_path)
     fmt = out.suffix.lstrip(".").lower() or "png"
 
@@ -383,7 +382,7 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     if fmt == "dot":
         out.write_text(dot_text)
         return 0
-    if not _shutil.which("dot"):
+    if not shutil.which("dot"):
         sys.exit(
             f"Error: graphviz 'dot' not found on PATH (needed to render "
             f"{out}). Install graphviz, or output a .dot file instead."
@@ -1454,7 +1453,7 @@ def _prepare_options_file(args):
 
 
 def _split_passthrough_config(extra_args):
-    """Split the -- passthrough into (--config key=value entries, the rest).
+    """Split the -- passthrough into (--config or -C key=value entries, the rest).
 
     Snakemake keeps only the LAST --config block (issue #31), so a user's
     `-- --config key=value` emitted as a second block would silently drop
@@ -1465,13 +1464,16 @@ def _split_passthrough_config(extra_args):
     config_entries, rest = [], []
     i = 0
     while i < len(extra_args):
-        if extra_args[i] == "--config":
+        if extra_args[i] in ("--config", "-C"):
             i += 1
             while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
                 config_entries.append(extra_args[i])
                 i += 1
         elif extra_args[i].startswith("--config="):
             config_entries.append(extra_args[i][len("--config="):])
+            i += 1
+        elif extra_args[i].startswith("-C"):   # -Ckey=value or -C=key=value
+            config_entries.append(extra_args[i][2:].removeprefix("="))
             i += 1
         else:
             rest.append(extra_args[i])
@@ -3787,7 +3789,8 @@ def _refuse_unknown_options(args, unknown_flags, extra_args):
     # the flags, or what was typed without one
     flags = [u.split("=", 1)[0] for u in unknown_flags if u.startswith("-")] or unknown_flags
     entries = _split_passthrough_config(extra_args)[0] if yaml else []
-    names = [*flags, *checks.unknown_options(checks.config_entries(entries))]
+    typed = checks.config_entries(entries) if entries else {}
+    names = [*flags, *checks.unknown_options(typed)]
     if names:
         lines.append(checks.unknown_options_error(names, "on the command line"))
     if lines:

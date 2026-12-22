@@ -171,6 +171,15 @@ check("unknown columns: the others are read by name",
 ctx.exportTSV();
 check("unknown columns not exported", ctx.downloads[0].split("\n")[0] === H);
 
+ctx = builderView([
+  [...COLS, "Levels", "", ""].join("\t"),
+  row("ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", "") + "\tgenotype:mut\t\ta note",
+].join("\n") + "\n");
+check("a repeated column and a nameless one with data are named: " + ctx.alerts.join("; "),
+  ctx.alerts.length === 1
+  && ctx.alerts[0] === "Unknown columns encountered and dropped: a second Levels, no. 13 (without a name)");
+check("a repeated column: the first is read", ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1");
+
 // --- no header ------------------------------------------------------------
 ctx = builderView("# only\n# comments\n");
 check("all-comment file alerts instead of importing", ctx.alerts.length === 1 && ctx.tableRows.length === 0);

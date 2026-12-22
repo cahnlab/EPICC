@@ -6,9 +6,8 @@ A matrix target is one BED file, or several (`epicc output --plot-type heatmap
 becomes one region group of the matrix, in the order given. Comment lines --
 `#...`, and the UCSC `track` and `browser` lines -- are dropped wherever they
 are: deeptools 4 refuses them ("BED file doesn't have 3, 6 or 12 fields").
-A first data
-line that is not BED (a column header) is dropped too, as has_header says, and
-a Windows line ending is read as a plain one.
+A first data line that is not BED (a column header) is dropped too, as
+has_header says, and a Windows line ending is read as a plain one.
 
 Groups are named twice. In the matrices of the strand passes, group i is `gi`
 (and `gi_nostrand`), so the slow computeMatrix step never takes a name; when

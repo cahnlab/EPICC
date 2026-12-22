@@ -1,5 +1,6 @@
 # Per-replicate bigwig tracks in the sample cache. Each replicate's tracks are
-# built under the directory they read, in a track digest (w…, _track_settings in the Snakefile):
+# built under the directory they read, in a track digest (w…, _track_settings
+# in the Snakefile):
 #
 #   {uid}/{tdig}/{genome}/{adig}/{wdig}/coverage.bw        ChIP; ATAC (Tn5-shifted)
 #   (an imported BAM's tracks sit under its import directory the same way)
@@ -15,8 +16,8 @@
 # analysis or a control), made by the rules in the env files. Those rules are
 # constrained to the names they still make (MERGED_TRACK_NAME), and the links
 # match only the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is
-# included after the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
-# losing candidate job in the DAG and then calls the two ambiguous.)
+# included after the Snakefile builds them. (ruleorder is no way out: Snakemake
+# keeps the losing candidate job in the DAG and then calls the two ambiguous.)
 #
 # Like the other cache rules, these take their settings from TREE_DIGESTS only
 # and no path into the checkout as a param or input (BG2BW goes into the shell

@@ -167,10 +167,10 @@ def track_colours(entry, default_line, same_below):
 
     `entry` is the track's browser_colors entry ({field: hex}, maybe empty)
     and `default_line` its mark's palette colour. A field the entry leaves out
-    is derived: the line is the palette colour, the
-    fill above it a shade lighter, the fill below lighter still -- or the fill
-    above when `same_below` (RNA and sRNA, whose minus strand is drawn below
-    the baseline) or when the entry gives a fill but no fill_below."""
+    is derived: the line is the palette colour, the fill above it a shade
+    lighter, the fill below lighter still -- or the fill above when
+    `same_below` (RNA and sRNA, whose minus strand is drawn below the
+    baseline) or when the entry gives a fill but no fill_below."""
     line = entry.get("line") or default_line
     fill = entry.get("fill") or lighter(line, 1.1)
     if entry.get("fill_below"):
