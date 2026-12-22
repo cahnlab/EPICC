@@ -35,7 +35,7 @@
 
 ### UI/UX
 
-* [ ] Give every option of `config/epicc-options.yaml` a field in `tools/epicc-builder.html`, or keep it through an import and export (PR_NUM, Jon). The builder dropped 113 values of an imported options file without a word (DMR, ATAC, MAnorm, mC mapping, motif and matrix settings among them), and its "Max insert length" field was never exported.
+* [ ] Give every option of `config/epicc-options.yaml` a field in `tools/epicc-builder.html`, or keep it through an import and export (#192, Jon). The builder dropped 113 values of an imported options file without a word (DMR, ATAC, MAnorm, mC mapping, motif and matrix settings among them), and its "Max insert length" field was never exported.
 
 ### Distribution (Evan)
 
