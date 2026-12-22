@@ -55,8 +55,8 @@ genomes:
   # genome. Every `*_file` field accepts a local path (absolute or
   # relative to the repo) or an HTTP(S) URL; gzipped inputs are
   # handled transparently. Auto-derived fields (gtf_file, genomesize,
-  # star_index, structural_rna_fafile) can be set to "<auto>" or
-  # omitted entirely.
+  # star_index, structural_rna_fafile, ncbi_taxid) can be left out,
+  # left empty or set to "<auto>".
   #
   # --- Schizosaccharomyces pombe (PomBase, dated release) ---
   # The release bundled in tests/integration/data/Spombe/.

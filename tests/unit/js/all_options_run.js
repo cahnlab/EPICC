@@ -1,10 +1,11 @@
 // Runs the builder's whole script on an inert DOM and reports, as JSON, what
 // test_builder_all_options.py asks for. Input (stdin): {"builder": path,
 // "cases": [case, ...]}, each case an options object to import, or
-// {"state": {...}} to set configState directly, or {"imports": [...]} to
-// import several one after the other in one session. Output: one
-// {"out": exported config, "alerts": [...], "errors": [...]} per case, plus
-// the builder's tables.
+// {"state": {...}} to set configState directly, {"imports": [...]} to import
+// several one after the other in one session, or {"sheet": [row, ...]} to check
+// a sample sheet. Output: one {"out": exported config, "alerts": [...],
+// "errors": [...]} per case ({"errors": [...]} for a sheet), plus the builder's
+// tables.
 //
 // The YAML library is replaced by JSON, whose text is valid YAML; reading and
 // writing YAML is js-yaml's business, not tested here.
@@ -54,6 +55,14 @@ const ask = (ctx, code) => JSON.parse(vm.runInContext("JSON.stringify(" + code +
 
 const results = cases.map((c) => {
   const ctx = load();
+  if (c.sheet) {
+    ctx.given = JSON.stringify(c.sheet);
+    vm.runInContext("var sheetRows = JSON.parse(given), sheetErrors; "
+      + "table = { getData: () => sheetRows, getRows: () => sheetRows.map((r, i) => ({ getIndex: () => i })) }; "
+      + "updateCellStyles = () => {}; renderDiagnostics = (errors) => { sheetErrors = errors; }; "
+      + "runValidation()", ctx);
+    return { errors: ask(ctx, "sheetErrors") };
+  }
   if (c.state) {
     ctx.given = JSON.stringify(c.state);
     vm.runInContext("Object.assign(configState, JSON.parse(given))", ctx);

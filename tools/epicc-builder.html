@@ -2022,6 +2022,12 @@ function removeRow(row) {
 // Validation Engine
 // ===========================================================================
 
+// A read file's name as its type is read from it: lower case, without a URL's
+// ?query and #fragment, nor the version SRA adds to a BAM (reads.bam.1).
+function readFileName(path) {
+  return path.split(/[?#]/)[0].toLowerCase().replace(/\.bam\.\d+$/, ".bam");
+}
+
 function runValidation() {
   cellIssues = {};
   var data = table.getData();
@@ -2182,7 +2188,7 @@ function runValidation() {
         // not, and mixing component types is rejected.
         var kindOf = function(c) {
           var f = c.split(",")[0].trim();
-          var b = f.split("?")[0].split("#")[0].toLowerCase();
+          var b = readFileName(f);
           if (SRA_REGEX.test(f)) return "sra";
           if (b.endsWith(".bam")) return "bam";
           if (b.endsWith(".bed.gz") || b.endsWith(".bedmethyl.gz")) return "bedmethyl";
@@ -2202,7 +2208,7 @@ function runValidation() {
         var first = files[0];
         // Alignments come as BAM only (any assay; dmC's modBAM), as
         // samplefile_validation.check_table says
-        if (files.some(function(f) { return f.split("?")[0].split("#")[0].toLowerCase().endsWith(".sam"); })) {
+        if (files.some(function(f) { return readFileName(f).endsWith(".sam"); })) {
           addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)");
           continue;
         }
@@ -2212,7 +2218,7 @@ function runValidation() {
               addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': mixed SRA/path in Read_files component");
           }
         } else {
-          var isBam = first.replace(/\?.*$/, "").endsWith(".bam");
+          var isBam = readFileName(first).endsWith(".bam");
           if (readLayout === "PE" && files.length === 1 && !isBam)
             addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': Read_layout is PE but Read_files has only one path (expected comma-separated pair)");
           if (readLayout === "SE" && files.length > 1)

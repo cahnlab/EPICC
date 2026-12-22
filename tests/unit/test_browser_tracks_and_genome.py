@@ -245,6 +245,16 @@ class TestRunGenomeFlags:
         with pytest.raises(SystemExit, match="'Mo17' has no entry"):
             epicc._prepare_options_file(args)
 
+    def test_te_file_for_the_shipped_genome(self, tmp_path):
+        """The Snakefile merges the options file over the shipped one, so the
+        genome defined there needs no entry of its own."""
+        te = tmp_path / "te.bed"
+        te.write_text("chr1\t1\t2\n")
+        opts = _write_options(tmp_path, ["B73"])
+        args = types.SimpleNamespace(options=str(opts), te_file=str(te), ref_genome="ColCEN", samples=None)
+        genomes = _merged(epicc._prepare_options_file(args))["genomes"]
+        assert genomes["ColCEN"] == {"alt_te_file": str(te)} and "B73" in genomes
+
     def test_te_file_missing(self, tmp_path):
         opts = _write_options(tmp_path, ["B73"])
         args = types.SimpleNamespace(options=str(opts), te_file=str(tmp_path / "nope.bed"), ref_genome="B73", samples=None)

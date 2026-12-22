@@ -365,7 +365,7 @@ For each reference genome name used in the ``Genome`` column of the sample file,
        #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
        #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
 
-Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
+Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Leaving one out, leaving it empty and setting it to ``"<auto>"`` are the same. Any value provided explicitly in the options file overrides the computed value.
 
 The ``te_file`` field accepts ``.bed(.gz)`` (used as-is) or ``.gff3(.gz)`` (auto-converted to BED6 using the GFF3 ``ID=`` attribute as the name column). The name of each feature must be unique.
 

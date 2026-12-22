@@ -12,10 +12,10 @@ REPO = Path(__file__).resolve().parents[2]
 OPTIONS = REPO / "tests" / "integration" / "data" / "test_options_pombe.yaml"
 
 
-def plan(tmp_path, options, *entries):
+def plan(tmp_path, options, *entries, flags=()):
     """snakemake -n with these --config entries."""
     return subprocess.run(
-        ["snakemake", "-n", "--nolock", "--cores", "1", "--configfile", str(options),
+        ["snakemake", "-n", *flags, "--nolock", "--cores", "1", "--configfile", str(options),
          "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
          "sample_registration=off", *entries],
         cwd=REPO, capture_output=True, text=True, timeout=120)
@@ -101,6 +101,36 @@ def test_options_left_empty_and_blocks_without_their_lines(tmp_path):
     assert (f"Option without `option: value` lines in {options}: genomes.other. "
             "Add the lines or remove it, and start a new run.") in said
     assert "Option without `option: value` lines on the command line (--config): adapter1. " in said
+
+
+@pytest.mark.parametrize("value", [None, "<auto>"])
+def test_genome_settings_left_empty_or_auto_are_worked_out(tmp_path, value):
+    """The jobs get no setting, neither the word None nor <auto>."""
+    config = yaml.safe_load(OPTIONS.read_text())
+    config["genomes"]["Spombe"].update(dict.fromkeys(
+        ("gtf_file", "genomesize", "star_index", "structural_rna_fafile", "ncbi_taxid", "jaspar_db",
+         "conversion_control_chroms"), value))
+    options = tmp_path / "mine.yaml"
+    options.write_text(yaml.safe_dump(config))
+    proc = plan(tmp_path, options, flags=["-p"])
+    said = proc.stdout + proc.stderr
+    assert proc.returncode == 0, said
+    for line in ('override=""', 'star_idx=""', 'gsize=""'):
+        assert line in said
+    assert '="None"' not in said and "<auto>" not in said
+
+
+@pytest.mark.parametrize("value", [None, "<auto>"])
+def test_a_genome_file_left_empty_stops_the_run(tmp_path, value):
+    config = yaml.safe_load(OPTIONS.read_text())
+    config["genomes"]["Spombe"].update(fasta_file=value, gff_file=value)
+    options = tmp_path / "mine.yaml"
+    options.write_text(yaml.safe_dump(config))
+    proc = plan(tmp_path, options)
+    said = proc.stdout + proc.stderr
+    assert proc.returncode != 0 and "Job stats" not in said
+    for field in ("fasta_file", "gff_file"):
+        assert f"Genome 'Spombe': missing required field '{field}'" in said
 
 
 @pytest.mark.parametrize("text, message", [

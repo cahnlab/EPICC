@@ -141,7 +141,7 @@ rule check_gtf:
     output:
         gtf = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.gtf"
     params:
-        gtf = lambda wildcards: config["genomes"][wildcards.ref_genome].get('gtf_file', '<auto>'),
+        gtf = lambda wildcards: config["genomes"][wildcards.ref_genome].get('gtf_file', ''),
         ref_genome = lambda wildcards: wildcards.ref_genome
     log:
         temp(return_log_env("{ref_genome}", "gtf"))
@@ -150,7 +150,7 @@ rule check_gtf:
         """
         {{
         override="{params.gtf}"
-        if [[ "$override" != "<auto>" && -n "$override" ]]; then
+        if [[ -n "$override" ]]; then
             if [[ ! -s "$override" ]]; then
                 printf "\nGTF file for {params.ref_genome} does not exist:\n$override\n"
                 exit 1
@@ -233,7 +233,7 @@ rule resolve_taxid:
         """
         {{
         override="{params.override}"
-        if [[ -n "$override" && "$override" != "<auto>" ]]; then
+        if [[ -n "$override" ]]; then
             printf "Using user-provided NCBI TaxId: %s\n" "$override"
             printf '{{"ncbi_taxid":"%s"}}\n' "$override" > {output.taxid_file}
         else
@@ -297,8 +297,7 @@ from scripts import rfam_release as _rfam_release
 
 def _structural_rnas_from_rfam(genome):
     """True unless the genome gives its own structural_rna_fafile."""
-    override = config["genomes"].get(genome, {}).get("structural_rna_fafile", "<auto>")
-    return not override or override == "<auto>"
+    return not config["genomes"].get(genome, {}).get("structural_rna_fafile")
 
 
 _rfam_needed = STRUCTURAL_RNA_DEPLETION and any(

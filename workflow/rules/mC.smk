@@ -11,9 +11,8 @@ _dmc_ids = sorted(set(samples.loc[samples["Assay"] == "dmC", "mapped_name"]))
 if _dmc_ids:
     _DMC_WC = "(?:" + "|".join(re.escape(s) for s in _dmc_ids) + ")"
     # The name is always followed by more of the path (".txt", ".bam",
-    # "__R1_..."), so the lookahead ends on that delimiter: with "$" it
-    # never matched and excluded nothing, and every dmC target also matched
-    # the bisulfite rules (ruleorder hid it, after a failed input function).
+    # "__R1_..."), so the lookahead ends on that delimiter: with "$" alone it
+    # would exclude nothing.
     _NON_DMC_WC = "(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids) + r")(?:\.|__|$)).*"
 else:
     _DMC_WC = "(?!x)x"  # matches nothing

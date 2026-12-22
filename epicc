@@ -1081,6 +1081,13 @@ def _shipped_option(*keys):
     return value
 
 
+def _configured_genomes(config):
+    """The genomes a run knows: those of the options file, then the shipped
+    one's, which the Snakefile merges the options file over."""
+    own = list(config.get("genomes") or {})
+    return own + [g for g in _shipped_option("genomes") or {} if g not in own]
+
+
 def _motif_genomes(sample_file, atac_narrow):
     """Genomes with a sample whose peaks get a motif analysis.
 
@@ -1121,7 +1128,7 @@ def _resolve_te_genome(args, config):
                 f"--ref-genome to choose one."
             )
         genome = genomes[0]
-    if genome not in (config.get("genomes") or {}):
+    if genome not in _configured_genomes(config):
         sys.exit(
             f"Error: --te-file: genome '{genome}' has no entry under genomes: "
             f"in {args.options}."
@@ -1383,17 +1390,8 @@ def _prepare_options_file(args):
         nested.append((("genomes", genome, "alt_te_file"), args.te_file))
 
     # --jaspar-db: one value for every configured genome, or one per genome.
-    # The Snakefile merges the options file over the shipped one, so a genome
-    # defined only there (ColCEN) is configured too.
     if getattr(args, "jaspar_db", None):
-        configured = list(config.get("genomes") or {})
-        shipped = find_repo_root() / "config" / "epicc-options.yaml"
-        try:
-            with open(shipped) as f:
-                shipped_genomes = (yaml.safe_load(f) or {}).get("genomes") or {}
-        except OSError:
-            shipped_genomes = {}
-        configured += [g for g in shipped_genomes if g not in configured]
+        configured = _configured_genomes(config)
         jdb = args.jaspar_db
         if isinstance(jdb, _JasparDbArg):
             # Split again now the genomes are known: a piece after a URL that
@@ -1872,9 +1870,8 @@ def cmd_validate(args, extra_args):
     # Read through the merged file so --te-file (and other nested overrides)
     # are what gets checked below.
     with open(_prepare_options_file(args)) as f:
-        config = yaml.safe_load(f) or {}
-    # An option left empty takes its shipped value, as in the run.
-    _load_workflow_module("config_validation").fill_empty(config, _shipped_option() or {})
+        given = yaml.safe_load(f) or {}
+    config = _load_workflow_module("config_validation").run_options(given, _shipped_option() or {})
     # --analysis-name reaches snakemake through --config, not the merged file.
     if getattr(args, "analysis_name", None):
         config["analysis_name"] = args.analysis_name
@@ -1895,8 +1892,12 @@ def cmd_validate(args, extra_args):
     print(f"  Full analysis: {config.get('full_analysis', '(not set)')}",
           file=sys.stderr)
 
-    # Genomes
-    genomes = config.get("genomes") or {}
+    # Genomes: the options file's, and the shipped one if this run is on it
+    only_genome = getattr(args, "ref_genome", None)
+    wanted = {only_genome, *(given.get("genomes") or {})}
+    if Path(sample_file).exists():
+        wanted.update(_sheet_genomes(sample_file))
+    genomes = {g: config["genomes"][g] for g in _configured_genomes(given) if g in wanted}
     if genomes:
         print(f"  Genomes:       {', '.join(genomes.keys())}",
               file=sys.stderr)
@@ -1917,23 +1918,19 @@ def cmd_validate(args, extra_args):
         ("alt_te_file", "TE (--te-file)"),
     ]
     url_checks = []
-    only_genome = getattr(args, "ref_genome", None)
     if only_genome and only_genome not in genomes:
         errors.append(f"--ref-genome {only_genome}: no entry under genomes: in {options_file}")
     # The JASPAR database is read only by motif analyses: check it only when
-    # motifs are on (as the Snakefile reads the switch, the shipped value when
-    # the options file has none) and the genome has a sample with narrow peaks
-    # to run them on.
+    # motifs are on (as the Snakefile reads the switch) and the genome has a
+    # sample with narrow peaks to run them on.
     motif_genomes = set()
     try:
-        switches = {k: config.get(k, _shipped_option(k)) for k in ("motifs", "motifs_allreps")}
-        motifs_on = _load_workflow_module("config_validation").motif_switches(switches)[0]
+        motifs_on = _load_workflow_module("config_validation").motif_switches(config)[0]
     except ValueError as e:
         errors.append(str(e))
         motifs_on = False
     if motifs_on:
-        atac_cfg = config.get("atac_callpeaks") or {}
-        atac_narrow = atac_cfg.get("peaktype", _shipped_option("atac_callpeaks", "peaktype")) == "narrow"
+        atac_narrow = config["atac_callpeaks"].get("peaktype") == "narrow"
         if Path(sample_file).exists():
             motif_genomes = _motif_genomes(sample_file, atac_narrow)
     for gname, gconf in genomes.items():
@@ -2488,6 +2485,7 @@ def cmd_register(args, extra_args):
             config = yaml.safe_load(f) or {}
     elif args.options != DEFAULT_OPTIONS:
         sys.exit(f"Error: Options file not found: {args.options}")
+    config = _load_workflow_module("config_validation").run_options(config, _shipped_option() or {})
     sample_file = args.samples or config.get("sample_file")
     if not sample_file:
         sys.exit("Error: no sample sheet specified. Pass --samples PATH, or set "

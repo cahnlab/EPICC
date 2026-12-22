@@ -221,17 +221,38 @@ def option_errors(config, where, shipped, unknown=()):
     return lines
 
 
-def fill_empty(config, shipped, _path=()):
+def fill_empty(config, shipped):
     """Give every option left empty its shipped value, in place, as one that is
     not in the options file has: Snakemake puts the empty value over the shipped
-    one. In a genome's entry an empty file or setting is one it doesn't have."""
+    one. In a genome's entry an empty file or setting is one it doesn't have, as
+    is "<auto>": both are taken out, so the rest of the code reads neither."""
     for key, value in shipped.items():
         if key not in config:
             continue
         if config[key] is None:
             config[key] = copy.deepcopy(value)
-        elif isinstance(value, dict) and isinstance(config[key], dict) and _path != ("genomes",):
-            fill_empty(config[key], value, (*_path, key))
+        elif key != "genomes" and isinstance(value, dict) and isinstance(config[key], dict):
+            fill_empty(config[key], value)
+    genomes = config.get("genomes")
+    for genome, entry in (genomes.items() if isinstance(genomes, dict) else ()):
+        if entry is None and genome in (shipped.get("genomes") or {}):
+            genomes[genome] = copy.deepcopy(shipped["genomes"][genome])
+        elif isinstance(entry, dict):
+            genomes[genome] = {k: v for k, v in entry.items() if v not in (None, "<auto>")}
+
+
+def run_options(user, shipped):
+    """The options a run has: those of the user's file put over the shipped
+    ones, as Snakemake does, then `fill_empty`."""
+    def over(base, new):
+        out = dict(base)
+        for key, value in new.items():
+            both = isinstance(value, dict) and isinstance(base.get(key), dict)
+            out[key] = over(base[key], value) if both else value
+        return out
+    config = over(copy.deepcopy(shipped), user)
+    fill_empty(config, shipped)
+    return config
 
 
 def config_entries(entries):

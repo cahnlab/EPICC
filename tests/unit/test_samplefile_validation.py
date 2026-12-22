@@ -6,6 +6,7 @@ HTTP(S) URLs are skipped.
 """
 
 import os
+import re
 import sys
 
 import pandas as pd
@@ -195,16 +196,14 @@ class TestGenomeConfigPathExistence:
         cfg = self._genome_cfg(fasta_file=str(fa), gff_file=str(gff))
         check_genome_config(_minimal_sample_df(), cfg)
 
-    def test_auto_sentinel_skipped(self, tmp_path):
-        fa = tmp_path / "g.fa"
-        fa.write_bytes(b"")
-        gff = tmp_path / "g.gff3"
-        gff.write_bytes(b"")
-        cfg = self._genome_cfg(
-            fasta_file=str(fa), gff_file=str(gff),
-            gtf_file="<auto>",
-        )
-        check_genome_config(_minimal_sample_df(), cfg)
+    def test_a_required_file_left_empty_is_missing(self):
+        cfg = {**self._genome_cfg(fasta_file=None, gff_file="", genus="G", species="", gaf_file=None,
+                                  gene_info_file="https://h/i.txt"), "GO": True}
+        df = _minimal_sample_df().assign(env="RNA")
+        with pytest.raises(ValueError) as e:
+            check_genome_config(df, cfg)
+        missing = re.findall(r"missing (?:required field )?'(\w+)'", str(e.value))
+        assert missing == ["fasta_file", "gff_file", "species", "gaf_file"]
 
     def test_url_not_probed_for_existence(self, tmp_path):
         cfg = self._genome_cfg(

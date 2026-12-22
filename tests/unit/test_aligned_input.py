@@ -11,6 +11,7 @@ import os
 import gzip
 import functools
 import http.server
+import json
 import re
 import shlex
 import shutil
@@ -125,6 +126,53 @@ def test_kinds_record(tmp_path):
     assert ai.load_kinds(path) == {"s1": True, "s2": False}
     path.write_text("not json")
     assert ai.load_kinds(path) == {}
+
+
+BAM_NAMES = ["/d/x.bam", "/d/x.BAM", "https://h/x.Bam?sig=1", "https://h/x.bam#v2", "s3://b/x.bam.1",
+             "https://h/x.BAM.12?sig=1", "/d/x.fq.gz", "https://h/x.bam.gz", "/d/x.bam.old", "/d/bam", "/d/x.1"]
+
+
+def test_every_reader_of_a_bam_name_agrees(tmp_path):
+    """The sheet check, the dmC route, the fetch script and the builder take the
+    same names for a BAM as is_bam: a paired-end row may then name one file."""
+    from scripts.samplefile_validation import check_table
+    from scripts.sample_sheet import read_sample_sheet
+    want = {f: ai.is_bam(f) for f in BAM_NAMES}
+    assert [f for f, bam in want.items() if bam] == BAM_NAMES[:6]
+
+    def refused(name):
+        sheet = tmp_path / "s.tsv"
+        sheet.write_text(f"{HEADER}\nATAC\tg\tgenotype:WT\trep1\t{name}\tPE\t\t\t\n")
+        try:
+            check_table(read_sample_sheet(str(sheet)), check_paths=False)
+        except ValueError as e:
+            return "has only one path" in str(e)
+        return False
+    assert {f: not refused(f) for f in BAM_NAMES} == want
+
+    snakefile = (REPO / "workflow" / "Snakefile").read_text()
+    code = re.search(r"^def dmc_input_kind.*?\n    return [^\n]*\n", snakefile, re.S | re.M).group(0)
+    scope = {"is_bam": ai.is_bam}
+    exec(code, scope)
+    assert {f: scope["dmc_input_kind"](f) == "modBAM" for f in BAM_NAMES} == want
+
+    fetch = re.search(r"^is_bam\(\) \{.*?^\}", FETCH.read_text(), re.S | re.M).group(0)
+    said = subprocess.run(["bash", "-c", fetch + '\nfor f in "$@"; do is_bam "$f" && echo yes || echo no; done',
+                           "_", *BAM_NAMES], capture_output=True, text=True, check=True).stdout.split()
+    assert {f: s == "yes" for f, s in zip(BAM_NAMES, said)} == want
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_the_builder_reads_bam_names_as_the_pipeline_does():
+    rows = [{"Sample_ID": f"s{i}", "Assay": "ATAC", "Genome": "g", "Levels": "genotype:WT", "Replicate_ID": f"r{i}",
+             "Read_files": f, "Read_layout": "PE"} for i, f in enumerate(BAM_NAMES)]
+    proc = subprocess.run(["node", str(REPO / "tests" / "unit" / "js" / "all_options_run.js")], text=True,
+                          input=json.dumps({"builder": str(REPO / "tools" / "epicc-builder.html"),
+                                            "cases": [{"sheet": rows}]}), capture_output=True)
+    assert proc.returncode == 0, proc.stderr
+    errors = json.loads(proc.stdout)["results"][0]["errors"]
+    refused = {int(re.match(r"\[X\] Row #(\d+) ", e).group(1)) - 1 for e in errors if "has only one path" in e}
+    assert {f: i not in refused for i, f in enumerate(BAM_NAMES)} == {f: ai.is_bam(f) for f in BAM_NAMES}
 
 
 def test_uppercase_bam_is_parsed_as_checked():

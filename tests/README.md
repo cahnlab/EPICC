@@ -85,7 +85,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_epicc_plot_options.py` | `--heatmap-colors` and `--heatmaps-scales` |
 | `test_epicc_tmp_reclaim.py` | `epicc clean --tmp` and its two safety gates |
 | `test_epicc_version_guard.py` | The Snakemake version guard |
-| `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force |
+| `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force; what the options file leaves out is the shipped value in `validate` and `register` |
 | `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile; an entry for an unknown rule |
 | `test_log_profiler.py` | The log profiler (`epicc perf`): every rule that does work has a phase, every phase a colour |
 | `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` |
@@ -264,7 +264,7 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 
 | File | What it validates |
 |------|-------------------|
-| `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off; an option left empty has its shipped value; a sheet without samples stops the run |
+| `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off; an option left empty has its shipped value, a genome's setting left empty or `<auto>` is worked out by the jobs; a sheet without samples stops the run |
 
 ### Shell
 

@@ -344,7 +344,7 @@ class TestRules:
         auto = srna[srna.index("else:"):]
         assert 'out["d"]["rfam_release"] = RFAM_RELEASE' in auto
         # not for a genome whose structural RNAs come from its own FASTA
-        own = srna[srna.index("if override and"):srna.index("else:")]
+        own = srna[srna.index("if override:"):srna.index("else:")]
         assert "RFAM_RELEASE" not in own
 
     def test_shipped_options_pin(self):

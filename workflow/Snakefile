@@ -753,8 +753,8 @@ def dmc_input_kind(path):
     """modBAM or bedMethyl, from the input's name (get_seq_id_and_path
     accepts only .bam, .bed.gz and .bedmethyl.gz for dmC). The fetch job
     checks that the content agrees."""
-    name = re.sub(r"[?#].*$", "", str(path)).lower()
-    return "modBAM" if name.endswith(".bam") else "bedMethyl"
+    return "modBAM" if is_bam(path) else "bedMethyl"
+
 _B32 = "[0-9a-hjkmnp-tv-z]"
 UID_PATTERN = f"s{_B32}+"
 TRIM_DIGEST_PATTERN = f"t{_B32}+"
@@ -967,10 +967,10 @@ def _srna_settings(row):
     reads = "deduplicated" if NEXTFLEX_DEDUP else "trimmed"
     out = {}
     if STRUCTURAL_RNA_DEPLETION:
-        override = config["genomes"][genome].get("structural_rna_fafile", "<auto>")
+        override = config["genomes"][genome].get("structural_rna_fafile")
         out["d"] = {"step": "deplete", "tool": "bowtie2", "options": "--very-sensitive",
                     "genome": genome, "fasta": fasta, "reads": reads}
-        if override and override != "<auto>":
+        if override:
             out["d"]["structural_rnas"] = str(override)
         else:
             # From Rfam: the release, the classes picked, and cmscan's

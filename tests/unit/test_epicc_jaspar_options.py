@@ -165,8 +165,8 @@ class TestValidateChecksOnlyMotifGenomes:
         src = _EPICC_SRC.read_text()
         # the switch as the Snakefile reads it (motif_switches); motifs_allreps
         # does nothing without motifs
-        assert '.motif_switches(switches)[0]' in src
-        assert '    if motifs_on:\n        atac_cfg' in src
+        assert '.motif_switches(config)[0]' in src
+        assert '    if motifs_on:\n        atac_narrow = ' in src
         assert 'if gname in motif_genomes and (is_url(jdb)' in src
 
 

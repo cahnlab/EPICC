@@ -6,6 +6,7 @@ epicc and with plot_theme.R; the test options files hold no unknown key; and
 each message names every unknown name and where it was given.
 """
 
+import copy
 import importlib.util
 import os
 import re
@@ -29,6 +30,7 @@ from config_validation import (  # noqa: E402
     bare_blocks,
     config_entries,
     fill_empty,
+    run_options,
     option_errors,
     plot_choices,
     plot_theme_spec,
@@ -272,10 +274,39 @@ def test_an_empty_option_takes_its_shipped_value(shipped):
                            "q_value": shipped["dmr_thresholds"]["q_value"]},
         "GO": True,
         # a genome's empty file is one it doesn't have
-        "genomes": {"ColCEN": {"gaf_file": None, "te_file": "a.bed"}, "mine": {"te_file": None}}}
+        "genomes": {"ColCEN": {"te_file": "a.bed"}, "mine": {}}}
     # a copy: a later change of one doesn't reach the other
     every["dmr_thresholds"]["q_value"] = 1
     assert shipped["dmr_thresholds"]["q_value"] != 1
+
+
+def test_a_genome_setting_left_empty_or_auto_is_not_given(shipped):
+    """Neither reaches the rules, which would put it in a command."""
+    settings = ("gtf_file", "genomesize", "star_index", "structural_rna_fafile", "ncbi_taxid", "te_file",
+                "jaspar_db", "conversion_control_chroms")
+    config = {"genomes": {"a": dict.fromkeys(settings), "b": dict.fromkeys(settings, "<auto>"), "ColCEN": None,
+                          "c": {"conversion_control_chroms": [], "genomesize": 0, "fasta_file": "c.fa"}}}
+    fill_empty(config, shipped)
+    assert config["genomes"] == {
+        "a": {}, "b": {}, "ColCEN": shipped["genomes"]["ColCEN"],
+        "c": {"conversion_control_chroms": [], "genomesize": 0, "fasta_file": "c.fa"}}
+    for given in ({"genomes": None}, {}):
+        fill_empty(given, shipped)
+        assert given.get("genomes", shipped["genomes"]) == shipped["genomes"]
+
+
+def test_the_options_of_a_run(shipped):
+    """The user's file over the shipped one, block by block."""
+    before = copy.deepcopy(shipped)
+    config = run_options({"analysis_name": "mine", "dmr_thresholds": {"q_value": 0.05, "min_size": None},
+                          "plot_heatmaps": [], "genomes": {"G": {"fasta_file": "g.fa"}, "ColCEN": {"te_file": None}}},
+                         shipped)
+    assert config["analysis_name"] == "mine" and config["plot_heatmaps"] == []
+    assert config["dmr_thresholds"] == {**shipped["dmr_thresholds"], "q_value": 0.05}
+    assert config["genomes"]["G"] == {"fasta_file": "g.fa"}
+    assert config["genomes"]["ColCEN"] == {k: v for k, v in shipped["genomes"]["ColCEN"].items() if k != "te_file"}
+    assert set(config) == set(shipped) and shipped == before
+    assert run_options({}, shipped) == shipped
 
 
 # --- epicc --------------------------------------------------------------------

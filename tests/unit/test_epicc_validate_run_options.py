@@ -3,6 +3,7 @@
 """
 
 import importlib.util
+import subprocess
 import sys
 import types
 from importlib.machinery import SourceFileLoader
@@ -65,6 +66,46 @@ def _validate_cmds(monkeypatch, tmp_path, extra_argv, build_envs=False):
     monkeypatch.chdir(tmp_path)
     assert epicc.cmd_validate(args, []) == 0
     return [c for c in cmds if c and Path(c[0]).name.startswith("snakemake")]
+
+
+@pytest.mark.parametrize("extra", [[], ["--ref-genome", "ColCEN"]])
+def test_what_the_options_file_leaves_out_is_the_shipped_value(monkeypatch, tmp_path, capsys, extra):
+    """The summary and the checks are of the run's options: the user's file over
+    the shipped one."""
+    options, sheet = tmp_path / "o.yaml", tmp_path / "s.tsv"
+    options.write_text("analysis_name: mine\nfull_analysis:\n")
+    sheet.write_text("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\n"
+                     "ATAC\tColCEN\tgenotype:WT\trep1\tSRR1\tPE\n")
+    monkeypatch.setattr(epicc, "url_resolves", lambda url: (True, ""))
+    monkeypatch.setattr(epicc.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    args = epicc.build_parser().parse_args(
+        ["validate", "--samples", str(sheet), "--options", str(options), "--cores", "1", *extra])
+    assert epicc.cmd_validate(args, []) == 0
+    said = capsys.readouterr().err
+    assert "Analysis name: mine\n" in said and "Full analysis: True\n" in said
+    assert "Genomes:       ColCEN\n" in said
+
+
+def test_a_shipped_genome_the_run_is_not_on_is_not_checked(monkeypatch, tmp_path, capsys):
+    looked_up = []
+    monkeypatch.setattr(epicc, "url_resolves", lambda url: (looked_up.append(url), (True, ""))[1])
+    _validate_cmds(monkeypatch, tmp_path, [])
+    assert "Genomes:       Spombe\n" in capsys.readouterr().err
+    assert not [url for url in looked_up if "Col-CEN" in url]
+
+
+def test_register_takes_an_option_left_empty(tmp_path):
+    options, sheet, reads = tmp_path / "o.yaml", tmp_path / "s.tsv", tmp_path / "r.fq.gz"
+    options.write_text("uid_prefix_length:\nhash_local_inputs:\n")
+    reads.write_bytes(b"reads")
+    sheet.write_text("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\n"
+                     f"ATAC\tColCEN\tgenotype:WT\trep1\t{reads}\tSE\n")
+    proc = subprocess.run([sys.executable, str(_EPICC_SRC), "register", "--offline", "--samples", str(sheet),
+                           "--options", str(options), "--output-dir", str(tmp_path / "out")],
+                          capture_output=True, text=True, cwd=tmp_path, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "out" / ".epicc" / "manifest.json").exists()
 
 
 def test_dry_run_carries_the_options(monkeypatch, tmp_path):

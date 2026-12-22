@@ -6,6 +6,7 @@ Implements the rules defined in dev/docs/sample-sheet-spec.md.
 import difflib
 import os
 import re
+from scripts.aligned_input import is_bam
 from scripts.browser_extra_tracks import normalize_extra_tracks
 from scripts.rfam_classes import depletion_enabled
 from scripts.sample_sheet import (
@@ -31,7 +32,7 @@ def _merge_component_kind(comp):
     base = first.split("?")[0].split("#")[0].lower()
     if _SRA_REGEX.match(first):
         return "sra"
-    if base.endswith(".bam"):
+    if is_bam(first):
         return "bam"
     if base.endswith(".bed.gz") or base.endswith(".bedmethyl.gz"):
         return "bedmethyl"
@@ -521,7 +522,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     When ``check_paths`` is True (default), local genome-config file paths
     (``fasta_file``, ``gff_file``, ``gtf_file``, ``te_file``,
     ``structural_rna_fafile``, ``gaf_file``, ``gene_info_file``) are checked
-    for existence on disk. URLs and the ``<auto>`` sentinel are skipped.
+    for existence on disk. URLs are skipped.
     ``repo_folder``, when given, lets relative paths resolve against the
     install tree (bundled data) the same way the workflow resolves them at
     run time — so installed-mode defaults like ``data/...`` validate correctly.
@@ -554,27 +555,25 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
 
         # Always required
         for field in ("fasta_file", "gff_file"):
-            if field not in gcfg:
+            if not gcfg.get(field):
                 errors.append(f"[X] Genome '{genome}': missing required field '{field}'")
 
-        # Local path existence checks (URLs and "<auto>" sentinels are skipped).
-        # gtf_file is optional and defaults to "<auto>" (derived from gff_file).
-        # te_file and alt_te_file (epicc --te-file) are optional. fasta_file
-        # and gff_file are required above.
+        # Local path existence checks (URLs are skipped). gtf_file (derived
+        # from gff_file), te_file and alt_te_file (epicc --te-file) are
+        # optional. fasta_file and gff_file are required above.
         if check_paths:
             for field in ("fasta_file", "gff_file", "gtf_file", "te_file", "alt_te_file"):
                 val = gcfg.get(field)
-                if val and val != "<auto>" and not _is_url(val) \
+                if val and not _is_url(val) \
                         and not os.path.exists(resolve_data_path(val, repo_folder)):
                     errors.append(
                         f"[X] Genome '{genome}': {field} '{val}' does not exist"
                     )
 
-        # structural_rna_fafile is optional: auto-derived via Infernal when absent or "<auto>"
+        # structural_rna_fafile is optional: auto-derived via Infernal when absent
         if check_paths and "sRNA" in envs and depletion_enabled(config):
-            srna_fa = gcfg.get("structural_rna_fafile", "<auto>")
-            if (srna_fa and srna_fa != "<auto>"
-                    and not _is_url(srna_fa)
+            srna_fa = gcfg.get("structural_rna_fafile")
+            if (srna_fa and not _is_url(srna_fa)
                     and not os.path.exists(resolve_data_path(srna_fa, repo_folder))):
                 errors.append(
                     f"[X] Genome '{genome}': structural_rna_fafile '{srna_fa}' "
@@ -584,7 +583,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
         # GO fields when GO: true
         if config.get("GO", False) and "RNA" in envs:
             for field in ("genus", "species", "gaf_file", "gene_info_file"):
-                if field not in gcfg:
+                if not gcfg.get(field):
                     errors.append(
                         f"[X] Genome '{genome}': missing '{field}' (required when GO: true)"
                     )
