@@ -3785,8 +3785,9 @@ function appendDmrOptions(body) {
     "Standard DMR calling."));
   body.appendChild(buildOptionRow("dmr_caller", function(st) { return !custom(st); }));
   body.appendChild(buildToggleRow("Automatic methylation difference", "dmr_min_diff_auto",
-    "The minimum difference is worked out from the noise of each pair of samples, for samples the "
-    + "default values don't suit (they suit most plant samples). (The custom script can't: it uses 0.3, 0.2 and 0.1 for CG, CHG and CHH.)",
+    "The minimum difference is worked out from the noise of each pair of samples, instead of "
+    + "the default values, which suit most plant samples. (The custom script can't: it uses 0.3, 0.2 "
+    + "and 0.1 for CG, CHG and CHH.)",
     "The minimum differences below are used."));
   contexts("min_diff", function(st) { return !st.dmr_min_diff_auto; });
   rows(["sigma_n"], function(st) { return st.dmr_min_diff_auto && !custom(st); });
