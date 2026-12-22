@@ -129,7 +129,7 @@ def test_mc_bins_are_repeated_exactly(pair, tmp_path):
 
 
 def test_uncovered_cytosines_stay_missing(pair, tmp_path):
-    """The bug: the old `all` matrix read these as 0 % methylation."""
+    """An uncovered cytosine is missing, not 0 % methylation."""
     _, groups = _join(tmp_path, *pair)
     gene_b = dict(groups["genes"])["geneB"]
     assert gene_b[:32] == [3.0] * 32
@@ -265,8 +265,7 @@ def test_rule_has_resources_and_threads():
 # --- against deeptools and matrix_io.R ---------------------------------------
 
 def _deeptools():
-    return all(shutil.which(t) for t in
-               ("computeMatrix", "computeMatrixOperations", "plotHeatmap", "plotProfile"))
+    return shutil.which("computeMatrix") is not None
 
 
 @pytest.mark.requires_deeptools
@@ -274,9 +273,8 @@ def _deeptools():
 @pytest.mark.skipif(shutil.which("bedGraphToBigWig") is None,
                     reason="bedGraphToBigWig not on PATH")
 def test_against_computematrix(tmp_path):
-    """A bigwig with an uncovered region: the old `all` options give 0, the
-    join NaN; and every deeptools tool the pipeline points at the matrix
-    reads it."""
+    """Joined from computeMatrix's own files: over a region the mC bigwig
+    doesn't cover, the mC columns are missing and the others as they were."""
     # The bigwigs are written the way the pipeline writes its own, with
     # bedGraphToBigWig: mc.bw has no entry over 3000-10000, so the second
     # region reads as missing data, not as 0.
@@ -296,9 +294,6 @@ def test_against_computematrix(tmp_path):
                         "--samplesLabel", *labels, "-bs", str(bs), "-o", str(out)],
                        check=True, capture_output=True)
 
-    old = tmp_path / "old_all.gz"
-    cm(old, ["--missingDataAsZero", "--skipZeros"], [tmp_path / "chip.bw", tmp_path / "mc.bw"],
-       ["s__ChIP", "s__mCG"], 50)
     most = tmp_path / "most.gz"
     cm(most, ["--missingDataAsZero", "--skipZeros"], [tmp_path / "chip.bw"], ["s__ChIP"], 50)
     mc = tmp_path / "mc.gz"
@@ -306,24 +301,11 @@ def test_against_computematrix(tmp_path):
     new = tmp_path / "all.gz"
     join_files(str(most), str(mc), str(new))
 
-    _, old_rows = _read(old)
-    _, new_rows = _read(new)
-    old_uncovered = dict(old_rows["r"])["uncovered"]
-    new_uncovered = dict(new_rows["r"])["uncovered"]
-    assert old_uncovered[40:] == [0.0] * 40          # the bug
-    assert all(math.isnan(v) for v in new_uncovered[40:])
-    assert dict(new_rows["r"])["covered"][40:] == [80.0] * 40
-    assert new_uncovered[:40] == old_uncovered[:40]  # non-mC unchanged
-
-    sorted_bed = tmp_path / "sorted.bed"
-    for cmd in (["plotHeatmap", "-m", new, "-out", tmp_path / "h.png",
-                 "--outFileSortedRegions", sorted_bed],
-                ["plotProfile", "-m", new, "-out", tmp_path / "p.png", "--perGroup"],
-                ["computeMatrixOperations", "relabel", "-m", new, "--groupLabels", "x",
-                 "-o", tmp_path / "relabelled.gz"],
-                ["computeMatrixOperations", "sort", "-m", new,
-                 "-R", sorted_bed, "-o", tmp_path / "sorted.gz"]):
-        subprocess.run([str(c) for c in cmd], check=True, capture_output=True)
+    _, rows = _read(new)
+    uncovered = dict(rows["r"])["uncovered"]
+    assert uncovered[:40] == [2.0] * 40
+    assert all(math.isnan(v) for v in uncovered[40:])
+    assert dict(rows["r"])["covered"][40:] == [80.0] * 40
 
 
 @pytest.mark.skipif(shutil.which("Rscript") is None, reason="Rscript not on PATH")

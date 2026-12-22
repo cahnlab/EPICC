@@ -2,8 +2,8 @@
 replicate's tracks are made under the directory they read, in a track digest,
 and linked into results/<env>/tracks/. A renamed sample needs only the links,
 even after its BAM or CX report was released; a track setting moves only the
-track digest. Merged tracks stay in results/. (Tracks of an imported BAM,
-under aligned_bams, are made in the cache too: test_aligned_bams.py.)
+track digest. Merged tracks stay in results/. (Tracks of an imported BAM are
+made in the cache too: test_aligned_bams.py.)
 
 Plans the test sheets (local mock inputs) with registration off.
 """

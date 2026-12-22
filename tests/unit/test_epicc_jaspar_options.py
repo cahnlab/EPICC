@@ -53,9 +53,6 @@ class TestParse:
     def test_group_for_every_genome(self):
         assert _parse("--jaspar-db", "plants").jaspar_db == {"*": "plants"}
 
-    def test_underscore_alias(self):
-        assert _parse("--jaspar_db", "fungi").jaspar_db == {"*": "fungi"}
-
     def test_local_path_made_absolute(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         got = _parse("--jaspar-db", "m.meme").jaspar_db

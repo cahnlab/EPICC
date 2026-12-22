@@ -1,22 +1,18 @@
 """`define_chipseq_target_file`: the input of a motif analysis, from its name.
 
 `find_motifs_in_file` takes its regions from `define_chipseq_target_file`, which
-reads the `{peak_file}` wildcard through `_motif_input`: a peak file the
-pipeline makes (`selected_peaks__`, `idr_peaks__`, `peaks_{pe,se,atac}__`) or the
-options file's `motif_target_file_label`. Any other name raises a ValueError
-naming it (#155), rather than handing Snakemake a missing input.
+reads the `{peak_file}` wildcard through `_motif_input`: the options file's
+`motif_target_file_label`, checked first, so a label named like a pipeline peak
+file (`peaks_H3K4me3`, from `epicc output --input-file peaks_H3K4me3.bed`) is
+still the label; else a peak file the pipeline makes (`selected_peaks__`,
+`idr_peaks__`, `peaks_{pe,se,atac}__`). Any other name raises a ValueError
+naming it.
 
-A replicate's peak file is named after its mapped_name
-(`peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks`, the target
-`motifs_allreps` asks for), which `_motif_input` looked up among the bare
-Sample_IDs: every per-replicate motif target was "unknown", and a run with
-`motifs_allreps: true` stopped while building the DAG. A `peaks_` name is
-now known only as the peak calls name it: the replicate's mapped_name or the
-analysis name, with the prefix of its layout and env and a category it is
-called as, a replicate only if its peaks can be called (not a control).
-The options file's label is checked first, so a label named like a pipeline
-peak file (`peaks_H3K4me3`, from `epicc output --input-file peaks_H3K4me3.bed`)
-is still the label.
+A `peaks_` name is known only as the peak calls name it: the replicate's
+mapped_name (`peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks`, the
+target `motifs_allreps` asks for) or the analysis name, with the prefix of its
+layout and env and a category it is called as; a replicate only if its peaks
+can be called (not a control).
 
 The functions are exec'd out of the rule files rather than reimplemented,
 with the Snakefile's sample lookups, over the ChIP fixture sheet.

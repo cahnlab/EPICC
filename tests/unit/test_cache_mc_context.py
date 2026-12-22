@@ -135,7 +135,7 @@ def test_context_without_rows(tmp_path):
 
 
 def test_empty_report(tmp_path):
-    """No row at all: an empty GRanges, as readBismark gave, not a failure on
+    """No row at all: an empty GRanges, as readBismark gives, not a failure on
     the chromosome list awk never wrote."""
     cx = tmp_path / "empty.CX_report.txt.gz"
     _write(cx, [])
@@ -148,8 +148,8 @@ def test_empty_report(tmp_path):
 
 
 def test_malformed_row_in_another_context_fails(tmp_path):
-    """readBismark parsed every row, so a cut row failed every context's job;
-    the awk filter must not let it through for the contexts it doesn't match."""
+    """A cut row fails every context's job, as it does with readBismark, not
+    only the job of the context it belongs to."""
     rows = _rows()
     rows[5] = "\t".join(rows[5].split("\t")[:4]) + "\n"
     cx = tmp_path / "cut_row.CX_report.txt.gz"

@@ -6,8 +6,8 @@ Handles Greek letters explicitly; falls back to NFKD decomposition for
 accented Latin characters (e.g. e-acute -> e). Remaining unmappable
 characters are replaced with an underscore.
 
-Drop-in replacement for `iconv -f UTF-8 -t ASCII//TRANSLIT`, which is
-locale-dependent and silently produces '?' for Greek in LANG=C environments.
+`iconv -t ASCII//TRANSLIT` can't be used instead: it depends on the locale and
+gives '?' for Greek under LANG=C.
 """
 import sys
 import unicodedata

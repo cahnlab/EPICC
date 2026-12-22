@@ -5,8 +5,8 @@ A matrix target is one BED file, or several (`epicc output --plot-type heatmap
 --input-file a.bed,b.bed`, a list in `heatmap_target_file`), each of which
 becomes one region group of the matrix, in the order given. Comment lines --
 `#...`, and the UCSC `track` and `browser` lines -- are dropped wherever they
-are: deeptools 4 refuses them ("BED file doesn't have 3, 6 or 12 fields"),
-where deeptools 3 read a `#` line as the end of a region group. A first data
+are: deeptools 4 refuses them ("BED file doesn't have 3, 6 or 12 fields").
+A first data
 line that is not BED (a column header) is dropped too, as has_header says, and
 a Windows line ending is read as a plain one.
 
@@ -29,8 +29,8 @@ share the label and fold into one group); a file with no stranded region at
 all keeps its own label. Every row of a written file has six columns, or
 twelve when every region of its target file has twelve (BED12: the exon
 blocks a --metagene matrix reads); computeMatrix takes 3, 6 or 12, one count
-per file. A strand other than '+', '-' or '.' becomes '.', which
-computeMatrix accepts (GFF3's '?' panicked it).
+per file. A strand other than '+', '-' or '.' becomes '.': computeMatrix
+panics on others, such as GFF3's '?'.
 
 Usage:
   target_regions.py header FILE                 -> yes | no
@@ -160,8 +160,8 @@ def check_labels(labels, given=False):
 
 def group_labels(paths, target_name, labels=None):
     """One region label per target file: `labels` when given (one per file),
-    else the target's name for a single file (the group label every matrix had
-    before) and each file's name for several. Checked by check_labels."""
+    else the target's name for a single file and each file's name for
+    several. Checked by check_labels."""
     paths = list(paths)
     given = bool(labels)
     if labels:

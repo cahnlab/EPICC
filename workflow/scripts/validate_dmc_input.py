@@ -2,24 +2,23 @@
 """
 Validation script for direct methylation (dmC) inputs.
 
-Supports automatic detection and validation of:
+Validates, or tells apart by content:
 - modBAM files: BAM files with MM/ML methylation tags from ONT basecalling
 - bedMethyl files: pre-computed methylation calls in BED format
 
 Usage:
-    python validate_dmc_input.py <input_type> <input_file> [<chrom_sizes>]
-    python validate_dmc_input.py detect <input_file>
+    python validate_dmc_input.py modBAM|bedMethyl <input_file> [<chrom_sizes>]
+    python validate_dmc_input.py sniff <input_file>
 
 Arguments:
-    input_type: "modBAM", "bedMethyl", or "detect" (auto-detect type)
     input_file: Path to the input file
     chrom_sizes: Path to chrom.sizes file (optional, for reference validation)
 
 Exit codes:
-    0: Validation passed (or detection succeeded)
-    1: Validation failed (or detection failed)
+    0: Validation passed
+    1: Validation failed
 
-When using "detect" mode, the detected type is printed to stdout.
+"sniff" prints modBAM, bedMethyl or unknown, from the content alone.
 """
 
 import sys
@@ -249,11 +248,8 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
                 except ValueError:
                     return False, f"Line {line_count}: Invalid percent modified value '{fields[10]}'"
 
-            # Check chromosome against reference
-            if ref_chroms and chrom not in ref_chroms:
-                # Only warn, don't fail - there might be valid reasons
-                pass
-            elif ref_chroms and end > ref_chroms.get(chrom, float('inf')):
+            # Check positions against the reference
+            if end > ref_chroms.get(chrom, float('inf')):
                 return False, f"Line {line_count}: Position {end} exceeds chromosome {chrom} length {ref_chroms[chrom]}"
 
             valid_lines += 1
@@ -271,74 +267,6 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         fh.close()
 
     return True, f"Valid bedMethyl format ({valid_lines} lines validated, {len(chroms_found)} chromosomes)"
-
-
-def detect_input_type(input_path: str) -> tuple[str, str]:
-    """
-    Automatically detect whether a file is modBAM or bedMethyl.
-
-    Detection logic:
-    1. Check file extension (.bam -> modBAM, .bed/.bedmethyl -> bedMethyl)
-    2. For ambiguous cases, peek at file content
-
-    Args:
-        input_path: Path to the input file
-
-    Returns:
-        Tuple of (detected_type, message) where detected_type is "modBAM", "bedMethyl", or "unknown"
-    """
-    input_path = Path(input_path)
-
-    if not input_path.exists():
-        return "unknown", f"File not found: {input_path}"
-
-    # Get the full name (handling .gz suffix)
-    name = input_path.name.lower()
-    if name.endswith('.gz'):
-        name = name[:-3]
-
-    # Check extension-based detection
-    if name.endswith('.bam'):
-        return "modBAM", "Detected modBAM from .bam extension"
-
-    if name.endswith('.bed') or name.endswith('.bedmethyl'):
-        return "bedMethyl", "Detected bedMethyl from .bed/.bedmethyl extension"
-
-    # For ambiguous extensions, try to peek at content
-    try:
-        # Try to read as BAM first (check for BAM magic number)
-        with open(input_path, 'rb') as f:
-            magic = f.read(4)
-            # BAM magic number is "BAM\1" (0x42414d01)
-            if magic[:3] == b'BAM':
-                return "modBAM", "Detected modBAM from BAM magic number"
-            # Check for gzip magic (0x1f8b) which could be gzipped BAM or bedMethyl
-            if magic[:2] == b'\x1f\x8b':
-                # Try to decompress and check content
-                f.seek(0)
-                try:
-                    with gzip.open(input_path, 'rt') as gz:
-                        first_line = gz.readline().strip()
-                        # bedMethyl is tab-separated text, BAM would fail to decode
-                        if first_line and ('\t' in first_line or first_line.startswith('#')):
-                            return "bedMethyl", "Detected bedMethyl from gzipped text content"
-                except (UnicodeDecodeError, gzip.BadGzipFile):
-                    # Likely a gzipped BAM
-                    return "modBAM", "Detected modBAM from gzipped binary content"
-
-        # Try reading as text (bedMethyl)
-        try:
-            with open(input_path, 'r') as f:
-                first_line = f.readline().strip()
-                if first_line and ('\t' in first_line or first_line.startswith('#')):
-                    return "bedMethyl", "Detected bedMethyl from text content"
-        except UnicodeDecodeError:
-            return "modBAM", "Detected modBAM from binary content"
-
-    except Exception as e:
-        return "unknown", f"Error detecting file type: {str(e)}"
-
-    return "unknown", "Could not determine file type from extension or content"
 
 
 def sniff_input_type(input_path: str) -> str:
@@ -372,34 +300,13 @@ def main():
         print(sniff_input_type(input_file))
         sys.exit(0)
 
-    # Handle detection mode
-    if input_type == "detect":
-        detected_type, message = detect_input_type(input_file)
-        if detected_type == "unknown":
-            print(f"FAIL: {message}", file=sys.stderr)
-            sys.exit(1)
-        else:
-            # Print just the type to stdout for easy parsing
-            print(detected_type)
-            print(f"INFO: {message}", file=sys.stderr)
-            sys.exit(0)
-
-    # Handle auto mode (detect then validate)
-    if input_type == "auto":
-        detected_type, detect_msg = detect_input_type(input_file)
-        if detected_type == "unknown":
-            print(f"FAIL: Could not detect file type - {detect_msg}")
-            sys.exit(1)
-        print(f"INFO: {detect_msg}", file=sys.stderr)
-        input_type = detected_type
-
     # Validate based on type
     if input_type == "modBAM":
         is_valid, message = validate_modbam(input_file, chrom_sizes)
     elif input_type == "bedMethyl":
         is_valid, message = validate_bedmethyl(input_file, chrom_sizes)
     else:
-        print(f"Unknown input type: {input_type}. Expected 'modBAM', 'bedMethyl', 'detect', or 'auto'")
+        print(f"Unknown input type: {input_type}. Expected 'modBAM', 'bedMethyl' or 'sniff'")
         sys.exit(1)
 
     if is_valid:

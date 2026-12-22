@@ -6,8 +6,8 @@
 # Lines starting with '#' are skipped, so you can park samples without
 # deleting their rows.
 #
-# Columns (tab-separated, in this order). There is no Sample_ID column: each
-# sample's name is derived from its other columns as
+# Columns (tab-separated, in this order). Each sample's name is derived from
+# its other columns as
 #   {level values}_ChIP_{IP_target}_{Replicate_ID}  ChIP     WT_leaf_ChIP_H3K9me2_rep1
 #   {level values}_CR_{IP_target}_{Replicate_ID}    CUT_RUN (CT_ for CUT_TAG)
 #   {level values}_{assay}_{Replicate_ID}           others   WT_leaf_RNA_rep1
@@ -39,12 +39,11 @@
 #                Leave blank on a control row, unless that control is also
 #                analysed against its own control (e.g. H3 normalized to Input);
 #                a chain is at most two deep.
-#   Peak_type    broad | narrow — the peak-calling type, a separate parameter
-#                from the assay. Required on ChIP / CUT_RUN / CUT_TAG rows with a
+#   Peak_type    broad | narrow, the peak-calling type.
+#                Required on ChIP / CUT_RUN / CUT_TAG rows with a
 #                Control, optional on a control-only row (broad
 #                for histone domains like H3K9me2/H3K27me3; narrow for TFs and
 #                sharp marks like H3K4me3/H3K27ac). Blank for all other assays.
-#                Applies to only three assays, so it sits near the end.
 #   Comments     Optional free text for your own notes (batch, library prep,
 #                sequencing run, anything). Completely ignored by the pipeline —
 #                it never affects analysis names or outputs. Last column.

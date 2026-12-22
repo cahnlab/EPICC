@@ -162,8 +162,8 @@ class TestConfigMerge:
 
 
 # ---------------------------------------------------------------------------
-# `epicc output` (#121): a passthrough --config joins the one block too, so
-# the target's own wiring (input file, label, only_genome) survives it.
+# `epicc output`: a passthrough --config joins the one block too, so the
+# target's own wiring (input file, label, only_genome) survives it.
 # ---------------------------------------------------------------------------
 
 class TestOutputConfigMerge:

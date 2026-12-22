@@ -1,4 +1,4 @@
-"""Per-sample rules on multi-genome sheets (issue #39 follow-ups).
+"""Per-sample rules on multi-genome sheets.
 
 Each test plans a dry-run over a copy of an assay's test sheet whose samples
 are mapped to two references, then reads the planned jobs back: which rule
@@ -8,8 +8,7 @@ makes which file from which inputs, and the shell it would run.
   * RAMPAGE without a Control falls back to the RNA sample's mapped_name BAM;
   * sRNA structural-RNA depletion runs once per genome, and the size stats
     take the step reports as declared inputs;
-  * the stats rules delete a shared download/trim log only for a sample with
-    one genome;
+  * the stats rules read their logs from the sample cache and delete none;
   * the RNA dispatch declares the final BAM's index.
 """
 
@@ -101,7 +100,6 @@ class TestMapOnly:
         wanted = _names(target["input"])
         for g in (G1, G2):
             assert f"map_sRNA__WT_sRNA_rep1__{g}.done" in wanted
-        assert "map_sRNA__WT_sRNA_rep1.done" not in wanted
         # One alignment per (sample, genome), none under a bare name.
         mapped = {j["output"][0].split("/mapped/")[1].split("/")[0]
                   for j in _by_rule(jobs, "dispatch_srna_alignment")}
@@ -119,7 +117,6 @@ class TestMapOnly:
             # dmC has no map checkpoint; its per-sample end is the stats file
             # made from the converted CX report.
             assert f"summary_mC_SE_mapping_stats_WT_leaf_dmC_rep1__{g}.txt" in wanted
-        assert "map_mC__WT_leaf_WGBS_rep1.done" not in wanted
         assert not any(n.startswith("map_mC__") and "_dmC_" in n for n in wanted)
         assert _by_rule(jobs, "convert_dmc_cx")
 
@@ -149,7 +146,6 @@ class TestRampageFallback:
         jobs = _plan(repo_root, opts, target)
         (tss,) = _by_rule(jobs, "call_rampage_TSS")
         assert f"final__WT_RNA_rep1__{G2}.bam" in _names(tss["input"])
-        assert "final__WT_RNA_rep1.bam" not in _names(tss["input"])
 
 
 # ---------------------------------------------------------------------------
@@ -235,7 +231,6 @@ class TestStatsLogs:
         for j in stats:
             assert any("/sample_cache/" in f for f in j["input"])
             assert not any(l.strip().startswith("rm -f") for l in j["shell"].splitlines())
-
 
     def test_map_only_makes_fastqc(self, repo_root, tmp_path):
         # FastQC always runs, while the temp reads exist: asked for later,

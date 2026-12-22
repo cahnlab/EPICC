@@ -16,7 +16,6 @@ def define_input_for_grouped_analysis(ref_genome):
     bamfiles = []
     filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         bamfiles.append(f"{RESULTS_DIR}/sRNA/mapped/{mname}/clean__{mname}_condensed.bam")
     
@@ -51,10 +50,10 @@ def define_srna_target_file(wildcards):
     elif wildcards.target_name == tname:
         return config['srna_target_file']
     else:
-        raise ValueError(   
-            f"{wildcards.target_name} does not match possible files." 
-            "It can be 'all_genes', 'protein_coding_genes' or the value of "
-            "'srna_target_file_name' in the options file"
+        raise ValueError(
+            f"Unknown target '{wildcards.target_name}': expected 'new_clusters', "
+            f"'all_genes', 'protein_coding_genes', a TE target or '{tname}', the "
+            "value of srna_target_file_label in the options file"
         )
 
 def define_final_srna_output(ref_genome):
@@ -64,7 +63,6 @@ def define_final_srna_output(ref_genome):
     map_files = []
     bigwig_files = []
     qc_files = []
-    deg_files = []
     analysis_files = []
     te_analysis_files = []
     te_target = te_target_for(ref_genome)
@@ -90,7 +88,6 @@ def define_final_srna_output(ref_genome):
         
     filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        spname = row['sample_name']
         rep_ids = get_replicate_sample_ids(row['sample_name'], samples)
         if len(rep_ids) >= 2:
             for size in SRNA_TRACK_SIZES:
@@ -245,14 +242,10 @@ rule make_cluster_bedfiles:
     output:
         cluster_bedfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clusters.bed"
     params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        # size classes are ShortStack's DicerCall, so the Dicer range of
-        # shortstack_params, not the track sizes (srna_min/max_size). The
-        # param names are kept so the shell text, and so the code rerun
-        # trigger, are unchanged.
-        srna_min = SHORTSTACK_DICER[0],
-        srna_max = SHORTSTACK_DICER[1]
+        # size classes are ShortStack's DicerCall: the Dicer range of
+        # shortstack_params, not the track sizes (srna_min/max_size)
+        dicer_min = SHORTSTACK_DICER[0],
+        dicer_max = SHORTSTACK_DICER[1]
     log:
         temp(return_log_smallrna("{sample_name}", "make_cluster_bedfiles", "all"))
     conda: CONDA_ENV_SRNA
@@ -260,7 +253,7 @@ rule make_cluster_bedfiles:
         """
         {{
         ## To create a bedfile of clusters for Upset plots
-        awk -v OFS="\t" -v m={params.srna_min} -v n={params.srna_max} 'NR==1 {{for (i=1; i<=NF; i++) {{if ($i=="DicerCall") dicer_col=i; if ($i=="MIRNA") mirna_col=i}}}} NR>1 {{if ($mirna_col=="Y") t="MIRNA"; else if ($dicer_col>=m && $dicer_col<=n) t=$dicer_col"nt"; else t="Others"; print $3, $4-1, $5, t}}' {input.count_file} > {output.cluster_bedfile}
+        awk -v OFS="\t" -v m={params.dicer_min} -v n={params.dicer_max} 'NR==1 {{for (i=1; i<=NF; i++) {{if ($i=="DicerCall") dicer_col=i; if ($i=="MIRNA") mirna_col=i}}}} NR>1 {{if ($mirna_col=="Y") t="MIRNA"; else if ($dicer_col>=m && $dicer_col<=n) t=$dicer_col"nt"; else t="Others"; print $3, $4-1, $5, t}}' {input.count_file} > {output.cluster_bedfile}
         }} 2>&1 | tee -a "{log}"
         """
         
@@ -369,7 +362,6 @@ rule filter_size_srna_sample:
         index_file = temp(f"{RESULTS_DIR}/sRNA/mapped/sized__{{size}}nt__{{sample_name}}.bam.bai")
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         size = lambda wildcards: wildcards.size
     log:
         temp(return_log_smallrna("{sample_name}", "filter_size_srna", "{size}"))
@@ -407,65 +399,58 @@ rule merging_srna_replicates:
         }} 2>&1 | tee -a "{log}"
         """
 
+# The two strands of "$work/sized.bam", the reads of one size, as bigwigs
+# (track_merged_srna, and track_srna in sample_tracks.smk).
+SRNA_STRAND_TRACKS = """ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
+        # Each strand on its own: ShortTracks writes no bigwig for a strand
+        # with no reads at this size, and the other strand may still have
+        # some. ShortTracks also writes chromosomes with reads only, so both
+        # tracks are re-derived through the padding converter.
+        for s in p m; do
+            if [[ -f "$work/sized_$s.bw" ]]; then
+                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.bg"
+            else
+                printf "No %s-strand reads at {wildcards.size}nt: all-zero track\n" "$s"
+                : > "$work/$s.bg"
+            fi
+        done
+        bash "{BG2BW}" "$work/p.bg" "{input.chrom_sizes}" "$work/plus.bw"
+        awk -v OFS="\\t" '{{print $1,$2,$3,-$4}}' "$work/m.bg" > "$work/m_rev.bg"
+        if [[ -s "$work/m_rev.bg" ]]; then
+            bedSort "$work/m_rev.bg" "$work/m_sort.bg"
+        else
+            : > "$work/m_sort.bg"
+        fi
+        bash "{BG2BW}" "$work/m_sort.bg" "{input.chrom_sizes}" "$work/minus.bw"
+        mv "$work/plus.bw" "{output.plus}"
+        mv "$work/minus.bw" "{output.minus}"
+"""
+
 rule track_merged_srna:
-    input: 
-        bamfile = lambda wildcards: f"{RESULTS_DIR}/sRNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'sized'}__{wildcards.size}nt__{wildcards.sample_name}.bam",
-        baifile = lambda wildcards: f"{RESULTS_DIR}/sRNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'sized'}__{wildcards.size}nt__{wildcards.sample_name}.bam.bai",
+    # As track_srna (sample_tracks.smk), from the replicates merged at one size.
+    input:
+        bam = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam",
+        bai = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.bai",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
-        temp_folder = temp(directory(f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}")),
-        temp_minus = temp(f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}/{{sample_name}}__{{size}}nt__minus.bg"),
-        temp_minus_rev = temp(f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}/{{sample_name}}__{{size}}nt__minus_rev.bg"),
-        temp_minus_sort = temp(f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}/{{sample_name}}__{{size}}nt__minus_sort.bg"),
-        bw_plus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__plus.bw",
-        bw_minus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__minus.bw"
+        plus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__plus.bw",
+        minus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__minus.bw"
     wildcard_constraints:
         # merged replicates: a replicate's tracks are made in the sample
         # cache (sample_tracks.smk) and linked
         sample_name = MERGED_TRACK_NAME,
         size = r"\d+"
-    params:
-        sample_name = lambda wildcards: wildcards.sample_name,
-        size = lambda wildcards: wildcards.size,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
-        bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
-        temp(return_log_smallrna("{sample_name}", "making_bigiwig", "{size}"))
+        temp(return_log_smallrna("{sample_name}", "making_bigwig", "{size}"))
     conda: CONDA_ENV_SRNA
     shell:
         """
         {{
-        printf "Getting stranded coverage for {params.sample_name} {params.size}nt\n"
-        input_bamfile="{input.bamfile}"
-        basename=${{input_bamfile%.bam}}
-        ShortTracks --mode simple --stranded --bamfile {input.bamfile}
-
-        # Handle empty wig files (zero reads at this size) — create empty bigwigs
-        if [[ ! -f "${{basename}}_p.bw" ]]; then
-            printf "No plus-strand reads at {params.size}nt — creating empty bigwig\n"
-            touch {output.temp_minus}
-            touch {output.temp_minus_rev}
-            touch {output.temp_minus_sort}
-            # An empty bedGraph converts to an all-zero track spanning every
-            # chromosome, which computeMatrix can still query.
-            bash "{params.bg2bw}" {output.temp_minus_sort} {input.chrom_sizes} {output.bw_plus}
-            cp {output.bw_plus} {output.bw_minus}
-        else
-            # ShortTracks writes the plus-strand bigwig itself, so re-derive it
-            # through the padding converter: chromosomes with no reads at this
-            # size are otherwise missing from the header and make deeptools 4
-            # abort on any region that lands there.
-            bigWigToBedGraph ${{basename}}_p.bw "${{basename}}_p.bg"
-            bash "{params.bg2bw}" "${{basename}}_p.bg" {input.chrom_sizes} {output.bw_plus}
-            rm -f "${{basename}}_p.bg"
-            printf "Inverting minus strand (back to positive values)\n"
-            bigWigToBedGraph ${{basename}}_m.bw {output.temp_minus}
-            awk -v OFS="\t" '{{print $1,$2,$3,-$4}}' {output.temp_minus} > {output.temp_minus_rev}
-            bedSort {output.temp_minus_rev} {output.temp_minus_sort}
-            bash "{params.bg2bw}" {output.temp_minus_sort} {input.chrom_sizes} {output.bw_minus}
-        fi
-        rm -f ${{basename}}_m*
-        rm -f ${{basename}}_p*
+        printf "Getting stranded coverage for {wildcards.sample_name} {wildcards.size}nt\n"
+        ln -s "$(realpath "{input.bam}")" "$TMPDIR/sized.bam"
+        ln -s "$(realpath "{input.bai}")" "$TMPDIR/sized.bam.bai"
+        work="$TMPDIR"
+        """ + SRNA_STRAND_TRACKS + """
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -485,10 +470,9 @@ rule analyze_all_srna_samples_on_target_file:
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
         # the per-sample runs' Dicer range (shortstack_params), not the
-        # track sizes (srna_min/max_size). The param names are kept so the
-        # shell text, and so the code rerun trigger, are unchanged.
-        srna_min = SHORTSTACK_DICER[0],
-        srna_max = SHORTSTACK_DICER[1]
+        # track sizes (srna_min/max_size)
+        dicer_min = SHORTSTACK_DICER[0],
+        dicer_max = SHORTSTACK_DICER[1]
     log:
         temp(return_log_smallrna("{ref_genome}", "shortstack_{sample_set}", "{target_name}"))
     conda: CONDA_ENV_SRNA
@@ -504,11 +488,11 @@ rule analyze_all_srna_samples_on_target_file:
             # shortstack_mincov.py gives the lowest --mincov that makes it 1
             # in that case, else ShortStack's default (as map_srna does).
             mincov=$(python3 "{SHORTSTACK_MINCOV}" "" {input.bamfiles})
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --mincov "$mincov" --outdir "{params.outdir}"
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.dicer_min} --dicermax {params.dicer_max} --mincov "$mincov" --outdir "{params.outdir}"
         else
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.srna_min} --dicermax {params.srna_max} --locifile {input.target_file} --outdir "{params.outdir}"
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.dicer_min} --dicermax {params.dicer_max} --locifile {input.target_file} --outdir "{params.outdir}"
         fi
         if [[ ! -e {output.count_file} ]]; then
             touch {output.count_file}
@@ -550,9 +534,7 @@ rule prep_files_for_differential_srna_clusters:
         srna_samples = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/samples_for_edgeR.txt",
         srna_counts = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/counts_for_edgeR.txt"
     params:
-        analysis_name = config['analysis_name'],
-        ref_genome = lambda wildcards: wildcards.ref_genome,
-        target_name = lambda wildcards: wildcards.target_name
+        ref_genome = lambda wildcards: wildcards.ref_genome
     log:
         temp(return_log_smallrna("{ref_genome}", "{analysis_name}_prep", "{target_name}"))
     run:

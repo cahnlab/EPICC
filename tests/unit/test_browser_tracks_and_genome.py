@@ -1,4 +1,4 @@
-"""Tests for issue #98 parts 2-3: browser extra tracks, --te-file, --ref-genome.
+"""Browser extra tracks, --te-file and --ref-genome.
 
 Covers the workflow helpers (normalize_extra_tracks, restrict_to_genome,
 check_extra_output_files on browser_extra_tracks) and the epicc CLI plumbing

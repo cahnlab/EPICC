@@ -1,8 +1,5 @@
 """`epicc validate` takes run's --target, --until, --forcerun and
 --no-rerun-incomplete, and its dry-run carries them to snakemake.
-
-They used to be on `run` only, so a run's command line could not be checked
-as it was, nor a dry-run of one target asked for.
 """
 
 import importlib.util
@@ -130,7 +127,7 @@ def test_quiet_leaves_the_target_alone(command, tmp_path, monkeypatch):
 @pytest.mark.parametrize("kind,flag", [("dag", "--dag"), ("rulegraph", "--rulegraph")])
 def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
     """--dag and --rulegraph draw the jobs of the run validate checks: its
-    target, --until and --forcerun (they drew `all` whatever was given)."""
+    target, --until and --forcerun."""
     monkeypatch.chdir(tmp_path)
     args = epicc.build_parser().parse_args(_base("validate") + RUN_OPTIONS + [f"--{kind}", "g.dot"])
     cmds = []

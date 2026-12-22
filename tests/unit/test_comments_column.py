@@ -1,4 +1,4 @@
-"""Unit tests for the free-text Comments column (issue #52).
+"""The free-text Comments column.
 
 Comments is a user annotation the pipeline never reads: optional in both
 directions (may be absent from a sheet, may be blank on a row), unconstrained,
@@ -16,7 +16,7 @@ _REPO_ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 sys.path.insert(0, os.path.join(_REPO_ROOT, "workflow", "scripts"))
 
 from sample_sheet import (  # noqa: E402
-    NEW_COLNAMES,
+    SAMPLE_COLNAMES,
     OPTIONAL_COLNAMES,
     SHEET_COLNAMES,
     add_derived_columns,
@@ -30,8 +30,8 @@ _FULL_HEADER = (
     "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\t"
     "Read_layout\tIP_target\tControl\tPeak_type\tComments"
 )
-# The pre-Comments header, for the back-compat case.
-_LEGACY_HEADER = (
+# A header without the optional Comments column.
+_HEADER_WITHOUT_COMMENTS = (
     "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\t"
     "Read_layout\tIP_target\tControl\tPeak_type"
 )
@@ -45,19 +45,15 @@ def _sheet(tmp_path, header, rows, name="s.tsv"):
 
 class TestSchemaPosition:
     def test_comments_is_last_column(self):
-        assert NEW_COLNAMES[-1] == "Comments"
-        assert NEW_COLNAMES[-2] == "Peak_type"
+        assert SAMPLE_COLNAMES[-1] == "Comments"
+        assert SAMPLE_COLNAMES[-2] == "Peak_type"
 
     def test_comments_is_optional(self):
         assert "Comments" in OPTIONAL_COLNAMES
 
     def test_builder_columns_match_sheet_colnames(self):
-        """The builder's COLUMNS and SHEET_COLNAMES must not drift apart.
-
-        Both express the canonical exported column order; #55 had to keep five
-        places in step and this is the one pair a test can hold together
-        directly. Neither holds Sample_ID: it is derived, never exported (#91).
-        """
+        """The builder's COLUMNS and SHEET_COLNAMES are the same columns in the
+        same order. Sample_ID is in neither: it is derived, never exported."""
         html = open(
             os.path.join(_REPO_ROOT, "tools", "epicc-builder.html")
         ).read()
@@ -74,8 +70,8 @@ class TestOptionalAndRoundTrip:
     ROW = ("RNAseq\tG\tgenotype:WT\trep1\tSRR1\tSE\t\t\t")
 
     def test_absent_column_still_loads(self, tmp_path):
-        # A sheet written before the column existed must parse, with "" filled in.
-        df = _sheet(tmp_path, _LEGACY_HEADER,
+        # The column is optional: a sheet without it loads, with "" filled in.
+        df = _sheet(tmp_path, _HEADER_WITHOUT_COMMENTS,
                     ["RNAseq\tG\tgenotype:WT\trep1\tSRR1\tSE\t\t\t"])
         assert "Comments" in df.columns
         assert df["Comments"].tolist() == [""]
@@ -121,7 +117,7 @@ class TestInertness:
         assert build_analysis_name(a) == "ChIP_broad__WT__H3K9me2__G"
 
     def test_sample_id_unaffected(self, tmp_path):
-        # Sample_ID is derived from the row (#91); Comments must not feed it.
+        # Sample_ID is derived from the row; Comments must not feed it.
         a = self._row(tmp_path, "", "a.tsv")
         b = self._row(tmp_path, "some note about the batch", "b.tsv")
         assert a["Sample_ID"] == b["Sample_ID"] == "WT_ChIP_H3K9me2_rep1"

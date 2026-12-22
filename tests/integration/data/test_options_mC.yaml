@@ -33,7 +33,6 @@ dmc_methylation:
     preset: "lr:hqae"
   pileup:
     combine_mods: true
-    min_coverage: 3
 
 # Trimming parameters (fastp)
 quality_threshold:
@@ -51,13 +50,8 @@ adapter1:
 adapter2:
   mC: "auto"
 
-# Bismark mapping parameters — all mC assay types
+# Bismark mapping parameters, by Assay
 mC_mapping:
-  default:
-    map_pe: "--maxins 1000"
-    map_se: ""
-    process_pe: "--ignore_r2 2 --buffer_size 16G"
-    process_se: "--buffer_size 16G"
   WGBS:
     map_pe: "--maxins 1000"
     map_se: ""
@@ -78,63 +72,3 @@ mC_mapping:
     map_se: ""
     process_pe: "--buffer_size 16G"
     process_se: "--buffer_size 16G"
-  dmC:
-    map_pe: ""
-    map_se: ""
-    process_pe: ""
-    process_se: ""
-
-# Resource allocation (minimal for dry-run)
-low_resources: &low
-  threads: 1
-  mem_mb: 1000
-  tmp_mb: 1000
-  qos: "default"
-
-standard_resources: &standard
-  threads: 2
-  mem_mb: 2000
-  tmp_mb: 2000
-  qos: "default"
-
-heavy_resources: &heavy
-  threads: 4
-  mem_mb: 8000
-  tmp_mb: 16000
-  qos: "default"
-
-max_resources: &max
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 32000
-  qos: "default"
-
-resources:
-  # Environment setup
-  check_fasta: *standard
-  check_gff: *standard
-  check_gtf: *standard
-  check_chrom_sizes: *low
-  compute_genome_stats: *low
-  prep_region_file: *low
-
-  # dmC methylation rules
-  make_modkit_context_beds: *heavy
-  get_modbam: *standard
-  get_bedmethyl: *low
-  align_modbam: *max
-  modkit_summary: *heavy
-  modkit_pileup: *heavy
-  split_bedmethyl_by_context: *heavy
-  make_dmc_bigwig_files: *low
-  call_DMRs_modkit: *max
-
-  # Bismark rules
-  make_bismark_indices: *heavy
-  align_bismark: *heavy
-  extract_bismark: *heavy
-  make_mc_stats_pe: *low
-  make_mc_stats_se: *low
-  merging_mc_replicates: *heavy
-  track_merged_mc: *low
-  call_DMRs_pairwise: *max

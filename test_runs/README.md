@@ -15,6 +15,4 @@ epicc run \
   2>&1 | tee test_runs/colcen/run.log
 ```
 
-Delete a run with `rm -rf test_runs/<name>`. Older runs used top-level
-`results_test_*/` and `genomes_test_*/` dirs (also gitignored); migrate
-those into here when convenient.
+Delete a run with `rm -rf test_runs/<name>`.

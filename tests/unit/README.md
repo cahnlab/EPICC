@@ -30,9 +30,6 @@ skip, naming what they need, when it is not on PATH. `dev/docs/README.md`
   (`valid_bedmethyl_content`, `valid_bedmethyl_10col_content`,
   `bedmethyl_with_header`) and mock BAM header and reads
   (`mock_bam_header`, `mock_bam_read_with_mm_ml`, `mock_bam_read_without_mm`).
-- `tests/data/`: mock bedMethyl and chrom.sizes files (`tests/data/README.md`).
-- `tests/unit/data/plot_scales_golden.json`: the old `computing_matrix_scales`
-  output for `test_plot_scales.py` (regenerate with `dev/gen_plot_scales_golden.py`).
 - `tests/unit/js/`: the builder suites that `test_builder_*.py` and `test_plot_order_builder.py` run in node.
 
 Most tests build their inputs in `tmp_path`. Tests of rule code read the shipped
@@ -42,7 +39,7 @@ shell text, so they check the code the pipeline runs rather than a copy.
 ## Writing new tests
 
 - One file per module or feature: `tests/unit/test_<module>.py`, with a
-  docstring saying what it covers and why (the cause, for a regression test).
+  docstring saying what it covers.
 - Test both what is accepted and what is refused, including the message a user
   would see.
 - A test that needs an external tool skips with a reason naming it

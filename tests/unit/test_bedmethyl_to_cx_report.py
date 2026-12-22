@@ -1,8 +1,8 @@
 """Tests for the methylation_contexts check in bedmethyl_to_cx_report.py.
 
 A dmC sample whose bedMethyl has no covered call in a context listed in
-methylation_contexts (a CpG-only ONT model under CG/CHG/CHH) must stop at
-the conversion, naming methylation_contexts, rather than at DMR calling.
+methylation_contexts (a CpG-only ONT model under CG/CHG/CHH) stops at the
+conversion, with an error naming methylation_contexts.
 """
 
 import sys

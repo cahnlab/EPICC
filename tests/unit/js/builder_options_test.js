@@ -1,7 +1,7 @@
-// Behavioral tests for the builder's option helpers (issue #128): CUT&RUN /
-// CUT&Tag trimming entries, heatmap color entries and the marks they can
-// name. The helpers are pure, so they are extracted from the shipped HTML and
-// run without a DOM.
+// Behavioral tests for the builder's option helpers: trimming entries, heatmap
+// and browser colors, sRNA sizes, DEG options, JASPAR and release pins, heatmap
+// targets, and what an imported options file is refused for. The helpers are
+// pure, so they are extracted from the shipped HTML and run without a DOM.
 //
 // Run via tests/unit/test_builder_options.py, or directly:
 //   node tests/unit/js/builder_options_test.js
@@ -24,10 +24,10 @@ function extract(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "blockKeys", "optionBlocks", "isDottedOption", "formOptionPaths", "optionFields", "unshownDefaults", "isMapping", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
+["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "blockKeys", "optionBlocks", "isDottedOption", "formOptionPaths", "optionFields", "unshownDefaults", "isMapping", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "rnaDedupOldValue", "mappingStrategies", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "rnaDedupFromConfig", "refusedOptionsInConfig", "unknownOptionsInConfig", "unknownMessage", "isOptionBlock", "isKnownWithoutField", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel",
@@ -38,14 +38,9 @@ vm.createContext(ctx);
  "clearTypeMarks", "isVisibleColor", "browserPalettes", "browserPaletteColors",
  "browserPaletteFromConfig"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
-// BROWSER_DATA_TYPES is a top-level var of the builder.
+// BROWSER_DATA_TYPES and VISIBLE_LUMINANCE are top-level vars of the builder.
 vm.runInContext(src.match(/var BROWSER_DATA_TYPES = [^\n]*\n/)[0]
-  + src.match(/var VISIBLE_LUMINANCE = [^\n]*\n/)[0]
-  + src.match(/var RENAMED_TYPE_KEYS = [^\n]*\n/)[0]
-  + src.match(/var REPLACED_OPTIONS = \{[\s\S]*?\n\};\n/)[0]
-  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0]
-  + src.match(/var REPLACED_STRATEGY_OPTIONS = [^\n]*\n/)[0], ctx);
-
+  + src.match(/var VISIBLE_LUMINANCE = [^\n]*\n/)[0], ctx);
 
 let failures = 0;
 function test(name, fn) {
@@ -55,7 +50,7 @@ function test(name, fn) {
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
 function baseState() {
-  const st = { trimming_extra: {} };
+  const st = {};
   for (const k of ["quality_threshold", "min_read_length", "trim_front"]) {
     for (const e of ["ChIP", "RNA", "mC", "sRNA", "ATAC"]) st[k + "_" + e] = 10;
     st[k + "_CUT_RUN"] = ""; st[k + "_CUT_TAG"] = "";
@@ -88,10 +83,10 @@ test("CUT&Tag entries export typed: numbers as numbers", () => {
   assert.ok(!("CUT_RUN" in out.adapter1));
 });
 
-test("import fills CUT&x fields, keeps other assay entries, round-trips", () => {
+test("import fills CUT&x and other assay fields, round-trips", () => {
   const cfg = {
     adapter1: { ChIP: "auto", RNA: "auto", mC: "auto", sRNA: "X", ATAC: "Y",
-                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP", OTHER: "ZZZ" },
+                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP" },
     trim_front: { ChIP: 0, RNA: 0, mC: 9, sRNA: 0, ATAC: 0, CUT_RUN: 3 },
     quality_threshold: { ChIP: 20, RNA: 10, mC: 10, sRNA: 10, ATAC: 10 },
   };
@@ -102,7 +97,6 @@ test("import fills CUT&x fields, keeps other assay entries, round-trips", () => 
   assert.strictEqual(st.trim_front_CUT_RUN, "3");
   assert.strictEqual(st.adapter2_CUT_RUN, "");
   assert.strictEqual(st.quality_threshold_ChIP, 20);
-  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { OTHER: "ZZZ" } });
   assert.strictEqual(st.adapter1_PBAT, "PPP");
   const out = plain(H("trimmingToConfig")(st));
   assert.deepStrictEqual(out.adapter1, cfg.adapter1);
@@ -133,13 +127,6 @@ test("specs: bad entries say why", () => {
   assert.match(p("virdis").error, /not a known color map/);
   assert.match(p("white:").error, /two or more colors/);
   assert.match(p("red::blue").error, /two or more colors/);
-});
-
-test("renamed heatmap keys are refused on export", () => {
-  const r = H("heatmapColorsToConfig")({ RNA: "Blues", RNA_RAMPAGE: "Reds", RNAseq: "Greens" }, names);
-  assert.deepStrictEqual(plain(r.map), { RNAseq: "Greens" });
-  assert.match(r.errors.RNA, /now RNAseq/);
-  assert.match(r.errors.RNA_RAMPAGE, /now RAMPAGE/);
 });
 
 test("export map drops blanks and reports errors; import joins lists", () => {
@@ -240,13 +227,9 @@ test("shown types: the mC contexts analyzed, every other type", () => {
   assert.ok(keys([]).includes("mC"));
 });
 
-test("RAMPAGE is a type of its own named RAMPAGE, seismic by default; no TF type", () => {
+test("RAMPAGE is a type of its own, seismic by default", () => {
   const types = plain(H("heatmapThemeTypes")());
   assert.deepStrictEqual(types.find((t) => t[0] === "RAMPAGE"), ["RAMPAGE", "seismic"]);
-  assert.ok(!types.some((t) => t[0] === "RNA_RAMPAGE" || t[0] === "TF"));
-  // An old options file's RNA_RAMPAGE entry is not imported (it is named).
-  assert.deepStrictEqual(plain(H("heatmapColorsFromConfig")({ RNA_RAMPAGE: "Reds", RAMPAGE: "Blues" })),
-    { RAMPAGE: "Blues" });
 });
 
 test("theme defaults match plot_theme.R", () => {
@@ -328,75 +311,51 @@ test("matrix kinds: missing = all, [] = none, pipeline order", () => {
   assert.deepStrictEqual(plain(to([])), []);
 });
 
-test("rna_deduplicate: none / pe / all; the old booleans are refused", () => {
+test("rna_deduplicate: none, pe or all; any other value is refused", () => {
   const f = H("rnaDedupFromConfig");
   assert.strictEqual(f("all"), "all");
   assert.strictEqual(f("pe"), "pe");
   assert.strictEqual(f("none"), "none");
   assert.strictEqual(f(null), "none");
-  assert.strictEqual(f(true), null);
-  assert.strictEqual(f(false), null);
-  assert.strictEqual(f("bogus"), null);
+  for (const bad of [true, false, "bogus"]) assert.strictEqual(f(bad), null, String(bad));
 });
 
-test("renamed or removed options are named on import, not imported", () => {
-  const f = H("replacedOptionsInConfig");
-  assert.deepStrictEqual(plain(f({ shortstack_params: "--mmap u", genomes: { G: { ncbi_taxid: 1 } } })), []);
-  assert.deepStrictEqual(plain(f({
-    srna_mapping_params: "--mmap u", structural_rna_depletion: false, jaspar_db: "plants",
-    chip_mapping_option: "unique", rna_deduplicate: true,
-    genomes: { ColCEN: { ncbiID: 3702 } },
-    plot_theme_overrides: { heatmap_colors: { RNA: "Reds" }, heatmap_interpolation: { RNA_RAMPAGE: "nearest" } },
-    browser_colors: { RNA_RAMPAGE: "navy" },
-  })), [
-    "chip_mapping_option -> chip_mapping_strategy",
-    "srna_mapping_params -> shortstack_params",
-    "structural_rna_depletion -> structural_rna_classes (filter: [] turns depletion off)",
-    "jaspar_db -> genomes.<GENOME>.jaspar_db",
-    "rna_deduplicate: true -> pe (paired-end samples only, what true meant), or all for single-end too",
-    "genomes.ColCEN.ncbiID -> genomes.ColCEN.ncbi_taxid",
-    "plot_theme_overrides.heatmap_colors.RNA -> RNAseq",
-    "plot_theme_overrides.heatmap_interpolation.RNA_RAMPAGE -> RAMPAGE",
-    "browser_colors.RNA_RAMPAGE -> RAMPAGE",
-  ]);
-  assert.deepStrictEqual(plain(f({ motif_params: { n_motifs: 5 } })),
-    ["motif_params.n_motifs -> motif_params.meme_nmotifs and motif_params.streme_nmotifs"]);
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: "off" })), ["rna_deduplicate: off -> none"]);
-  // neither a mistyped value nor a top-level genome entry is a replaced option
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), []);
-});
-
-test("values the pipeline refuses or never reads are named on import, not imported", () => {
-  const f = H("unreadOptionsInConfig");
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: "pe", genomes: { ColCEN: { fasta_file: "a.fa" } } })), []);
-  // an old true/false is replacedOptionsInConfig's
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: true })), []);
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), [
-    "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
-    "ColCEN: a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes.ColCEN",
-  ]);
-  assert.deepStrictEqual(plain(f({
-    plot_ranges: { heatmap: { mCG: "0:80" } }, chip_callpeaks: { params: "x", peaktype: { broad: "H3" } },
-    mC_mapping: { default: { map_pe: "x" }, WGBS: { map_pe: "y" } },
-  })), [
-    "plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
-      + "--profile-plot-range or --browser-plot-range",
-    "chip_callpeaks.peaktype: not read by the pipeline",
-    "mC_mapping.default: not read by the pipeline",
-  ]);
-  // keys the form would drop, inside the blocks it reads whole
+test("unknown options are named by their full path", () => {
+  const f = H("unknownOptionsInConfig"), message = H("unknownMessage");
   assert.deepStrictEqual(plain(f({
     deg_options: { test: "treat", fdr_cutoff: 0.01 }, plot_order: { groupby: "mark" },
     structural_rna_classes: { filter: [], remove: [] }, dmr_thresholds: { min_diff: { CG: 0.4, CAG: 0.2 } },
     browser_colors: { default: "tab10", H3: { line: "red", width: 2 }, genes: { fill_below: "red" }, TEs: "blue" },
-    methylation_contexts: ["CG", "CAG"], plot_profiles: ["body"],
+    trim_front: { mC: 9, PBAT: 3, WGSB: 10 }, genomes: { G: { fasta: "a.fa", alt_te_file: "t.bed" } },
+    bt2_mapping_strategy: { mine: { map_pe: "x", filter: "-q 10" } }, "heatmaps.tss.before": 5,
+    resources: { a: { threads: 1 }, b: { threads: 2 } }, plot_ranges: { heatmap: { mCG: "0:80" } },
   })), [
-    "deg_options.fdr_cutoff: not one of test, fdr, min_log2fc, prior_count, which the pipeline refuses",
-    "plot_order.groupby: not one of group_by, samples, marks, which the pipeline refuses",
-    "structural_rna_classes.remove: not one of filter, keep, which the pipeline refuses",
-    "dmr_thresholds.min_diff.CAG: not one of CG, CHG, CHH, so not read by the pipeline",
-    "browser_colors.H3.width: not one of line, fill, fill_below, which the pipeline refuses",
-    "browser_colors.genes.fill_below: not one of line, fill, which the pipeline refuses",
+    "deg_options.fdr_cutoff", "plot_order.groupby", "structural_rna_classes.remove",
+    "dmr_thresholds.min_diff.CAG", "browser_colors.H3.width", "browser_colors.genes.fill_below",
+    "trim_front.WGSB", "genomes.G.fasta", "bt2_mapping_strategy.mine.filter",
+    "heatmaps.tss.before (one key per line, nested, not joined by dots)", "resources",
+  ]);
+  assert.deepStrictEqual(plain(f({
+    deg_options: null, dmr_thresholds: { min_diff: "auto" }, plot_heatmaps: ["tss"],
+    plot_order: { group_by: "sample", samples: { tissue: ["leaf"] }, marks: "sheet" },
+    plot_theme_overrides: { heatmap_colors: { H3K9me2: "Reds" }, heatmap_interpolation: { ChIP: "nearest" } },
+  })), []);
+  assert.strictEqual(message("option", ["a", "b.c"]), "Unknown options encountered and dropped: a, b.c");
+  assert.strictEqual(message("column", ["Batch"]), "Unknown column encountered and dropped: Batch");
+  assert.ok(message("option", Array.from({ length: 45 }, (_, i) => "o" + i)).endsWith("o28, o29 and 15 more"));
+});
+
+test("values the pipeline refuses are named on import, not imported", () => {
+  const f = H("refusedOptionsInConfig");
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "pe", genomes: { ColCEN: { fasta_file: "a.fa" } } })), []);
+  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se" })), [
+    "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
+  ]);
+  assert.deepStrictEqual(plain(f({ plot_ranges: { heatmap: { mCG: "0:80" } } })), [
+    "plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
+      + "--profile-plot-range or --browser-plot-range",
+  ]);
+  assert.deepStrictEqual(plain(f({ methylation_contexts: ["CG", "CAG"], plot_profiles: ["body"] })), [
     "methylation_contexts, CAG: not one of CG, CHG, CHH, which the pipeline refuses",
     "plot_profiles, body: not one of regions, tss, tes, which the pipeline refuses",
   ]);
@@ -408,24 +367,17 @@ test("values the pipeline refuses or never reads are named on import, not import
   assert.deepStrictEqual(plain(f({ dmr_thresholds: { min_diff: 0.2, valley: 0.5, maxseg: -1 } })), []);
   const at = plain(f({
     srna_deg_options: 5, trim_front: 5, heatmaps: { tss: "2000" }, browser_colors: ["red"],
-    dmr_thresholds: { min_diff: [0.2] }, bt2_mapping_strategy: { custom: "--local" },
+    dmr_thresholds: { min_diff: [0.2] }, bt2_mapping_strategy: { custom: "--local", mine: "--local" },
     plot_theme_overrides: { heatmap_colors: "Reds" }, genomes: { G: "a.fa" },
     methylation_contexts: "CG", plot_heatmaps: "tss",
   }));
   for (const p of ["srna_deg_options", "trim_front", "heatmaps.tss", "browser_colors", "dmr_thresholds.min_diff",
-    "bt2_mapping_strategy.custom", "plot_theme_overrides.heatmap_colors", "genomes.G"]) {
+    "bt2_mapping_strategy.custom", "bt2_mapping_strategy.mine", "plot_theme_overrides.heatmap_colors", "genomes.G"]) {
     assert.ok(at.includes(p + ': not a block of "key: value" lines, as the pipeline needs'), p);
   }
   assert.ok(at.includes("methylation_contexts: not a list, which the pipeline refuses"));
   assert.ok(at.includes("plot_heatmaps: not a list, which the pipeline refuses"));
-  assert.strictEqual(at.length, 10);
-});
-
-test("a renamed data type is dropped from heatmap_interpolation on import", () => {
-  const f = H("withoutRenamedTypeKeys");
-  assert.deepStrictEqual(plain(f({ RNA: "nearest", RNA_RAMPAGE: "nearest", mC: "nearest" })), { mC: "nearest" });
-  assert.strictEqual(f("bilinear"), "bilinear");
-  assert.strictEqual(f(null), null);
+  assert.strictEqual(at.length, 11);
 });
 
 test("jaspar_db: auto / group / all / custom, and back", () => {
@@ -563,17 +515,16 @@ test("browser export: main field alone as one colour, else a mapping; errors by 
   // A data track's lone fill, an annotation track's lone line: mappings.
   assert.deepStrictEqual(plain(H("browserColorsToConfig")({ ATAC: { fill: "red" },
     genes: { line: "red" } }, t).map), { ATAC: { fill: "red" }, genes: { line: "red" } });
-  // Data types are keys (all their marks); default and RNA_RAMPAGE are not.
-  const dt = H("browserColorsToConfig")({ ChIP: { line: "red" }, default: { line: "red" },
-    RNA_RAMPAGE: { line: "red" }, RNA: { line: "red" } }, t);
+  // Data types are keys (all their marks); default, the palette, is not.
+  const dt = H("browserColorsToConfig")({ ChIP: { line: "red" }, default: { line: "red" } }, t);
   assert.deepStrictEqual(plain(dt.map), { ChIP: "red" });
-  assert.deepStrictEqual(Object.keys(dt.errors).sort(), ["RNA", "RNA_RAMPAGE", "default"]);
+  assert.deepStrictEqual(Object.keys(dt.errors), ["default"]);
 });
 
-test("browser keys: default and RNA_RAMPAGE refused, data types and marks accepted", () => {
+test("browser keys: default refused, data types and marks accepted", () => {
   const e = H("browserKeyError");
-  for (const k of ["default", "RNA_RAMPAGE", "RNA"]) assert.ok(e(k), k);
-  for (const k of ["ChIP", "sRNA", "mC", "RNAseq", "H3K9me2", "ATAC", "RNAseq", "RAMPAGE", "sRNA_24nt", "mCHG", "genes"]) {
+  assert.ok(e("default"));
+  for (const k of ["ChIP", "sRNA", "mC", "RNAseq", "H3K9me2", "ATAC", "RAMPAGE", "sRNA_24nt", "mCHG", "genes"]) {
     assert.strictEqual(e(k), null, k);
   }
 });
@@ -672,8 +623,8 @@ test("browser palettes match browser_palettes.json; default Set2_Dark2", () => {
   assert.strictEqual(f({ default: "Set2_Dark2" }), null);
   assert.deepStrictEqual(plain(f({ default: ["red", "blue"] })), ["red", "blue"]);
   assert.strictEqual(f({ H3K9me2: "red" }), null);
-  // The palette isn't a browser row, and old type keys are not imported.
-  assert.deepStrictEqual(plain(H("browserColorsFromConfig")({ default: "Set1", RNA: "navy", ATAC: "red" })),
+  // The palette isn't a browser row.
+  assert.deepStrictEqual(plain(H("browserColorsFromConfig")({ default: "Set1", ATAC: "red" })),
     { ATAC: { line: "red" } });
 });
 

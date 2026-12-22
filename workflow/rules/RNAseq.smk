@@ -16,9 +16,8 @@ def define_rnaseq_target_file(wildcards):
         return f"{RESULTS_DIR}/RNA/DEG/unique_DEGs__{wildcards.analysis_name}__{wildcards.ref_genome}.txt"
     else:
         raise ValueError(
-            f"{wildcards.target_name} does not match possible files."
-            "It can be 'unique_DEGs', or the value of "
-            "'rnaseq_target_file_name' in the options file"
+            f"Unknown target '{wildcards.target_name}': expected 'unique_DEGs' or "
+            f"'{tname}', the value of rnaseq_target_file_label in the options file"
         )
 
 def define_rnaseq_background_file(wildcards):
@@ -46,11 +45,7 @@ def assign_rna_input(wildcards):
     # Check if there is an explicit control in the Control column
     ctrl = get_control_sample_id(sname, samples)
     if ctrl:
-        ctrl_parsed = parse_sample_name(ctrl)
-        if ctrl_parsed['replicate'] == 'merged':
-            return f"merged__{ctrl}"
-        else:
-            return f"final__{ctrl}"
+        return f"final__{ctrl}"
     # Fallback: find matching RNAseq sample by the full factor-level combination
     parsed = parse_sample_name(sname)
     same_name = samples[
@@ -81,7 +76,6 @@ def define_final_rna_output(ref_genome):
     filtered_rep_samples = samples[(samples['env'] == 'RNA') & (samples['Genome'] == ref_genome)].copy()
 
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
@@ -115,8 +109,7 @@ def define_final_rna_output(ref_genome):
                 bigwig_files.append(f"{RESULTS_DIR}/RNA/tracks/{aname}__minus.bw")
 
     filtered_samples2 = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == ref_genome)].copy()
-    # Group by the full factor-level combination (all factors), not just the
-    # first two — a 3+-factor design must not collapse distinct groups.
+    # Grouped by the full factor-level combination (all factors).
     filtered_samples2['Sample'] = filtered_samples2['levels_label']
     if len(filtered_samples2['Sample'].drop_duplicates()) >= 2:
         deg_files.append(f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{analysis_name}__{ref_genome}.done")
@@ -196,9 +189,9 @@ STAR_ALIGN_OPTIONS = {
           "--alignMatesGapMax 1000000 --outFilterMultimapNmax 20",
     "SE": f"{_STAR_COMMON} --outFilterMultimapNmax 20",
 }
-# featureCounts as STAR's GeneCounts counted: reads (pairs, for PE) on the
-# exons of exactly one gene, multi-mappers and ambiguous reads left out; and
-# reads STAR marked as duplicates (0x400) left out too. Part of the digest.
+# Reads (pairs, for PE) on the exons of exactly one gene; multi-mappers,
+# ambiguous reads and marked duplicates (0x400) are left out. Part of the
+# align digest.
 FEATURECOUNTS_OPTIONS = "-t exon -g gene_id --ignoreDup"
 
 def rna_stats_inputs(wildcards, layout):
@@ -334,7 +327,7 @@ rule merging_rna_replicates:
 
 rule track_merged_rna_stranded:
     input:
-        bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
+        bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
         bw_plus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__plus.bw",
@@ -345,7 +338,6 @@ rule track_merged_rna_stranded:
         sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         param_bg = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['param_bg'],
         strandedness = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['strandedness'],
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
@@ -385,7 +377,7 @@ rule track_merged_rna_stranded:
 
 rule track_merged_rna_unstranded:
     input:
-        bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{'merged' if parse_sample_name(wildcards.sample_name)['replicate'] == 'merged' else 'final'}__{wildcards.sample_name}.bam",
+        bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
     output:
         bw_unstranded = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__unstranded.bw"
@@ -395,9 +387,7 @@ rule track_merged_rna_unstranded:
         sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         param_bg = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['param_bg'],
-        strandedness = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['strandedness'],
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
         bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
@@ -440,7 +430,7 @@ rule prep_files_for_DEGs:
     log:
         temp(return_log_rna("{ref_genome}", "prep_for_DEGs", "{analysis_name}"))
     run:
-        # Grouped by the full factor-level combination (see define_rnaseq_outputs).
+        # Grouped by the full factor-level combination (see define_final_rna_output).
         filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
         rna_samples, mapped = edger_samples(filtered_samples)
         # mapped_name, not sample_name: the per-replicate counts are a
@@ -546,11 +536,8 @@ rule create_GO_database:
         """
         {{
         rm -rf {output.godb}
-        # gaf_file / gene_info_file may be HTTP(S) URLs (validation permits them,
-        # like the other genome-config fields). Fetch to a temp file first if so,
-        # then the content-based gzip-or-plain handling below proceeds on the
-        # local copy. curl flags mirror the genome-download rules in
-        # environment_setup.smk.
+        # gaf_file / gene_info_file may be HTTP(S) URLs: fetched to a temp file,
+        # then read like a local one, gzipped or plain.
         gaf_src="{params.gaffile}"
         geneinfo_src="{params.geneinfofile}"
         gaf_tmp="" ; geneinfo_tmp=""
@@ -622,7 +609,6 @@ rule call_rampage_TSS:
     output:
         peakfile = f"{RESULTS_DIR}/RNA/TSS/TSS__{{file_type}}__{{sample_name}}_peaks.narrowPeak"
     wildcard_constraints:
-        env = "RNA",
         file_type = "final|merged"
     params:
         ipname = lambda wildcards: wildcards.sample_name,

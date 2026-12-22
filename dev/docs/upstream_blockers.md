@@ -23,63 +23,48 @@ it before merging the entry; otherwise the file will rot.
 ## `setuptools<71` in `epibutton_chip.yaml`
 
 - **Constraint:** `epic2` (broad-peak caller for CUT&RUN) imports
-  `pkg_resources` at startup. setuptools 71 unbundled `pkg_resources` into
-  a separate PyPI distribution (`pkg_resources` package), and conda-forge
-  has not yet shipped it, so any setuptools >=71 in the env breaks `epic2`.
-- **Workaround:** `setuptools<71` pin in `workflow/envs/epibutton_chip.yaml`.
-- **Upstream:**
-  - <https://github.com/pypa/setuptools/issues/4519> (deprecation/removal of
-    bundled `pkg_resources`)
-  - <https://github.com/biocore-ntnu/epic2> (no release that drops the
-    `pkg_resources` import yet)
+  `pkg_resources`, which setuptools removed in 82.0.0.
+- **Workaround:** `setuptools<71` pin in `workflow/envs/epibutton_chip.yaml`
+  (`<82` is enough).
+- **Upstream:** <https://github.com/biocore-ntnu/epic2> (0.0.54, the newest
+  release, still imports `pkg_resources`).
 - **Check:** in a fresh chip env without the pin,
   `python -c "import epic2"` succeeds.
-- **Remove when:** epic2 cuts a release that imports `importlib.resources`
-  / `importlib.metadata` instead, OR conda-forge ships the standalone
-  `pkg_resources` package.
+- **Remove when:** epic2 releases a version that does not import
+  `pkg_resources`.
 
 ## `numpy<=1.19` in `epibutton_idr.yaml`
 
-- **Constraint:** the `idr` package (Irreproducible Discovery Rate) uses
-  `np.int` / `np.float` / `np.bool` aliases that numpy 1.20 deprecated and
-  1.24 removed. Without the pin, `idr` imports fail with
-  `AttributeError: module 'numpy' has no attribute 'int'`.
+- **Constraint:** the `idr` package (Irreproducible Discovery Rate) uses the
+  `numpy.int` alias, which numpy 1.20 deprecated and 1.24 removed, inside a
+  function: a run of `idr` fails with
+  `AttributeError: module 'numpy' has no attribute 'int'`. Some bioconda builds
+  of idr 2.0.4.2 accept a newer numpy; the newest ones require numpy <1.20.
 - **Workaround:** `numpy<=1.19` pin in `workflow/envs/epibutton_idr.yaml`.
   The env is single-purpose (IDR + bedtools + meme) so the old numpy is
   only loaded for IDR-calling rules, not the rest of the pipeline.
 - **Upstream:** <https://github.com/nboley/idr> — repo is dormant; the
   scalar-alias deprecations have been raised in issues but no release.
-- **Check:** in a fresh idr env without the pin,
-  `python -c "import idr"` succeeds.
+- **Check:** in an idr env solved without the pin, `idr` runs to the end on two
+  peak files.
 - **Remove when:** a maintained fork of IDR ships a numpy-1.24-compatible
   release, or we replace `idr` with an alternative caller.
 
-## DMRcaller `parallel=TRUE, BPPARAM=...` plumbing
+## DMRcaller parallelism (`R_call_DMRs_pair.R`)
 
-- **Constraint:** DMRcaller >= 1.42 added a new `parallel=FALSE` default
-  to `computeDMRs` that hardcodes `BPPARAM = SerialParam()` regardless
-  of `cores=` or any globally-registered BiocParallel backend. The old
-  `cores=` parameter is silently ignored on those versions, so a job that
-  requests 16 CPUs runs single-threaded.
-- **Workaround:** `workflow/scripts/R_call_DMRs.R` registers
-  `MulticoreParam(workers=threads)` AND passes
-  `parallel=TRUE, BPPARAM=MulticoreParam(workers=threads)` explicitly when
-  those formals are present (introspected via `formals()` so the script
-  still works on DMRcaller 1.38 and earlier, which used `parallel::mclapply`
-  directly via `cores=`).
-- **Upstream:**
-  - GitHub issue tracking the regression in this repo:
-    <https://github.com/cahnlab/EPICC/issues/23>
-  - DMRcaller upstream:
-    <https://bioconductor.org/packages/DMRcaller/> (no flag has been added
-    to make registered BPPARAM the default again).
-- **Check:** with DMRcaller pinned to a future release, run a `dmC` test
-  with `--cores 8` and confirm `call_DMRs_pairwise` consumes >1 CPU
-  (e.g. `top` shows ~700% during the rule, or `time` shows
-  `user >> real`).
-- **Remove when:** DMRcaller defaults `BPPARAM` to `bpparam()` again (i.e.
-  honors the registered backend), at which point the explicit pair can
-  collapse back to a one-line `register(MulticoreParam(...))` call.
+- **Constraint:** `computeDMRs` runs serially unless it is given `parallel=TRUE`
+  and a `BPPARAM`: it ignores `cores=` and the registered BiocParallel backend.
+  `computeDMRsReplicates` crashes in BiocParallel's reducer when run in parallel
+  ("wrong args for environment subassignment"), hiding the worker's error.
+- **Workaround:** `workflow/scripts/R_call_DMRs_pair.R` passes `parallel=TRUE,
+  BPPARAM=SnowParam(...)` to `computeDMRs` (pairs without replicates) and runs
+  `computeDMRsReplicates` with `parallel=FALSE`.
+- **Upstream:** <https://bioconductor.org/packages/DMRcaller/> (1.42.0, the
+  newest release, has both).
+- **Check:** `Rscript -e 'print(formals(DMRcaller::computeDMRs)[c("parallel", "BPPARAM")])'`
+  shows a default that uses the registered backend.
+- **Remove when:** the defaults honour the registered backend, and the parallel
+  run of `computeDMRsReplicates` gives the serial run's DMRs.
 
 ## Per-genome `.libPaths()` for AnnotationForge GO packages
 
@@ -90,11 +75,9 @@ it before merging the entry; otherwise the file will rot.
   this collides in the conda env's shared R library: the second build
   silently overwrites the first.
 - **Workaround:** `workflow/scripts/R_build_GO_database.R` and
-  `workflow/scripts/R_GO_analysis.R` install/load each genome's GO
-  package into its own per-genome library directory under
-  `genomes/<refgenome>/GO/`, with `.libPaths(c(getwd(), .libPaths()))`
-  prepended so `library(dbname, character.only=TRUE)` resolves to the
-  right one.
+  `workflow/scripts/R_GO_analysis.R` install and load each genome's GO package in
+  its own library, `genomes/<refgenome>/GO/`, prepended to the search path with
+  `.libPaths(c(godir, .libPaths()))`.
 - **Upstream:** AnnotationForge has not relaxed the dbname constraint;
   the request would be a `name=` argument to `makeOrgPackage()` that
   bypasses the auto-derived `org.<G><species>.eg.db`.
@@ -105,30 +88,6 @@ it before merging the entry; otherwise the file will rot.
 - **Remove when:** `makeOrgPackage()` exposes a `package_name=` (or
   similar) argument that lets us namespace by reference genome, OR we
   switch off AnnotationForge to a tool with no name-collision policy.
-
-## Bismark 3.x aligner `--nucleotide_coverage` not implemented
-
-- **Constraint:** Bismark 3.x (the Rust rewrite of the suite) recognises the
-  aligner's `--nucleotide_coverage` flag but no-ops it — the log prints
-  "these options are recognised but not yet active in this build (wired in a
-  later phase)" and no `*.nucleotide_stats.txt` is written. Passing the
-  resulting (nonexistent) file to `bismark2report --nucleotide_report` then
-  crashes it ("os error 2"). Perl Bismark ≤0.25 produced this file at align
-  time.
-- **Workaround:** `workflow/rules/mC.smk` drops `--nucleotide_coverage` from
-  the `bismark` align call and instead runs a separate `bam2nuc` step on the
-  deduplicated BAM (bam2nuc *is* implemented in 3.x). Output is named
-  `{PE,SE}__<sample>.deduplicated.nucleotide_stats.txt` (after the BAM, not the
-  align-time `..._bismark_bt2_pe.nucleotide_stats.txt`), declared as a rule
-  output and fed to `bismark2report --nucleotide_report`.
-- **Upstream:** <https://github.com/FelixKrueger/Bismark> (Rust suite; the flag
-  is staged "for a later phase").
-- **Check:** with a future Bismark, run `bismark ... --nucleotide_coverage`
-  on a small mC sample and confirm it writes `*_bismark_bt2_pe.nucleotide_stats.txt`
-  at align time (no "not yet active" note in the log).
-- **Remove when:** the 3.x aligner implements `--nucleotide_coverage`, at which
-  point the separate `bam2nuc` step can be dropped and the align-time flag +
-  original nucleotide-report path restored.
 
 ## `delete_slurm_environment()` strips `SLURM_CONF`
 

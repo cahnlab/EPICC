@@ -1,8 +1,5 @@
-"""Quoted tool-parameter strings must be refused at startup.
-
-The builder used to default chip_callpeaks.params to "--keep-dup 'all'
---nomodel"; the quotes survived shell expansion and macs2 rejected the literal
-argument 'all'.
+"""Quoted tool-parameter strings are refused at startup: the quotes survive
+shell expansion and reach the tool as part of the argument.
 """
 
 import os
@@ -17,7 +14,7 @@ from config_validation import find_quoted_params, format_quoted_params_error
 
 
 class TestFindQuotedParams:
-    def test_flags_the_keep_dup_regression(self):
+    def test_flags_single_quotes(self):
         cfg = {"chip_callpeaks": {"params": "--keep-dup 'all' --nomodel"}}
         assert find_quoted_params(cfg) == [
             ("chip_callpeaks.params", "--keep-dup 'all' --nomodel")]
@@ -36,10 +33,10 @@ class TestFindQuotedParams:
         assert find_quoted_params({key: "--x 'y'"}) == [(key, "--x 'y'")]
 
     def test_nested_under_a_flag_key(self):
-        # heatmaps_plot_params maps a label to each flag string.
-        cfg = {"heatmaps_plot_params": {"all": "--colorMap 'seismic'"}}
+        # diffpeaks_params maps a data type and layout to a flag string.
+        cfg = {"diffpeaks_params": {"ATAC_pe": "-w '1000' --pe"}}
         assert find_quoted_params(cfg) == [
-            ("heatmaps_plot_params.all", "--colorMap 'seismic'")]
+            ("diffpeaks_params.ATAC_pe", "-w '1000' --pe")]
 
     def test_ignores_quotes_outside_parameter_settings(self):
         # Only the shell-expanded flag strings are affected; a stray quote in

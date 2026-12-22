@@ -21,12 +21,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
-UPSET_SCRIPTS = ("R_Upset_plot_clusters.R", "R_Upset_plot_regions.R")
 
 
 def test_region_plot_queries_and_plots_only_shown_intersections():
     text = (SCRIPTS / "R_Upset_plot_regions.R").read_text()
-    assert "combn(" not in text
     assert "shown<-upset_shown(mat, sets, n_intersections)" in text
     assert "upset_type_queries(shown$shown, sets," in text
     assert "mat<-mat[shown$keep, , drop=FALSE]" in text
@@ -41,7 +39,6 @@ def test_cluster_pages_query_and_plot_only_shown_intersections():
     # The sRNA script draws several pages (all size classes, one per class,
     # mixed sizes); each limits queries and rows to its shown intersections.
     text = (SCRIPTS / "R_Upset_plot_clusters.R").read_text()
-    assert "combn(" not in text
     assert "n_intersections<-upset_n_intersections(args)" in text
     # page 1
     assert "shown<-upset_shown(mat, all_sets, n_intersections)" in text
@@ -144,13 +141,13 @@ def _write_inputs(d, n_samples, n_clusters, seed=1):
 
 @needs_r
 def test_twenty_four_samples_plot_quickly(tmp_path):
-    """24 samples: 24 columns per size class, 2^24 combinations each; the old
-    query loop alone would not finish. Now it plots in seconds."""
+    """24 samples give 24 columns per size class, 2^24 combinations each: only the
+    shown intersections get a query, so the plot takes seconds."""
     args = _write_inputs(tmp_path, 24, 4000)
     out = tmp_path / "upset.pdf"
     proc = subprocess.run(
         [RSCRIPT, str(SCRIPTS / "R_Upset_plot_clusters.R"), str(tmp_path / "merged.txt"),
-         str(tmp_path / "annotated.txt"), "sRNA", *args, str(out)],
+         str(tmp_path / "annotated.txt"), "sRNA", *args, str(out), "30", "TRUE", "FALSE", args[2]],
         capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert out.stat().st_size > 0

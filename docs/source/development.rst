@@ -27,10 +27,10 @@ What a pull request includes
 - **This documentation** (``docs/source/``) for anything a user could notice or use: sample-file columns and values, options and their defaults, ``epicc`` subcommands and flags, output files and paths, plots, error messages, and behaviour changes. Look for every page that mentions what you changed (``grep -rn <name> docs/source/``), and fix or remove each sentence the change made wrong. See `Building the documentation`_.
 - **The README**, when the change touches what it describes (installation, quick start, data types).
 - **A design-decision entry** in ``dev/docs/design-decisions.md`` for a design choice: what was decided, why, and the alternatives considered. Add it at the end of the topic section it belongs to.
-- **The TODO list**, ``dev/docs/TODO.md``: remove the item the pull request completes, if it was listed.
+- **The changelog**, ``CHANGELOG.md``: one short line on what the change brings, under the release in preparation. Remove the item it completes from the TODO list (``dev/docs/TODO.md``), if it was listed.
 - **A Testing section** in the pull request's description, with the tests run, their pass and skip counts, and what was not run (for example, no full run on a cluster).
 
-Changes must stay backward compatible: options files, sample files and results folders made with an earlier version must keep working, and a change, of the code or of a *setting*, must rerun only the steps of existing results it affects: a plot setting reruns plots, never alignments.
+From release 1.0, changes must stay backward compatible: options files, sample files and results folders made with an earlier version must keep working, and a change of the code must rerun only the steps of existing results it affects. Until then, a change may rename or remove an option, a column or an output path without supporting the old form. A change of a *setting* must always rerun only the steps it affects: a plot setting reruns plots, never alignments.
 
 Where to find things
 ====================
@@ -56,7 +56,8 @@ The ``dev/docs/`` folder holds the notes for developers:
 - ``TODO.md``: the work planned. Before starting on a change, check whether it is already listed there.
 - `design-decisions.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/design-decisions.md>`__: why things are built the way they are, by topic. Read the entries on the part you change before changing it.
 - `upstream_blockers.md <https://github.com/cahnlab/EPICC/blob/main/dev/docs/upstream_blockers.md>`__: version pins and workarounds tied to bugs in other tools, and when each can go.
-- ``sample-sheet-spec.md``, ``sample-uid-cache.md`` and ``r-plotting-plan.md``: the specifications of the sample file, of the per-sample cache, and of the move of the plots from deeptools to R.
+- ``sample-sheet-spec.md``: the specification of the sample file.
+- ``benchmarks.md``: how the default resources of each step were set.
 
 ``CLAUDE.md``, at the top of the repository, is a detailed reference of how the pipeline works, rule by rule, written for development with Claude Code; it is also useful to read on its own. ``tests/README.md`` lists every test file and what it checks.
 

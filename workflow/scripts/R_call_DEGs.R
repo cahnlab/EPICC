@@ -102,13 +102,11 @@ for (sample1 in genotypes) {
 	tempUP<-filter(allDEG, (DEG=="UP" & firstsample==sample1) | (DEG=="DOWN" & secondsample==sample1)) %>%
 			mutate(Sample=sample1) %>%
 			select(GID, Sample)
-	tempUP
 	uniqueUP<-rbind(uniqueUP, tempUP)
 	tempDOWN<-filter(allDEG, (DEG=="UP" & secondsample==sample1) | (DEG=="DOWN" & firstsample==sample1)) %>%
 			mutate(Sample=sample1) %>%
 			select(GID, Sample)
 	uniqueDOWN<-rbind(uniqueDOWN, tempDOWN)
-	tempDOWN
 }
 
 uniqueUP<-unique(uniqueUP) %>%

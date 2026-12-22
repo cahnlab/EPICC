@@ -4,9 +4,8 @@
 `make_mc_stats_pe/_se` (bisulfite) and `make_mc_stats_dmc`. Its
 False_positive_rate is the methylation of the chromosomes
 `genomes.<G>.conversion_control_chroms` lists (`config_validation.
-conversion_controls`), which were hard-coded to Pt/ChrC/chrC before. The
-script runs here on synthetic CX reports with every awk on PATH, and its
-other columns are compared with the inline awk the rules ran before.
+conversion_controls`). The script runs here on synthetic CX reports with
+every awk on PATH.
 """
 
 import os
@@ -90,14 +89,12 @@ BISULFITE_READS = ["-v", "x=100", "-v", "y=90", "-v", "z=80", "-v", "u=70"]
 
 @pytest.mark.parametrize("awk", AWKS)
 class TestBisulfite:
-    def test_default_names_give_the_old_row(self, awk):
-        header, row, err = run(awk, REPORT, " ".join(CONVERSION_CONTROL_DEFAULT),
-                               extra=BISULFITE_READS)
-        old = subprocess.run([awk, "-v", "OFS=\t", *LABELS, "-v", "x=100", "-v", "y=90",
-                              "-v", "z=80", "-v", "u=70", OLD_BISULFITE],
-                             input=REPORT, capture_output=True, text=True, check=True)
-        assert row[:14] == old.stdout.rstrip("\n").split("\t")
-        assert row[13:] == ["1", "bisulfite non-conversion rate from ChrC"]
+    def test_default_names(self, awk):
+        _, row, err = run(awk, REPORT, " ".join(CONVERSION_CONTROL_DEFAULT),
+                          extra=BISULFITE_READS)
+        assert row == ["WT", "WT", "WGBS", "rep1", "ColCEN", "100", "90 (90%)", "80 (80%)",
+                       "70 (70%)", "80", "70", "46.6", "58.25", "1",
+                       "bisulfite non-conversion rate from ChrC"]
         assert err == ""
 
     def test_exact_names_only(self, awk):
@@ -155,27 +152,22 @@ class TestBisulfite:
         assert row[14] == "enzymatic non-conversion rate from ChrC"
 
 
-def old_dmc_row(awk, report, gs, reads):
-    cov = subprocess.run([awk, "-v", f"gs={gs}", OLD_DMC_COVERAGE], input=report,
-                         capture_output=True, text=True, check=True).stdout
-    return ["WT", "WT", "WGBS", "rep1", "ColCEN", *reads, *cov.split("\t")]
-
-
 @pytest.mark.parametrize("awk", AWKS)
 class TestDmc:
     def test_with_read_counts(self, awk):
         header, row, err = run(awk, REPORT, "Lambda", mode="dmc",
                                method=false_positive_method("dmC"),
                                extra=["-v", "x=200", "-v", "z=150", "-v", "u=99", "-v", "gs=1000"])
-        assert row[:13] == old_dmc_row(awk, REPORT, 1000, [
-            "200", "200 (100.00%)", "150 (75.00%)", "99 (49.50%)"])
+        assert row[:13] == ["WT", "WT", "WGBS", "rep1", "ColCEN", "200", "200 (100.00%)",
+                            "150 (75.00%)", "99 (49.50%)", "0.6000", "0.5000", "0.4120", "68.6667"]
         assert row[13:] == ["4", "estimated from Lambda"]
         assert err == ""
 
     def test_bedmethyl_has_no_read_counts(self, awk):
         header, row, _ = run(awk, REPORT, "ChrC", mode="dmc", method="estimated from",
                              extra=["-v", "x=", "-v", "gs=1000"])
-        assert row[:13] == old_dmc_row(awk, REPORT, 1000, ["NA"] * 4)
+        assert row[:13] == ["WT", "WT", "WGBS", "rep1", "ColCEN", "NA", "NA", "NA", "NA",
+                            "0.6000", "0.5000", "0.4120", "68.6667"]
         assert row[13] == "1"
 
     def test_zero_reads_and_no_cg(self, awk):
@@ -264,7 +256,6 @@ def test_method_words(assay, words):
 
 def test_rules_call_the_script_with_the_names_in_the_environment():
     text = MC_RULES.read_text()
-    assert not re.search(r'"Pt"|"ChrC"|"chrC"|Non_conversion', text)
     calls = re.findall(r'MC_CONTROLS=\{params\.controls:q\} awk -v mode=(\w+)[^\n]*'
                        r'-v method=\{params\.fp_method:q\} -f "\{MC_STATS_AWK\}"', text)
     # MC_STATS_SHELL (make_mc_stats_pe/se), make_mc_stats_imported (a
@@ -312,7 +303,6 @@ def test_stats_logs_are_kept():
     text = MC_RULES.read_text()
     for lay in ("PE", "SE", "dmC"):
         assert f'"mapping_stats_{lay}__{{sample_name}}.log")' in text
-    assert 'return_log_mc("{sample_name}", "making_stats"' not in text
 
 
 def test_combined_mc_table_gathers_the_rate():

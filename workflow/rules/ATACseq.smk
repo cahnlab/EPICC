@@ -41,6 +41,7 @@ def define_final_atac_output(ref_genome):
         if len(reps) >= 2:
             bigwig_files.append(f"{RESULTS_DIR}/ATAC/tracks/coverage__merged__{row['mapped_name']}.bw")
             stat_files.append(f"{RESULTS_DIR}/ATAC/chkpts/idr__{spname}.done")
+            peak_files.append(f"{RESULTS_DIR}/ATAC/peaks/idr_peaks__{spname}.{peaktype}Peak")
             
     # Pairwise differential peaks (MAnorm), and their summary
     peak_files += diffpeak_targets("ATAC", ref_genome)

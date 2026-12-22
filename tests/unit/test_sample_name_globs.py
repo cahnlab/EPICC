@@ -43,14 +43,14 @@ def test_no_open_sample_name_glob(path):
         + "\n  ".join(offenders))
 
 
-def test_pattern_catches_the_old_forms():
-    for old in (
+def test_pattern_catches_open_globs():
+    for cmd in (
         'rm -f {config[output_dir]}/mC/mapped/PE__{params.sample_name}*bedGraph*',
         'rm -f "$outdir/"*"$sname"*bedGraph*',
         'cp {config[output_dir]}/mC/mapped/PE__"{params.sample_name}"*.txt x/',
         'rm -f {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_* y',
     ):
-        assert _OPEN_RIGHT.search(old) or _OPEN_LEFT.search(old), old
+        assert _OPEN_RIGHT.search(cmd) or _OPEN_LEFT.search(cmd), cmd
     assert not _OPEN_RIGHT.search(
         'rm -f x/PE__{params.sample_name}.deduplicated.bedGraph*')
     assert not _OPEN_RIGHT.search('rm -f x/bg_{params.sample_name}_Signal.*')

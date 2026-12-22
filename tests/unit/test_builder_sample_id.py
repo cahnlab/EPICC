@@ -1,8 +1,7 @@
-"""Sample_ID is derived from the other columns, never read from the sheet (#91).
+"""Sample_ID is derived from the other columns, never read from the sheet.
 
-Covers derive_sample_id, the rejection of a sheet that still has a Sample_ID
-column, the validation messages that replace the old Sample_ID checks, and
-that the builder (tools/epicc-builder.html, run through node) derives the same
+Covers derive_sample_id, the checks on the columns it is built from, and that
+the builder (tools/epicc-builder.html, run through node) derives the same
 names as the pipeline for every shipped sheet.
 """
 
@@ -28,6 +27,7 @@ from sample_sheet import (  # noqa: E402
 from scripts.samplefile_validation import check_table  # noqa: E402
 
 _JS_VIEW = os.path.join(os.path.dirname(__file__), "js", "commented_rows_test.js")
+_BUILDER = os.path.join(_REPO_ROOT, "tools", "epicc-builder.html")
 _JS_PICKER = os.path.join(os.path.dirname(__file__), "js", "control_picker_test.js")
 _needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
 
@@ -40,9 +40,9 @@ def _r(assay, levels, rep, ip="", control="", peak="", genome="G", reads="SRR1",
                       peak, comments])
 
 
-def _read(tmp_path, rows, header=HEADER, name="s.tsv"):
-    f = tmp_path / name
-    f.write_text("\n".join([header] + rows) + "\n")
+def _read(tmp_path, rows):
+    f = tmp_path / "s.tsv"
+    f.write_text("\n".join([HEADER] + rows) + "\n")
     return read_sample_sheet(f)
 
 
@@ -90,23 +90,15 @@ class TestDerivation:
 
 
 class TestReadSampleSheet:
-    def test_no_sample_id_column_needed(self, tmp_path, capsys):
+    def test_id_is_derived_on_read(self, tmp_path):
         df = _read(tmp_path, [_r("RNAseq", "genotype:WT", "rep1")])
         assert df["Sample_ID"].tolist() == ["WT_RNA_rep1"]
-        assert "Sample_ID column" not in capsys.readouterr().out
 
     def test_multi_genome_row_shares_one_id(self, tmp_path):
         df = add_derived_columns(_read(tmp_path, [_r("RNAseq", "genotype:WT", "rep1",
                                                     genome="B73,W22")]))
         assert set(df["Sample_ID"]) == {"WT_RNA_rep1"}
         assert sorted(df["mapped_name"]) == ["WT_RNA_rep1__B73", "WT_RNA_rep1__W22"]
-
-    def test_sample_id_column_is_rejected(self, tmp_path):
-        # No compatibility layer: a sheet that still names its samples is an
-        # error, not silently reinterpreted.
-        with pytest.raises(ValueError, match="has a Sample_ID column"):
-            _read(tmp_path, ["WT_RNA_rep1\t" + _r("RNAseq", "genotype:WT", "rep1")],
-                  header="Sample_ID\t" + HEADER)
 
 
 class TestValidation:
@@ -168,10 +160,6 @@ _SHEETS = sorted(
 
 @pytest.mark.parametrize("sheet", _SHEETS, ids=os.path.basename)
 class TestShippedSheets:
-    def test_no_sample_id_column(self, sheet):
-        with open(sheet) as fh:
-            header = next(l for l in fh if l.strip() and not l.lstrip().startswith("#"))
-        assert "Sample_ID" not in header.split("\t")
 
     def test_validates(self, sheet):
         check_table(read_sample_sheet(sheet), check_paths=False)
@@ -191,3 +179,36 @@ def test_control_picker_highlight_never_scrolls():
     being edited — that closed the editor mid-pick (#91 review)."""
     proc = subprocess.run(["node", _JS_PICKER], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+@_needs_node
+@pytest.mark.parametrize("controls, refused", [
+    ({"H3K9me2": "H3", "H3": "Input", "Input": ""}, []),              # dual-role control
+    ({"H3K9me2": "H3", "H3": "Input", "Input": "IgG", "IgG": ""}, ["H3K9me2"]),
+    ({"H3K9me2": "H3", "H3": "H3K9me2"}, ["H3K9me2", "H3"]),          # a loop
+])
+def test_control_chains_are_judged_as_the_pipeline_does(tmp_path, controls, refused):
+    """A control may have a Control of its own, which must not have one."""
+    def sid(ip):
+        return f"WT_ChIP_{ip}_rep1" if ip else ""
+    tab = _read(tmp_path, [_r("ChIP", "genotype:WT", "rep1", ip, sid(c), "broad", reads=f"SRR{i}")
+                           for i, (ip, c) in enumerate(controls.items(), start=1)])
+    said = ""
+    try:
+        check_table(tab)
+    except ValueError as e:
+        said = str(e)
+    assert [ip for ip in controls if f"'{sid(ip)}': control chain is too deep" in said] == refused
+    code = """
+const fs = require("fs"), vm = require("vm");
+const html = fs.readFileSync(process.argv[1], "utf8");
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(html.match(/^function controlChainError\\([\\s\\S]*?^}/m)[0], ctx);
+const rows = new Map(Object.entries(JSON.parse(process.argv[2])).map(([k, v]) => [k, { Control: v }]));
+console.log(JSON.stringify([...rows.keys()].filter((k) => rows.get(k).Control
+  && ctx.controlChainError(rows.get(k).Control, rows))));
+"""
+    proc = subprocess.run(["node", "-e", code, _BUILDER, json.dumps(controls)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == refused

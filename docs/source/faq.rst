@@ -127,6 +127,24 @@ Jobs still download what they need from the internet: SRA runs and URLs in ``Rea
 
 See :ref:`Sample registration <ref-sample-registration>` and :ref:`Installing the software before a run <ref-build-envs>`.
 
+.. _faq-unknown-options:
+
+EPICC says ``Unknown option`` and stops. What should I do?
+----------------------------------------------------------
+
+EPICC checks the names of all options before it starts, so that a typo cannot silently leave a setting at its default. The message names every option it does not know, and where you gave it:
+
+.. code-block:: text
+
+   Unknown options given in /home/me/my_options.yaml: genomes.ColCEN.te_fil, motif. Remove them and start a new run.
+   Unknown option given on the command line: --motif. Remove it and start a new run.
+
+A name with dots shows where the option is: ``genomes.ColCEN.te_fil`` is the line ``te_fil`` under ``ColCEN`` under ``genomes``. Correct the name if it is a typo (here ``te_file`` and ``motifs``), or remove the line; the :ref:`Full list of options <ref-full-options>` has every name. Names must be exact, except that a long command-line option may be shortened as long as only one option starts that way (``--analysis-n``).
+
+The same goes for a step name in a profile (``Unknown rule ... in <profile>``), often a typo or a step of another version of EPICC, and for a column of the sample file (``Unknown column ... in <sample file>``). A column without a name and with nothing in it is ignored.
+
+The :ref:`EPICC builder <ref-epicc-builder>` does not stop: it drops the options and columns it does not know when it imports a file, and names them.
+
 .. _faq-download-failed:
 
 A download failed, or the run stopped on an unreachable URL. What happened?

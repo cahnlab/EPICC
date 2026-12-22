@@ -101,7 +101,7 @@ class TestCheckSnakemakeVersion:
         fake_snakemake("9.0.0")
         epicc.check_snakemake_version()
 
-    def test_jons_version_is_rejected(self, fake_snakemake):
+    def test_snakemake_7_is_rejected(self, fake_snakemake):
         fake_snakemake("7.32.4")
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
@@ -116,7 +116,7 @@ class TestCheckSnakemakeVersion:
             epicc.check_snakemake_version()
 
     def test_error_mentions_case_sensitivity(self, fake_snakemake):
-        # The EPICC/epicc collision is the trap this guard is meant to expose.
+        # 'EPICC' and 'epicc' are different environments; the message says so.
         fake_snakemake("7.32.4")
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()

@@ -1,5 +1,5 @@
-"""The UID tree (dev/docs/sample-uid-cache.md, step 3): ChIP and RNA work runs
-under <output_dir>/sample_cache/, and a renamed sample reuses it.
+"""The sample cache: ChIP and RNA work runs under <output_dir>/sample_cache/,
+and a renamed sample reuses it.
 
 Plans the pombe sheet with registration off (no network), fakes the outputs
 of one sample's tree jobs, then renames the sample and checks that only the
@@ -374,12 +374,11 @@ def _rule_block(stdout, rule):
 
 def test_counts_come_from_featurecounts(tmp_path, rna_sheets):
     """Gene counts are featureCounts' on the final BAM (count_rna), with
-    duplicates left out; STAR no longer counts. SE counts reads, so no -p."""
+    duplicates left out. SE counts reads, so no -p."""
     res = snakemake(tmp_path, rna_sheets[0], "--dry-run", "--printshellcmds", "--",
                     rna_counts(tmp_path, RNA_OLD))
     assert res.returncode == 0, res.stderr[-3000:]
-    star, count = _rule_block(res.stdout, "align_rna"), _rule_block(res.stdout, "count_rna")
-    assert "--quantMode" not in star
+    count = _rule_block(res.stdout, "count_rna")
     assert "-t exon -g gene_id --ignoreDup -s $s" in count
     assert "--countReadPairs" not in count
     assert re.search(r"/r[0-9a-z]{8}/final\.bam", count)

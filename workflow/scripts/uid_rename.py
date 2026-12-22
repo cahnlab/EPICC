@@ -1,5 +1,4 @@
-"""Renaming the UID tree in place when uid_prefix_length changes (§11.2 of
-dev/docs/sample-uid-cache.md).
+"""Renaming the UID tree in place when uid_prefix_length changes.
 
 The manifest keeps every sample's full digest, so the UID under the old and
 the new prefix length are both known: a change of length is a rename of
@@ -87,11 +86,11 @@ def substitute(text, plan):
 # renames nothing, since such runs (epicc validate) run beside live ones. A
 # dry-run set in a profile is not seen here (profiles are read after parsing).
 NO_EXEC_FLAGS = {
-    "--dry-run", "--dryrun", "--just-print", "--dag", "--rulegraph", "--filegraph",
+    "--dry-run", "--dryrun", "--dag", "--rulegraph", "--filegraph",
     "--d3dag", "--summary", "--detailed-summary", "--list-rules", "--list",
     "--list-target-rules", "--lt", "--list-changes", "--lc", "--li", "--lp",
-    "--list-input-changes", "--list-params-changes", "--list-code-changes",
-    "--list-version-changes", "--list-untracked", "--lu", "--lint",
+    "--list-input-changes", "--list-params-changes",
+    "--list-untracked", "--lu", "--lint",
     "--generate-unit-tests", "--containerize", "--export-cwl", "--archive",
     "--cleanup-metadata", "--cm", "--cleanup-shadow", "--print-compilation",
     "--conda-create-envs-only", "--list-conda-envs", "--conda-cleanup-envs",
@@ -605,9 +604,8 @@ def rename_uids(output_dir, plan, workdir, others=(), begin=None):
         out.append(f"uid_prefix_length changed: renamed {len(renamed)} folder(s) in "
                    f"{root}, {len(links)} link(s) and {records} Snakemake record(s).")
     # Folders of no digest the manifest has recorded (made under another
-    # manifest, or before it recorded every digest) have nothing to be
-    # renamed by. Another sheet may still use one, so they are named, never
-    # called unused.
+    # manifest) have nothing to be renamed by. Another sheet may still use
+    # one, so they are named, never called unused.
     try:
         left = sorted(d for d in os.listdir(root)
                       if d not in plan.values() and os.path.isdir(os.path.join(root, d)))

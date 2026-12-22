@@ -1,8 +1,8 @@
 """Unit tests for workflow/scripts/samplefile_validation.py
 
-Focuses on the file-existence rules added for Read_files paths and genome
-config file paths. SRA accessions and HTTP(S) URLs are skipped — only
-local-filesystem paths are probed.
+Read_files (paths, merges), Levels, the genome config, the extra target files,
+control chains and Peak_type. Only local paths are probed: SRA accessions and
+HTTP(S) URLs are skipped.
 """
 
 import os
@@ -342,14 +342,7 @@ class TestBrowserTargetFile:
         cfg = {"full_analysis": False, "browser_target_file": str(f)}
         check_extra_output_files(cfg)
 
-    def test_default_placeholder_path_skipped(self):
-        # The shipped default value points to a path that doesn't exist;
-        # users who don't customize it shouldn't see a startup error.
-        cfg = {"full_analysis": True,
-               "browser_target_file": "data/target_loci.bed"}
-        check_extra_output_files(cfg)
-
-    def test_missing_customized_path_errors(self, tmp_path):
+    def test_missing_path_errors(self, tmp_path):
         cfg = {"full_analysis": True,
                "browser_target_file": str(tmp_path / "absent.bed")}
         with pytest.raises(ValueError) as exc:
@@ -479,7 +472,7 @@ class TestControlChainDepth:
 
 
 # ---------------------------------------------------------------------------
-# Peak_type: required only where peaks are actually called (issue #66)
+# Peak_type: required only where peaks are actually called
 # ---------------------------------------------------------------------------
 
 class TestPeakTypeRequiredOnlyForPeakCallers:
@@ -507,8 +500,8 @@ class TestPeakTypeRequiredOnlyForPeakCallers:
     def test_control_only_row_may_omit_peak_type(self, tmp_path):
         check_table(self._sheet(tmp_path, "broad", ""))  # no raise
 
-    def test_control_only_row_may_still_carry_one(self, tmp_path):
-        # Existing sheets put an arbitrary value here; they must keep working.
+    def test_control_only_row_may_carry_one(self, tmp_path):
+        # Accepted, and unused.
         check_table(self._sheet(tmp_path, "broad", "narrow"))  # no raise
 
     def test_peak_caller_still_requires_peak_type(self, tmp_path):
@@ -530,8 +523,8 @@ class TestPeakTypeRequiredOnlyForPeakCallers:
         assert "ctrl1" in str(e.value)
 
     def test_ip_without_control_may_omit_peak_type(self, tmp_path):
-        # Not peak-callable either (is_peak_call_target drops it), so the same
-        # relaxation applies.
+        # Not peak-callable either (is_peak_call_target drops it), so it needs
+        # no Peak_type.
         f = tmp_path / "reads.fq.gz"
         f.write_bytes(b"")
         df = pd.DataFrame([

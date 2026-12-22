@@ -69,8 +69,7 @@ Inputs (different GEO entries, different library preparations).
 
 **Source**: Same GEO series (GSE132005). ONT native methylation data deposited
 as modBAMs. These are hosted on the CSHL Martienssen lab share because the
-SRA deposits were mislabeled as bisulfite-seq. They moved there from
-`transfer.lemna.org/modbams-shimada2024/` (same file names).
+SRA deposits were mislabeled as bisulfite-seq.
 
 - **Tissue**: leaf
 - **Replicates**: 1 per genotype
@@ -178,7 +177,7 @@ CUT&RUN profiling of H3K27me3 in *A. thaliana* unfixed endosperm nuclei
 unfixed endosperm, seed coat, and leaf, but for the integration test we
 use only the unfixed endosperm subset to give a clean two-replicate
 comparison sharing a single IgG control — a representative real-world
-CUT&RUN design pattern that exercises the new sample sheet's
+CUT&RUN design pattern that exercises the sample sheet's
 multi-IP/single-control routing.
 
 ### Samples (3)
@@ -195,10 +194,10 @@ than per IP replicate.
 
 ## Assay Coverage Matrix
 
-The active (uncommented) rows of `test_samples_colcen.tsv`. Rows trimmed on
-2026-05-29 (ddm1rdr12 CenH3, rdr126ddm1hp5 H3K9me2, three dmC groups, rdr6
-EMseq, tarp1tarp2 PBAT, nrpd1 ATAC) stay commented out at the bottom of the
-sheet; the dataset sections above describe the full sets they come from.
+The active (uncommented) rows of `test_samples_colcen.tsv`. More rows are commented
+out at the bottom of the sheet (ddm1rdr12 CenH3, rdr126ddm1hp5 H3K9me2, three dmC
+groups, rdr6 EMseq, tarp1tarp2 PBAT, nrpd1 ATAC); the dataset sections above describe
+the full sets they come from.
 
 | Assay | Genotypes | Tissue | Layout | Reps | Samples | Source |
 |-------|-----------|--------|--------|------|---------|--------|
@@ -247,16 +246,15 @@ The CUT&RUN samples come from a single genotype (WT) in a tissue (endosperm)
 not used by any other dataset, so they don't combine into cross-assay or
 genotype-comparison plots. The IgG control is a single sample shared by
 both H3K27me3 replicates — this is the standard CUT&RUN convention (one
-IgG per experimental batch, not per IP replicate) and exercises the new
-sample sheet's multi-IP/single-control linkage. CUT&Tag and CUT&RUN
-narrow (TF) test data are not yet included; deferred until a comparable
-public Arabidopsis dataset is identified.
+IgG per experimental batch, not per IP replicate) and exercises the
+sample sheet's multi-IP/single-control linkage. There is no CUT&Tag or CUT&RUN
+narrow (TF) test data.
 
 ### PBAT uses DDBJ accessions
 
 The PBAT samples use DRR-prefix accessions from DDBJ rather than the more
-common SRR (NCBI) or ERR (ENA) prefixes. The pipeline's SRA detection regex
-was expanded to accept all three prefixes (`[SED]RR\d+`).
+common SRR (NCBI) or ERR (ENA) prefixes; the pipeline accepts all three
+(`[SED]RR\d+`).
 
 ### Full genome (not subsetted)
 

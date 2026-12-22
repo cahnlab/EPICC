@@ -25,8 +25,6 @@ TREE = "".join((REPO / "workflow" / "rules" / f).read_text()
                for f in ("sample_tree.smk", "sample_tracks.smk"))
 SNAKEFILE = (REPO / "workflow" / "Snakefile").read_text()
 
-DMC_RULES = ["fetch_dmc_input", "prepare_modbam", "summarize_modbam",
-             "pileup_modbam", "import_bedmethyl", "convert_dmc_cx"]
 # Everything in the sample cache: none may hold a path into the checkout.
 TREE_RULES = re.findall(r"^rule (\w+):", TREE, re.M)
 
@@ -51,11 +49,23 @@ def test_no_checkout_path_in_params_or_inputs(rule):
             assert name not in text, f"{rule} {key} names {name}:\n{text}"
 
 
-def test_modkit_lives_under_the_output_directory():
-    """pileup_modbam and summarize_modbam take modkit as an input."""
-    m = re.search(r"^MODKIT_BIN = (.*)$", SNAKEFILE, re.M)
-    assert m and m.group(1).startswith('f"{RESULTS_DIR}/') and "MODKIT_VERSION" in m.group(1)
-    assert "MODKIT_BIN" in _block("pileup_modbam", "input")
+def test_modkit_version_is_the_one_of_the_env():
+    """MODKIT_VERSION is a setting of the pileup digest: it names the version
+    epibutton_mc.yaml installs."""
+    env = (REPO / "workflow" / "envs" / "epibutton_mc.yaml").read_text()
+    pinned = re.search(r"^\s*- ont-modkit=(\S+)$", env, re.M).group(1)
+    assert f'MODKIT_VERSION = "{pinned}"' in SNAKEFILE
+
+
+@pytest.mark.parametrize("combine, options", [
+    (True, "--combine-mods --modified-bases C"), (False, "--modified-bases 5mC")])
+def test_pileup_names_the_modified_bases(combine, options):
+    """modkit refuses to run unless told which modified bases to count."""
+    m = re.search(r"mods = (.*?),\n", _block("pileup_modbam", "params"), re.S)
+    settings = {"_settings": lambda digest, key: {"combine_mods": combine}[key]}
+    got = eval(m.group(1), settings)(SimpleNamespace(pdig="d"))
+    assert got == options
+    assert "{params.mods}" in _shell("pileup_modbam")
 
 
 def test_conversion_label_is_the_uid_not_the_path():

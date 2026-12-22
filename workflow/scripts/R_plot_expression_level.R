@@ -2,7 +2,6 @@
 
 library(dplyr)
 library(tidyr)
-library(stringr)
 library(ggplot2)
 			
 args = commandArgs(trailingOnly=TRUE)

@@ -128,9 +128,6 @@ class TestEveryOptionIsAccountedFor:
     def test_every_table_option_has_a_row_in_the_form(self, tables):
         assert {f["path"] for f in tables["fields"]} == set(tables["rows"])
 
-    def test_unread_options_are_gone_from_the_file(self, shipped, tables):
-        assert not [p for p in tables["unread"] if get(shipped, p.split(".")) is not None]
-
     def test_trimming_assays(self, tables):
         from sample_sheet import ASSAY_TO_ENV
         env = {a.replace("_broad", "").replace("_narrow", ""): e for a, e in ASSAY_TO_ENV.items()}
@@ -172,9 +169,9 @@ class TestDefaults:
         large = {k: value(v) for k, v in re.findall(entry, pres, re.M)}
         ours = {f["path"].split(".")[1]: f for f in tables["fields"]
                 if f["path"].startswith("plot_theme_overrides.")}
-        # Every key of the theme, whatever its value is written as. No field:
-        # palette, which no script reads; heatmap_colors has rows of its own.
-        assert set(re.findall(r"^  (\w+) = ", block, re.M)) == set(ours) | {"palette", "heatmap_colors"}
+        # Every key of the theme, whatever its value is written as;
+        # heatmap_colors has rows of its own.
+        assert set(re.findall(r"^  (\w+) = ", block, re.M)) == set(ours) | {"heatmap_colors"}
         assert set(base) == set(ours) - {"heatmap_interpolation"}
         for key, dflt in base.items():
             assert ours[key]["dflt"] == dflt, key
@@ -208,6 +205,7 @@ def other_value(path, value):
         "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5, "motif_params.max_width": 25,
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
+        "heatmaps_scales": "sample", "heatmaps_sort_options": "median", "profiles_scale": "median",
     }
     if name in special:
         return special[name]
@@ -232,8 +230,6 @@ class TestImportThenExport:
         "genomes.ColCEN.conversion_control_chroms": ["Pt"],
         "trim_front.PBAT": 9, "trim_front.RNAseq": 4, "adapter1.RAMPAGE": "ACGT",
         "plot_theme_overrides.heatmap_colors": {"H3K9me2": "Reds"},
-        "plot_theme_overrides.palette": ["red", "blue"],
-        "an_option_of_tomorrow": {"a": [1, {"b": 2}], "c": None},
     }
 
     def cases(self, shipped):
@@ -286,7 +282,7 @@ class TestImportThenExport:
         note = [a for a in first["alerts"] if "have no field" in a]
         assert len(note) == 1
         for name in ("genomes.ColCEN.alt_te_file", "heatmaps.tss.base", "rna_tracks.RNAseq.param_bg",
-                     "bt2_mapping_strategy.all.map_pe", "plot_theme_overrides.palette"):
+                     "bt2_mapping_strategy.all.map_pe"):
             assert f"\n  {name}\n" in note[0] + "\n"
 
     def test_a_second_import_clears_the_first(self, shipped):
@@ -298,7 +294,7 @@ class TestImportThenExport:
         both, alone = [r["out"] for r in run_builder([{"imports": [first, second]}, second])["results"]]
         paths = [f["path"] for f in run_builder()["fields"]] + list(NO_FIELD) + [
             "output_dir", "only_genome", "browser_extra_tracks", "browser_colors",
-            "heatmap_target_labels", "plot_theme_overrides", "an_option_of_tomorrow", "genomes",
+            "heatmap_target_labels", "plot_theme_overrides", "genomes",
             "trim_front.RNAseq", "trim_front.PBAT", "adapter1.RAMPAGE"]
         kept = [p for p in paths if get(both, p.split(".")) != get(alone, p.split("."))]
         assert not kept
@@ -320,26 +316,38 @@ class TestImportThenExport:
 
     def test_block_keys_are_the_pipeline_s(self):
         """blockKeys names the keys the pipeline takes in each block."""
-        import deg_options
-        import plot_order
-        import rfam_classes
         code = """
 const fs = require("fs"), vm = require("vm"), ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8").match(/^function blockKeys\\([\\s\\S]*?^}/m)[0], ctx);
+const html = fs.readFileSync(process.argv[1], "utf8");
+for (const f of [/^function blockKeys\\([\\s\\S]*?^}/m, /^function trimmingKeys\\([\\s\\S]*?^}/m,
+                 /^function trimmingAssays\\([\\s\\S]*?^}/m]) vm.runInContext(html.match(f)[0], ctx);
 console.log(JSON.stringify(ctx.blockKeys()));
 """
         proc = subprocess.run(["node", "-e", code, str(BUILDER)], capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
-        assert json.loads(proc.stdout) == {
-            "deg_options": list(deg_options.DEG_DEFAULTS), "srna_deg_options": list(deg_options.DEG_DEFAULTS),
-            "plot_order": list(plot_order.DEFAULT), "structural_rna_classes": list(rfam_classes.LIST_KEYS),
-            "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"]}
+        blocks = json.loads(proc.stdout)
+        assert {"deg_options", "plot_order", "structural_rna_classes", "trim_front"} <= set(blocks)
+        for path, keys in blocks.items():
+            assert set(keys) == set(get(config_validation.KNOWN_OPTIONS, path.split("."))), path
 
-    def test_a_trimming_entry_for_an_unknown_assay_is_kept_and_named(self):
-        res = run_builder([{"trim_front": {"mC": 9, "WGSB": 10}}])["results"][0]
-        assert res["out"]["trim_front"]["WGSB"] == 10
-        assert len(res["alerts"]) == 1 and "\n  trim_front.WGSB" in res["alerts"][0]
+    def test_the_builder_and_the_pipeline_know_the_same_options(self):
+        def spelled(node, path=()):
+            """One path per option of KNOWN_OPTIONS, a name for each free key."""
+            for key, below in node.items():
+                here = path + ("H3" if key == config_validation.ANY else key,)
+                yield from spelled(below, here) if isinstance(below, dict) else [here]
+        cfg = {}
+        for path in spelled(config_validation.KNOWN_OPTIONS):
+            put(cfg, path, "v")
+        tables = run_builder([cfg, {"motif": 1, "genomes": {"G": {"te_fil": "x"}}}])
+        known, unknown = tables["results"]
+        assert not [a for a in known["alerts"] if a.startswith("Unknown")]
+        assert unknown["alerts"] == ["Unknown options encountered and dropped: motif, genomes.G.te_fil"]
+        for name in tables["covered"]:
+            node = {}
+            put(node, name.replace("*", "G").split("."), 1)
+            assert config_validation.unknown_options(node) == [], name
 
     def test_empty_values(self):
         """An empty value is named, unless it is the default or a value of its own."""
@@ -358,15 +366,18 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "motif_params" not in quiet["out"]
 
     def test_an_unknown_block_is_named_once(self):
-        """The old resources: block has hundreds of values."""
+        """An unknown block is dropped and named once, however many values it
+        holds; an option without a field is kept, exported and named apart."""
         blocks = {"resources": {f"rule_{i}": {"threads": 1, "mem_mb": 2} for i in range(60)},
                   "genomes": {"G": {"fasta_file": "a.fa", "new": {"x": 1, "y": 2}, "alt_te_file": "t.bed"}},
                   "mC_mapping": {"dmC": {"map_pe": "", "map_se": ""}}, "heatmaps": {"tss": {"base": "x"}}}
         res = run_builder([blocks])["results"][0]
-        assert res["out"]["resources"] == blocks["resources"]
-        assert len(res["alerts"]) == 1
-        assert res["alerts"][0].split("\n  ")[1:] == [
-            "resources", "genomes.G.new", "genomes.G.alt_te_file", "mC_mapping.dmC", "heatmaps.tss.base"]
+        unknown, kept = res["alerts"]
+        assert unknown == "Unknown options encountered and dropped: resources, genomes.G.new, mC_mapping.dmC"
+        assert kept.split("\n  ")[1:] == ["genomes.G.alt_te_file", "heatmaps.tss.base"]
+        assert "resources" not in res["out"] and "mC_mapping" not in res["out"]
+        assert res["out"]["genomes"]["G"] == {"fasta_file": "a.fa", "alt_te_file": "t.bed"}
+        assert res["out"]["heatmaps"] == {"tss": {"base": "x"}}
 
     def test_a_genome_name_may_hold_a_dot(self):
         genome = {"fasta_file": "a.fa", "alt_te_file": "t.bed", "genomesize": 1000}
@@ -376,20 +387,19 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert res["alerts"][0].split("\n  ")[1:] == ["genomes.GRCh38.p14.alt_te_file"]
 
     def test_an_option_written_with_dots_is_named_and_dropped(self):
-        """`heatmaps.tss.before: 3000`: the pipeline reads nested lines only."""
+        """`heatmaps.tss.before: 3000`: the pipeline reads nested lines only,
+        and names the same options in the same words."""
         dotted = {"heatmaps.tss.before": 3000, "deg_options.fdr": 0.01, "genomes.X": {"fasta_file": "a.fa"},
                   "bt2_mapping_strategy.default.map_pe": "x"}
-        res = run_builder([{**dotted, "mC_mapping": {"WGBS.map_pe": "-N 1"}, "my.own": 1,
-                            "browser_colors": {"H3.3": "red"}}])["results"][0]
-        refused, kept = res["alerts"]
-        lines = refused.split("\n  ")[1:]
-        assert [line.split(": ")[0] for line in lines] == [
-            "heatmaps.tss.before", "deg_options.fdr", "genomes.X", "bt2_mapping_strategy.default.map_pe",
-            "mC_mapping.WGBS.map_pe"]
-        assert all("written with dots" in line for line in lines)
-        assert kept.split("\n  ")[1:] == ["my.own"]
+        cfg = {**dotted, "mC_mapping": {"WGBS.map_pe": "-N 1"}, "my.own": 1, "browser_colors": {"H3.3": "red"}}
+        hint = " (one key per line, nested, not joined by dots)"
+        unknown = ["heatmaps.tss.before" + hint, "deg_options.fdr" + hint, "genomes.X" + hint,
+                   "bt2_mapping_strategy.default.map_pe" + hint, "mC_mapping.WGBS.map_pe" + hint, "my.own"]
+        assert config_validation.unknown_options(cfg) == unknown
+        res = run_builder([cfg])["results"][0]
+        assert res["alerts"] == ["Unknown options encountered and dropped: " + ", ".join(unknown)]
         assert not set(dotted) & set(res["out"]) and "mC_mapping" not in res["out"]
-        assert res["out"]["browser_colors"] == {"H3.3": "red"} and res["out"]["my.own"] == 1
+        assert res["out"]["browser_colors"] == {"H3.3": "red"} and "my.own" not in res["out"]
 
     def test_a_file_that_holds_no_options_is_refused(self):
         for text in (["a", "b"], "text", 5):
@@ -399,10 +409,11 @@ console.log(JSON.stringify(ctx.blockKeys()));
 
     def test_a_long_message_is_cut_with_a_count(self):
         """Chrome shows about 32 lines of an alert."""
-        res = run_builder([{f"unknown_{i}": i for i in range(n)} for n in (30, 45)])["results"]
-        assert "more" not in res[0]["alerts"][0] and "unknown_29" in res[0]["alerts"][0]
+        res = run_builder([{"genomes": {f"g{i}": {"alt_te_file": "t.bed"} for i in range(n)}}
+                           for n in (30, 45)])["results"]
+        assert "more" not in res[0]["alerts"][0] and "g29" in res[0]["alerts"][0]
         lines = res[1]["alerts"][0].split("\n")
-        assert len(lines) == 31 and lines[-2:] == ["  unknown_28", "  and 16 more"]
+        assert len(lines) == 31 and lines[-2:] == ["  genomes.g28.alt_te_file", "  and 16 more"]
 
     def test_colors_of_another_kind_are_not_imported(self):
         res = run_builder([{"browser_colors": ["red"], "plot_theme_overrides": {"heatmap_colors": "Reds"}}])
@@ -448,16 +459,6 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "uses their default instead" in res[5]["alerts"][0]
 
 
-    def test_the_old_filter_of_a_strategy_is_named_not_kept(self):
-        old = {"map_pe": "x", "filter": "-b -h -q 20 -F 256"}
-        res = run_builder([{"bt2_mapping_strategy": {s: dict(old) for s in ("default", "custom", "mine")}}])
-        res = res["results"][0]
-        assert res["out"]["bt2_mapping_strategy"] == {s: {"map_pe": "x"} for s in ("default", "custom", "mine")}
-        for s in ("default", "custom", "mine"):
-            assert any(f"bt2_mapping_strategy.{s}.filter -> bt2_mapping_strategy.{s}.min_mapq" in a
-                       for a in res["alerts"])
-
-
 class TestChecksBeforeExport:
     BAD = {
         "uid_prefix_length": ["5", "53", "8.5"], "atac_tracks.binsize": ["0", "x"],
@@ -472,7 +473,7 @@ class TestChecksBeforeExport:
         "dmr_thresholds.q_value": ["2", "0", "1"], "dmr_thresholds.min_cytosines": ["not a number"],
         "trim_front_PBAT": ["-1", "not a number"], "dmr_thresholds.maxseg.CHH": ["-2"],
         "plot_theme_overrides.strip_fill": ["gray999"], "plot_theme_overrides.dash_cycle": ["solid, wavy"],
-        "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest", "RNA=nearest"],
+        "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest"],
         "plot_theme_overrides.base_size": ["0"],
     }
 
@@ -527,15 +528,15 @@ class TestChecksBeforeExport:
         """A file with every field changed passes the pipeline's own checks."""
         cfg = copy.deepcopy(shipped)
         for path, value in TestImportThenExport().cases(shipped):
-            if path[0] != "an_option_of_tomorrow":
-                put(cfg, path, value)
+            put(cfg, path, value)
         res = run_builder([cfg])["results"][0]
         assert res["errors"] == []
         out = res["out"]
         assert config_validation.find_quoted_params(out) == []
-        assert config_validation.replaced_options(out) == []
+        assert config_validation.unknown_options(out) == []
         config_validation.motif_settings(out)
         config_validation.plot_theme_spec(out)
+        config_validation.plot_choices(out)
         sample_registry.registration_settings(out)
         sample_registry.hash_setting(out)
         tracks = browser_extra_tracks.normalize_extra_tracks(out["browser_extra_tracks"])

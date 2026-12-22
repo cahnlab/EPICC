@@ -103,7 +103,7 @@ set-resources:
   download_jaspar_url: *light
   build_structural_rna_db: *max
   check_te_file: *standard
-  # sample_download
+  # sample_tree
   fetch_reads_pe: *download
   fetch_reads_se: *download
   fastqc_raw: *light
@@ -127,6 +127,7 @@ set-resources:
   calling_peaks_pe: *heavy
   calling_peaks_se: *heavy
   idr_analysis_replicates: *light
+  select_idr_peaks: *light
   merging_bam_replicates: *heavy
   making_pseudo_replicates: *heavy
   matching_pseudo_replicate_control: *standard
@@ -159,7 +160,7 @@ set-resources:
   cache_mc_replicate_for_context: *heavy
   calibrate_dmr_min_diff: *heavy
   call_DMRs_for_pair_context: *dmr
-  call_DMRs_pairwise: *dmr  # legacy rule, active only when custom_script_dmrs: true
+  call_DMRs_pairwise: *dmr  # only with custom_script_dmrs: true
   # dmC
   fetch_dmc_input: *standard
   import_bedmethyl: *low
@@ -254,7 +255,7 @@ set-threads:
   download_jaspar_url: 1
   build_structural_rna_db: 16
   check_te_file: 4
-  # sample_download
+  # sample_tree
   fetch_reads_pe: 8
   fetch_reads_se: 8
   fastqc_raw: 1
@@ -278,6 +279,7 @@ set-threads:
   calling_peaks_pe: 4
   calling_peaks_se: 4
   idr_analysis_replicates: 1
+  select_idr_peaks: 1   # one bedtools intersect (a local job)
   merging_bam_replicates: 4
   making_pseudo_replicates: 4
   matching_pseudo_replicate_control: 4
@@ -306,7 +308,7 @@ set-threads:
   cache_mc_replicate_for_context: 2
   calibrate_dmr_min_diff: 2
   call_DMRs_for_pair_context: 16
-  call_DMRs_pairwise: 16  # legacy rule, active only when custom_script_dmrs: true
+  call_DMRs_pairwise: 16  # only with custom_script_dmrs: true
   # dmC
   fetch_dmc_input: 4
   import_bedmethyl: 1

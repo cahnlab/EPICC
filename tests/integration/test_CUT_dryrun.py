@@ -31,10 +31,8 @@ _OUTPUT_DIR = load_output_dir("test_options_CUT.yaml")
 # ---------------------------------------------------------------------------
 # Per-replicate peak targets (one per assay-variant × layout)
 # ---------------------------------------------------------------------------
-# Post-alignment paths carry the genome (mapped_name), so these must be
-# qualified — a bare name is still constructible via wildcards but is not what
-# the pipeline actually builds, which is how a peak-type regression once slipped
-# past these tests.
+# Post-alignment paths carry the genome (mapped_name), as the pipeline
+# requests them.
 _G = "test_genome"
 CR_BROAD_PE_PEAKS  = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_CR_H3K27me3_rep1__{_G}_peaks.broadPeak"
 CR_NARROW_PE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_CR_TF1_rep1__{_G}_peaks.narrowPeak"
@@ -291,12 +289,9 @@ class TestCallerArgs:
 # ===========================================================================
 
 class TestPerReplicatePeakTypeMatchesAnalysis:
-    """A replicate and its merged group must use the same peak type and caller.
-
-    They are resolved by different paths — the replicate through a
-    genome-qualified mapped_name, the group through its analysis name — so they
-    can disagree. When they did, replicates were called broad/macs2 while the
-    output kept the narrow name from the target generator.
+    """A replicate and its merged group must use the same peak type and caller,
+    though they are resolved by different paths: the replicate through its
+    mapped_name, the group through its analysis name.
     """
 
     _BANNER = re.compile(
@@ -336,7 +331,7 @@ class TestPerReplicatePeakTypeMatchesAnalysis:
             )
 
     def test_narrow_cut_replicates_do_not_fall_back_to_macs2(self, banners):
-        """The specific regression: narrow CUT replicates using macs2/broad."""
+        """Narrow CUT&RUN and CUT&Tag replicates are called narrow, by SEACR."""
         for rep in ("WT_CR_TF1_rep1__test_genome", "WT_CT_TF1_rep1__test_genome"):
             peaktype, caller = banners[rep]
             assert (peaktype, caller) == ("narrow", "seacr"), \

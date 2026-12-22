@@ -215,9 +215,7 @@ def convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
                     current_chrom = chrom
 
             # Skip positions on chromosomes absent from the reference: their
-            # context cannot be determined, and emitting a placeholder "CNN"
-            # leaks into the bigwig demux (mC.smk), where the catch-all branch
-            # would miscount them as CG methylation.
+            # context can't be determined.
             if chrom_len == 0:
                 n_skipped_no_ref += 1
                 continue
@@ -266,17 +264,17 @@ def convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
 
 
 def main():
-    if len(sys.argv) not in (4, 6):
+    if len(sys.argv) != 6:
         print(f"Usage: {sys.argv[0]} input.bed.gz reference.fa output.CX_report.txt.gz "
-              "[required_contexts sample_name]\n"
+              "required_contexts sample_name\n"
               "  required_contexts: '|'-separated, e.g. 'CG|CHG|CHH'")
         sys.exit(1)
 
     input_file = sys.argv[1]
     reference_file = sys.argv[2]
     output_file = sys.argv[3]
-    require = sys.argv[4].split("|") if len(sys.argv) == 6 else None
-    sample = sys.argv[5] if len(sys.argv) == 6 else None
+    require = sys.argv[4].split("|")
+    sample = sys.argv[5]
 
     convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
                                    require_contexts=require, sample=sample)

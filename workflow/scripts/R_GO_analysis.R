@@ -1,10 +1,10 @@
 #!/usr/bin/env Rscript
 
 library(edgeR)
-library(AnnotationForge)
 library(rrvgo)
-library(dplyr)
 library(topGO)
+# after topGO, which attaches AnnotationDbi and its own select()
+library(dplyr)
 library(purrr)
 library(stringr)
 
@@ -39,6 +39,14 @@ geneid2GO<-unique(fGO[,c(1,2)])
 rn1<-paste(geneid2GO[,1], sep="")
 gene2GO<-geneid2GO[,-1]
 names(gene2GO)<-rn1
+
+# A gene list: IDs in the first column, under a GID header or none.
+read_genes<-function(path) {
+	header<-strsplit(readLines(path, n = 1), "\t")[[1]][1] == "GID"
+	genes<-read.delim(path, header = header)
+	names(genes)[1]<-"GID"
+	genes
+}
 
 # Every GO output carries the analysis name and reference genome, like the
 # other analysis-level RNA outputs (plot_expression__<analysis>__<genome>__...).
@@ -84,9 +92,6 @@ getGO<-function(genelist, target, ont, name) {
 	}	
   
 	scores<-setNames(-log10(as.numeric(tab$classicFisher)), tab$GO.ID)
-	reducedTerms <- tab2 %>%
-			rename("go" = "GO.ID", "term" = "Term") %>%
-			mutate(parentTerm = term, score = scores)
   
 	if (nrow(tab) > 1 ) {
 		simMatrix<-calculateSimMatrix(tab$GO.ID,
@@ -108,7 +113,7 @@ getGO<-function(genelist, target, ont, name) {
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID")
-	target<-read.delim(targetfile, header = TRUE)
+	target<-read_genes(targetfile)
 
 	genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
 	keep.exprs<-rowSums(cpm(genecount)>1)>=2
@@ -139,12 +144,12 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 } else if (startsWith(backgroundfile, paste0(output_dir,"/combined/bedfiles/"))) {
 
 	ref_genes<-read.delim(backgroundfile, header = FALSE, col.names = c("Chr","Start","Stop","Name","Value","Strand"))
-	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = ".*ID=(gene:)?([^;]+).*", replacement = "\\2")) %>%
+	# the GFF's ID attribute, not one ending in it (sequence_ID=, copy_num_ID=)
+	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = "^(.*;)?ID=(gene:)?([^;]+).*", replacement = "\\3")) %>%
 				select(-Name, -Value)
-	ref_genes$GID<-str_remove_all(ref_genes$GID, pattern = "_.$")
 	allGenes<-unique(unlist(ref_genes$GID))
 	
-	target<-read.delim(targetfile, header = TRUE)
+	target<-read_genes(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes
@@ -161,10 +166,10 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	
 } else {
 
-	background<-read.delim(backgroundfile, header = TRUE)
+	background<-read_genes(backgroundfile)
 	allGenes<-unique(unlist(background$GID))
 	
-	target<-read.delim(targetfile, header = TRUE)
+	target<-read_genes(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes

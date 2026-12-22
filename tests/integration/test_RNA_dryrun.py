@@ -36,20 +36,15 @@ _OUTPUT_DIR = load_output_dir("test_options_RNA.yaml")
 # Per-replicate stranded bigwig targets (RNAseq = reverse stranded)
 RNASEQ_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__plus.bw"
 RNASEQ_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__minus.bw"
-RNASEQ_WT_REP2_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__test_genome__plus.bw"
-RNASEQ_MUTANT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__test_genome__plus.bw"
 
 # Per-replicate stranded bigwig targets (RAMPAGE = forward stranded)
 RAMPAGE_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__plus.bw"
 RAMPAGE_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__minus.bw"
 
 # Analysis-level names (Assay__levels_label__Genome)
-RNASEQ_WT_ANALYSIS = "RNAseq__WT__test_genome"
 RNASEQ_MUTANT_ANALYSIS = "RNAseq__mutant__test_genome"
-RAMPAGE_WT_ANALYSIS = "RAMPAGE__WT__test_genome"
 
-# Analysis-level merged bigwig targets (mutant, because WT RNAseq samples are
-# treated as controls by RAMPAGE and excluded from analysis_samples)
+# Analysis-level merged bigwig targets
 RNASEQ_MUTANT_MERGED_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/{RNASEQ_MUTANT_ANALYSIS}__plus.bw"
 RNASEQ_MUTANT_MERGED_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/{RNASEQ_MUTANT_ANALYSIS}__minus.bw"
 
@@ -61,9 +56,6 @@ DEG_EXPRESSION_PLOT = f"{_OUTPUT_DIR}/RNA/plots/plot_expression__test_RNA__test_
 # RAMPAGE TSS targets
 TSS_FINAL_REP1 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep1__test_genome_peaks.narrowPeak"
 TSS_FINAL_REP2 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep2__test_genome_peaks.narrowPeak"
-# Note: merged RAMPAGE TSS is not testable here because the WT RNAseq samples
-# are treated as controls and excluded from analysis_samples, so assign_rna_input
-# cannot resolve the merged control BAM for RAMPAGE__WT__test_genome.
 
 
 @pytest.fixture(scope="module")
@@ -170,12 +162,7 @@ class TestReplicateMerging:
     """Test replicate merging rules for RNAseq with multiple replicates."""
 
     def test_rnaseq_two_reps_trigger_merging(self, snakemake_available, repo_root, test_options):
-        """RNAseq mutant has 2 reps -- merged replicate rules should appear.
-
-        Note: WT RNAseq samples are identified as controls (referenced by
-        RAMPAGE samples) and excluded from analysis_samples, so we test
-        merging with the mutant samples instead.
-        """
+        """RNAseq mutant has 2 reps -- merged replicate rules should appear."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, RNASEQ_MUTANT_MERGED_PLUS, ["--printshellcmds"])

@@ -524,7 +524,6 @@
   }
   .diag-error { color: var(--err); }
   .diag-warning { color: var(--warn); }
-  .diag-ok { color: var(--ok); }
   .diag-summary { margin-bottom: 4px; font-weight: 600; }
 
   /* Tabulator overrides */
@@ -584,7 +583,7 @@
   .tabulator-row.tabulator-selected { background: var(--surface2) !important; }
   .tabulator-row.tabulator-selected:hover { background: #1a4a70 !important; }
 
-  /* Sample_ID is derived from the row (#91): shown read-only, never exported */
+  /* Sample_ID is derived from the row: shown read-only, never exported */
   .tabulator-row .tabulator-cell.cell-derived {
     color: var(--text-dim);
     font-style: italic;
@@ -642,7 +641,7 @@
     opacity: 0.5;
   }
 
-  /* Commented-out sample (a '#' line in the TSV, issue #65): skipped by the
+  /* Commented-out sample (a '#' line in the TSV): skipped by the
      pipeline, so the whole row is greyed out, but it stays fully editable.
      The '#' before the Assay (the first exported column) shows what will be
      written on export. */
@@ -959,14 +958,6 @@ const VALID_ASSAYS = [
 
 const VALID_PEAK_TYPES = ["broad", "narrow"];
 
-const ASSAY_TO_ENV = {
-  ChIP: "ChIP", CUT_RUN: "ChIP", CUT_TAG: "ChIP",
-  ATAC: "ATAC",
-  RNAseq: "RNA", RAMPAGE: "RNA",
-  sRNA: "sRNA",
-  WGBS: "mC", WGBS_nd: "mC", PBAT: "mC", EMseq: "mC", dmC: "mC"
-};
-
 const VALID_ASSAYS_SET = new Set(VALID_ASSAYS);
 // Per-family subsets — used to constrain Control-source dropdowns
 const CHIP_ASSAYS    = new Set(["ChIP"]);
@@ -1015,9 +1006,8 @@ const CONTROL_SOURCE_ASSAYS = {
   RAMPAGE: new Set(["RNAseq"]),
 };
 
-// Known marks and recommended *peaktype* (derived from config/epicc-options.yaml peaktype).
-// Recommendations apply across all IP_PEAK_ASSAYS — only the broad/narrow
-// designation is checked, not the specific assay family.
+// Known marks and their usual peak type, for the warning on a pulldown row whose
+// Peak_type differs. The assay (ChIP, CUT_RUN, CUT_TAG) makes no difference.
 const KNOWN_MARKS = [
   { pattern: /^(H3K27me[123]|H3K9me[123]|H4K20me[123]|H3K36me3|H3\.3|H3\.1|MGH3|CenH3|.*DDM1|PolIIS2P|H2AT120Ph|H2AKub)$/i, peaktype: "broad" },
   { pattern: /^(H3K27ac|H3K4me3|H3K9ac|H4K16ac|H3K23ac|MNase)$/i, peaktype: "narrow" },
@@ -1031,7 +1021,7 @@ function getRecommendedPeaktype(ipTarget) {
   return null;
 }
 
-// The declared peak type now comes from the Peak_type column, not the assay.
+// The declared peak type (Peak_type column), or null when it is blank or invalid.
 function assayPeaktype(peakType) {
   var pt = (peakType || "").trim();
   return (pt === "broad" || pt === "narrow") ? pt : null;
@@ -1052,11 +1042,11 @@ const COLUMN_DESCRIPTIONS = {
   Genome: "Reference genome name (e.g. Spombe, ColCEN, hg38). Used to locate genome files under genomes/{Genome}/. Tick several genomes to map the same sample to each reference (e.g. B73,W22): the reads are downloaded and trimmed once, then aligned to each, and post-alignment outputs are tagged with the genome.",
   Levels: "Comma-separated factor:level pairs (e.g. genotype:WT,tissue:root). All rows must have the same factors; '=' is not allowed. Level values form the 'levels_label' in analysis names.",
   Replicate_ID: "Replicate identifier (e.g. rep1, rep2). Replicates are mapped independently then merged for downstream analysis.",
-  Read_files: "SRA accession (SRR12345678), local path, URL (https://...), or '+'-separated SRA accessions for merging (SRA only). PE: comma-separated R1,R2 pair.",
+  Read_files: "SRA accession (SRR12345678), local path, or URL (https:// or public s3://) of FASTQ files or of a BAM (dmC: modBAM or bedMethyl). PE: comma-separated R1,R2 pair; an accession or a BAM stands alone. Join several accessions or FASTQ inputs of one library with '+'.",
   Read_layout: "Sequencing layout: SE (single-end) or PE (paired-end).",
   IP_target: "What was immunoprecipitated. Required for ChIP and CUT&RUN/CUT&Tag assays (e.g. H3K9me2, Input, WCE, IgG). Must be blank for non-IP assays.",
   Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). The referenced control **may** declare its own Control (*dual-role* case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
-  Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG nothing points at), and on all non-pulldown assays (ATAC's type is fixed; the rest have no peaks).",
+  Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG with no Control of its own), and on all non-pulldown assays (ATAC's type is fixed; the rest have no peaks).",
   Comments: "Free-text notes for your own use — batch, library prep, sequencing run, anything. Optional, unconstrained, and completely ignored by the pipeline: it never affects analysis names or outputs. Tabs and newlines are stripped on export so the TSV stays intact."
 };
 
@@ -1096,6 +1086,16 @@ function parseLevels(str) {
     result.push({ factor: factor.trim(), level: rest.join(":").trim() });
   }
   return result;
+}
+
+// Why a Control can't be used, or "": a control may have a Control of its own
+// (dual-role), which must not have one. `rows` maps a Sample_ID to its row.
+function controlChainError(control, rows) {
+  function controlOf(id) { return rows.has(id) ? (rows.get(id).Control || "").trim() : ""; }
+  var second = controlOf(control), third = second && controlOf(second);
+  if (!third) return "";
+  return "control chain is too deep: '" + control + "' -> '" + second + "' -> '" + third
+    + "'. A control may have its own Control (dual-role), but that one must not.";
 }
 
 // Why a factor:level pair is invalid, or "" if it is fine. '=' is reserved:
@@ -1718,7 +1718,7 @@ function buildColumnDefs() {
         showCtxMenu(e, cell.getRow());
       }
     },
-    // Read-only: derived from the row by adoptDerivedIds, never exported (#91).
+    // Read-only: derived from the row by adoptDerivedIds, never exported.
     Object.assign({
       title: "Sample ID", field: "Sample_ID", width: 180, cssClass: "cell-derived",
       headerTooltip: "Derived from Levels, Assay, IP_target and Replicate_ID — not editable, not exported",
@@ -1787,10 +1787,9 @@ function buildColumnDefs() {
     Object.assign({
       title: "Control", field: "Control", width: 200,
       editor: "list",
-      // A strict pick list of derived Sample_IDs (#91): with the ID no longer
-      // typed anywhere, a free-text Control could only ever be a typo. Each
-      // item is tagged with its ID so hovering it (or moving to it with the
-      // keyboard) highlights the referenced row — see wireControlRowHighlight.
+      // A strict pick list of derived Sample_IDs. Each item is tagged with its
+      // ID so that hovering it, or moving to it with the keyboard, highlights
+      // the referenced row (wireControlRowHighlight).
       editorParams: function(cell) {
         return {
           values: controlListValues(cell), autocomplete: true, listOnEmpty: true, freetext: false,
@@ -2010,8 +2009,7 @@ function moveRow(row, direction) {
 }
 
 function removeRow(row) {
-  // "Remove row" sits directly under "Duplicate row" in the context menu, so
-  // a misclick is easy. Confirm first (still undoable via Undo / Ctrl+Z).
+  // Confirm first; the removal can be undone (Undo button / Ctrl+Z).
   var d = row.getData();
   var who = (d.Sample_ID || "").trim();
   var msg = who ? "Remove row \"" + who + "\"?" : "Remove this row?";
@@ -2033,7 +2031,7 @@ function runValidation() {
   var sidRowNum = {};  // Sample_ID + Genome -> first row number using it
   var rows = table.getRows();
 
-  // Commented rows (issue #65) are invisible to the pipeline, so none of the
+  // Commented rows are invisible to the pipeline, so none of the
   // checks below apply to them: they are skipped per-row and left out of every
   // cross-row check (duplicate IDs, factor consistency, shared Read_files,
   // Control references, PE/SE groups). Only two things involve them:
@@ -2066,8 +2064,8 @@ function runValidation() {
     var peakType = (row.Peak_type || "").trim();
     var rowKey = rows[i] ? rows[i].getIndex() : i;
 
-    // Sample_ID — derived (#91), so each problem is reported against the field
-    // it comes from; the Sample_ID cell only carries the cross-row clash.
+    // Sample_ID is derived, so each problem is reported against the field it
+    // comes from; the Sample_ID cell only carries the cross-row clash.
     if (!sid) {
       addIssue(cellIssues, errors, rowKey, "Sample_ID", "[X] Row #" + rowNum +
         ": Sample_ID cannot be derived yet — it needs Levels, Replicate_ID, an Assay and, for ChIP/CUT_RUN/CUT_TAG, IP_target");
@@ -2214,7 +2212,6 @@ function runValidation() {
               addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': mixed SRA/path in Read_files component");
           }
         } else {
-          var isUrl = /^https?:\/\//.test(first);
           var isBam = first.replace(/\?.*$/, "").endsWith(".bam");
           if (readLayout === "PE" && files.length === 1 && !isBam)
             addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': Read_layout is PE but Read_files has only one path (expected comma-separated pair)");
@@ -2229,9 +2226,8 @@ function runValidation() {
       if (!ipTarget) {
         addIssue(cellIssues, errors, rowKey, "IP_target", "[X] Row #" + rowNum + " '" + sid + "': IP_target is required for " + assay);
       } else {
-        // Compare recommended peaktype (from known marks) to the assay's
-        // own broad/narrow suffix. Warn only on peaktype mismatch — the
-        // assay family (ChIP vs CUT_RUN vs CUT_TAG) is the user's choice.
+        // Warn when the row's Peak_type differs from the mark's usual one
+        // (KNOWN_MARKS).
         var recommendedPt = getRecommendedPeaktype(ipTarget);
         var assayPt = assayPeaktype(peakType);
         if (recommendedPt && assayPt && recommendedPt !== assayPt) {
@@ -2342,15 +2338,8 @@ function runValidation() {
       addIssue(cellIssues, errors, rowKey, "Control",
         "[X] Row #" + rowNum + " '" + sid + "': Control '" + control + "' does not match any Sample_ID in the sheet — pick one from the list");
     } else {
-      // No chaining
-      var ctrlRow = sidToRow.get(control);
-      if (ctrlRow) {
-        var ctrlCtrl = (ctrlRow.Control || "").trim();
-        if (ctrlCtrl) {
-          addIssue(cellIssues, errors, rowKey, "Control",
-            "[X] Row #" + rowNum + " '" + sid + "': Control '" + control + "' itself has a Control (chaining not allowed)");
-        }
-      }
+      var chain = controlChainError(control, sidToRow);
+      if (chain) addIssue(cellIssues, errors, rowKey, "Control", "[X] Row #" + rowNum + " '" + sid + "': " + chain);
     }
   }
 
@@ -2365,7 +2354,6 @@ function runValidation() {
     var levels = (data[i].Levels || "").trim();
     if (!sid || !assay || !genome || data[i]._commented) continue;
     // Skip control samples
-    var ctrl = (data[i].Control || "").trim();
     if (IP_PEAK_ASSAYS.has(assay) && (!ipTarget || /^(WCE|Input|IgG)$/i.test(ipTarget))) continue;
     var groupKey = [assay, levels, ipTarget, genome].join("||");
     if (!analysisGroups[groupKey]) analysisGroups[groupKey] = [];
@@ -2525,7 +2513,7 @@ function readFileAsText(inputElement, callback) {
   inputElement.value = "";
 }
 
-// --- Commented samples (issue #65) -----------------------------------------
+// --- Commented samples -----------------------------------------------------
 // read_sample_sheet() in sample_sheet.py drops every line whose first
 // non-whitespace character is '#' before parsing (wherever it sits, header
 // included), and pandas skips blank lines. The builder mirrors that, but keeps
@@ -2611,6 +2599,9 @@ function importTSV(text) {
     return;
   }
 
+  var unknown = header.filter(function(c) { return c && COLUMNS.indexOf(c) < 0; });
+  if (unknown.length) alert(unknownMessage("column", unknown));
+
   var colIdx = {};
   for (var ci = 0; ci < COLUMNS.length; ci++) {
     colIdx[COLUMNS[ci]] = header.indexOf(COLUMNS[ci]);
@@ -2670,8 +2661,6 @@ function importTSV(text) {
   for (var i = 0; i < rows.length; i++) {
     populateFactorsFromLevels(rows[i]);
   }
-  // Columns are read by header name, so any column outside COLUMNS — a
-  // Sample_ID column from before #91 included — is not read. IDs are derived.
   adoptDerivedIds(rows);
 
   // Rebuild columns for the new factors
@@ -3263,9 +3252,7 @@ document.addEventListener("keydown", function(e) {
 document.getElementById("btn-del-selected").addEventListener("click", function() {
   var selected = table.getSelectedRows();
   if (selected.length === 0) return;
-  // Deleting rows is a quick, easy-to-misfire action (the button sits right
-  // next to Duplicate Selected). Confirm first; it's still undoable via the
-  // Undo button / Ctrl+Z afterward.
+  // Confirm first; the deletion can be undone (Undo button / Ctrl+Z).
   var n = selected.length;
   var msg = n === 1
     ? "Delete the selected row?"
@@ -3306,10 +3293,7 @@ document.getElementById("btn-redo").addEventListener("click", function() {
 document.getElementById("btn-dup-selected").addEventListener("click", function() {
   var selected = table.getSelectedRows();
   if (selected.length === 0) return;
-  // Order the copies by their current table position, then append them all as
-  // one block at the bottom (rather than inserting each copy directly under
-  // its original). Grouping the duplicates makes them easier to edit together
-  // by sample type.
+  // Append the copies as one block at the bottom, in table order.
   var allRows = table.getRows();
   selected.sort(function(a, b) { return allRows.indexOf(a) - allRows.indexOf(b); });
   for (var i = 0; i < selected.length; i++) {
@@ -3397,10 +3381,7 @@ var configState = {
   cut_macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150",
   pseudorep_control: "matched",
   // Trimming by assay (trimmingAssays: quality_threshold_CUT_RUN, ...) is
-  // added below: "" = same as the data type (no entry exported). Entries of
-  // the trimming blocks with no field, from an imported YAML, are exported
-  // unchanged.
-  trimming_extra: {},
+  // added below: "" = same as the data type (no entry exported).
   // ATAC advanced
   quality_threshold_ATAC: 10,
   min_read_length_ATAC: 20,
@@ -3489,18 +3470,18 @@ var configState = {
   browser_palette: null,
   // Target files for epicc output (per-output-type region/gene lists)
   rnaseq_target_file_label: "target_genes",
-  rnaseq_target_file: "data/target_genes.txt",
+  rnaseq_target_file: "data/example_target_genes.txt",
   rnaseq_background_file: "default",
   motif_target_file_label: "target_motifs",
-  motif_target_file: "data/target_genes.bed",
+  motif_target_file: "data/example_target_genes.bed",
   motif_ref_genome: "",
   srna_target_file_label: "miRNAs",
-  srna_target_file: "config/ath.gff3",
+  srna_target_file: "data/example_miRNAs.gff3",
   heatmap_target_file_label: "target_genes",
-  heatmap_target_file: "data/target_genes.bed",
+  heatmap_target_file: "data/example_target_genes.bed",
   heatmap_target_labels: "",
   browser_target_file_label: "target_loci",
-  browser_target_file: "data/target_loci.bed",
+  browser_target_file: "data/example_target_loci.bed",
   // Extra annotation rows of the browsers: {file, label, color}, as typed.
   browser_extra_tracks: [],
   // Analyze the samples of one genome only; "" = every genome of the sheet.
@@ -4057,10 +4038,6 @@ function refreshHeatmapColorRows() {
         : "a mark name has no spaces, ':', ',' or '='";
       return;
     }
-    if (RENAMED_TYPE_KEYS[m]) {
-      newErr.textContent = "the " + m + " data type is now " + RENAMED_TYPE_KEYS[m];
-      return;
-    }
     newErr.textContent = "";
     if (listed.indexOf(m) === -1 && heatmapExtraMarks.indexOf(m) === -1) heatmapExtraMarks.push(m);
     refreshHeatmapColorRows();
@@ -4320,10 +4297,6 @@ function plotOrderContexts() {
   return ["CG", "CHG", "CHH"].filter(function(c) { return configState["mc_context_" + c]; });
 }
 
-function plotOrderSrnaSizes() {
-  return srnaFormHeatmapSizes();
-}
-
 // A small example sheet for the preview while the sample sheet is empty.
 function plotOrderExampleRows() {
   return [
@@ -4417,7 +4390,7 @@ function refreshPlotOrderRows() {
 
 function buildPlotOrderRows(host) {
   var rows = plotOrderSheetRows();
-  var sizes = plotOrderSrnaSizes(), contexts = plotOrderContexts();
+  var sizes = srnaFormHeatmapSizes(), contexts = plotOrderContexts();
   var sheetFactors = plotOrderSheetFactors(rows);
   var sheetMarks = plotOrderSheetMarks(rows, sizes, contexts);
   configState.plot_order_factor_levels = plotOrderMergeFactors(configState.plot_order_factor_levels, sheetFactors);
@@ -4702,7 +4675,7 @@ function buildConfigForm() {
   var reqSec = el("div", { className: "cfg-section" });
   reqSec.appendChild(buildTextRow("Analysis name:", "analysis_name", "epicc", "Label for analysis plots."));
   reqSec.appendChild(buildTextRow("Sample file path:", "sample_file", "config/example_samples.tsv",
-    "Path to the sample sheet created in the Sample Sheet tab."));
+    "Path to the sample sheet created in the Samples tab."));
   container.appendChild(reqSec);
 
   // --- Optional Parameters ---
@@ -4973,7 +4946,7 @@ function buildConfigForm() {
   rnaBody.appendChild(buildSelectRow("Test:", "deg_test", ["qlf", "treat", "exact"],
     "\"qlf\" (default): quasi-likelihood F-test, then the fold-change cutoff. \"treat\": glmTreat, "
     + "which tests against the fold-change cutoff itself, so the FDR accounts for it (fewer, firmer "
-    + "DEGs). \"exact\": exactTest, EPICC's earlier method. qlf and treat need replicates."));
+    + "DEGs). \"exact\": exactTest. Every test needs at least one sample with replicates."));
   rnaBody.appendChild(buildNumberInputRow("FDR cutoff:", "deg_fdr", 0, 1, "any"));
   rnaBody.appendChild(buildNumberInputRow("Min |log2 fold change|:", "deg_min_log2fc", 0, 20, "any",
     "1 = 2-fold. Genes must pass both cutoffs."));
@@ -5039,7 +5012,7 @@ function buildConfigForm() {
   srnaBody.appendChild(buildTextRow("Adapter 2:", "adapter2_sRNA", "AGATCGGAAGAGCGTCGTGTAGGGAAAGA"));
   srnaBody.appendChild(buildToggleRow("Nextflex V3 deduplication", "nextflex_v3_deduplication",
     "Going old school, eh! \uD83D\uDC75\uD83D\uDC74",
-    "Standard deduplication."));
+    "No deduplication."));
   // The pipeline deduplicates only reads it trims (nextflex_dedup in
   // config_validation.py): say so here, not only in a run-time warning.
   srnaBody.appendChild(el("div", { className: "cfg-help", textContent:
@@ -5297,7 +5270,7 @@ function buildConfigForm() {
   tgtBody.appendChild(el("h3", { textContent: "RNA-seq / GO" }));
   tgtBody.appendChild(buildTextRow("Gene list label:", "rnaseq_target_file_label", "target_genes",
     "Embedded in RNA-seq expression / GO output filenames."));
-  tgtBody.appendChild(buildTextRow("Gene list file:", "rnaseq_target_file", "data/target_genes.txt",
+  tgtBody.appendChild(buildTextRow("Gene list file:", "rnaseq_target_file", "data/example_target_genes.txt",
     "Tab-delimited; first column = gene IDs matching the reference GFF (optional 2nd column = labels)."));
   tgtBody.appendChild(buildTextRow("GO background file:", "rnaseq_background_file", "default",
     "Gene-ID file used as the GO enrichment background. \"default\" = all genes in the genome."));
@@ -5305,7 +5278,7 @@ function buildConfigForm() {
   tgtBody.appendChild(el("h3", { textContent: "Motifs" }));
   tgtBody.appendChild(buildTextRow("Motif regions label:", "motif_target_file_label", "target_motifs",
     "Embedded in motif-analysis output filenames."));
-  tgtBody.appendChild(buildTextRow("Motif regions file:", "motif_target_file", "data/target_genes.bed",
+  tgtBody.appendChild(buildTextRow("Motif regions file:", "motif_target_file", "data/example_target_genes.bed",
     "BED file of regions to scan for motifs."));
   // Dropdown populated from the defined genomes; refreshed on each Options-tab
   // visit by refreshGenomeMenus() (the form itself is built only once).
@@ -5317,13 +5290,13 @@ function buildConfigForm() {
   tgtBody.appendChild(el("h3", { textContent: "sRNA clusters" }));
   tgtBody.appendChild(buildTextRow("sRNA regions label:", "srna_target_file_label", "miRNAs",
     "Embedded in sRNA-cluster output folder names."));
-  tgtBody.appendChild(buildTextRow("sRNA regions file:", "srna_target_file", "config/ath.gff3",
+  tgtBody.appendChild(buildTextRow("sRNA regions file:", "srna_target_file", "data/example_miRNAs.gff3",
     "Target regions for sRNA analysis (tab-delimited, .bed, or .gff3)."));
 
   tgtBody.appendChild(el("h3", { textContent: "Heatmap / metaplot" }));
   tgtBody.appendChild(buildTextRow("Heatmap regions label:", "heatmap_target_file_label", "target_genes",
     "Embedded in heatmap / metaplot output filenames."));
-  tgtBody.appendChild(buildTextRow("Heatmap regions file:", "heatmap_target_file", "data/target_genes.bed",
+  tgtBody.appendChild(buildTextRow("Heatmap regions file:", "heatmap_target_file", "data/example_target_genes.bed",
     "BED file of regions for heatmaps/metaplots (may include a header; '#', 'track' and " +
     "'browser' lines are skipped). Several files joined by commas are region groups of " +
     "one plot, in that order."));
@@ -5334,7 +5307,7 @@ function buildConfigForm() {
   tgtBody.appendChild(el("h3", { textContent: "Browser" }));
   tgtBody.appendChild(buildTextRow("Browser regions label:", "browser_target_file_label", "target_loci",
     "Embedded in browser-shot output filenames."));
-  tgtBody.appendChild(buildTextRow("Browser regions file:", "browser_target_file", "data/target_loci.bed",
+  tgtBody.appendChild(buildTextRow("Browser regions file:", "browser_target_file", "data/example_target_loci.bed",
     "BED file of regions for browser shots; one region per PDF page (may include a header)."));
 
   tgtBody.appendChild(buildExtraTracksBlock());
@@ -5371,27 +5344,9 @@ function buildConfigForm() {
   }
 }
 
-// Get unique genome names from sample sheet data
-function getGenomesFromSampleSheet() {
-  var data = table.getData();
-  var seen = {};
-  var genomes = [];
-  for (var i = 0; i < data.length; i++) {
-    var g = (data[i].Genome || "").trim();
-    if (g && !seen[g]) {
-      seen[g] = true;
-      genomes.push(g);
-    }
-  }
-  return genomes;
-}
-
-// Get unique species names from genome config
-// Rebuild dynamic config sections (genomes are now in their own tab)
-// Repopulate the genome dropdowns (motif reference genome, one genome only)
-// from the currently-defined genomes. Called on every switch to the Options
-// tab: the config form is built only once, so a static option list would go
-// stale as genomes are added or removed in the Reference Genomes tab.
+// Fill the genome dropdowns (motif reference genome, one genome only) from the
+// defined genomes. Called on every switch to the Options tab: the form is built
+// only once, and genomes may have been added or removed since.
 function refreshGenomeMenus() {
   var defined = getDefinedGenomes();
   [["motif_ref_genome", defined.length ? "\u2014 select genome \u2014" : "\u2014 define a genome first \u2014"],
@@ -5420,17 +5375,12 @@ function updateConfigDynamicSections() {
 }
 
 // ===========================================================================
-// YAML Export / Import
-// ===========================================================================
-
-// ===========================================================================
 // Option helpers shared by the form, export and import (pure; tested in node)
 // ===========================================================================
 
 // fastp settings map data types to values; an Assay entry (CUT_RUN, CUT_TAG,
 // PBAT, ...) wins for that assay's samples (sample_sheet.trimming_setting).
-// The entries of trimmingAssays() are exported only when set; any other of an
-// imported YAML is kept in state.trimming_extra and exported unchanged.
+// The entries of trimmingAssays() are exported only when set.
 function trimmingKeys() {
   return ["quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2"];
 }
@@ -5465,8 +5415,6 @@ function trimmingToConfig(state) {
   keys.forEach(function(key) {
     var block = {};
     envs.forEach(function(env) { block[env] = state[key + "_" + env]; });
-    var extra = (state.trimming_extra || {})[key] || {};
-    Object.keys(extra).forEach(function(k) { block[k] = extra[k]; });
     assays.forEach(function(a) {
       var raw = state[key + "_" + a];
       var v = String(raw == null ? "" : raw).trim();
@@ -5482,7 +5430,6 @@ function trimmingFromConfig(cfg, state) {
   var keys = trimmingKeys();
   var envs = ["ChIP", "RNA", "mC", "sRNA", "ATAC"];
   var assays = trimmingAssays();
-  state.trimming_extra = {};
   keys.forEach(function(key) {
     assays.forEach(function(a) { state[key + "_" + a] = ""; });
     var block = cfg[key];
@@ -5492,7 +5439,6 @@ function trimmingFromConfig(cfg, state) {
       if (v == null) return;
       if (envs.indexOf(k) !== -1) state[key + "_" + k] = v;
       else if (assays.indexOf(k) !== -1) state[key + "_" + k] = String(v);
-      else (state.trimming_extra[key] = state.trimming_extra[key] || {})[k] = v;
     });
   });
 }
@@ -5691,7 +5637,6 @@ function fieldText(f, v) {
   }
   if (f.type === "map") {
     if (typeof v !== "object" || Array.isArray(v)) return null;
-    v = withoutRenamedTypeKeys(v);
     return Object.keys(v).map(function(k) { return k + "=" + v[k]; }).join(", ");
   }
   if (v !== null && typeof v === "object") return null;
@@ -5773,9 +5718,7 @@ function fieldError(f, state, table) {
   if (f.type === "map") {
     var wrong = commaParts(t).filter(function(p) { return !/^[^=]*[^=\s]\s*=\s*(bilinear|nearest)$/.test(p); });
     if (wrong.length) return wrong.join(", ") + ": write TYPE=bilinear or TYPE=nearest";
-    var old = commaParts(t).map(function(p) { return p.split("=")[0].trim(); })
-      .filter(function(k) { return RENAMED_TYPE_KEYS[k]; });
-    return old.length ? old.map(function(k) { return k + " is now " + RENAMED_TYPE_KEYS[k]; }).join(", ") : "";
+    return "";
   }
   // Tool parameters are split into words but not unquoted
   // (config_validation.find_quoted_params refuses quotes in these keys).
@@ -5909,13 +5852,6 @@ function formOptionPaths() {
   return paths.concat(optionFields().map(function(f) { return f.path; }));
 }
 
-// Options of earlier options files that nothing in the pipeline reads: named
-// on import, not kept.
-function unreadOptionPaths() {
-  return ["chip_callpeaks.peaktype", "rampage_calltss.peaktype", "diffpeaks_params.TF_pe",
-    "diffpeaks_params.TF_se", "dmc_methylation.pileup.min_coverage", "mC_mapping.default"];
-}
-
 // The shipped values (config/epicc-options.yaml) of options left without a
 // field: an imported file that repeats them has nothing to keep.
 function unshownDefaults() {
@@ -5960,41 +5896,40 @@ function isDottedOption(at, key) {
   return formOptionPaths().concat(optionBlocks()).indexOf(first) >= 0;
 }
 
-// The part of an imported options file that has no field in the form, nested
-// as it was: kept in the state and exported unchanged (mergeUnshownOptions).
-// Left out: the shipped values above, and what the pipeline refuses or doesn't
-// read, named on import.
+// Whether an option without a field is read by the pipeline: the fixed values
+// above, the keys of the user's own mapping strategies, and a genome's
+// alt_te_file (epicc --te-file). "genomes.*" stands for any genome.
+function isKnownWithoutField(path) {
+  return Object.prototype.hasOwnProperty.call(unshownDefaults(), path)
+    || /^bt2_mapping_strategy\..+\.(map_pe|map_se|min_mapq)$/.test(path) || path === "genomes.*.alt_te_file";
+}
+
+// Whether the key at `path`, in the block `at`, holds other options.
+function isOptionBlock(at, path) {
+  return at === "bt2_mapping_strategy" || optionBlocks().indexOf(path) >= 0;
+}
+
+// The part of an imported options file that the pipeline reads but the form
+// has no field for, nested as it was: kept in the state and exported unchanged
+// (mergeUnshownOptions). The shipped values above are left out; so is what
+// unknownOptionsInConfig and refusedOptionsInConfig name.
 function unshownOptions(cfg) {
-  var covered = {}, holds = {}, shipped = unshownDefaults(), skip = { plot_ranges: true, "motif_params.n_motifs": true };
-  formOptionPaths().forEach(function(p) { covered[p] = true; });
-  optionBlocks().forEach(function(p) { holds[p] = true; });
-  Object.keys(REPLACED_OPTIONS).concat(unreadOptionPaths()).forEach(function(p) { skip[p] = true; });
-  Object.keys(REPLACED_GENOME_OPTIONS).forEach(function(k) { skip["genomes.*." + k] = true; });
-  function has(set, key) { return Object.prototype.hasOwnProperty.call(set, key); }
+  var covered = formOptionPaths(), shipped = unshownDefaults();
   function rest(node, at) {
     var out = {};
     Object.keys(node).forEach(function(k) {
       var v = node[k];
       var path = at === "genomes" ? "genomes.*" : at ? at + "." + k : k;
-      if (has(covered, path) || has(skip, path) || isDottedOption(at, k)) return;
-      if (has(shipped, path) && typeof v !== "object" && String(v).trim() === String(shipped[path])) return;
-      var nested = v && typeof v === "object" && !Array.isArray(v);
-      if (has(holds, path)) {
-        if (!nested) return;
-        var below = rest(v, path);
+      if (covered.indexOf(path) >= 0 || isDottedOption(at, k)) return;
+      if (isOptionBlock(at, path)) {
+        var below = isMapping(v) ? rest(v, path) : {};
         if (Object.keys(below).length) out[k] = below;
-        return;
+      } else if (isKnownWithoutField(path) && String(v).trim() !== String(shipped[path])) {
+        out[k] = v;
       }
-      // a genome entry outside genomes: (unreadOptionsInConfig names it)
-      if (!at && nested && (v.fasta_file != null || v.gff_file != null)) return;
-      out[k] = v;
     });
     return out;
   }
-  cfg = JSON.parse(JSON.stringify(cfg));
-  mappingStrategies(cfg).forEach(function(s) {
-    Object.keys(REPLACED_STRATEGY_OPTIONS).forEach(function(k) { delete cfg.bt2_mapping_strategy[s][k]; });
-  });
   return rest(cfg, "");
 }
 
@@ -6029,9 +5964,6 @@ function keptOptions(state) {
       else out.push(shown + k);
     });
   })(state.unshown_options, "", "");
-  Object.keys(state.trimming_extra || {}).forEach(function(key) {
-    Object.keys(state.trimming_extra[key]).forEach(function(k) { out.push(key + "." + k); });
-  });
   return out;
 }
 
@@ -6096,8 +6028,6 @@ function extraTracksErrors(tracks, table) {
   return lines;
 }
 
-// deg_options (RNA-seq genes) and srna_deg_options (sRNA clusters), whose
-// blank fields follow deg_options and are not exported.
 // plot_heatmaps / plot_profiles: the ticked matrix kinds, in the pipeline's
 // order. A value that isn't a list (or a missing key) means all three.
 function matrixKindsFromConfig(value) {
@@ -6235,8 +6165,8 @@ function degToConfig(state) {
 }
 
 function rnaDedupFromConfig(value) {
-  // rna_deduplicate is none / pe / all (null: none); anything else, the old
-  // booleans included, is null, which the pipeline refuses.
+  // rna_deduplicate is none / pe / all (null: none); anything else is null,
+  // which the pipeline refuses.
   if (value == null) return "none";
   var text = String(value).trim().toLowerCase();
   return ["none", "pe", "all"].indexOf(text) >= 0 ? text : null;
@@ -6350,10 +6280,6 @@ function parseHeatmapColorSpec(spec, names) {
 function heatmapColorsToConfig(colors, names) {
   var map = {}, errors = {};
   Object.keys(colors || {}).forEach(function(key) {
-    if (RENAMED_TYPE_KEYS[key]) {
-      errors[key] = "the " + key + " data type is now " + RENAMED_TYPE_KEYS[key];
-      return;
-    }
     var r = parseHeatmapColorSpec(colors[key], names);
     if (r.error) errors[key] = r.error;
     else if (r.value !== null) map[key] = r.value;
@@ -6361,180 +6287,83 @@ function heatmapColorsToConfig(colors, names) {
   return { map: map, errors: errors };
 }
 
-// Data-type keys renamed (config_validation.RENAMED_TYPE_KEYS): refused on
-// export and named, not imported, on import (replacedOptionsInConfig).
-var RENAMED_TYPE_KEYS = { RNA_RAMPAGE: "RAMPAGE", RNA: "RNAseq" };
-
-// A type map (heatmap_interpolation) without its renamed keys, which
-// replacedOptionsInConfig names instead; anything but a mapping as it is.
-function withoutRenamedTypeKeys(map) {
-  if (!map || typeof map !== "object" || Array.isArray(map)) return map;
-  var out = {};
-  Object.keys(map).forEach(function(key) {
-    if (!RENAMED_TYPE_KEYS[key]) out[key] = map[key];
-  });
-  return out;
-}
-
 function heatmapColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(key) {
-    if (RENAMED_TYPE_KEYS[key]) return;
     var v = map[key];
     out[key] = Array.isArray(v) ? v.join(":") : String(v);
   });
   return out;
 }
 
-// Options renamed or removed, which the pipeline refuses, and what replaces
-// each (config_validation.REPLACED_OPTIONS and the options with a check of
-// their own; a test keeps the two in step).
-var REPLACED_OPTIONS = {
-  chip_mapping_option: "chip_mapping_strategy",
-  atac_mapping_option: "atac_mapping_strategy",
-  QC_option: "nothing: FastQC reports are made for every sample",
-  srna_mapping_params: "shortstack_params",
-  structural_rna_depletion: "structural_rna_classes (filter: [] turns depletion off)",
-  jaspar_db: "genomes.<GENOME>.jaspar_db",
-  heatmaps_plot_params: "plot_theme_overrides: heatmap_colors, heatmap_interpolation and heatmap_missing_color",
-  profiles_plot_params: "plot_theme_overrides.profile_type",
-  heatmap_sort_mc_after_others: "nothing",
-  aligned_bams: "nothing: a BAM in Read_files is read on its own, row by row (force_bam_realign starts new BAM samples from their reads)"
-};
-var REPLACED_GENOME_OPTIONS = { ncbiID: "ncbi_taxid" };
-var REPLACED_STRATEGY_OPTIONS = { filter: "min_mapq" };
-
-// The names of an options file's mapping strategies.
-function mappingStrategies(cfg) {
-  var all = isMapping(cfg.bt2_mapping_strategy) ? cfg.bt2_mapping_strategy : {};
-  return Object.keys(all).filter(function(s) { return isMapping(all[s]); });
-}
-
-// What an imported options file sets that the pipeline refuses as renamed or
-// removed, one "old -> new" line each; none of it is imported.
-function replacedOptionsInConfig(cfg) {
-  var lines = [];
-  if (!cfg || typeof cfg !== "object") return lines;
-  Object.keys(REPLACED_OPTIONS).forEach(function(k) {
-    if (k in cfg) lines.push(k + " -> " + REPLACED_OPTIONS[k]);
-  });
-  var oldDedup = rnaDedupOldValue(cfg.rna_deduplicate);
-  if (oldDedup) lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " -> " + oldDedup);
-  if (cfg.motif_params && typeof cfg.motif_params === "object" && "n_motifs" in cfg.motif_params) {
-    lines.push("motif_params.n_motifs -> motif_params.meme_nmotifs and motif_params.streme_nmotifs");
-  }
-  var genomes = cfg.genomes;
-  if (genomes && typeof genomes === "object") {
-    Object.keys(genomes).forEach(function(g) {
-      var entry = genomes[g];
-      if (!entry || typeof entry !== "object") return;
-      Object.keys(REPLACED_GENOME_OPTIONS).forEach(function(k) {
-        if (k in entry) lines.push("genomes." + g + "." + k + " -> genomes." + g + "." + REPLACED_GENOME_OPTIONS[k]);
-      });
-    });
-  }
-  mappingStrategies(cfg).forEach(function(s) {
-    Object.keys(REPLACED_STRATEGY_OPTIONS).forEach(function(k) {
-      if (k in cfg.bt2_mapping_strategy[s]) {
-        lines.push("bt2_mapping_strategy." + s + "." + k + " -> bt2_mapping_strategy." + s + "."
-          + REPLACED_STRATEGY_OPTIONS[k] + " (the number after -q; 0 without one)");
-      }
-    });
-  });
-  var theme = cfg.plot_theme_overrides || {};
-  [["plot_theme_overrides.heatmap_colors", theme.heatmap_colors],
-   ["plot_theme_overrides.heatmap_interpolation", theme.heatmap_interpolation],
-   ["browser_colors", cfg.browser_colors]].forEach(function(m) {
-    if (!m[1] || typeof m[1] !== "object") return;
-    Object.keys(RENAMED_TYPE_KEYS).forEach(function(k) {
-      if (k in m[1]) lines.push(m[0] + "." + k + " -> " + RENAMED_TYPE_KEYS[k]);
-    });
-  });
-  return lines;
-}
-
-// What replaces an old true/false rna_deduplicate (the pipeline refuses
-// those and names the same values), or null for any other value.
-function rnaDedupOldValue(value) {
-  if (value == null) return null;
-  var text = String(value).trim().toLowerCase();
-  if (["true", "yes", "on"].indexOf(text) >= 0) return "pe (paired-end samples only, what true meant), or all for single-end too";
-  if (["false", "no", "off"].indexOf(text) >= 0) return "none";
-  return null;
-}
-
-// The keys of the blocks that the form imports whole: any other is refused by
-// the pipeline (under dmr_thresholds.min_diff, not read).
+// The keys of the blocks that the form imports whole.
 function blockKeys() {
   var deg = ["test", "fdr", "min_log2fc", "prior_count"];
-  return { deg_options: deg, srna_deg_options: deg, plot_order: ["group_by", "samples", "marks"],
-           structural_rna_classes: ["filter", "keep"], "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"] };
+  var out = { deg_options: deg, srna_deg_options: deg, plot_order: ["group_by", "samples", "marks"],
+              structural_rna_classes: ["filter", "keep"], "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"] };
+  trimmingKeys().forEach(function(k) { out[k] = ["ChIP", "RNA", "mC", "sRNA", "ATAC"].concat(trimmingAssays()); });
+  return out;
 }
 
-// What an imported options file sets that is neither current nor a replaced
-// option, so that the pipeline refuses it or never reads it, one line each;
-// none of it is imported.
-function unreadOptionsInConfig(cfg) {
+// The options of an imported file that the pipeline doesn't know, by their full
+// path (KNOWN_OPTIONS in config_validation.py; a test compares the two). They
+// are not imported.
+function unknownOptionsInConfig(cfg) {
+  var out = [], covered = formOptionPaths(), keys = blockKeys();
+  (function walk(node, at, shown) {
+    Object.keys(node).forEach(function(k) {
+      var path = at === "genomes" ? "genomes.*" : (at ? at + "." : "") + k;
+      var known = keys[at] ? keys[at].indexOf(k) >= 0
+        : at.indexOf("browser_colors.") === 0 ? browserColorFields(at.slice("browser_colors.".length)).indexOf(k) >= 0
+        : at === "browser_colors" || covered.indexOf(path) >= 0 || isOptionBlock(at, path)
+          || isKnownWithoutField(path) || path === "plot_ranges";
+      if (isDottedOption(at, k)) out.push(shown + k + " (one key per line, nested, not joined by dots)");
+      else if (!known) out.push(shown + k);
+      else if (isMapping(node[k]) && (keys[path] || isOptionBlock(at, path) || path === "browser_colors"
+               || (at === "browser_colors" && k !== "default"))) {
+        walk(node[k], path, shown + k + ".");
+      }
+    });
+  })(cfg, "", "");
+  return out;
+}
+
+// "Unknown options encountered and dropped: a, b.c"; what is "option" or "column".
+function unknownMessage(what, names) {
+  var most = 30, more = names.length - most;
+  return "Unknown " + what + (names.length > 1 ? "s" : "") + " encountered and dropped: "
+    + names.slice(0, most).join(", ") + (more > 0 ? " and " + more + " more" : "");
+}
+
+// What an imported options file sets to something the pipeline refuses, one
+// line each; none of it is imported.
+function refusedOptionsInConfig(cfg) {
   var lines = [];
-  if (!cfg || typeof cfg !== "object") return lines;
-  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null
-      && !rnaDedupOldValue(cfg.rna_deduplicate)) {
+  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null) {
     lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " is not none, pe or all, which the pipeline refuses");
   }
   if ("plot_ranges" in cfg) {
     lines.push("plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
       + "--profile-plot-range or --browser-plot-range");
   }
-  unreadOptionPaths().forEach(function(p) {
-    if (getOption(cfg, p.split(".")) !== undefined) lines.push(p + ": not read by the pipeline");
-  });
   // blocks written as something else; a block of one number per mC context
   // may be a single value for the three
   var blocks = blockKeys(), perContext = {};
   optionFields().forEach(function(f) { if (f.ctx) perContext[f.path.replace(/\.[^.]*$/, "")] = true; });
-  Object.keys(blocks).concat(optionBlocks(), trimmingKeys(), "browser_colors", "plot_theme_overrides.heatmap_colors")
+  Object.keys(blocks).concat(optionBlocks(), "browser_colors", "plot_theme_overrides.heatmap_colors")
     .filter(function(p, i, all) { return p.indexOf("*") < 0 && all.indexOf(p) === i; })
     .forEach(function(p) {
       var v = getOption(cfg, p.split("."));
       if (v == null || isMapping(v) || (perContext[p] && !Array.isArray(v))) return;
       lines.push(p + ": not a block of \"key: value\" lines, as the pipeline needs");
     });
-  var inside = optionBlocks();
-  (function walk(node, at, shown) {
-    Object.keys(node).forEach(function(k) {
-      var path = at === "genomes" ? "genomes.*" : (at ? at + "." : "") + k;
-      if (isDottedOption(at, k)) {
-        lines.push(shown + k + ": written with dots, so not read by the pipeline; give each part a line of its "
-          + "own, indented under the one before");
-      } else if (isMapping(node[k]) && inside.indexOf(path) >= 0) {
-        walk(node[k], path, shown + k + ".");
-      }
-    });
-  })(cfg, "", "");
-  Object.keys(isMapping(cfg.genomes) ? cfg.genomes : {}).forEach(function(g) {
-    if (cfg.genomes[g] != null && !isMapping(cfg.genomes[g])) {
-      lines.push("genomes." + g + ": not a block of \"key: value\" lines, as the pipeline needs");
-    }
-  });
-  Object.keys(blocks).forEach(function(p) {
-    var block = getOption(cfg, p.split("."));
-    if (!isMapping(block)) return;
-    Object.keys(block).forEach(function(k) {
-      if (blocks[p].indexOf(k) < 0) {
-        lines.push(p + "." + k + ": not one of " + blocks[p].join(", ")
-          + (p === "dmr_thresholds.min_diff" ? ", so not read by the pipeline" : ", which the pipeline refuses"));
-      }
-    });
-  });
-  var colors = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
-  Object.keys(colors).forEach(function(k) {
-    var entry = colors[k];
-    if (k === "default" || !isMapping(entry)) return;
-    Object.keys(entry).forEach(function(f) {
-      if (browserColorFields(k).indexOf(f) < 0) {
-        lines.push("browser_colors." + k + "." + f + ": not one of " + browserColorFields(k).join(", ")
-          + ", which the pipeline refuses");
-      }
+  // the entries named by the user, which no path above stands for
+  var named = optionBlocks();
+  ["genomes", "bt2_mapping_strategy"].forEach(function(at) {
+    Object.keys(isMapping(cfg[at]) ? cfg[at] : {}).forEach(function(k) {
+      var v = cfg[at][k];
+      if (v == null || isMapping(v) || isDottedOption(at, k) || named.indexOf(at + "." + k) >= 0) return;
+      lines.push(at + "." + k + ": not a block of \"key: value\" lines, as the pipeline needs");
     });
   });
   [["methylation_contexts", ["CG", "CHG", "CHH"]], ["plot_heatmaps", ["regions", "tss", "tes"]],
@@ -6560,14 +6389,6 @@ function unreadOptionsInConfig(cfg) {
           + ": not file, label or color, which the pipeline refuses");
       }
     });
-  });
-  // a genome entry at the top level (before genomes: held them)
-  Object.keys(cfg).forEach(function(k) {
-    var v = cfg[k];
-    if (k !== "genomes" && !isDottedOption("", k) && isMapping(v)
-        && (v.fasta_file != null || v.gff_file != null)) {
-      lines.push(k + ": a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes." + k);
-    }
   });
   return lines;
 }
@@ -6982,10 +6803,11 @@ function heatmapToBrowserColors(heatmap, browser, stops) {
 
 // Browser colors -> heatmap colors: each entry, of a data type or a mark,
 // gets the heatmap entry white:<line> under the same key, or white:<fill>
-// (then <fill_below>) when it sets no line or one too light to see. A data type reaches all its marks: heatmap entries
-// of its marks with no browser entry of their own are removed. genes and
-// TEs (not pushed yet), entries with neither and a white color are skipped. Returns the new heatmap state, the entries set,
-// the keys skipped and the marks cleared.
+// (then <fill_below>) when it sets no line or one too light to see. A data type
+// reaches all its marks: heatmap entries of its marks with no browser entry of
+// their own are removed. genes and TEs, entries with neither and white colors
+// are skipped. Returns the new heatmap state, the entries set, the keys skipped
+// and the marks cleared.
 function browserToHeatmapColors(browser, heatmap) {
   var out = JSON.parse(JSON.stringify(heatmap || {})), set = {}, skipped = [], cleared = [];
   Object.keys(browser || {}).forEach(function(key) {
@@ -7151,14 +6973,10 @@ function browserColorMarks(rows, contexts, sizes) {
   return out;
 }
 
-// Keys the browser rows refuse: default (the palette, set apart), and the
-// renamed data types (RNA_RAMPAGE is RAMPAGE, RNA is RNAseq). The error for
-// one, or null.
+// Why a key can't be a row of the browser colors (default, the palette, is set
+// apart), or null.
 function browserKeyError(key) {
-  if (key === "default") return "the default is the palette, chosen above";
-  if (key === "RNA_RAMPAGE") return "the RNA_RAMPAGE data type is now RAMPAGE";
-  if (key === "RNA") return "the RNA data type is now RNAseq";
-  return null;
+  return key === "default" ? "the default is the palette, chosen above" : null;
 }
 
 // browser_colors as typed ({key: {field: text}}) -> the exported map: an
@@ -7203,15 +7021,13 @@ function browserColorsFromConfig(map) {
   var out = {};
   Object.keys(map || {}).forEach(function(k) {
     if (k === "default") return;   // the palette: browserPaletteFromConfig
-    if (RENAMED_TYPE_KEYS[k]) return;   // named by replacedOptionsInConfig
-    var key = k;
-    var v = map[k], fields = browserColorFields(key), entry = {};
+    var v = map[k], fields = browserColorFields(k), entry = {};
     if (v && typeof v === "object" && !Array.isArray(v)) {
       fields.forEach(function(f) { if (v[f] != null) entry[f] = String(v[f]); });
     } else if (v != null) {
       entry[fields.length === 2 ? "fill" : "line"] = String(v);
     }
-    out[key] = entry;
+    out[k] = entry;
   });
   return out;
 }
@@ -8074,14 +7890,11 @@ function handleYAMLImport(text) {
     alert("The form can't take the value of these options; it uses their default instead:\n  "
       + messageLines(badValues));
   }
-  var replaced = replacedOptionsInConfig(cfg);
-  if (replaced.length) {
-    alert("These options were renamed or removed, and the pipeline refuses them; they were not imported:\n  "
-      + messageLines(replaced));
-  }
-  var unread = unreadOptionsInConfig(cfg);
-  if (unread.length) {
-    alert("These options were not imported:\n  " + messageLines(unread));
+  var unknown = unknownOptionsInConfig(cfg);
+  if (unknown.length) alert(unknownMessage("option", unknown));
+  var refused = refusedOptionsInConfig(cfg);
+  if (refused.length) {
+    alert("The pipeline refuses these options as written; they were not imported:\n  " + messageLines(refused));
   }
   var kept = keptOptions(configState);
   if (kept.length) {

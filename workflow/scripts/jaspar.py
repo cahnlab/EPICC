@@ -55,24 +55,6 @@ AUTO = "auto"
 BASE_URL = "https://jaspar.elixir.no/download/data/{release}/CORE/"
 RELEASES_API = "https://jaspar.elixir.no/api/v1/releases/?format=json"
 
-# The plant file the repo used to ship as the default (top-level jaspar_db):
-# an options file copied from an older release still names it.
-LEGACY_SHIPPED = "data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"
-
-
-def refused_top_level(value):
-    """Why the top-level jaspar_db stops the run, and what to write instead."""
-    head = ("The top-level jaspar_db is gone: each genome now takes its own "
-            "database, genomes.<GENOME>.jaspar_db (default auto, the JASPAR group "
-            "of the genome's taxonomy).")
-    text = "" if value is None else str(value).strip()
-    if text in ("", LEGACY_SHIPPED):
-        return (f"{head} Remove jaspar_db from the options file"
-                + (f"; {LEGACY_SHIPPED} is no longer shipped, and auto picks "
-                   f"plants for a plant genome." if text else "."))
-    return (f"{head} Remove the top-level jaspar_db and add, under each genome "
-            f"entry that should use it:\n    jaspar_db: \"{text}\"\n"
-            f"or pass --jaspar-db {text} for one run.")
 
 # Downloaded file names, as rule wildcards match them.
 GROUP_FILE_RE = r"JASPAR\d{4}_CORE_(?:[a-z]+_)?non-redundant_pfms_meme\.txt"
@@ -140,13 +122,9 @@ def parse_value(value):
 def genome_settings(config, strict=True):
     """Each configured genome's jaspar_db as (kind, value), and the warnings.
 
-    The top-level jaspar_db (the setting before it moved into the genome
-    entries) is refused, whether or not motifs are on, with the line to
-    write instead. A bad genome value is an error when ``strict`` (motifs
-    on), else a warning and auto: a run without motif analysis never reads it.
+    A bad genome value is an error when ``strict`` (motifs on), else a warning
+    and auto: a run without motif analysis never reads it.
     """
-    if "jaspar_db" in config:
-        raise ValueError(refused_top_level(config["jaspar_db"]))
     warnings = []
     genomes = config.get("genomes") or {}
     out = {}
@@ -277,11 +255,6 @@ def list_releases(fetch=None, timeout=20):
     if not years:
         raise ValueError("JASPAR's API listed no release")
     return sorted(set(years))
-
-
-def latest_release(fetch=None, timeout=20):
-    """The newest release year JASPAR's API lists, as a string."""
-    return list_releases(fetch, timeout)[-1]
 
 
 def release_with_files(releases, exists=None, known=None):

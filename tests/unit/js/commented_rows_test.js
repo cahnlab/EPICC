@@ -1,4 +1,4 @@
-// Behavioral tests for commented samples in tools/epicc-builder.html (#65).
+// Behavioral tests for commented samples in tools/epicc-builder.html.
 //
 // Runs the shipped importTSV / exportTSV against a stub table: a sheet with
 // '#'-prefixed sample rows, free-text comments and blank lines must import with
@@ -59,7 +59,7 @@ function makeContext() {
     ...["isCommentLine", "parseCommentedRow", "importTSV", "parseLevels",
         "populateFactorsFromLevels", "buildLevelsFromFactors", "sanitizeCell",
         "buildExportMatrix", "commentedRowKeepsImportedLevels", "exportTSV",
-        "sampleIdParts", "deriveSampleId", "adoptDerivedIds"].map(extract),
+        "sampleIdParts", "deriveSampleId", "adoptDerivedIds", "unknownMessage"].map(extract),
   ].join("\n"), ctx);
   return ctx;
 }
@@ -158,20 +158,18 @@ ctx.adoptDerivedIds(ctx.tableRows);
 check("Control stays put while another row still derives the old ID",
   ctx.tableRows[1].Control === "WT_leaf_ChIP_Input_rep1");
 
-// --- a column outside COLUMNS is not read -------------------------------
-// No compatibility layer: an old Sample_ID column is neither honoured nor used
-// to translate Controls; an old-style Control is left for validation to flag.
-const LH = ["Sample_ID", ...COLS].join("\t");
+// --- an unknown column is dropped and named -------------------------------
 ctx = builderView([
-  LH,
-  row("in1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", ""),
-  row("ip1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "H3K9me2", "in1", "broad", ""),
+  ["Lab_note", ...COLS, "", "Batch"].join("\t"),
+  row("x1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", ""),
+  row("x2", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "H3K9me2", "WT_leaf_ChIP_Input_rep1", "broad", ""),
 ].join("\n") + "\n");
-check("extra column: no alert", ctx.alerts.length === 0);
-check("extra column: IDs derived, not read",
-  ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1" && ctx.tableRows[1].Control === "in1");
+check("unknown columns named, the nameless one ignored: " + ctx.alerts.join("; "),
+  ctx.alerts.length === 1 && ctx.alerts[0] === "Unknown columns encountered and dropped: Lab_note, Batch");
+check("unknown columns: the others are read by name",
+  ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1" && ctx.tableRows[1].Control === "WT_leaf_ChIP_Input_rep1");
 ctx.exportTSV();
-check("extra column not exported", ctx.downloads[0].split("\n")[0] === H);
+check("unknown columns not exported", ctx.downloads[0].split("\n")[0] === H);
 
 // --- no header ------------------------------------------------------------
 ctx = builderView("# only\n# comments\n");

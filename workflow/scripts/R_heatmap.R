@@ -7,7 +7,7 @@
 #                    <params_heatmap.txt> <Heatmap__.pdf> <sorted_regions.bed>
 #                    [theme.json]
 #
-# columns.tsv: key, label, colour, track, series, type per matrix column, in
+# columns.tsv: the display table (read_display_table), a row per matrix column in
 # plot order (matrix_sample_labels.py; plot_order), which the heatmaps follow.
 # params_heatmap.txt: the "--zMin ... --zMax ..." computing_matrix_scales
 # writes, one value per column in the matrix's own column order; empty under
@@ -39,10 +39,9 @@ average <- args[6]
 if (!average %in% c("mean", "median")) stop("profiles_scale must be mean or median, got ", average)
 sort_opt <- args[7]
 sort <- switch(sort_opt, no = c("keep", "mean"), mean = c("descend", "mean"),
-               median = c("descend", "median"), {
-                 message("unclear heatmaps_sort_options '", sort_opt, "': no sorting done")
-                 c("keep", "mean")
-               })
+               median = c("descend", "median"),
+               stop("heatmaps_sort_options must be no, mean or median, got '", sort_opt,
+                    "': edit heatmaps_sort_options in the options file"))
 th <- epicc_theme(if (length(args) == 11) args[11] else NULL)
 
 m <- read_matrix_table(args[1])

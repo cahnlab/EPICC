@@ -18,7 +18,6 @@ summary_stats$Count<-as.numeric(summary_stats$Count)
 # Input (prepping_srna_sizes_stats): a BAM used as it is is marked with "*";
 # it has all its reads (as trimmed) and the mapped ones, no deduplicated or
 # filtered set
-if (!"Input" %in% colnames(summary_stats)) summary_stats$Input<-"reads"
 prealigned<-any(summary_stats$Input == "pre-aligned BAM", na.rm = TRUE)
 summary_stats<-mutate(summary_stats,
                       Sample=paste0(Sample, ifelse(Input == "pre-aligned BAM", " *", ""))) %>%
@@ -40,9 +39,9 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 	count$Count<-as.numeric(count$Count)
 	count<-pivot_wider(count, names_from = Type, values_from = Count)
 
-	# A read set a sample lacks (no deduplication or depletion step, or a
-	# BAM used as it is, which has mapped reads only) takes the next one
-	# down, row by row: samples of one run may differ.
+	# A read set a sample lacks (no deduplication or depletion step, or a BAM
+	# used as it is) takes the next one down, row by row: samples of one run may
+	# differ.
 	for (type in c("trimmed", "deduplicated", "filtered", "mapped")) {
 		if (! type %in% colnames(count)) count[[type]]<-NA_real_
 	}

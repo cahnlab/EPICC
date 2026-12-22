@@ -1,0 +1,54 @@
+"""R_GO_analysis.R: the gene names it reads. Those of the genome keep their whole
+name, as the GO database has them (a name may end in `_1`), and a gene list has
+its IDs in the first column, with a header line or without."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "workflow" / "scripts" / "R_GO_analysis.R"
+RSCRIPT = shutil.which("Rscript")
+
+
+def run_r(tmp_path, code):
+    script = tmp_path / "names.R"
+    script.write_text(code)
+    proc = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.split()
+
+
+def _has_packages():
+    return RSCRIPT and subprocess.run(
+        [RSCRIPT, "-e", "stopifnot(requireNamespace('dplyr'), requireNamespace('stringr'))"],
+        capture_output=True).returncode == 0
+
+
+@pytest.mark.skipif(not _has_packages(), reason="no Rscript with dplyr and stringr")
+def test_background_names_are_whole(tmp_path):
+    names = ["AT5G66750", "SPAC1002.03c", "Zm00001eb000010", "scaffold_1_7", "geneA_1", "geneA_2"]
+    bed = tmp_path / "all_genes.bed"
+    # ID anywhere among the attributes, others ending in ID, Ensembl's gene: prefix
+    forms = ["ID={};Note=x;sequence_ID=1.0;copy_num_ID={}_0", "ID=gene:{};Name=x", "Name=x;ID={}"]
+    bed.write_text("".join(f"Chr1\t{i}\t{i + 5}\t{forms[i % 3].format(n, n)}\t.\t+\n"
+                           for i, n in enumerate(names)))
+    text = SCRIPT.read_text()
+    reads = re.search(r"\tref_genes<-read\.delim\(backgroundfile.*?allGenes<-[^\n]*\n", text, re.S).group(0)
+    code = (f'suppressMessages({{library(dplyr); library(stringr)}}); backgroundfile<-"{bed}"\n{reads}\n'
+            'cat(allGenes, sep = "\\n")')
+    assert run_r(tmp_path, code) == names
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
+@pytest.mark.parametrize("text", [
+    "AT5G66750\nAT3G03300\n", "AT5G66750\tDDM1\nAT3G03300\tDCL2\n",
+    "GID\nAT5G66750\nAT3G03300\n", "GID\tSample\tDEG\nAT5G66750\tWT\tUP\nAT3G03300\tmut\tDOWN\n"])
+def test_gene_lists_with_and_without_a_header(tmp_path, text):
+    genes = tmp_path / "genes.txt"
+    genes.write_text(text)
+    reader = re.search(r"read_genes<-function.*?\n}\n", SCRIPT.read_text(), re.S).group(0)
+    assert run_r(tmp_path, f'{reader}cat(read_genes("{genes}")$GID)') == ["AT5G66750", "AT3G03300"]

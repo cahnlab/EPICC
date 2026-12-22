@@ -8,14 +8,14 @@ Steps in the sample cache know a sample only by its UID, and name their read
 files generically (trim__R1.fastq.gz, final.bam), so their reports name the
 UID or nothing: a FastQC page is titled trim__R1.fastq.gz for every replicate,
 and fastp's and Bismark's reports give cache paths. The results tree gets a
-copy with each OLD replaced by NEW (the UID by the sample's name, a cache file
-name by the name it had before the cache), never a link.
+copy with each OLD replaced by NEW (the UID by the sample's name, a cache
+file's generic name by one that holds the sample's name), never a link.
 
 Every occurrence of each OLD is replaced, the longest first, in one pass, so
 a replacement is never itself rewritten. The file is read as bytes: HTML,
 JSON and text reports alike, whatever their encoding. DST is written beside
-itself and renamed into place, so an existing link at DST (a results tree
-from before the copies) is replaced, never written through into the cache.
+itself and renamed into place, so a link at DST is replaced, never written
+through into the cache.
 
 A report read from the sample cache may name a UID the sample had before a
 uid_prefix_length change (uid_rename.py renames the folders, not what the

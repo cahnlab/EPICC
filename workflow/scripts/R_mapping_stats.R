@@ -15,7 +15,6 @@ outputfile<-args[3]
 plot.mapping.stats<-function(stattable, name) {
 	  table<-read.delim(stattable, header = TRUE, sep="\t")
   # Input (prepping_mapping_stats): a BAM used as it is is marked with "*"
-  if (!"Input" %in% colnames(table)) table$Input<-"reads"
   prealigned<-any(table$Input == "pre-aligned BAM", na.rm = TRUE)
   table<-table %>%
     mutate(Label=paste0(paste(Levels,Sample,Rep), ifelse(Input == "pre-aligned BAM", " *", ""))) %>%
@@ -41,7 +40,7 @@ plot.mapping.stats<-function(stattable, name) {
   }
 
   # unmapped among the reads that passed filtering: the filtered ones are
-  # their own part (Total_reads - all counted them twice)
+  # their own part
   table<-table %>% mutate(Filtered=Total_reads-filt, unmapped=filt-all, multi=all-unique) %>%
     select(-filt, -all) %>%
     gather(key="Read_type",value="Count", Filtered, unmapped, multi, unique) %>%
@@ -69,8 +68,7 @@ plot.mapping.stats<-function(stattable, name) {
           strip.background = element_blank(),
           strip.text = element_text(size=12))
   
-  # the axis ends just above the largest library (pretty breaks), not at
-  # the next multiple of 10 million, which left small libraries a sliver
+  # the axis ends just above the largest library (pretty breaks)
   ybreaks<-pretty(c(0, max(table$Total_reads)))
   ymax<-max(ybreaks)
   ylims<-c(0, ymax)

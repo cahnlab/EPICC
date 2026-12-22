@@ -17,14 +17,14 @@ sys.path.insert(0, str(_REPO_ROOT / "workflow"))
 from scripts import jaspar  # noqa: E402
 from scripts.jaspar import (  # noqa: E402
     ALL, PINNED_RELEASE, check_meme_file, genome_settings, group_file_name,
-    group_from_lineage, group_from_report, group_url, latest_release,
+    group_from_lineage, group_from_report, group_url,
     parse_cli, parse_value, release_settings, release_with_files, url_file_name,
     url_from_group_file,
 )
 
 SCRIPT = _REPO_ROOT / "workflow" / "scripts" / "jaspar.py"
 
-# Lineages as NCBI's taxonomy report gives them (parents), checked 2026-12-04.
+# A lineage as NCBI's taxonomy report gives it (parents).
 ARABIDOPSIS = [1, 131567, 2759, 33090, 35493, 131221, 3193, 58023, 78536, 58024,
                3398, 1437183, 71240, 91827, 1437201, 71275, 91836, 3699, 3700,
                980083, 3701]
@@ -93,25 +93,6 @@ class TestGenomeSettings:
         assert out == {"A": ("auto", None), "B": ("group", "fungi")}
         assert warnings == []
 
-    @pytest.mark.parametrize("strict", [True, False])
-    def test_top_level_key_is_refused_with_the_line_to_write(self, strict):
-        # refused even with motifs off: a replaced option stops the run
-        with pytest.raises(ValueError) as err:
-            genome_settings({"jaspar_db": "my/file.meme", "genomes": {"A": {}}}, strict=strict)
-        assert "genomes.<GENOME>.jaspar_db" in str(err.value)
-        assert 'jaspar_db: "my/file.meme"' in str(err.value)
-        assert "--jaspar-db my/file.meme" in str(err.value)
-
-    def test_old_shipped_default_is_refused_saying_auto_replaces_it(self):
-        with pytest.raises(ValueError, match="no longer shipped") as err:
-            genome_settings({"jaspar_db": jaspar.LEGACY_SHIPPED, "genomes": {"A": {}}})
-        assert "Remove jaspar_db" in str(err.value)
-
-    @pytest.mark.parametrize("value", [None, ""])
-    def test_empty_top_level_key_is_refused_too(self, value):
-        with pytest.raises(ValueError, match="Remove jaspar_db from the options file"):
-            genome_settings({"jaspar_db": value, "genomes": {}})
-
     def test_error_names_the_genome(self):
         with pytest.raises(ValueError, match="genomes.A.jaspar_db"):
             genome_settings({"genomes": {"A": {"jaspar_db": "plant"}}})
@@ -162,7 +143,7 @@ def _group(tmp_path, taxid, report, source):
 
 
 LINEAGE_REPORT = json.dumps({"reports": [{"taxonomy": {"tax_id": 3702, "parents": ARABIDOPSIS}}]})
-# What `datasets summary taxonomy taxon 99999999` prints (exit 0), checked 2026-12-04.
+# What `datasets summary taxonomy taxon 99999999` prints (exit 0).
 UNKNOWN_TAXID_REPORT = json.dumps({"reports": [{"errors": [{
     "invalid_identifiers": ["99999999"],
     "reason": "The taxonomy name you specified (99999999) is not a recognized NCBI Taxonomy name."}],
@@ -290,9 +271,6 @@ def _all_there(url):
 
 
 class TestRelease:
-    def test_latest(self):
-        assert latest_release(_api(PAGES)) == "2026"
-
     def test_pinned_by_default(self, tmp_path):
         assert release_settings({}, str(tmp_path)) == (PINNED_RELEASE, [])
 
@@ -441,7 +419,6 @@ class TestRules:
         smk = (_REPO_ROOT / "workflow" / "rules" / "ChIPseq.smk").read_text()
         rule = smk[smk.index("rule compare_motifs_to_jaspar:"):]
         rule = rule[:rule.index("\nrule ")]
-        assert 'temp(return_log_chip("{env}","{peak_file}", "tomtom"' not in rule
         assert '"logs", "tomtom__{peak_file}.log")' in rule
         assert "rm -rf {params.motifs}/tomtom" in rule
         # a MOTIF line, not a non-empty file: meme-chip can leave a bare header

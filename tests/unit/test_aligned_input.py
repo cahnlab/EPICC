@@ -1,9 +1,9 @@
-"""Aligned BAM input (aligned_bams): workflow/scripts/aligned_input.py, and
-the shell text of fetch_aligned_input, import_bam and import_bismark_bam
-(sample_tree.smk) run on small BAM files: a local file and one served over
-HTTP, sorted and unsorted inputs, sRNA tagging for ShortStack,
-Bismark BAMs, and every refusal (an unaligned file, another reference, a
-layout that disagrees, a non-Bismark BAM for mC).
+"""BAM inputs: workflow/scripts/aligned_input.py, and the shell text of
+fetch_aligned_input, import_bam and import_bismark_bam (sample_tree.smk) run
+on small BAM files: a local file and one served over HTTP, sorted and unsorted
+inputs, sRNA tagging for ShortStack, Bismark BAMs, and every refusal (an
+unaligned file, another reference, a layout that disagrees, a non-Bismark BAM
+for mC).
 """
 
 import ast
@@ -430,11 +430,8 @@ def test_check_table_refuses_sam(tmp_path, assay, files):
 
 
 def test_builder_force_bam_realign():
-    """aligned_bams is gone from the builder (refused on import, as the
-    pipeline refuses it); force_bam_realign is a toggle read as a switch."""
+    """force_bam_realign is a toggle, read as a switch."""
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert '"aligned_bams"' not in builder and "configState.aligned_bams" not in builder
-    assert re.search(r'^  aligned_bams: "nothing: ', builder, re.M)
     assert 'buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign"' in builder
     assert "cfg.force_bam_realign = configState.force_bam_realign;" in builder
     assert '"motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach' in builder
@@ -556,8 +553,7 @@ def test_cluster_srna_bam_shell(tmp_path):
 def _bismark_env():
     """The pipeline's mC env (bismark, bowtie2, samtools), built for the unit
     tests under .snakemake/conda (see test_diffpeaks.py for MAnorm). Only
-    Bismark 3.x, which epibutton_mc.yaml pins: a checkout that ran older code
-    may also hold a 0.x env, whose tools word their errors differently."""
+    Bismark 3.x, which epibutton_mc.yaml pins."""
     conda = REPO / ".snakemake" / "conda"
     if conda.is_dir():
         for p in sorted(conda.iterdir()):
@@ -652,17 +648,6 @@ def test_extract_bismark_reads_an_imported_coordinate_sorted_pair(tmp_path):
 # --- the stats row of an imported Bismark BAM ---------------------------------
 
 MC_RULES = (REPO / "workflow" / "rules" / "mC.smk").read_text()
-
-FLAGSTAT = """2000 + 0 in total (QC-passed reads + QC-failed reads)
-2000 + 0 primary
-0 + 0 secondary
-0 + 0 supplementary
-0 + 0 duplicates
-0 + 0 primary duplicates
-2000 + 0 mapped (100.00% : N/A)
-2000 + 0 primary mapped (100.00% : N/A)
-2000 + 0 paired in sequencing
-"""
 
 
 def _rule_shell(text, name):
@@ -935,7 +920,7 @@ def test_mapping_stats_plot_marks_pre_aligned_samples(tmp_path):
 def test_mapping_stats_plot_parts_add_up(tmp_path):
     """Filtered, unmapped, multi-mapped and unique reads add up to the
     library (unmapped among the reads that passed filtering), and the axis
-    ends just above the largest library, not at the next 10 million."""
+    ends just above the largest library."""
     table = tmp_path / "summary.txt"
     table.write_text(
         "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
@@ -943,7 +928,7 @@ def test_mapping_stats_plot_parts_add_up(tmp_path):
         "WT\tWT\tH3\trep1\tg\t1000000\t900000 (90%)\t800000 (80%)\t700000 (70%)\treads\n")
     script = REPO / "workflow" / "scripts" / "R_mapping_stats.R"
     text = script.read_text()
-    assert "unmapped=filt-all" in text and "unmapped=Total_reads-all" not in text
+    assert "unmapped=filt-all" in text
     assert "ybreaks<-pretty(c(0, max(table$Total_reads)))" in text
     pdf = tmp_path / "plot.pdf"
     res = subprocess.run([RSCRIPT, str(script), str(table), "test", str(pdf)],

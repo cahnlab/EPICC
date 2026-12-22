@@ -1,7 +1,5 @@
 import pandas as pd
-import numpy as np
 import os
-import fnmatch
 import sys
 import re
 import shlex
@@ -9,9 +7,13 @@ from snakemake.utils import min_version
 from itertools import combinations
 from collections import defaultdict
 import time
-import atexit
-import traceback
+from pathlib import Path
+from snakemake.common.configfile import load_configfile
 from scripts.config_validation import (
+    unknown_options,
+    unknown_options_error,
+    switches,
+    plot_choices,
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
@@ -23,7 +25,6 @@ from scripts.config_validation import (
     palette_skipped,
     plot_matrix_kinds,
     rna_dedup_mode,
-    replaced_options,
     shortstack_settings,
     nextflex_dedup,
     srna_size_settings,
@@ -61,18 +62,17 @@ from scripts.aligned_input import (
 from scripts.sample_cache import LINKED, TREE, record_digests, release_cached, settings_digest
 from scripts.uid_rename import no_exec, repoint_moved
 from scripts.sample_sheet import (
-    NEW_COLNAMES,
-    VALID_ASSAYS, ASSAY_TO_ENV, ASSAY_TO_PEAKTYPE,
-    parse_levels, levels_to_label, levels_to_factors,
-    parse_read_files, get_seq_id_and_path, read_source, source_present,
+    SAMPLE_COLNAMES,
+    ASSAY_TO_PEAKTYPE,
+    levels_to_factors,
+    read_source, source_present,
     read_sample_sheet, restrict_to_genome, trimming_setting, sample_set_digest,
     build_analysis_key, build_analysis_name,
     build_analysis_to_replicates, get_replicate_sample_ids,
-    identify_control_samples, is_peak_call_target, peak_callable_rows,
+    peak_callable_rows,
     match_sample_rows,
     get_analysis_samples,
     get_sample_field, get_control_sample_id,
-    get_env, get_peaktype,
     add_derived_columns,
     build_plot_labels, check_unique_labels, legend_labels,
 )
@@ -111,19 +111,34 @@ def print_banner():
     for line in banner_lines:
         print_to_tty_or_stdout(line, color="green")
 
-# The banner ("you pushed the epigenetic button") is printed from the
-# `onstart` handler below, not here at parse time. Snakemake only fires
-# `onstart` when a run actually begins executing jobs — never on dry-run,
-# unlock, --dag, --list, env pre-build, and the like. That keeps the banner
-# tied to a genuine run without having to enumerate every administrative
-# invocation that merely parses the workflow.
 
 # Configuration — default options ship alongside the workflow. Anchor to
 # workflow.basedir (the Snakefile's dir) rather than the CWD so the base
 # config loads in both git-clone (<repo>/config/) and installed
 # ($PREFIX/share/epicc/config/) layouts. A user --configfile overrides it.
 configfile: os.path.join(workflow.basedir, "..", "config", "epicc-options.yaml")
-analysis = config['full_analysis']
+
+# An option EPICC does not know stops the run, named with where it was given
+# (epicc checks the same before it calls snakemake).
+def _unknown_options():
+    shipped = Path(workflow.basedir).parent / "config" / "epicc-options.yaml"
+    given = {f.resolve(): f for f in (shipped, *workflow.config_settings.configfiles)}
+    lines = [unknown_options_error(names, f"in {f}") for f in given.values()
+             if (names := unknown_options(load_configfile(f)))]
+    names = unknown_options(workflow.config_settings.config)
+    typed = [n for n in names if any(n.split(".")[0] in arg for arg in sys.argv)]
+    if typed:
+        lines.append(unknown_options_error(typed, "on the command line (--config)"))
+    if len(typed) < len(names):
+        lines.append(unknown_options_error([n for n in names if n not in typed],
+                                           "in the config: entry of the Snakemake profile"))
+    return lines
+
+if workflow.is_main_process and (_unknown := _unknown_options()):
+    sys.exit("\n".join(_unknown))
+if not isinstance(config.get("genomes"), dict):
+    sys.exit("ERROR: genomes: in the options file must hold an entry per reference genome "
+             "(see config/epicc-options.yaml).")
 
 # ---------------------------------------------------------------------------
 # Configurable output directories
@@ -154,41 +169,27 @@ except ValueError as e:
 shell.prefix(_tmpdir_shell_prefix(RESULTS_DIR, USE_NODE_TMPDIR))
 
 # ---------------------------------------------------------------------------
-# Genome config
-# ---------------------------------------------------------------------------
-# Reference genomes are defined under the config["genomes"] namespace.
-if "genomes" not in config:
-    sys.exit(
-        "ERROR: no 'genomes:' section in the options file. Define reference "
-        "genomes under the 'genomes:' namespace (see config/epicc-options.yaml)."
-    )
-
-# Renamed or removed options stop the run, naming what replaces them
-_replaced = replaced_options(config)
-if _replaced:
-    sys.exit("ERROR: the options (options file or --config) set renamed or removed options:\n  "
-             + "\n  ".join(_replaced) + "\nChange or remove them.")
-
-# ---------------------------------------------------------------------------
 # Tool-parameter strings
 # ---------------------------------------------------------------------------
 _quoted_params = find_quoted_params(config)
 if _quoted_params:
     sys.exit(format_quoted_params_error(_quoted_params))
 
-# Plot theme for the R plotting scripts (workflow/scripts/plot_theme.R).
-# Plot rules take it as a param, so changing it reruns plots only. An option
-# of the old deeptools plots (heatmaps_plot_params, ...) stops the run.
-# Heatmaps and profiles of a full run, by matrix kind (plot_heatmaps,
-# plot_profiles; [] = none).
+# On/off options as booleans, however they are written, then the heatmaps and
+# profiles of a full run, by matrix kind (plot_heatmaps, plot_profiles; [] =
+# none).
 try:
+    config.update(switches(config))
     PLOT_HEATMAPS = plot_matrix_kinds(config, "plot_heatmaps")
     PLOT_PROFILES = plot_matrix_kinds(config, "plot_profiles")
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
+# Plot theme for the R plotting scripts (workflow/scripts/plot_theme.R).
+# Plot rules take it as a param, so changing it reruns plots only.
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
+    config.update(plot_choices(config))
     # Axis ranges per kind of plot and data type or mark (epicc output
     # --heatmap-plot-range, --profile-plot-range, --browser-plot-range), joined
     # onto the plot rules' display tables only.
@@ -209,8 +210,7 @@ except ValueError as e:
 # ---------------------------------------------------------------------------
 # Rfam classes depleted from sRNA libraries (auto-derived structural RNAs)
 # ---------------------------------------------------------------------------
-# structural_rna_classes.filter: [] turns depletion off (the
-# structural_rna_depletion toggle it replaced stops the run).
+# structural_rna_classes.filter: [] turns depletion off.
 _rfam_class_errors = validate_structural_rna_classes(config)
 if _rfam_class_errors:
     sys.exit("ERROR: " + "\nERROR: ".join(_rfam_class_errors))
@@ -242,14 +242,13 @@ except ValueError as e:
 # motifs / motifs_allreps switches
 # ---------------------------------------------------------------------------
 try:
-    MOTIF_PARAMS, _motif_warnings = motif_settings(config)
+    MOTIF_PARAMS = motif_settings(config)
     # every reader (rules, sample-sheet checks, JASPAR) takes the booleans;
     # motifs_allreps is off whenever motifs is
-    config["motifs"], config["motifs_allreps"], _switch_warnings = motif_switches(config)
+    config["motifs"], config["motifs_allreps"], _motif_warnings = motif_switches(config)
     # every reader takes the boolean (aligned_input.py: new BAM samples
     # start from their reads instead of their alignment)
     config["force_bam_realign"] = force_bam_realign_switch(config)
-    _motif_warnings += _switch_warnings
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 if workflow.is_main_process:
@@ -304,6 +303,14 @@ def resolve_repo_data(path):
     """
     return resolve_data_path(path, REPO_FOLDER)
 
+# The target files of epicc output, read by the rules as given here: those of
+# data/ are in the EPICC folder, which an installed EPICC does not run from.
+for _key in ("motif_target_file", "rnaseq_target_file", "rnaseq_background_file",
+             "srna_target_file", "heatmap_target_file", "browser_target_file"):
+    if _key in config:
+        config[_key] = ([resolve_repo_data(_path) for _path in config[_key]]
+                        if isinstance(config[_key], (list, tuple)) else resolve_repo_data(config[_key]))
+
 # A TE annotation given for one run (genomes.<G>.alt_te_file, set by
 # `epicc --te-file`) is prepared and analysed under its own tag rather than
 # replacing <G>__TE_file.bed: see workflow/scripts/te_files.py.
@@ -326,11 +333,9 @@ CONDA_ENV = os.path.join(REPO_FOLDER,"workflow","envs","epibutton.yaml")
 # Here rather than in RNAseq.smk / mC.smk: align_rna, align_bismark and the
 # dmC cache rules (sample_tree.smk) are included first.
 CONDA_ENV_MC = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_mc.yaml")
-MODKIT_VERSION = "0.6.1"   # downloaded by download_modkit (mC.smk)
-# Under the output directory, not the repo: the dmC cache rules take it as an
-# input, and a path in the checkout would rerun them whenever the checkout
-# moves or epicc is reinstalled (and an installed epicc may be read-only).
-MODKIT_BIN = f"{RESULTS_DIR}/.epicc/bin/modkit-{MODKIT_VERSION}/modkit"
+# modkit's version in epibutton_mc.yaml, one of the settings of a dmC pileup
+# (_dmc_settings): change both together.
+MODKIT_VERSION = "0.6.1"
 CONDA_ENV_RNA = os.path.join(REPO_FOLDER,"workflow","envs","epibutton_rnaseq.yaml")
 # sRNA's tools (ShortStack) share the RNA env; here for the
 # sRNA cache rules in sample_tree.smk, which is included before smallRNA.smk.
@@ -347,7 +352,7 @@ analysis_name = config["analysis_name"]
 DIRECT_ASSAYS = ("dmC",)
 
 # ---------------------------------------------------------------------------
-# Read and validate sample sheet (new format)
+# Read and validate sample sheet
 # ---------------------------------------------------------------------------
 # `snakemake --unlock` only removes lock files, but it still parses the whole
 # workflow first — so it would otherwise trip the no-sample-sheet guard below.
@@ -372,7 +377,7 @@ if not config.get("sample_file"):
             "PATH`). See config/example_samples.tsv for a documented template."
         )
     samples = add_derived_columns(
-        pd.DataFrame({c: pd.Series(dtype=str) for c in NEW_COLNAMES})
+        pd.DataFrame({c: pd.Series(dtype=str) for c in SAMPLE_COLNAMES})
     )
 else:
     samples = read_sample_sheet(config["sample_file"])
@@ -394,7 +399,7 @@ else:
     # The combined Assay token and the columns the rules key on
     samples = add_derived_columns(samples)
 
-    # Sample registration (dev/docs/sample-uid-cache.md): a UID per sample
+    # Sample registration (sample_registry.py): a UID per sample
     # from its input data, kept in <output_dir>/.epicc/manifest.json; the UID
     # names the sample's directory in the UID tree (sample_tree.smk). Only the
     # main process probes and writes: every cluster job parses the Snakefile
@@ -480,16 +485,9 @@ if "uid" not in samples.columns:
 if "BAM_ROUTE" not in globals():
     BAM_ROUTE = {}   # uid -> "import" or "reads", for BAM samples (dmC aside)
 
-# Check for unknown envs
-unknowns = samples.loc[samples["env"].isna(), "Assay"].unique()
-if len(unknowns) > 0:
-    unknown_list = "\n".join(f"  - {a}" for a in unknowns)
-    raise ValueError(f"Unknown Assay types:\n{unknown_list}\n\n"
-                     "Please check your sample file. Valid assays: " + ", ".join(VALID_ASSAYS))
 
-# Define reference genomes, data types and environments
+# Reference genomes and environments of the sheet
 REF_GENOMES = set(samples["ref_genome"].unique())
-DATA_TYPES = set(samples["data_type"].unique())
 UNIQUE_ENVS = samples["env"].unique().tolist()
 
 # Build analysis_to_replicates mapping
@@ -627,8 +625,7 @@ def parse_sample_name(sample_name):
     — which also end in '__{Genome}' — fall through to the analysis_samples
     lookup below instead of being mistaken for replicates.
 
-    A bare Sample_ID that maps to several genomes raises rather than picking
-    one: choosing arbitrarily is precisely the collision behind issue #39.
+    A bare Sample_ID that maps to several genomes raises.
     """
     sid, genome = split_mapped_name(sample_name)
     if genome is not None:
@@ -669,17 +666,11 @@ def get_sample_info_from_name(sname, df, field):
         return None
     return match[field].iloc[0]
 
-def get_sample_names_by_env(env, df):
-    """Get all bare sample_names for a given env (pre-alignment paths)."""
-    return df.loc[df['env'] == env, "sample_name"].tolist()
 
 def get_mapped_names_by_env(env, df):
-    """Get all genome-qualified names for a given env (post-alignment paths).
-
-    The sibling of get_sample_names_by_env for everything from alignment
-    onward. On analysis_samples the two agree, because an analysis name already
-    carries its genome.
-    """
+    """Genome-qualified names (post-alignment paths) of an env's rows. On
+    analysis_samples these are the analysis names, which already carry their
+    genome."""
     col = "mapped_name" if "mapped_name" in df.columns else "sample_name"
     return df.loc[df['env'] == env, col].tolist()
 
@@ -698,12 +689,10 @@ def all_map_only_input(wildcards):
 def map_only_sample_targets(df):
     """Per-sample end of the mapping stage, one per (Sample_ID, Genome) row.
 
-    Alignment is genome-specific, so every producer of the map checkpoint is
-    keyed on mapped_name; a bare Sample_ID matched none of them, or planned a
-    second alignment under bare-name paths. dmC has no alignment checkpoint:
-    its per-sample stage ends in the CX report (convert_dmc_cx in the sample
-    cache, linked by dispatch_dmc), which is temp unless keep_cx_reports, so
-    the target is the per-sample stats file built from it, which persists.
+    Every producer of the map checkpoint is keyed on mapped_name. dmC has no
+    alignment checkpoint: its per-sample stage ends in the CX report
+    (convert_dmc_cx, linked by dispatch_dmc), which is temp unless
+    keep_cx_reports, so the target is the stats file built from it.
     """
     targets = []
     for _, row in df.iterrows():
@@ -726,11 +715,9 @@ def map_only_sample_targets(df):
         targets += [c for c, _ in read_qc(row)]
     return targets
         
-# The UID tree (dev/docs/sample-uid-cache.md, step 3; sample_tree.smk). Every
-# env downloads, trims and aligns there; sRNA deduplicates (NEXTflex),
-# depletes structural RNAs and maps with ShortStack there; dmC
-# (DIRECT_ASSAYS) has no reads to trim, and fetches, aligns or imports,
-# piles up and converts its modBAM or bedMethyl there instead.
+# The sample cache (sample_tree.smk): every env
+# does its per-sample work there. dmC (DIRECT_ASSAYS) has no reads to trim: it
+# fetches, aligns or imports, piles up and converts its modBAM or bedMethyl.
 SAMPLES_DIR = f"{RESULTS_DIR}/{TREE}"
 TREE_ENVS = ("ChIP", "ATAC", "RNA", "mC", "sRNA")
 TREE_ENV_PATTERN = "|".join(TREE_ENVS)
@@ -760,9 +747,6 @@ def imported_bam_reports(row):
         return []
     return [f"{RESULTS_DIR}/{row['env']}/reports/flagstat_{row['paired'].lower()}__{row['mapped_name']}.txt"]
 
-def in_sample_cache(df):
-    """Rows whose per-sample work runs in the sample cache."""
-    return df["env"].isin(TREE_ENVS)
 
 def dmc_input_kind(path):
     """modBAM or bedMethyl, from the input's name (get_seq_id_and_path
@@ -786,16 +770,15 @@ BISMARK_IMPORT_DIGEST_PATTERN = f"e{_B32}+"  # aligned Bismark BAM (import_bisma
 DEPLETE_DIGEST_PATTERN = f"d{_B32}+"    # sRNA structural-RNA depletion (deplete_structural_rnas)
 SHORTSTACK_DIGEST_PATTERN = f"k{_B32}+" # sRNA ShortStack mapping (map_srna)
 TRACK_DIGEST_PATTERN = f"w{_B32}+"      # a replicate's bigwig tracks (track_* rules)
-# The track names the env rules still make; a replicate's other tracks are
-# links into the cache (sample_tracks.smk), and the two never match one name.
-# A merged track's name is an analysis name, with at least two __ fields
+# The track names the env rules make: merged-replicate tracks only (a
+# replicate's tracks are links into the cache, sample_tracks.smk). A merged
+# track's name is an analysis name, with at least two __ fields
 # (Assay__levels__...__Genome); a replicate's is Sample_ID__Genome, and a
 # Sample_ID has no __.
 MERGED_TRACK_NAME = r"[^/]+__[^/]+__[^/]+"
 
 # Include all rule files
 include: "rules/environment_setup.smk"
-include: "rules/sample_download.smk"
 include: "rules/ChIPseq.smk"
 include: "rules/ATACseq.smk"
 include: "rules/sample_tree.smk"
@@ -857,8 +840,7 @@ onstart:
 # --- UID tree tables (sample_tree.smk) -----------------------------------------
 # Built after the rule files, whose helpers (get_effective_aligner, ...)
 # resolve the alignment settings. A digest holds every setting that changes
-# its step's output bytes, resolved to values (dev/docs/sample-uid-cache.md
-# §5); names, thread counts and resources never enter it.
+# its step's output bytes, resolved to values; names, thread counts and resources never enter it.
 
 def _trim_settings(row):
     st = {"step": "trim", "layout": row["paired"],
@@ -925,16 +907,12 @@ def _star_settings(row):
                             if dedup == "STAR" else
                             "[NH]==1" if dedup else "")}
 
-def _mc_options_key(row):
-    """The mC_mapping entry a bisulfite sample's options come from."""
-    return row["Assay"] if row["Assay"] in ("WGBS", "WGBS_nd", "PBAT", "EMseq") else "default"
-
 def _bismark_settings(row):
     """Bismark alignment, deduplication and bam2nuc: final.bam and reports."""
     genome, layout = row["ref_genome"], row["paired"]
     return {"step": "align", "tool": "bismark", "layout": layout, "genome": genome,
             "fasta": str(config["genomes"][genome].get("fasta_file", "")),
-            "options": config["mC_mapping"][_mc_options_key(row)][
+            "options": config["mC_mapping"][row["Assay"]][
                 "map_pe" if layout == "PE" else "map_se"] or ""}
 
 def _extract_options(row):
@@ -942,7 +920,7 @@ def _extract_options(row):
     ("none" if unset) apart: it sets memory, not output, so it stays out of
     the digest, and reaches extract_bismark as a resource, which unlike a
     param is no rerun trigger."""
-    text = config["mC_mapping"][_mc_options_key(row)][
+    text = config["mC_mapping"][row["Assay"]][
         "process_pe" if row["paired"] == "PE" else "process_se"] or ""
     m = re.search(r"--buffer_size(?:\s+|=)(\S+)", text)
     buffer = m.group(1) if m else "none"
@@ -1114,7 +1092,7 @@ DMC_KIND = {}       # uid -> modBAM or bedMethyl
 TREE_SRNA = {}      # mapped_name -> its sRNA cache directories (srna_dirs)
 TREE_TRACKS = {}    # results track (relative, no .bw) -> its cached bigwig
 TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
-for _, _row in samples[in_sample_cache(samples)].iterrows():
+for _, _row in samples.iterrows():
     _uid = _row["uid"]
     _UID_SOURCES.setdefault(_uid, []).append(read_source(_row))
     _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
@@ -1195,11 +1173,9 @@ if workflow.is_main_process and not UNLOCKING:
         print(f"EPICC: {len(_moved)} link(s) in {SAMPLES_DIR} to inputs moved since "
               "they were made point at their new place.", file=sys.stderr)
 # Per-replicate tracks, under the directory each reads.
-for _, _row in samples[in_sample_cache(samples)].iterrows():
+for _, _row in samples.iterrows():
     _m = _row["mapped_name"]
-    if _row["env"] in ("ChIP", "ATAC"):
-        _src = TREE_ALIGN[_m]
-    elif _row["env"] == "RNA":
+    if _row["env"] in ("ChIP", "ATAC", "RNA"):
         _src = TREE_ALIGN[_m]
     elif _row["env"] == "sRNA":
         _src = TREE_SRNA[_m]["kdir"]

@@ -26,4 +26,3 @@ genomes:
     ncbi_taxid: "4896"
     genus: "Schizosaccharomyces"
 
-# Resource allocation (use defaults from main config)

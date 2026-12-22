@@ -74,10 +74,6 @@ atac_callpeaks:
 
 # ChIP peak calling config (needed because ATAC reuses some ChIP rules for pseudo-rep peaks)
 chip_callpeaks:
-  peaktype:
-    'H3K4me1|H3K27me1|H3K27me2|H3K27me3|H3K9me1|H3K9me2|H3K9me3|H4K20me1|H4K20me2|H4K20me3': "broad"
-    'H3K27ac|H3K4me3|H3K9ac|H4K16ac|H3K23ac|MNase': "narrow"
-    'H3|H4': "broad"
   params: "--keep-dup all --nomodel"
 
 # Differential peaks (MAnorm)
@@ -87,78 +83,3 @@ diffpeaks_params:
 
 # Upset plot option
 upset_allreps: false
-
-# Resource allocation (minimal for dry-run)
-low_resources: &low
-  threads: 1
-  mem_mb: 1000
-  tmp_mb: 1000
-  qos: "default"
-
-standard_resources: &standard
-  threads: 2
-  mem_mb: 2000
-  tmp_mb: 2000
-  qos: "default"
-
-heavy_resources: &heavy
-  threads: 4
-  mem_mb: 8000
-  tmp_mb: 16000
-  qos: "default"
-
-max_resources: &max
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 32000
-  qos: "default"
-
-resources:
-  # Environment setup
-  check_fasta: *standard
-  check_gff: *standard
-  check_gtf: *standard
-  check_chrom_sizes: *low
-  compute_genome_stats: *low
-  prep_region_file: *low
-  resolve_taxid: *low
-
-  # Sample download / FASTQ processing
-  fetch_reads_pe: *standard
-  fetch_reads_se: *standard
-  fastqc_raw: *low
-  fastqc_trimmed: *low
-  trim_reads_pe: *heavy
-  trim_reads_se: *heavy
-  import_bam: *standard
-
-  # ChIP/ATAC shared mapping rules
-  make_bt2_indices: *heavy
-  make_chromap_index: *heavy
-  align_chip: *heavy
-  make_mapping_stats_pe: *low
-  make_mapping_stats_se: *low
-  dispatch_final_bam: *standard
-
-  # ATAC-specific rules
-  atac_shift_bam: *standard
-  atac_bam_to_bed: *low
-  calling_peaks_atac: *heavy
-  track_merged_atac: *heavy
-
-  # ChIP/ATAC shared replicate and peak analysis rules
-  merging_bam_replicates: *heavy
-  making_pseudo_replicates: *heavy
-  best_peaks_pseudoreps: *low
-  idr_analysis_replicates: *low
-  make_peak_stats: *low
-  perform_pairwise_diff_peaks: *heavy
-
-  # Combined analysis rules
-  prepping_mapping_stats: *low
-  plotting_mapping_stats: *low
-  prepping_peak_stats: *low
-  plotting_peak_stats: *low
-  combine_peakfiles: *low
-  get_annotations_for_bedfile: *low
-  plotting_upset_regions: *low

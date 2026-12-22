@@ -63,7 +63,7 @@ class TestIsStranded:
         assert _classify(tmp_path, ["+", "-", "+", "-"]) == "stranded"
 
     def test_a_few_dots_stay_stranded(self, tmp_path):
-        """The regression: 1.5% unstranded rows used to demote the whole file."""
+        """A few rows without a strand leave the file stranded."""
         strands = ["+"] * 60 + ["-"] * 30 + ["."] * 4 + ["?"] * 2
         assert _classify(tmp_path, strands) == "stranded_mixed"
 

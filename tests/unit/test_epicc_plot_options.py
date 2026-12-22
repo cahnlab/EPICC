@@ -34,14 +34,14 @@ def _parse(*argv):
 
 class TestParse:
     def test_maps_and_colour_lists(self):
-        got = epicc._parse_heatmap_colors("H3K9me2=Reds, RNA=white:darkgreen,RAMPAGE=PuOr_r")
-        assert got == {"H3K9me2": "Reds", "RNA": ["white", "darkgreen"], "RAMPAGE": "PuOr_r"}
+        got = epicc._parse_heatmap_colors("H3K9me2=Reds, RNAseq=white:darkgreen,RAMPAGE=PuOr_r")
+        assert got == {"H3K9me2": "Reds", "RNAseq": ["white", "darkgreen"], "RAMPAGE": "PuOr_r"}
 
     def test_hex_colours(self):
         assert epicc._parse_heatmap_colors("mCG=#ffffff:#ff0000") == \
             {"mCG": ["#ffffff", "#ff0000"]}
 
-    @pytest.mark.parametrize("bad", ["H3K9me2", "=Reds", "H3K9me2=", "RNA=white::red", ","])
+    @pytest.mark.parametrize("bad", ["H3K9me2", "=Reds", "H3K9me2=", "RNAseq=white::red", ","])
     def test_malformed(self, bad):
         with pytest.raises(argparse.ArgumentTypeError):
             epicc._parse_heatmap_colors(bad)
@@ -66,15 +66,15 @@ class TestReachesTheConfig:
         opts.write_text(yaml.safe_dump({
             "heatmaps_scales": "type",
             "plot_theme_overrides": {"base_size": 12,
-                                     "heatmap_colors": {"mC": "Greens", "RNA": "viridis"}}}))
+                                     "heatmap_colors": {"mC": "Greens", "RNAseq": "viridis"}}}))
         monkeypatch.chdir(tmp_path)
-        args = _parse("--heatmap-colors", "H3K9me2=Reds,RNA=white:darkgreen")
+        args = _parse("--heatmap-colors", "H3K9me2=Reds,RNAseq=white:darkgreen")
         args.options = str(opts)
         args.te_file = None
         merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
         assert merged["plot_theme_overrides"] == {
             "base_size": 12,
-            "heatmap_colors": {"mC": "Greens", "RNA": ["white", "darkgreen"], "H3K9me2": "Reds"}}
+            "heatmap_colors": {"mC": "Greens", "RNAseq": ["white", "darkgreen"], "H3K9me2": "Reds"}}
 
     def test_colours_without_an_overrides_block(self, tmp_path, monkeypatch):
         opts = tmp_path / "opts.yaml"

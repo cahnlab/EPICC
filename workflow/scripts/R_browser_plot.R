@@ -15,9 +15,9 @@ options(ucscChromosomeNames=FALSE)
 args = commandArgs(trailingOnly=TRUE)
 # 1 track table, 2 genes GFF, 3 TEs BED, 4 title, 5 output PDF,
 # 6 highlight starts, 7 highlight widths (both may be empty files),
-# 8 extra-track table (optional; Label/Color/Path, one row per BED track),
+# 8 extra-track table (Label/Color/Path, one row per BED track; may be empty),
 # 9-12 outline and fill of the genes track, then of the TEs track
-# (browser_colors; optional, the defaults below)
+# (browser_colors)
 
 nonempty_path<-function(p) { file.exists(p) && file.info(p)$size > 0 }
 nonempty<-function(i) { length(args) >= i && nonempty_path(args[i]) }
@@ -36,15 +36,12 @@ pdfname<-args[5]
 
 tot<-nrow(filenames)
 
-colour_arg<-function(i, default) { if ( length(args) >= i && nzchar(args[i]) ) args[i] else default }
-geneline<-colour_arg(9, "black")
-genefill<-colour_arg(10, "grey60")
-teline<-colour_arg(11, "darkgray")
-tefill<-colour_arg(12, "lightgreen")
+geneline<-args[9]
+genefill<-args[10]
+teline<-args[11]
+tefill<-args[12]
 
-# The first highlighted region is blue and every further one red, however
-# many the target file lists (issue #98: the old fixed six-colour vector left
-# every region past the sixth without a colour).
+# The first highlighted region is blue, every further one red.
 htcol<-c()
 htcol2<-c()
 if ( nonempty(6) ) {

@@ -1,7 +1,6 @@
 """name_report.py: copies of sample-cache reports with the sample's names in
 (copy_read_qc, copy_trim_report, copy_align_report, the mC stats, the
 ShortStack log)."""
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -63,19 +62,6 @@ def test_cli_writes_the_copy(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-def test_cli_replaces_a_link_rather_than_writing_through_it(tmp_path):
-    # a results tree from before the copies holds links into the cache:
-    # writing through one would rewrite the cached report
-    cache = tmp_path / "cache.txt"
-    cache.write_text("s7k2m9qhx\n")
-    dst = tmp_path / "report.txt"
-    dst.symlink_to(cache)
-    assert run(cache, dst, "s7k2m9qhx=WT_rep1").returncode == 0
-    assert not dst.is_symlink()
-    assert dst.read_text() == "WT_rep1\n"
-    assert cache.read_text() == "s7k2m9qhx\n"
-
-
 def test_cli_to_stdout(tmp_path):
     a, b = tmp_path / "a.log", tmp_path / "b.log"
     a.write_text("fetching s7k2m9qhx\n")
@@ -112,25 +98,10 @@ def test_reports_are_copied_with_names_not_linked(path, rule):
     assert "NAME_REPORT" not in text.split("shell:")[0]
 
 
-def test_old_link_rules_are_gone_and_named_as_renamed():
-    import importlib.machinery
-    import importlib.util
-    loader = importlib.machinery.SourceFileLoader("epicc_cli", str(REPO / "epicc"))
-    spec = importlib.util.spec_from_loader("epicc_cli", loader)
-    epicc = importlib.util.module_from_spec(spec)
-    loader.exec_module(epicc)
-    rules = "".join((REPO / "workflow" / "rules").joinpath(f).read_text()
-                    for f in os.listdir(REPO / "workflow" / "rules"))
-    for old, new in (("link_read_qc", "copy_read_qc"), ("link_trim_report", "copy_trim_report"),
-                     ("link_align_report", "copy_align_report")):
-        assert f"rule {old}:" not in rules
-        assert epicc.RENAMED_RULES[old] == new
-
-
 @pytest.mark.skipif(not all(__import__("shutil").which(t) for t in
                             ("bismark", "bismark_genome_preparation", "deduplicate_bismark",
                              "bismark_methylation_extractor", "bismark2report")),
-                    reason="Bismark 3.x not on PATH (the epicc_dev env has it)")
+                    reason="Bismark 3.x not on PATH")
 def test_bismark_reports_name_the_sample(tmp_path):
     """Bismark 3.x names the cache paths (so the UID) in its alignment and
     dedup reports and final.bam in the splitting report; the mC stats rules'

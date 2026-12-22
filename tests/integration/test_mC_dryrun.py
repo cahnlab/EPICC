@@ -55,23 +55,18 @@ _OUTPUT_DIR = load_output_dir("test_options_mC.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate targets are genome-qualified (mapped_name), as the pipeline
-# builds them. Bare names are still constructible from the wildcards but are
-# not what any generator requests, so testing them exercises a path the run
-# never takes -- that is how #71 slipped past this suite.
+# requests them.
 _G = "test_genome"
 
 # Bismark per-replicate bigwig targets
 WGBS_PE_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep1__{_G}__CG.bw"
-WGBS_PE_REP2_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_rep2__{_G}__CG.bw"
 WGBS_ND_SE_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_WGBS_nd_rep1__{_G}__CG.bw"
 PBAT_PE_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_PBAT_rep1__{_G}__CG.bw"
 EMSEQ_PE_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_EMseq_rep1__{_G}__CG.bw"
 
 # dmC per-replicate bigwig targets
 DMC_MODBAM_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep1__{_G}__CG.bw"
-DMC_MODBAM_REP2_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_leaf_dmC_rep2__{_G}__CG.bw"
 BEDMETHYL_TARGET = f"{_OUTPUT_DIR}/mC/tracks/WT_root_dmC_rep1__{_G}__CG.bw"
-MUTANT_DMC_TARGET = f"{_OUTPUT_DIR}/mC/tracks/mutant_leaf_dmC_rep1__{_G}__CG.bw"
 
 # Analysis-level names (Assay__levels_label__Genome, empty parts omitted)
 WGBS_WT_ANALYSIS = "WGBS__WT_leaf__test_genome"
@@ -179,7 +174,7 @@ class TestBismarkParameterRouting:
     """Verify that bismark mapping and extraction parameters vary by assay type.
 
     The mC_mapping config section routes --non_directional, --pbat, and
-    --ignore_r2 to the correct assay types via parameters_for_mc().
+    --ignore_r2 to the correct assay types.
     """
 
     @pytest.fixture(scope="class")
@@ -561,13 +556,8 @@ class TestReplicateMerging:
             "dmC with 2 reps should trigger merging_mc_replicates rule"
 
     def test_emseq_single_rep_analysis_level(self, snakemake_available, repo_root, test_options):
-        """EMseq WT_leaf has 1 rep -- analysis-level target still succeeds.
-
-        Note: the pipeline routes single-rep analysis-level targets through
-        merging_mc_replicates as a passthrough (copy/symlink), so we only
-        verify the dry-run succeeds and that only one align_bismark job
-        appears for EMseq (not two).
-        """
+        """EMseq WT_leaf has 1 rep: the analysis-level target resolves, and
+        uses that replicate."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         target = f"{_OUTPUT_DIR}/mC/tracks/{EMSEQ_WT_ANALYSIS}__CG.bw"
@@ -698,8 +688,8 @@ class TestBismarkOutputNamesMatchAligner:
     name their outputs from their input file, and the cache rules move those
     exact files into place. The cache's inputs carry no sample or genome name
     (trim__R1.fastq.gz, final.bam), so the names are fixed. A dry-run cannot
-    run bismark (#71 was a rename to a name bismark never wrote), so these
-    check that each move reads the name bismark writes for those inputs."""
+    run bismark, so these check that each move reads the name bismark writes
+    for those inputs."""
 
     MV_RE = re.compile(r'mv "([^"]+)" "([^"]+)"')
 

@@ -18,10 +18,8 @@
 #   th <- epicc_theme(theme_file)        # theme_file may be NULL or ""
 #   p + epicc_ggtheme(th)
 #
-# Sample colours are not part of the theme: they arrive with each plot's
-# display table (tab20 keyed on levels_label, assigned in combined_analysis.smk)
-# so a sample keeps its colour across every plot. `palette` is the fallback for
-# plots that have no display table.
+# Sample colours are not part of the theme: they arrive with each plot's display
+# table (combined_analysis.smk), so a sample keeps its colour across every plot.
 #
 # Override rules: a key the theme doesn't define is an error (a typo must not
 # be silently ignored), and a value must have the type of the default it
@@ -41,16 +39,10 @@ suppressPackageStartupMessages({
 .EPICC_THEME_DIR <- tryCatch(dirname(normalizePath(sys.frame(1)$ofile)),
                              error = function(e) NULL)
 
-# matplotlib colour maps deeptools used, as hex, so the R heatmaps keep the
-# look of the deeptools ones until a theme changes it.
+# matplotlib's seismic and Oranges colour maps, as hex.
 .EPICC_SEISMIC <- c("#00004C", "#0000FF", "#FFFFFF", "#FF0000", "#7F0000")
 .EPICC_ORANGES <- c("#FFF5EB", "#FEE6CE", "#FDD0A2", "#FDAE6B", "#FD8D3C",
                     "#F16913", "#D94801", "#A63603", "#7F2704")
-# matplotlib tab20, the same list as _PALETTES["tab20"] in combined_analysis.smk.
-.EPICC_TAB20 <- c("#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c",
-                  "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5",
-                  "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f",
-                  "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5")
 
 .epicc_default_theme <- list(
   # Text
@@ -58,7 +50,7 @@ suppressPackageStartupMessages({
   base_family = "",          # "" = the PDF device default (Helvetica)
   # Lines
   line_width = 0.6,          # mm (ggplot2 linewidth) for profile lines
-  profile_type = "lines",    # lines | fill | se | std (deeptools --plotType)
+  profile_type = "lines",    # lines | fill | se | std
   # Dash patterns handed out in order: per mark in the line-per-column
   # profiles, per region group in Profile__ and Profile_permark__. The last
   # four are R's hex dash strings (on/off lengths), still told apart in print
@@ -77,7 +69,6 @@ suppressPackageStartupMessages({
   legend_row_height = 0.22,  # in; height one legend entry needs
   legend_char_width = 0.09,  # in; width one legend character needs
   # Colours
-  palette = .EPICC_TAB20,    # fallback categorical palette
   heatmap_colors = list(
     default = .EPICC_SEISMIC,
     ChIP = .EPICC_SEISMIC,
@@ -204,8 +195,6 @@ epicc_merge_theme <- function(base, overrides, where = "plot_theme_overrides") {
         }
         base[[key]][[entry]] <- v
       }
-    } else if (is.list(base[[key]])) {
-      base[[key]] <- epicc_merge_theme(base[[key]], value, at)
     } else {
       if (!.epicc_same_type(base[[key]], value)) {
         stop(at, " must be ", class(base[[key]])[1], ", got ", class(value)[1])
@@ -313,14 +302,12 @@ epicc_heatmap_interpolation <- function(th, type, mark = NULL) {
   .epicc_type_entry(th$heatmap_interpolation, type, mark)
 }
 
-# A per-type map's entry: the mark's own, else the type's, else its family
-# (mCG/mCHG/mCHH -> mC), else 'default'.
+# A per-type map's entry: the mark's own, else the type's (mC's for
+# mCG/mCHG/mCHH), else 'default'.
 .epicc_type_entry <- function(maps, type, mark = NULL) {
-  family <- sub("_.*$", "", type)
   if (length(mark) == 1 && !is.na(mark) && nzchar(mark) && !is.null(maps[[mark]])) maps[[mark]]
   else if (!is.null(maps[[type]])) maps[[type]]
   else if (grepl("^mC", type) && !is.null(maps[["mC"]])) maps[["mC"]]
-  else if (!is.null(maps[[family]])) maps[[family]]
   else maps[["default"]]
 }
 

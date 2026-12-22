@@ -12,7 +12,6 @@ UpSet scripts (peaks and RAMPAGE TSS; sRNA clusters) keep one annotation row
 per region before they merge.
 """
 
-import os
 import re
 import shutil
 import subprocess

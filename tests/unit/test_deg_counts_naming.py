@@ -2,7 +2,7 @@
 
 The counts are a post-alignment product, so they carry the genome. Both rules
 here are `run:` blocks, which a dry-run never executes, so a mismatch only
-surfaces during a real run (#71 for RNA, #79 for sRNA).
+surfaces during a real run.
 """
 
 import os
@@ -62,12 +62,9 @@ class TestCountsPathUsesMappedName:
         assert 'counts__{mname}.tab' in deg_rule, \
             "the replicate counts must be addressed by mapped_name, not sample_name"
 
-    def test_bare_sample_name_is_not_used_for_counts(self, deg_rule):
-        assert "counts__{sname}.tab" not in deg_rule
-
 
 class TestNamesActuallyDiffer:
-    """Guards the assumption the fix rests on: the two names are not equal."""
+    """mapped_name and sample_name differ: the first carries the genome."""
 
     def test_mapped_name_carries_the_genome(self):
         sheet = os.path.join(_REPO_ROOT, "tests", "integration", "data",
@@ -84,7 +81,7 @@ class TestShortStackCountsColumns:
     """ShortStack names its count columns after the BAM basenames it was given.
 
     define_input_for_grouped_analysis builds those from mapped_name, so the
-    column selection has to use the same name (#79).
+    column selection has to use the same name.
     """
 
     def test_bam_inputs_are_built_from_mapped_name(self, srna_grouped_input):

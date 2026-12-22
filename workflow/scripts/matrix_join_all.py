@@ -1,24 +1,20 @@
 #!/usr/bin/env python3
 """Build the `all` env's matrix by joining the `most` and mC matrices.
 
-The `all` env holds every data type in one matrix. It used to be computed
-directly from every bigwig with the non-mC computeMatrix options
-(`--missingDataAsZero --skipZeros`, bin size `bs`), so its mC columns read an
-uncovered cytosine as 0 % methylation instead of missing, and used the non-mC
-bin size. The `most` matrix (non-mC, built with those options) and the mC
-matrix (built with `base_mc`/`bs_mc`, which keep NaN) are each right for their
-own data, so `all` is their join rather than a third computeMatrix run. It is
-the one implementation of that join: the combined heatmap (phase 3 of
-dev/docs/r-plotting-plan.md) reads this matrix rather than joining again.
+The `all` env holds every data type in one matrix. The `most` matrix (non-mC,
+`--missingDataAsZero --skipZeros`, bin size `bs`) and the mC matrix
+(`base_mc`/`bs_mc`, which keep NaN) are each right for their own data, so
+`all` is their join, never a computeMatrix run over every bigwig: with the
+non-mC options an uncovered cytosine would read as 0 % methylation.
 
 - columns: the `most` columns, then the mC columns.
 - bins: one bin size for every column, the greatest common divisor of the two
   (`bs` 50 and `bs_mc` 100 by default give 50), each bin repeated to fill it.
   That is exact -- every value is the text computeMatrix wrote, at its own
-  resolution -- and it keeps one bin layout across the matrix. deeptools'
-  `plotProfile --perGroup` and the R profiles (matrix_io.R) draw every line on
-  one bin-index axis with the first sample's ticks, so mixed bin sizes would
-  squeeze the mC lines into part of the panel. computeMatrix requires every
+  resolution -- and it keeps one bin layout across the matrix. The R profiles
+  (matrix_io.R) draw every line on one bin-index axis with the first sample's
+  ticks, so mixed bin sizes would squeeze the mC lines into part of the panel.
+  computeMatrix requires every
   segment (upstream, body, downstream, unscaled ends) to be a multiple of the
   bin size, so it is a multiple of the common divisor too.
 - rows: per region group, joined on (chrom, start, end, name, strand), a

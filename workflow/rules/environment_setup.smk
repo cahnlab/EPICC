@@ -267,7 +267,7 @@ rule prep_region_file:
     shell:
         """
         {{
-        printf "\nMaking a bed file with gene coordinates from {params.ref_genome}\n" >> {log} 2>&1
+        printf "\nMaking a bed file with gene coordinates from {params.ref_genome}\n"
         awk -v OFS="\t" '$3=="gene" {{print $1,$4-1,$5,$9,".",$7}}' {input.gff} | python {params.to_ascii} | bedtools sort -g {input.chrom_sizes} > {output.region_file1}
         awk -v OFS="\t" '$3~"gene" {{print $1,$4-1,$5,$9,".",$7}}' {input.gff} | python {params.to_ascii} | bedtools sort -g {input.chrom_sizes} > {output.region_file2}
         }} 2>&1 | tee -a "{log}"
@@ -447,11 +447,7 @@ rule build_structural_rna_db:
         fi
         # Up to {threads} cmscan run at once, the largest chunks first, each
         # with as many threads as memory allows, up to {threads}: a chunk that
-        # finishes leaves its cores to the larger ones still running. An even
-        # split of the threads idled them, as chunks differ in size (a
-        # chromosome against a 1 Mb bin), and gave one thread to every
-        # chunk, the largest chromosome's included, once there were more
-        # chunks than threads.
+        # finishes leaves its cores to the larger ones still running.
         # Chunks listed by find, as counted above (a glob skips dot-named
         # files), with their sizes, largest first.
         find "$chroms_dir" -name '*.fa' | while IFS= read -r chunk; do
@@ -572,13 +568,10 @@ rule build_structural_rna_db:
         }} 2>&1 | tee -a "{log}"
         """
 
-# build_structural_rna_db above annotates every Rfam family (its FASTA holds
-# all hits and is no longer what sRNA depletion uses). Its shell is edited
-# only when a change needs it: each edit trips Snakemake's code
-# rerun-trigger and re-runs cmscan, the slow step, for every genome. The
-# class selection lives in its own cheap rule below, so changing
-# structural_rna_classes reruns only this, the bowtie2 index and the sRNA
-# steps downstream of it.
+# build_structural_rna_db above annotates every Rfam family with cmscan, the
+# slow step; the classes are selected in a rule of its own, so a change of
+# structural_rna_classes reruns only that rule, the bowtie2 index and the
+# sRNA steps downstream.
 
 rule download_rfam_family_table:
     output:
@@ -643,10 +636,9 @@ def alt_te_source(wildcards):
         )
     return config["genomes"][g][ALT_TE_KEY]
 
-# The TE-preparation shell is shared by the options-file annotation and an
-# alternative one given for a run (alt_te_file, `epicc --te-file`). It is kept
-# as a string, byte-identical to what check_te_file always ran, so moving it
-# here does not trip Snakemake's code rerun-trigger on existing TE files.
+# The TE-preparation shell, shared by the options-file annotation
+# (check_te_file) and an alternative one given for a run (check_alt_te_file:
+# alt_te_file, `epicc --te-file`).
 TE_PREP_SHELL = """
         {{
         te_src="{params.te_file}"
@@ -723,7 +715,6 @@ rule check_te_file:
         te_file = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}__TE_file.bed"
     params:
         te_file    = lambda wildcards: config["genomes"][wildcards.ref_genome]['te_file'],
-        ref_genome = lambda wildcards: wildcards.ref_genome,
         to_ascii   = os.path.join(REPO_FOLDER, "workflow", "scripts", "to_ascii.py")
     log:
         temp(return_log_env("{ref_genome}", "TEs"))
@@ -742,7 +733,6 @@ rule check_alt_te_file:
         te_tag = r"[A-Za-z0-9_-]+"
     params:
         te_file    = lambda wildcards: alt_te_source(wildcards),
-        ref_genome = lambda wildcards: wildcards.ref_genome,
         to_ascii   = os.path.join(REPO_FOLDER, "workflow", "scripts", "to_ascii.py")
     log:
         temp(return_log_env("{ref_genome}", "TEs_{te_tag}"))

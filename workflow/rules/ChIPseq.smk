@@ -66,7 +66,7 @@ def _resolve_peakcaller(sample_name_or_assay):
     For CUT&RUN/CUT&Tag samples, the family-level default in
     ``cut_callpeaks`` is consulted (``broad_caller`` for *_broad assays,
     ``narrow_caller`` for *_narrow). All other peak-calling assays
-    (ChIP_*, ATAC) currently default to MACS2.
+    (ChIP_*, ATAC) use MACS2.
     """
     assay = _resolve_assay(sample_name_or_assay)
     if assay.startswith(("CUT_RUN", "CUT_TAG")):
@@ -164,16 +164,6 @@ def _checked_peaktype(sample_name, env, requested):
         )
     return requested
 
-def assign_mapping_paired(wildcards, rulename, outputfile):
-    sname = wildcards.sample_name
-    env = get_sample_info_from_name(sname, samples, 'env')
-    paired = get_sample_info_from_name(sname, samples, 'paired')
-    if paired == "PE":
-        rule_obj = getattr(rules, f"{rulename}_pe")
-    elif paired == "SE":
-        rule_obj = getattr(rules, f"{rulename}_se")
-
-    return getattr(rule_obj.output, outputfile).format(sample_name=sname, env=env)
 
 _MERGED_CONTROL = {}
 
@@ -188,7 +178,7 @@ def assign_chip_input(wildcards):
     name (``analysis_control_group``): one control replicate as it is, or
     the merged control of several, their merge group's
     (``ChIP__Col0_leaf__Input__ColCEN``) when they are the whole group, else
-    ``<owner>__controls``; never a merged file named after one replicate.
+    ``<owner>__controls``.
     """
     sname = wildcards.sample_name
     if sname not in REPLICATE_MAPPED_NAMES:
@@ -241,8 +231,7 @@ def chip_control_bam(wildcards):
 
 
 def chip_control_label(wildcards):
-    """The control file's name without .bam, for make_bigwig_chip's log line
-    (the value it always had: ``{file_type}__<control>``)."""
+    """The control file's name without .bam, for make_bigwig_chip's log line."""
     return os.path.basename(chip_control_bam(wildcards))[:-len(".bam")]
 
 def _peak_prefix_for_sample(sid, env):
@@ -404,11 +393,8 @@ def define_input_manorm(wildcards, string):
 
     if env1 == "ChIP":
         params = config['diffpeaks_params']['chip_pe'] if paired1 == "PE" and paired2 == "PE" else config['diffpeaks_params']['chip_se']
-    elif env1 == "ATAC":
-        params = config['diffpeaks_params']['ATAC_pe'] if paired1 == "PE" and paired2 == "PE" else config['diffpeaks_params']['ATAC_se']
     else:
-        # Fallback for any other env
-        params = config['diffpeaks_params'].get('chip_se', '')
+        params = config['diffpeaks_params']['ATAC_pe'] if paired1 == "PE" and paired2 == "PE" else config['diffpeaks_params']['ATAC_se']
 
     assay1 = _resolve_assay(sample1)
     assay2 = _resolve_assay(sample2)
@@ -482,7 +468,8 @@ def define_logs_final_input(wildcards):
         # the fold-change track's
         if env != "ATAC":
             log_files.append(return_log_chip(env, sid, "making_bigwig_final", ""))
-            log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
+            if config.get("chip_fingerprint_plots", True):
+                log_files.append(return_log_chip(env, sid, "making_fingerprint_final", ""))
 
     merged_paired = peakcall_paired if peakcall_paired is not None else paired
     if len(rep_sids) >= 2:
@@ -541,7 +528,6 @@ def define_final_chip_output(ref_genome):
     # All ChIP samples (including controls) for mapping/QC
     filtered_rep_samples = samples[(samples['env'] == 'ChIP') & (samples['ref_genome'] == ref_genome)].copy()
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
@@ -552,20 +538,15 @@ def define_final_chip_output(ref_genome):
             map_files.append(f"{RESULTS_DIR}/{env}/logs/process_chip_{paired.lower()}_sample__{mname}.log")
         map_files += imported_bam_reports(row)
 
-    # Samples that get peak calls and FC bigwigs. The test is structural — a
-    # pulldown row must declare a Control — rather than "is anyone using this row
-    # as their control?". That drops what cannot be peak-called (an Input/WCE/IgG
-    # row no IP points at, i.e. an "orphan" control, and an IP with no Control;
-    # both would make assign_chip_input raise "No control found" during DAG
-    # build) while still admitting *dual-role* samples: a row may serve as
-    # another sample's control AND be analysed in its own right, as long as it
-    # has a Control of its own (e.g. an H3 ChIP used as its own target and as the
-    # control for H3K9me2). See is_peak_call_target.
+    # Samples that get peak calls and FC bigwigs: pulldown rows with a Control
+    # (peak_callable_rows). An Input, WCE or IgG row no IP points at and an IP
+    # with no Control are left out (assign_chip_input would raise on them); a
+    # dual-role sample, another sample's control with a Control of its own (an
+    # H3 ChIP), is kept.
     filtered_rep_samples_no_input = peak_callable_rows(filtered_rep_samples)
     for _, row in filtered_rep_samples_no_input.iterrows():
         assay = row['Assay']
         peaktype = _peaktype_for_assay(assay)
-        sname = row['sample_name']
         mname = row['mapped_name']
         paired = row['paired']
         env = row['env']
@@ -587,12 +568,11 @@ def define_final_chip_output(ref_genome):
         if len(rep_sids) >= 2:
             bigwig_files.append(f"{RESULTS_DIR}/{env}/tracks/FC__merged__{aname}.bw")
             stat_files.append(f"{RESULTS_DIR}/{env}/chkpts/idr__{aname}.done")
+            peak_files.append(f"{RESULTS_DIR}/{env}/peaks/idr_peaks__{aname}.{_peaktype_for_assay(row['Assay'])}Peak")
 
-    # Motif discovery for narrow-peak (TF-like) IP assays. The pre-refactor
-    # pipeline keyed this on a dedicated "TF" env; that env is gone, so we now
-    # select narrow assays (ChIP_narrow / CUT_RUN_narrow / CUT_TAG_narrow) via
-    # ASSAY_TO_PEAKTYPE. Motif-around-summit is meaningful for narrow
-    # (point-source) peaks, not broad histone domains.
+    # Motif discovery for narrow-peak assays (ChIP_narrow, CUT_RUN_narrow,
+    # CUT_TAG_narrow): a motif around the summit is meaningful for point-source
+    # peaks, not broad histone domains.
     def _is_narrow(assay):
         return _peaktype_for_assay(assay) == "narrow"
 
@@ -611,7 +591,6 @@ def define_final_chip_output(ref_genome):
         filtered_rep_samples_no_input['Assay'].map(_is_narrow)
     ]
     for _, row in narrow_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         env = row['env']
         pe = "pe" if row['paired'] == "PE" else "se"
@@ -893,7 +872,7 @@ rule make_fingerprint_plot:
     output:
         pngplot = f"{RESULTS_DIR}/{{env}}/plots/Fingerprint__final__{{sample_name}}.png"
     wildcard_constraints:
-        env = "ChIP|ATAC"
+        env = "ChIP"
     params:
         ipname = lambda wildcards: f"final__{wildcards.sample_name}",
         inputname = lambda wildcards: f"final__{assign_chip_input(wildcards)}",
@@ -941,8 +920,6 @@ rule calling_peaks_pe:
         peaktype = "broad|narrow"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        # the control's name, as before chip_control_bam: a replicate's final
-        # call keeps its params, so nothing reruns for a log line
         inputname = lambda wildcards: assign_chip_input(wildcards),
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
@@ -1033,8 +1010,6 @@ rule calling_peaks_se:
         peaktype = "broad|narrow"
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        # the control's name, as before chip_control_bam: a replicate's final
-        # call keeps its params, so nothing reruns for a log line
         inputname = lambda wildcards: assign_chip_input(wildcards),
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, wildcards.env, wildcards.peaktype),
@@ -1121,7 +1096,6 @@ rule idr_analysis_replicates:
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'ref_genome'),
         env = lambda wildcards: wildcards.env,
         replicate_pairs = lambda wildcards: get_replicate_pairs(wildcards),
-        rep_sids = lambda wildcards: get_replicate_sample_ids(wildcards.sample_name, samples),
         sid_prefixes = lambda wildcards: " ".join(
             f"{sid}={_peak_prefix_for_sample(sid, wildcards.env)}"
             for sid in get_replicate_sample_ids(wildcards.sample_name, samples)
@@ -1191,16 +1165,30 @@ rule idr_analysis_replicates:
 
         if [[ "${{idr_failed}}" == "true" ]]; then
             printf "\nIDR analysis incomplete for {params.sname} — creating empty IDR output\n"
-            touch {output.merged}
-            touch "{config[output_dir]}/{params.env}/peaks/idr_peaks__{params.sname}.{params.peaktype}Peak"
+            : > {output.merged}
         else
             cat ${{temp}} > {output.merged}
-            bedtools intersect -a ${{file2}} -b ${{temp}} -u > "{config[output_dir]}/{params.env}/peaks/idr_peaks__{params.sname}.{params.peaktype}Peak"
         fi
         rm -f ${{temp}} "${{temp}}.new" "${{outfile}}.filtered"
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """
+
+rule select_idr_peaks:
+    localrule: True
+    # The last replicate's peaks that overlap a region reproducible in every
+    # pair, in the caller's format; empty when the IDR failed.
+    input:
+        regions = f"{RESULTS_DIR}/{{env}}/peaks/idr_peaks__{{sample_name}}.bed",
+        peaks = lambda wildcards: assign_peak_files_for_idr(wildcards)[-1]
+    output:
+        f"{RESULTS_DIR}/{{env}}/peaks/idr_peaks__{{sample_name}}.{{peaktype}}Peak"
+    wildcard_constraints:
+        env = "ChIP|ATAC",
+        peaktype = "narrow|broad"
+    conda: CONDA_ENV_IDR
+    shell:
+        'bedtools intersect -a "{input.peaks}" -b "{input.regions}" -u > "{output}"'
 
 rule merging_bam_replicates:
     input:
@@ -1214,8 +1202,7 @@ rule merging_bam_replicates:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        sname = lambda wildcards: wildcards.sample_name,
-        env = lambda wildcards: wildcards.env
+        sname = lambda wildcards: wildcards.sample_name
     log:
         temp(return_log_chip("{env}","{sample_name}", "merging_reps", ""))
     conda: CONDA_ENV_CHIP
@@ -1251,8 +1238,7 @@ rule making_pseudo_replicates:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        sname = lambda wildcards: wildcards.sample_name,
-        env = lambda wildcards: wildcards.env
+        sname = lambda wildcards: wildcards.sample_name
     log:
         temp(return_log_chip("{env}","{sample_name}", "splitting_pseudreps", ""))
     conda: CONDA_ENV_CHIP
@@ -1355,21 +1341,16 @@ rule make_peak_stats:
     input:
         logs = lambda wildcards: define_logs_final_input(wildcards),
         stats_pseudoreps = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/reports/stats_pseudoreps__{wildcards.sample_name}.txt"
-        ## maybe a better solution is to append a stat file with wc -l as they are generated, or to create a new stat file for each file, then accessible in bash by regex on the samplename
     output:
         stat_file = f"{RESULTS_DIR}/{{env}}/reports/summary_{{env}}_peak_stats_{{sample_name}}.txt",
         log = f"{RESULTS_DIR}/{{env}}/logs/called_peaks__{{sample_name}}.log"
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        sname = lambda wildcards: wildcards.sample_name,
-        paired = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'paired'),
-        peaktype = lambda wildcards: get_peaktype_for_env(_resolve_assay(wildcards.sample_name), wildcards.env),
         group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'line'),
         levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'levels_label'),
         sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'sample_type'),
         ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'ref_genome'),
-        env = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'env'),
         rep1 = lambda wildcards: get_replicate_name(wildcards, 0),
         rep2 = lambda wildcards: get_replicate_name(wildcards, 1)
     shell:

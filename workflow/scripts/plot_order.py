@@ -8,8 +8,8 @@
 `group_by: mark` puts every sample of one mark side by side, the marks one
 after the other; `sample` puts every mark of one sample side by side, a
 sample here being its Levels (WT leaf), whatever the assays that profile it.
-`samples` orders the samples: `alphabetical` is the order the pipeline has
-always used (the sample sheet sorted by Assay, then Levels); `sheet` is the
+`samples` orders the samples: `alphabetical` is the sample sheet sorted by
+Assay, then Levels; `sheet` is the
 order of each sample's first row in the sample sheet; a mapping gives, per
 factor, the order of its levels, the first factor sorting first. Levels a list
 leaves out go after the listed ones, alphabetically, and factors the mapping
@@ -30,7 +30,7 @@ plots only. Stdlib only, so it loads in the Snakefile and in the unit tests.
 GROUP_BY = ("mark", "sample")
 SAMPLE_MODES = ("alphabetical", "sheet")
 MARK_MODES = ("default", "sheet")
-# Default mark order by family, as _plot_columns has always drawn it.
+# Default mark order, by family.
 FAMILIES = ("ChIP", "ATAC", "RNA", "sRNA", "mC")
 DEFAULT = {"group_by": "mark", "samples": "alphabetical", "marks": "default"}
 
@@ -42,8 +42,7 @@ def _is_name(value):
 def plot_order_spec(config):
     """`plot_order` checked and normalized:
     {"group_by": str, "samples": str | [(factor, [level, ...]), ...],
-     "marks": str | [name, ...]}. Missing keys take DEFAULT, so a config
-    without `plot_order` gives the order plots have always had. Raises
+     "marks": str | [name, ...]}. Missing keys take DEFAULT. Raises
     ValueError naming the key at fault."""
     value = config.get("plot_order")
     if value is None:
@@ -201,7 +200,7 @@ def column_key(entry, spec, s_keys, first_row=None):
 
 def colour_order(rows, labels, spec, s_keys):
     """levels_label values in the order their palette colours are handed out:
-    alphabetical under `samples: alphabetical` (as before), else by the first
+    alphabetical under `samples: alphabetical`, else by the first
     sample of each in plot order. `rows`/`labels`: analysis names and their
     levels_label, for every analysis sample of the genome, so a sample keeps
     one colour in every plot of a run."""

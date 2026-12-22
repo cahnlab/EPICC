@@ -79,7 +79,6 @@ process.stdout.write(JSON.stringify({
   fields: ask(ctx, "optionFields()"),
   covered: ask(ctx, "formOptionPaths()"),
   shipped: ask(ctx, "unshownDefaults()"),
-  unread: ask(ctx, "unreadOptionPaths()"),
   assays: ask(ctx, "trimmingAssays()"),
   rows: ask(ctx, "optionRows.map(function(r) { return r.path; })"),
 }));

@@ -166,8 +166,7 @@ class TestOneFile:
         assert _read_header(final)["group_labels"] == ["loci"]
 
     def test_only_plus_strand_runs_one_pass(self, tmp_path, bigwig):
-        # Before, any '+'/'-' meant both passes, and an empty minus pass made
-        # computeMatrix panic.
+        # A pass with no region isn't run: computeMatrix panics on an empty BED.
         f = _bed(tmp_path / "plus.bed", ["chr1\t1000\t2000\tg1\t0\t+"])
         final, passes = _matrices(tmp_path, bigwig, [f])
         assert passes == ["plus"]
@@ -176,7 +175,7 @@ class TestOneFile:
     def test_comment_lines_are_dropped_everywhere(self, tmp_path, bigwig):
         f = _bed(tmp_path / "c.bed", [
             "track name=genes", "#chrom\tstart\tend\tname\tscore\tstrand",
-            "chr1\t1000\t2000\tg1\t0\t+", "# a deeptools 3 group line",
+            "chr1\t1000\t2000\tg1\t0\t+", "# a comment",
             "browser position chr1:1-100", "chr1\t3000\t4000\tg2\t0\t-", "", "#end"])
         final, _ = _matrices(tmp_path, bigwig, [f])
         assert sorted(_region_names(final)) == ["g1", "g2"]
@@ -197,8 +196,7 @@ def _values(path):
 
 class TestBed12:
     def test_metagene_reads_the_blocks(self, tmp_path, bigwig):
-        """BED12 rows keep their blocks, so --metagene scales over the exons
-        (Evan's review of #167: _bed6 cut them to whole transcripts)."""
+        """BED12 rows keep their blocks, so --metagene scales over the exons."""
         # one transcript over the 1 -> 3 step of the bigwig at 50,000; its two
         # exons both lie in the 3 part, so the metagene profile is flat at 3
         f = _bed(tmp_path / "tx.bed", [
@@ -250,7 +248,6 @@ class TestSeveralFiles:
         assert passes == ["unstranded"]
         assert _read_header(final)["group_labels"] == ["a", "b"]
 
-
     def test_region_labels_rename_the_groups(self, tmp_path, bigwig):
         a = _bed(tmp_path / "genes.bed", ["chr1\t1000\t2000\tg1\t0\t+",
                                           "chr1\t3000\t4000\tg2\t0\t."])
@@ -267,13 +264,3 @@ class TestSeveralFiles:
         assert _read_header(final)["group_labels"] == ["genes", "other"]
 
 
-class TestRegionLabels:
-    def test_region_labels_match_the_group_count(self, tmp_path, bigwig):
-        """What computing_matrix_scales emits must fit what the matrix holds."""
-        f = _bed(tmp_path / "tes.bed", ["chr1\t1000\t2000\tt1\t0\t+",
-                                        "chr1\t3000\t4000\tt2\t0\t."])
-        final, _ = _matrices(tmp_path, bigwig, [f], "all_TEs")
-        out = subprocess.run(
-            [sys.executable, str(SCRIPTS / "matrix_region_labels.py"), str(final)],
-            capture_output=True, text=True, check=True).stdout
-        assert out == "--regionsLabel all_TEs(1) all_TEs_nostrand(1)"

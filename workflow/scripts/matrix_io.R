@@ -1,14 +1,13 @@
 # Read deeptools computeMatrix files in R.
 #
-# The R plotting scripts read the matrix that computeMatrix (and
-# computeMatrixOperations) wrote, rather than text dumps from deeptools'
-# plotters. A matrix file is gzipped: line 1 is '@' followed by a JSON header,
-# then one row per region: six BED columns and one value per bin per sample,
-# 'nan' where there was no signal.
+# The R plotting scripts read the matrix computeMatrix (and
+# computeMatrixOperations) wrote. A matrix file is gzipped: line 1 is '@'
+# followed by a JSON header, then one row per region: six BED columns and one
+# value per bin per sample, 'nan' where there was no signal.
 #
 #   source(file.path(script_dir, "matrix_io.R"))
 #   m <- read_matrix("final_matrix.gz")
-#   m <- sort_rows(m, "descend", "mean")      # deeptools' --sortRegions/--sortUsing
+#   o <- row_order(m, "descend", "mean")      # deeptools' --sortRegions/--sortUsing
 #   prof <- group_means(m, "mean")            # what plotProfile draws
 #
 # Coordinates follow deeptools: a sample's bins are numbered x = 0 .. nbins-1,
@@ -48,13 +47,12 @@ read_matrix_header <- function(path) {
   h
 }
 
-# Per-sample value of a header field: deeptools 3+ stores a list with one
-# entry per sample, older files a scalar.
+# Per-sample value of a header field, a list with one entry per sample.
 .matrix_param <- function(h, key, i, default = 0) {
   v <- h[[key]]
-  if (is.null(v) || length(v) == 0) return(default)
-  v <- if (length(v) >= i) v[[i]] else v[[1]]
-  if (is.null(v) || (length(v) == 1 && is.na(v))) default else v
+  if (length(v) == 0) return(default)
+  v <- v[[i]]
+  if (is.null(v) || is.na(v)) default else v
 }
 
 # Read a matrix file. Returns a list:
@@ -231,27 +229,10 @@ col_summary <- function(values, using = "mean") {
   apply(values, 2, .na_summary, f = f)
 }
 
-# Reorder the regions within each group, as plotHeatmap --sortRegions
-# {keep,ascend,descend} --sortUsing {mean,median,max,min,sum} does: rank each
-# row by the summary of all its values (every sample, or only `samples`, as
-# --sortUsingSamples), NaN-aware, and order rows within their group.
-#
-# deeptools takes numpy's argsort (ascending, NaN last) and reverses it for
-# 'descend', so a row with no value at all goes to the *top* of its group
-# under descend and to the bottom under ascend, and tied rows come out in
-# reverse order under descend. That is reproduced here with a stable sort; for
-# groups larger than 16 rows numpy's quicksort is not stable, so the order of
-# exactly tied rows can differ from deeptools there.
-sort_rows <- function(m, method = "descend", using = "mean", samples = NULL) {
-  ord <- row_order(m, method, using, samples)
-  m$regions <- m$regions[ord, , drop = FALSE]
-  rownames(m$regions) <- NULL
-  if (!is.null(m$values)) m$values <- m$values[ord, , drop = FALSE]
-  if (!is.null(m$table)) m$table <- m$table[ord]
-  m
-}
-
-# The row permutation sort_rows() applies, without applying it.
+# The row order within each region group: rows ranked by the NaN-aware summary of
+# their values (every sample, or only `samples`). Under descend a row with no
+# value goes to the top of its group and tied rows come out in reverse; under
+# ascend it goes to the bottom.
 row_order <- function(m, method = "descend", using = "mean", samples = NULL) {
   method <- match.arg(method, c("keep", "no", "descend", "ascend"))
   n <- nrow(m$regions)
@@ -296,9 +277,8 @@ row_scores <- function(m, using = "mean", samples = NULL) {
   out
 }
 
-# Average profile per sample and region group: what plotProfile draws and
-# writes with --outFileNameData, for --averageType `average`. Returns a long
-# data.frame: sample, group, x (bin, 0-based), value.
+# Average profile per sample and region group (`average`: mean or median).
+# Returns a long data.frame: sample, group, x (bin, 0-based), value.
 group_means <- function(m, average = "mean") {
   out <- list()
   for (i in seq_len(nrow(m$samples))) {
@@ -338,12 +318,10 @@ bin_rows <- function(values, n) {
   out
 }
 
-# x-axis ticks for sample i, as plotProfile/plotHeatmap place them
-# (deeptools heatmapper_utilities.getProfileTicks): positions on the 0-based
-# bin axis and their labels. reference-point matrices: upstream distance,
-# `ref_label`, downstream distance; scale-regions: upstream, `start_label`,
-# `end_label`, downstream. deeptools writes the upstream distance without a
-# unit ("-2.0") and the downstream one with it ("2.0Kb").
+# x-axis ticks for sample i: positions on the 0-based bin axis and their labels.
+# reference-point matrices: upstream distance, `ref_label`, downstream distance;
+# scale-regions: upstream, `start_label`, `end_label`, downstream. The upstream
+# distance has no unit ("-2.0"), the downstream one has it ("2.0Kb").
 matrix_ticks <- function(m, i = 1, ref_label = "TSS", start_label = "TSS", end_label = "TES") {
   s <- m$samples[i, ]
   w <- s$bin_size; b <- s$upstream; a <- s$downstream; body <- s$body

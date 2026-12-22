@@ -9,8 +9,7 @@ by default both analyses use one test and one set of cutoffs.
                    qlf:   glmQLFit + glmQLFTest, then |log2FC| >= min_log2fc
                    treat: glmQLFit + glmTreat against min_log2fc, so the FDR
                           already accounts for the fold-change cutoff
-                   exact: exactTest with classic dispersions (the pipeline's
-                          method before deg_options existed)
+                   exact: exactTest with classic dispersions
     fdr          BH-adjusted p-value cutoff (default 0.05)
     min_log2fc   minimum |log2 fold change| (default 1)
     prior_count  prior count for the shrunk log2FC on volcano x axes

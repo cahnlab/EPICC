@@ -281,7 +281,7 @@ The sample file has no ``Sample_ID`` column; the builder only shows one, read-on
 
 ``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the ``Sample_ID``.
 
-A sample file that still has a ``Sample_ID`` column (from an older EPICC) is refused. To convert it, delete the column and set each ``Control`` to the derived ID of its control row; the builder shows the derived IDs when it imports the file, and leaves the column out of its export.
+A column EPICC does not know stops the run, with a message naming it; columns without a name are ignored. The builder drops such columns when it imports the file, and names them.
 
 Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
@@ -304,7 +304,7 @@ Summary
 
 The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options my_options.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
 
-An option that was renamed or removed (for example ``aligned_bams``, ``structural_rna_depletion`` or a top-level ``jaspar_db``) stops the run at startup, with a message naming what replaces it. The builder names such options when it imports a file, and leaves them out.
+An option EPICC does not know stops the run at startup, with a message naming it and where it was given (see :ref:`faq-unknown-options`). The builder names such options when it imports a file, and leaves them out.
 
 A relative path (e.g. ``sample_file`` or ``output_dir``) is read from the EPICC folder in a clone of the repository, and from the folder you start ``epicc`` from in a conda install.
 
@@ -562,7 +562,7 @@ Differential expression
 
 - ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
 - ``treat``: tests against the fold-change cutoff itself, so the FDR already accounts for it. It gives fewer, firmer DEGs.
-- ``exact``: the classic ``exactTest``, the method EPICC used before.
+- ``exact``: edgeR's classic ``exactTest``.
 
 A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the tested fold change. Every test needs replicates: at least one sample group must have two libraries, since edgeR estimates its dispersions from them, and the run stops otherwise.
 
@@ -675,7 +675,9 @@ Target files
 
 Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them, from the file and label you give on the command line (``--input-file`` and ``--plot-label``, see :doc:`usage`). These replace the target files and labels below, so leave those as they are. A normal run (``epicc run``) uses none of them. Of the options below, ``epicc output`` reads only ``rnaseq_background_file``, when ``--background`` is not given. The files must exist before you start the command.
 
-- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. ``rnaseq_background_file`` is the GO background (``default``: all genes).
+By default these options name small example files on the ColCEN genome, in the ``data/`` folder of EPICC. Use them as models for your own: ``example_target_genes.txt`` (a list of genes), ``example_target_genes.bed`` (the same genes as regions), ``example_target_loci.bed`` (regions for browser shots) and ``example_miRNAs.gff3`` (regions for the sRNA cluster analysis). The :ref:`epicc output <ref-additional-output>` section of the Usage page shows what each holds.
+
+- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. A header line is optional; its first column is then ``GID``. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.
 - ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file.
 - ``heatmap_target_file`` and ``heatmap_target_file_label``: a BED file of regions for heatmaps and metaplots. A list of files makes each one a region group of the same plot, and ``heatmap_target_labels`` names the groups.
@@ -720,7 +722,7 @@ Plot appearance
 
 These settings apply to heatmaps, metaplots and browsers, in a full run and in ``epicc output``. They change only the plots: nothing is recomputed.
 
-**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE included) and ``Oranges`` for mC. Continuous tracks are smoothed (``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data type, or per mark, with ``plot_theme_overrides`` in the options file (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins over its data type's. RNA-seq and RAMPAGE are data types of their own, named as their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the new ones. A list whose colours are all white or nearly so is refused. For one run:
+**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE included) and ``Oranges`` for mC. Continuous tracks are smoothed (``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data type, or per mark, with ``plot_theme_overrides`` in the options file (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins over its data type's. RNA-seq and RAMPAGE are data types of their own, named as their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the other as it is. A list whose colours are all white or nearly so is refused. For one run:
 
 .. code-block:: bash
 
@@ -890,10 +892,10 @@ Run and sample file
    Default: not set (all genomes). Analyze only the samples mapped to this genome. Same as ``--ref-genome``.
 
 ``output_dir``
-   Default: ``results``. Not in ``config/epicc-options.yaml``. Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
+   Default: ``results``. Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
 
 ``genome_dir``
-   Default: ``genomes``. Not in ``config/epicc-options.yaml``. Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
+   Default: ``genomes``. Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
 
 Reference genomes
 -----------------
@@ -1279,25 +1281,25 @@ Target regions and genes
 See `Target files`_.
 
 ``motif_target_file_label``, ``motif_target_file`` and ``motif_ref_genome``
-   Default: ``"target_motifs"``, ``"data/target_genes.bed"`` and ``"ColCEN"``. Regions for motif analysis, their label and their genome.
+   Default: ``"target_motifs"``, ``"data/example_target_genes.bed"`` and ``"ColCEN"``. Regions for motif analysis, their label and their genome.
 
 ``rnaseq_target_file_label`` and ``rnaseq_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.txt"``. Genes for the expression plots and GO analysis, and their label.
+   Default: ``"target_genes"`` and ``"data/example_target_genes.txt"``. Genes for the expression plots and GO analysis, and their label.
 
 ``rnaseq_background_file``
    Default: ``"default"`` (all genes). The GO enrichment background.
 
 ``srna_target_file_label`` and ``srna_target_file``
-   Default: ``"miRNAs"`` and ``"config/ath.gff3"``. Regions for the sRNA cluster analysis, and their label.
+   Default: ``"miRNAs"`` and ``"data/example_miRNAs.gff3"``. Regions for the sRNA cluster analysis, and their label.
 
 ``heatmap_target_file_label`` and ``heatmap_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.bed"``. Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
+   Default: ``"target_genes"`` and ``"data/example_target_genes.bed"``. Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
 
 ``heatmap_target_labels``
    Default: each file's name. The names of the region groups, one per heatmap target file.
 
 ``browser_target_file_label`` and ``browser_target_file``
-   Default: ``"target_loci"`` and ``"data/target_loci.bed"``. Regions for browser shots, and their label.
+   Default: ``"target_loci"`` and ``"data/example_target_loci.bed"``. Regions for browser shots, and their label.
 
 Browser shots
 -------------

@@ -38,16 +38,13 @@ genomes provides a comprehensive view of haplotype-resolved variation and
 methylation." *Nature Methods* 20, 1483-1492.
 
 - **Sample**: HG002 (GM24385, Ashkenazi son, GIAB reference)
-- **S3 path**: `s3://ont-open-data/giab_2025.01/flowcells/hg002/`
+- **S3 path**: `s3://ont-open-data/giab_2025.01/analysis/wf-human-variation/sup/HG002/PAW70337/output/SAMPLE.wf_mods.ungrouped.bedmethyl.gz`
 - **Chemistry**: R10.4.1, Kit V14 (SQK-LSK114), Dorado v5.0.0
-- **Format**: Modbase-tagged BAM with MM/ML tags (5mC + 5hmC)
+- **Format**: bedMethyl (modkit pileup)
 - **Coverage**: ~37X whole-genome
 
 This dataset does not share the tissue factor with the EN-TEx samples
 (tissue:cell_line). It exercises the dmC pipeline path as a standalone sample.
-
-The DeepMod2 dataset (PRJNA951714) was evaluated and rejected: RRMS (not WGS),
-raw signal only (no modBAM), and insufficient Chr21 coverage.
 
 ## Assay Coverage Matrix
 
@@ -118,18 +115,15 @@ raw signal only (no modBAM), and insufficient Chr21 coverage.
 
 | Assay | Source | Format |
 |-------|--------|--------|
-| dmC | ONT Open Data S3 | Modbase-tagged BAM (MM/ML tags) |
-
-S3 download: `aws s3 --no-sign-request cp s3://ont-open-data/giab_2025.01/...`
-Chr21 extraction: `samtools view -b aligned.bam chr21 > HG002_chr21.bam`
+| dmC | ONT Open Data S3 | bedMethyl (chr21 lines, `cell_line_dmC_HG002.bedmethyl.gz`) |
 
 ## Known Design Considerations
 
 ### Mixed PE/SE within CTCF
 
 D1's CTCF experiments are PE 100bp (ENCODE 2016-era Illumina HiSeq), while D2's
-are SE 76bp (ENCODE 2019-era). This exercises both pipeline code paths
-(filter_bam_pe and filter_bam_se) for the same mark within the same analysis.
+are SE 76bp (ENCODE 2019-era). This exercises both layouts of `align_chip`
+for the same mark within the same analysis.
 
 ### WGBS donor overlap
 
@@ -149,16 +143,11 @@ experiments due to different library preparation protocols.
 ### EN-TEx sRNA libraries are not true miRNA-seq
 
 The EN-TEx "small RNA-seq" libraries (ENCSR573RGL, ENCSR003SZJ, ENCSR183YQY,
-ENCSR316SXP) are rRNA-depleted total RNA size-selected to <200 nt — NOT true
-miRNA/sRNA-seq with adapter ligation. After trimming, reads remain 76-101 bp
-with zero signal in the 18-30 nt small RNA range. ShortStack finds no de novo
-miRNA candidates, triggering a crash in ShortStack 4.1.2 (`zip(*denovo_mloci1)`
-on an empty list).
-
-**Workaround**: De novo miRNA discovery is disabled for this test case via
-`shortstack_dn_mirna: false` in `test_options_hg38_chr21.yaml`. ShortStack
-still performs cluster analysis and size profiling. The sRNA results should not
-be interpreted as a proper miRNA analysis.
+ENCSR316SXP) are rRNA-depleted total RNA size-selected to <200 nt, dominated by
+32-33 nt tRNA fragments. De novo miRNA discovery is off for this test case
+(`shortstack_dn_mirna: false` in `test_options_hg38_chr21.yaml`): ShortStack 4.1.2
+crashes when it finds no candidate, and chr21 holds few miRNA loci. The sRNA results
+are not a proper miRNA analysis.
 
 ### sRNA read lengths differ between donors
 
@@ -168,66 +157,20 @@ read lengths; fastp will trim accordingly.
 ### dmC does not participate in tissue comparison
 
 The HG002 dmC sample has `tissue:cell_line` and will not be grouped with the
-stomach/colon samples for differential analysis. It exercises the dmC pipeline
-path (modBAM input, modkit pileup, bedMethyl conversion) independently.
+stomach/colon samples for differential analysis. It exercises the bedMethyl route
+of dmC (validation, conversion to a CX report) independently.
 
 ## Chr21 Subsetting Strategy
 
-All SRA data will be downloaded as full-genome FASTQs, aligned to hg38, then
-subsetted to chr21 reads. This is a one-time preparation step:
+`scripts/subset_test_data.sh` makes the chr21 reads, once, from
+`hg38_chr21/prep_manifest.tsv`, after `hg38_chr21/prepare_reference.sh`. SRA runs are
+aligned to the full hg38 (bowtie2 for ChIP and sRNA, STAR for RNA-seq and RAMPAGE) and
+the reads on chr21 written as FASTQ; sRNA is adapter-trimmed for the alignment and
+written untrimmed. WGBS reads come from ENCODE's aligned BAMs, and the dmC sample from
+the chr21 lines of a bedMethyl. The outputs go in `hg38_chr21/` (gitignored).
 
-1. Download FASTQs from SRA
-2. Align to full hg38 (bowtie2 for ChIP/sRNA, STAR for RNA, bismark for WGBS)
-3. `samtools view -b aligned.bam chr21 > chr21_subset.bam`
-4. `samtools sort -n chr21_subset.bam | samtools fastq` to regenerate FASTQs
-5. For dmC: `samtools view -b modbase.bam chr21 > HG002_chr21.bam`
+## Sample sheet
 
-The chr21-subsetted FASTQs and modBAM will be the test inputs stored in
-`tests/integration/data/hg38_chr21/` or cached in `test-data-prep/`.
-
-## Sample Sheet Preview
-
-The Sample_ID column is shown for reference only: sheets no longer carry it, and the
-pipeline derives each name as `{levels_label}_ChIP_{IP_target}_{Replicate_ID}` for ChIP and
-`{levels_label}_{assay_short}_{Replicate_ID}` otherwise (#91).
-The PE CTCF controls take IP_target `CTCFInput` so they derive a name distinct from the
-SE Input of the same donor, and form their own control merge group.
-
-```
-Sample_ID	Assay	Genome	Levels	Replicate_ID	Read_files	Read_layout	IP_target	Control
-stomach_ChIP_H3K27ac_D1	ChIP_broad	hg38_chr21	tissue:stomach	D1	...	SE	H3K27ac	stomach_ChIP_Input_D1
-stomach_ChIP_H3K27ac_D2	ChIP_broad	hg38_chr21	tissue:stomach	D2	...	SE	H3K27ac	stomach_ChIP_Input_D2
-colon_ChIP_H3K27ac_D1	ChIP_broad	hg38_chr21	tissue:colon	D1	...	SE	H3K27ac	colon_ChIP_Input_D1
-colon_ChIP_H3K27ac_D2	ChIP_broad	hg38_chr21	tissue:colon	D2	...	SE	H3K27ac	colon_ChIP_Input_D2
-stomach_ChIP_CTCF_D1	ChIP_narrow	hg38_chr21	tissue:stomach	D1	...	PE	CTCF	stomach_ChIP_CTCFInput_D1
-stomach_ChIP_CTCF_D2	ChIP_narrow	hg38_chr21	tissue:stomach	D2	...	SE	CTCF	stomach_ChIP_Input_D2
-colon_ChIP_CTCF_D1	ChIP_narrow	hg38_chr21	tissue:colon	D1	...	PE	CTCF	colon_ChIP_CTCFInput_D1
-colon_ChIP_CTCF_D2	ChIP_narrow	hg38_chr21	tissue:colon	D2	...	SE	CTCF	colon_ChIP_Input_D2
-stomach_ChIP_Input_D1	ChIP_broad	hg38_chr21	tissue:stomach	D1	...	SE	Input
-stomach_ChIP_Input_D2	ChIP_broad	hg38_chr21	tissue:stomach	D2	...	SE	Input
-stomach_ChIP_CTCFInput_D1	ChIP_narrow	hg38_chr21	tissue:stomach	D1	...	PE	CTCFInput
-colon_ChIP_Input_D1	ChIP_broad	hg38_chr21	tissue:colon	D1	...	SE	Input
-colon_ChIP_Input_D2	ChIP_broad	hg38_chr21	tissue:colon	D2	...	SE	Input
-colon_ChIP_CTCFInput_D1	ChIP_narrow	hg38_chr21	tissue:colon	D1	...	PE	CTCFInput
-stomach_RNA_D1	RNAseq	hg38_chr21	tissue:stomach	D1	...	PE
-stomach_RNA_D2	RNAseq	hg38_chr21	tissue:stomach	D2	...	PE
-stomach_RNA_D3	RNAseq	hg38_chr21	tissue:stomach	D3	...	PE
-colon_RNA_D1	RNAseq	hg38_chr21	tissue:colon	D1	...	PE
-colon_RNA_D2	RNAseq	hg38_chr21	tissue:colon	D2	...	PE
-colon_RNA_D3	RNAseq	hg38_chr21	tissue:colon	D3	...	PE
-stomach_RAMPAGE_D1	RAMPAGE	hg38_chr21	tissue:stomach	D1	...	PE		stomach_RNA_D1
-stomach_RAMPAGE_D2	RAMPAGE	hg38_chr21	tissue:stomach	D2	...	PE		stomach_RNA_D2
-colon_RAMPAGE_D1	RAMPAGE	hg38_chr21	tissue:colon	D1	...	PE		colon_RNA_D1
-colon_RAMPAGE_D2	RAMPAGE	hg38_chr21	tissue:colon	D2	...	PE		colon_RNA_D2
-stomach_sRNA_D1	sRNA	hg38_chr21	tissue:stomach	D1	...	SE
-stomach_sRNA_D2	sRNA	hg38_chr21	tissue:stomach	D2	...	SE
-colon_sRNA_D1	sRNA	hg38_chr21	tissue:colon	D1	...	SE
-colon_sRNA_D2	sRNA	hg38_chr21	tissue:colon	D2	...	SE
-stomach_WGBS_D1	WGBS	hg38_chr21	tissue:stomach	D1	...	PE
-stomach_WGBS_D3	WGBS	hg38_chr21	tissue:stomach	D3	...	PE
-colon_WGBS_D2	WGBS	hg38_chr21	tissue:colon	D2	...	PE
-colon_WGBS_D3	WGBS	hg38_chr21	tissue:colon	D3	...	PE
-cell_line_dmC_HG002	dmC	hg38_chr21	tissue:cell_line	HG002	...	SE
-```
-
-33 samples total.
+`test_samples_hg38_chr21.tsv`. The PE CTCF controls take IP_target `CTCFInput`, so they
+derive a name apart from the SE Input of the same donor and form their own control
+merge group.

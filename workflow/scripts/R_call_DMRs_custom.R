@@ -1,9 +1,8 @@
 #!/usr/bin/env Rscript
 
-# Custom parameter-sweep DMR caller (opt-in via custom_script_dmrs: true).
-# Sweeps DMRcaller's method (noise_filter, bins) x binSize (100, 200, 500)
-# for each requested methylation context, using the analytical thresholds
-# from the options file (dmr_thresholds) rather than hardcoded values.
+# Parameter-sweep DMR caller (custom_script_dmrs: true). Sweeps DMRcaller's
+# method (noise_filter, bins) x binSize (100, 200, 500) for each requested
+# methylation context, with the thresholds of the options file (dmr_thresholds).
 
 library(dplyr)
 library(DMRcaller)

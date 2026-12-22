@@ -45,13 +45,11 @@ def test_rpkm_rule_reads_the_genes_table():
     rule = _rule(RULES / "RNAseq.smk", "gather_gene_expression_rpkm")
     assert 'genes = f"{RESULTS_DIR}/RNA/DEG/genes__{{analysis_name}}__{{ref_genome}}.txt"' in rule
     assert '"{input.counts}" "{input.samples}" "{input.genes}" "{output.rpkm}"' in rule
-    assert "all_genes.bed" not in rule and ".gtf" not in rule
 
 
 def test_deg_rule_reads_the_genes_table():
     rule = _rule(RULES / "RNAseq.smk", "call_all_DEGs")
     assert '"{params.ref_genome}" "{input.genes}" "{config[output_dir]}"' in rule
-    assert "all_genes.bed" not in rule
 
 
 # --- RPKM --------------------------------------------------------------------

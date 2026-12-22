@@ -58,8 +58,8 @@ class TestBuildPlotLabels:
             E("genotype:Col0,tissue:seedling", "mCG", "WGBS"),
             E("genotype:Col0,tissue:seedling", "mCG", "PBAT"),
         ])
-        # Old rule: only the colliding pair got an assay. Now assay varies, so
-        # every label carries it; genotype and mark don't, so none does.
+        # The assay varies, so every label carries it; genotype and mark don't,
+        # so none does.
         assert got == ["flower_EMseq", "seedling_WGBS", "seedling_PBAT"]
 
     def test_single_sample_keeps_its_levels(self):
@@ -467,7 +467,7 @@ def test_too_many_samples_keep_replicates_alike():
         by_sample.setdefault(r["colour_label"], set()).add(r["colour"])
     assert all(len(v) == 1 for v in by_sample.values())
     # ... and the replicate joins the dash, so no two lines of a panel share
-    # both colour and dash (Evan's review of #167)
+    # both colour and dash
     assert any("rep" in r["dash_label"] for r in rows)
     pairs = [(r["colour_label"], r["dash_label"]) for r in rows]
     assert len(set(pairs)) == len(pairs)

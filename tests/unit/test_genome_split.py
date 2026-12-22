@@ -1,4 +1,4 @@
-"""Genome as a separate token: multi-genome sheets and mapped_name (issue #39).
+"""Genome as a separate token: multi-genome sheets and mapped_name.
 
 Sample_ID identifies the library, not the alignment. Read processing stays
 genome-free so one download+trim serves every reference; everything from
@@ -126,7 +126,7 @@ class TestControlMergeAcceptsQualifiedNames:
     Sample_ID, and holds only that genome's replicates.
 
     An empty input list is legal in Snakemake, so a failed lookup only shows up
-    as `samtools merge` with no inputs at runtime (#71) — dry-runs pass.
+    as `samtools merge` with no inputs at runtime; dry-runs pass.
     """
 
     ROWS = [

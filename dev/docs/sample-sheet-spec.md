@@ -55,11 +55,6 @@ not which library it is.
 | Unique | No two rows may derive the same Sample_ID for the same Genome. Distinct libraries differ in Replicate_ID (or IP_target); several sequencing runs of one library go in one row, Read_files joined with `+` |
 | Safe parts | Each level value, IP_target and Replicate_ID must be free of `/\` whitespace `'";&\|<>$`` !{}()[]?*~#`, must not contain `__`, and must not start or end with `_` (that would join into `__`, the reserved delimiter) |
 
-A sheet that still carries a `Sample_ID` column is an error; there is no
-compatibility layer. The builder reads columns by header name, so importing such
-a sheet simply does not read the column, and any Control naming an old ID is
-flagged as an unknown reference until it is re-picked.
-
 ### Assay
 
 Controlled vocabulary defining the experimental **method** only. The
@@ -100,7 +95,7 @@ vocabulary: `broad` or `narrow`.
 
 | Rule | Detail |
 |------|--------|
-| Required | Non-empty (`broad`/`narrow`) for `ChIP`/`CUT_RUN`/`CUT_TAG` |
+| Required | `broad` or `narrow` on the `ChIP`/`CUT_RUN`/`CUT_TAG` rows with a `Control`; optional on a control-only row, which calls no peaks |
 | Blank otherwise | Must be empty for all other assays (ATAC's type is fixed; the rest have no peaks) |
 
 `broad` suits histone-domain marks (H3K9me2, H3K27me3, H3K36me3, …); `narrow`
@@ -210,7 +205,7 @@ upstream. All components of a merge must be the same type.
 | PE comma pair required | PE layout with a single non-BAM path per component is an error |
 | SE single path required | SE layout with multiple comma-separated paths is an error |
 | No cross-row duplicates | The same file path or SRA accession must not appear in more than one sample's Read_files |
-| Local paths must exist | Each local-path entry must resolve to an existing file on disk before the run starts. SRA accessions, HTTP(S) URLs and `s3://` URIs are not probed. |
+| Local paths must exist | Each local-path entry must resolve to an existing file on disk before the run starts. SRA accessions, HTTP(S) URLs and `s3://` URIs are checked by sample registration (`sample_registration: on`). |
 | S3 URIs well-formed | An `s3://` entry must name both a bucket and a key (`s3://bucket/key`). Public (authentication-free) objects only — credentials and request signing are not supported. |
 
 ### Read_layout
@@ -225,7 +220,7 @@ analysis-level names and plot labels.
 | Rule | Detail |
 |------|--------|
 | Required for IP-peak assays | Must be non-empty for pulldown assay (`ChIP`, `CUT_RUN`, `CUT_TAG`), **including control samples** (e.g. `Input`, `WCE`, `IgG`) |
-| Blank for others | Must be empty/absent for all non-IP assays (`ATAC`, `RNAseq`, `RAMPAGE`, `sRNA`, `WGBS`, `EMseq`, `dmC`) |
+| Blank for others | Must be empty/absent for every other assay |
 
 **Examples**: `H3K9me2`, `H3K4me3`, `H3K27me3`, `CTCF`, `Input`, `WCE`, `IgG`
 
@@ -308,7 +303,7 @@ These are not user-specified columns but are computed from the sample sheet:
   `ChIP_broad__WT_root__H3K9me2__ColCEN`. For non-ChIP (blank IP_target):
   `RNAseq__WT_root__ColCEN`.
 - **env**: Pipeline environment folder, mapped from Assay via `ASSAY_TO_ENV`
-- **peak_type**: `broad` or `narrow`, mapped from Assay via `ASSAY_TO_PEAKTYPE`
+- **peak_type**: `broad` or `narrow`, from the Peak_type column (ATAC: `atac_callpeaks.peaktype`)
 
 ## Implementation References
 

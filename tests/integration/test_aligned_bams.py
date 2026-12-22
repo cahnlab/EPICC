@@ -89,12 +89,12 @@ def bam_sheet(tmp_path, tag, *, refs=None, sq=True, keep=lambda i, row: False):
     return write_rows(tmp_path, f"{tag}_bams.tsv", rows)
 
 
-def plan(tmp_path, tag, sheet, *targets, force=False, options=None, config=()):
+def plan(tmp_path, tag, sheet, *targets, force=False, options=None):
     cmd = ["snakemake", "--snakefile", str(REPO_ROOT / "workflow" / "Snakefile"),
            "-n", "--nolock", "--cores", "1", *targets,
            "--configfile", str(options or DATA / f"test_options_{tag}.yaml"),
            "--config", f"output_dir={tmp_path}/results", f"genome_dir={tmp_path}/genomes",
-           "sample_registration=off", f"sample_file={sheet}", f"force_bam_realign={force}", *config]
+           "sample_registration=off", f"sample_file={sheet}", f"force_bam_realign={force}"]
     return subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=300)
 
 
@@ -233,12 +233,6 @@ def test_one_genome_for_a_bam_used_as_it_is(tmp_path):
     assert "--force-bam-realign" in out.stdout + out.stderr
     out = plan(tmp_path, "ATAC", sheet, options=opt_file, force=True)
     assert out.returncode == 0, out.stderr[-3000:]
-
-
-def test_aligned_bams_is_refused(tmp_path):
-    out = plan(tmp_path, "ATAC", bam_sheet(tmp_path, "ATAC"), config=("aligned_bams=True",))
-    assert out.returncode != 0
-    assert "aligned_bams -> nothing: a BAM in Read_files is now read on its own" in out.stderr
 
 
 def test_map_only_links_every_import(tmp_path):

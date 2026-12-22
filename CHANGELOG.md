@@ -12,6 +12,7 @@ Changes since 0.9.0.
 - `Peak_type` (broad or narrow) is a column of its own, apart from `Assay`.
 - One sample can be mapped to several genomes (`B73,W22`).
 - A sample can be both a control and a sample with its own control.
+- A column the sheet format doesn't have stops the run, named.
 - Optional `Comments` column for free notes.
 - `Read_files` takes public `s3://` files.
 
@@ -34,6 +35,7 @@ Changes since 0.9.0.
 - Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
 - SEACR normalises the control by default.
 - ATAC-seq peaks follow the peak type set in the options.
+- `chip_fingerprint_plots: false` makes no fingerprint plot.
 
 ### RNA-seq and RAMPAGE
 
@@ -43,6 +45,7 @@ Changes since 0.9.0.
 - Gene RPKM values are normalised by library size.
 - MDS plots are pages of one file.
 - GO results are named after the analysis and the genome.
+- GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA
 
@@ -51,6 +54,7 @@ Changes since 0.9.0.
 - NEXTflex deduplication removes only true PCR copies.
 - One Dicer size range for every ShortStack run and plot.
 - Libraries with few reads give proper clusters.
+- Merged tracks are right when one strand has no reads.
 - A new analysis name reuses the ShortStack run made on all samples.
 - Test and cutoffs of differential clusters can be set apart from RNA-seq (`srna_deg_options`).
 
@@ -60,6 +64,7 @@ Changes since 0.9.0.
 - False-positive rate of each sample, from chromosomes you choose (`conversion_control_chroms`).
 - Direct methylation data follow the same `methylation_contexts` as the other assays, with a clear message when a context is missing.
 - Merging replicates and making tracks are much faster on large genomes.
+- `combine_mods: false` gives 5mC alone, and modkit is installed with the other tools.
 
 ### Plots
 
@@ -84,10 +89,14 @@ Changes since 0.9.0.
 - Relative paths are read from the folder the command is run in.
 - `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
 - `epicc output --background` sets the background genes of a GO analysis.
+- `epicc output` takes every option of `epicc run` that changes how data is computed.
+- An unknown option, or a rule EPICC doesn't have in a cluster profile, stops the run; the message names it and says which file to edit.
+- `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.
+- Example target files for `epicc output` come with EPICC.
 
 ### Builder
 
-- Every option has a field, and importing then exporting a file loses nothing.
+- Every option has a field, and an imported file is exported with all its options; names EPICC doesn't know are dropped and listed.
 - Clearer texts for beginners, with required and optional sections.
 - Rows can be commented out or duplicated as a block, with undo and redo buttons.
 - The sheet can be copied as a command to paste on a cluster.

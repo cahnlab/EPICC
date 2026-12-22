@@ -23,8 +23,6 @@ te_analysis: false
 GO: false
 trimmed_fastqs: false
 
-# Structural RNA depletion
-
 # Trimming parameters (fastp)
 quality_threshold:
   sRNA: 10
@@ -48,72 +46,3 @@ shortstack_params: "--mmap u --dicermin 21 --dicermax 24"
 srna_min_size: 21
 srna_max_size: 24
 srna_heatmap_sizes: [21, 22, 24]
-
-# Resource allocation (minimal for dry-run)
-low_resources: &low
-  threads: 1
-  mem_mb: 1000
-  tmp_mb: 1000
-  qos: "default"
-
-standard_resources: &standard
-  threads: 2
-  mem_mb: 2000
-  tmp_mb: 2000
-  qos: "default"
-
-heavy_resources: &heavy
-  threads: 4
-  mem_mb: 8000
-  tmp_mb: 16000
-  qos: "default"
-
-max_resources: &max
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 32000
-  qos: "default"
-
-resources:
-  # Environment setup
-  check_fasta: *standard
-  check_gff: *standard
-  check_gtf: *standard
-  check_chrom_sizes: *low
-  compute_genome_stats: *low
-  prep_region_file: *low
-  resolve_taxid: *low
-
-  # Sample download / processing
-  fetch_reads_pe: *standard
-  fetch_reads_se: *standard
-  fastqc_raw: *low
-  trim_reads_pe: *heavy
-  trim_reads_se: *heavy
-  import_bam: *standard
-
-  # sRNA rules
-  deduplicate_srna: *standard
-  make_bt2_indices_for_structural_RNAs: *heavy
-  deplete_structural_rnas: *heavy
-  make_bowtie1_indices: *standard
-  make_bowtie1_indices_large: *standard
-  map_srna: *heavy
-  make_cluster_bedfiles: *low
-  make_srna_size_stats: *standard
-  filter_size_srna_sample: *standard
-  merging_srna_replicates: *standard
-  track_merged_srna: *standard
-  analyze_all_srna_samples_on_target_file: *heavy
-  prep_files_for_differential_srna_clusters: *low
-  call_all_differential_srna_clusters: *max
-  call_all_DEGs: *max
-
-  # Combined analysis rules used by sRNA
-  prepping_mapping_stats: *low
-  plotting_mapping_stats: *low
-  prepping_srna_sizes_stats: *low
-  plotting_srna_sizes_stats: *low
-  combine_clusterfiles: *low
-  get_annotations_for_bedfile: *low
-  plotting_upset_regions: *low

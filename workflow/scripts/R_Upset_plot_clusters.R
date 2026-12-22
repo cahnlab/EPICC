@@ -2,10 +2,8 @@
 
 # UpSet plots of sRNA clusters. Arguments:
 #   1 merged clusters  2 annotated clusters  3 env  4 types (21nt:...:Others)
-#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections (30)
-#   9 allreps (True)  10 require_all_reps (False)  11 label=sample map
-#     (default: the label without its '_{replicate}', the replicate taken
-#     from the id; a Replicate_ID holding '_' needs the map)
+#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections
+#   9 allreps  10 require_all_reps  11 label=sample map
 # Sets: one per library (allreps) or per sample, replicates pooled (any
 # replicate, or every one with require_all_reps). A cluster's size class
 # always comes from every library.
@@ -36,18 +34,12 @@ id_labels<-parse_label_types(args[6])
 output<-args[7]
 n_intersections<-upset_n_intersections(args)
 as_flag<-function(x) toupper(x) %in% c("TRUE", "T", "1", "YES")
-allreps<-if (length(args) >= 9) as_flag(args[9]) else TRUE
-require_all_reps<-if (length(args) >= 10) as_flag(args[10]) else FALSE
+allreps<-as_flag(args[9])
+require_all_reps<-as_flag(args[10])
 merged$Samples<-recode_sample_ids(merged$Samples, id_labels, types)
 
 # library label -> sample label
-lib_sample<-if (length(args) >= 11 && nzchar(args[11])) {
-	upset_sample_map(args, unname(id_labels))
-} else {
-	reps<-sub("^.*_", "", sub("__[^_].*$", "", names(id_labels)))
-	labs<-unname(id_labels)
-	setNames(ifelse(endsWith(labs, paste0("_", reps)), substr(labs, 1, nchar(labs) - nchar(reps) - 1), labs), labs)
-}
+lib_sample<-upset_sample_map(args, unname(id_labels))
 
 sampleslist<-unique(unlist(strsplit(as.character(merged$Samples), ",")))
 notfound_class<-"Not consistent"

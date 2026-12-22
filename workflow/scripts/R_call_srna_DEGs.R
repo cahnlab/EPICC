@@ -3,8 +3,6 @@
 library(limma)
 library(edgeR)
 library(dplyr)
-library(tidyr)
-library(stringr)
 library(gplots)
 library(RColorBrewer)
 

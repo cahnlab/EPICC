@@ -4,15 +4,10 @@ from scripts.config_validation import (
     CONVERSION_CONTROL_DEFAULT, conversion_controls, false_positive_method)
 
 
-# Build wildcard constraint patterns for dmC vs bisulfite rule routing.
-# dmC samples (Assay == "dmC") use modkit/ONT pipeline; all others use Bismark.
-# Both the bare Sample_ID (pre-alignment paths) and the genome-qualified
-# mapped_name (post-alignment paths) must match, or a qualified token silently
-# fails the constraint and its producing rule never fires.
-_dmc_ids = sorted(set(samples.loc[samples["Assay"] == "dmC", "Sample_ID"]).union(
-    samples.loc[samples["Assay"] == "dmC", "mapped_name"]
-    if "mapped_name" in samples.columns else []
-))
+# Wildcard constraints: dmC samples (Assay == "dmC") take the modkit rules,
+# every other mC sample the Bismark ones. The rules they apply to are keyed on
+# the mapped name (Sample_ID__Genome).
+_dmc_ids = sorted(set(samples.loc[samples["Assay"] == "dmC", "mapped_name"]))
 if _dmc_ids:
     _DMC_WC = "(?:" + "|".join(re.escape(s) for s in _dmc_ids) + ")"
     # The name is always followed by more of the path (".txt", ".bam",
@@ -34,8 +29,6 @@ _IMPORTED_MC_WC = ("(?:" + "|".join(re.escape(s) for s in _imported_mc_ids) + ")
 _ALIGNED_MC_WC = ("(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids + _imported_mc_ids)
                   + r")(?:\.|__|$)).*") if _dmc_ids or _imported_mc_ids else ".*"
 
-# dmC-specific rules take priority over bisulfite rules when both match
-ruleorder: make_mc_stats_dmc > make_mc_stats_se
 
 # Conversion-control chromosomes per genome (genomes.<G>.conversion_control_chroms),
 # checked at startup. They give the mC stats files' False_positive_rate.
@@ -61,33 +54,14 @@ def conversion_control_names(sample_name, direct=False):
 def return_log_mc(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
-def parameters_for_mc(sample_name):
-    assay = get_sample_info_from_name(sample_name, samples, 'Assay')
-    options = {"WGBS", "WGBS_nd", "PBAT", "EMseq", "dmC"}
-    return assay if assay in options else "default"
 
 def is_dmc_sample(sample_name):
     """Check if a sample uses direct methylation (dmC) workflow (vs bisulfite)."""
     return get_sample_info_from_name(sample_name, samples, 'Assay') == "dmC"
 
 def define_cx_report_input(wildcards):
-    """Get CX_report path for a sample (used by bigwig generation and replicate merging).
-
-    Routes to appropriate path based on sample_type:
-    - Bismark samples: {config[output_dir]}/mC/methylcall/...deduplicated.CX_report.txt.gz
-    - dmC (direct methylation): {config[output_dir]}/mC/dmc/cx_report__...CX_report.txt.gz
-    - Merged replicates: {config[output_dir]}/mC/methylcall/...merged.CX_report.txt.gz
-    """
-    sname = wildcards.sample_name
-    parsed = parse_sample_name(sname)
-    if parsed['replicate'] == "merged":
-        return f"{RESULTS_DIR}/mC/methylcall/{sname}.merged.CX_report.txt.gz"
-    elif is_dmc_sample(sname):
-        # dmC samples: use converted CX_report from bedMethyl
-        return f"{RESULTS_DIR}/mC/dmc/cx_report__{sname}.CX_report.txt.gz"
-    else:
-        # Bismark samples: use deduplicated CX_report
-        return f"{RESULTS_DIR}/mC/methylcall/{sname}.deduplicated.CX_report.txt.gz"
+    """The merged CX report track_merged_mc reads."""
+    return f"{RESULTS_DIR}/mC/methylcall/{wildcards.sample_name}.merged.CX_report.txt.gz"
 
 def cx_report_for_rep_sid(rep_sid):
     """Per-replicate CX_report path (Bismark deduplicated vs dmC converted)."""
@@ -103,16 +77,11 @@ def define_DMR_samples(sample_name):
     Uses get_replicate_sample_ids() to find per-replicate Sample_IDs.
     """
     rep_sids = get_replicate_sample_ids(sample_name, samples)
-    if not rep_sids:
-        # sample_name is itself a per-replicate name, not an analysis name
-        rep_sids = [sample_name]
     return [cx_report_for_rep_sid(sid) for sid in rep_sids]
 
 def rep_rds_for_group(group_name, mc_context):
     """Per-(replicate, context) RDS cache paths for one analysis group."""
     rep_sids = get_replicate_sample_ids(group_name, samples)
-    if not rep_sids:
-        rep_sids = [group_name]
     return [f"{RESULTS_DIR}/mC/pools/per_rep/{sid}__{mc_context}.rds" for sid in rep_sids]
 
 
@@ -132,27 +101,13 @@ def call_dmrs_pair_script():
     )
 
 
-_DMR_THRESHOLD_DEFAULTS = {
-    'min_diff':      {'CG': 0.3, 'CHG': 0.2, 'CHH': 0.1},
-    'min_cytosines': 5,
-    'bin_size':      200,
-    'q_value':       0.01,
-    'min_gap':       200,
-    'min_size':      50,
-    'min_reads':     3,
-    'maxdist':       300,
-    'valley':        {'CG': 0.7, 'CHG': 0.7, 'CHH': 0.3},
-    'maxseg':        {'CG': -1,  'CHG': -1,  'CHH': 10000},
-}
+# min_diff per context for the parameter sweep, which has no "auto" mode.
+_DMR_MIN_DIFF_DEFAULT = {'CG': 0.3, 'CHG': 0.2, 'CHH': 0.1}
 
 def get_dmr_threshold(key, context=None):
-    """Return a DMR threshold from config, falling back to plant-tuned defaults."""
-    thresholds = config.get('dmr_thresholds', {})
-    val = thresholds.get(key, _DMR_THRESHOLD_DEFAULTS[key])
-    if isinstance(val, dict):
-        default_per_ctx = _DMR_THRESHOLD_DEFAULTS[key]
-        return val.get(context, default_per_ctx.get(context)) if context else val
-    return val
+    """A dmr_thresholds value of the options file (one context's, if given)."""
+    val = config['dmr_thresholds'][key]
+    return val[context] if isinstance(val, dict) and context else val
 
 
 # True when the user has requested data-driven min_diff calibration.
@@ -170,8 +125,7 @@ def get_methylation_contexts():
     Defaults to the full plant set when the key is not set. Output order
     is normalized to CG → CHG → CHH.
 
-    Subcontexts beyond CG/CHG/CHH (CAG, CAA, etc.) are not yet supported
-    and raise an error.
+    Any other context (CAG, CAA, ...) raises an error.
     """
     valid = ["CG", "CHG", "CHH"]
     contexts = config.get("methylation_contexts", valid)
@@ -184,9 +138,8 @@ def get_methylation_contexts():
     for c in contexts:
         if c not in valid_set:
             raise ValueError(
-                f"methylation_contexts entry '{c}' not in {valid} "
-                "(CAG/CAA and other subcontexts are not yet supported; "
-                "support deferred to a future PR)"
+                f"methylation_contexts (options file) lists '{c}', which is not "
+                f"one of {valid}"
             )
     return [c for c in valid if c in contexts]
 
@@ -200,7 +153,6 @@ def define_final_mC_output(ref_genome):
     filtered_rep_samples = samples[ (samples['env'] == 'mC') & (samples['ref_genome'] == ref_genome) ].copy()
 
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
         paired = row['paired']
@@ -232,7 +184,7 @@ def define_final_mC_output(ref_genome):
         if len(rep_sids) >= 2:
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{aname}.done") # merged bigwig files
 
-    # DMR analysis: all sample types use DMRcaller via unified CX_report format
+    # DMR analysis: every pair of analysis samples of the genome
     for a, b in combinations(filtered_analysis_samples.itertuples(index=False), 2):
         a_dict = a._asdict()
         b_dict = b._asdict()
@@ -360,9 +312,8 @@ MC_STATS_SHELL = """
         # reach it through the environment, matched exactly on column 1.
         zcat {input.cx_report} | MC_CONTROLS={params.controls:q} awk -v mode=bisulfite -v l={params.group} -v t={params.levels} -v s={params.sample_type} -v r={params.replicate} -v g={params.ref_genome} -v x=${{tot}} -v y=${{filt}} -v z=${{allmap}} -v u=${{uniq}} -v name={params.sample_name} -v method={params.fp_method:q} -f "{MC_STATS_AWK}" > "{output.stat_file}"
 
-        # The Bismark reports with the sample's names in (name_report.py),
-        # under the names they had before the sample cache, and the html
-        # report made from them
+        # The Bismark reports with the sample's names in (name_report.py), and
+        # the html report made from them
         python3 "{NAME_REPORT}" "{input.metrics_map}" "{output.map_report}" {params.names}
         python3 "{NAME_REPORT}" "{input.splitting_report}" "{output.splitting_copy}" {params.names}
         python3 "{NAME_REPORT}" "{input.mbias_report}" "{output.mbias_copy}" {params.names}
@@ -520,10 +471,7 @@ rule merging_mc_replicates:
         """
 
 rule track_merged_mc:
-    """Generate bigwig files from CX_report data.
-
-    Handles all sample types (Bismark and dmC) via unified CX_report format.
-    """
+    """Bigwigs of a merged sample, from its merged CX report (Bismark or dmC)."""
     input:
         cx_report = define_cx_report_input,
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
@@ -538,7 +486,6 @@ rule track_merged_mc:
         sample_name = MERGED_TRACK_NAME
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
         # Space-separated list of contexts to actually generate bigwig
         # data for. Contexts NOT in the list still get an empty placeholder
         # bigwig (downstream rules require all three .bw outputs to exist).
@@ -629,8 +576,8 @@ rule track_merged_mc:
         """
 
 if config.get('custom_script_dmrs', False):
-    # Custom parameter-sweep mode — keep the single-job rule that
-    # iterates parameter combinations inside R_call_DMRs_custom.R.
+    # Parameter-sweep mode (custom_script_dmrs): one job per pair, in which
+    # R_call_DMRs_custom.R goes through the parameter combinations.
     rule call_DMRs_pairwise:
         """Call DMRs between two samples using DMRcaller's custom-sweep script."""
         input:
@@ -655,7 +602,7 @@ if config.get('custom_script_dmrs', False):
             # support "auto" calibration (that lives in the default path), so
             # fall back to the plant-tuned defaults when min_diff is "auto".
             min_diff_spec = ",".join(
-                f"{ctx}={_DMR_THRESHOLD_DEFAULTS['min_diff'][ctx] if _dmr_min_diff_auto else get_dmr_threshold('min_diff', ctx)}"
+                f"{ctx}={_DMR_MIN_DIFF_DEFAULT[ctx] if _dmr_min_diff_auto else get_dmr_threshold('min_diff', ctx)}"
                 for ctx in get_methylation_contexts()
             )
         log:
@@ -835,41 +782,6 @@ rule all_mc:
 # Direct Methylation (dmC) Rules
 # Handles both modBAM (direct methylation basecalls) and pre-computed bedMethyl inputs
 ################################################################################
-
-
-rule download_modkit:
-    """Download modkit binary from GitHub releases (not available via conda)."""
-    output:
-        binary = MODKIT_BIN
-    params:
-        version = MODKIT_VERSION
-    log:
-        f"{RESULTS_DIR}/logs/download_modkit_{MODKIT_VERSION}.log"
-    shell:
-        """
-        {{
-        bin_dir=$(dirname "{output.binary}")
-        mkdir -p "$bin_dir"
-        work=$(mktemp -d "$bin_dir/work.XXXXXX")
-        trap 'rm -rf "$work"' EXIT
-
-        # u16 = Ubuntu 16 build, compatible with CentOS 7+
-        MODKIT_URL="https://github.com/nanoporetech/modkit/releases/download/v{params.version}/modkit_v{params.version}_u16_x86_64.tar.gz"
-        printf 'Downloading modkit v%s from %s\n' "{params.version}" "$MODKIT_URL"
-        curl -fSL "$MODKIT_URL" -o "$work/modkit.tar.gz"
-        tar -xzf "$work/modkit.tar.gz" -C "$work"
-
-        # The tarball extracts to dist_modkit_v<version>_<hash>/modkit
-        extracted=$(find "$work" -name modkit -type f)
-        if [[ $(printf '%s\n' "$extracted" | grep -c .) -ne 1 ]]; then
-            printf 'Error: expected one modkit binary in the release tarball, found:\n%s\n' "$extracted"
-            exit 1
-        fi
-        chmod +x "$extracted"
-        "$extracted" --version
-        mv "$extracted" "{output.binary}"
-        }} > "{log}" 2>&1
-        """
 
 def _dmc_markers(wildcards):
     d = dmc_dirs(wildcards.sample_name)

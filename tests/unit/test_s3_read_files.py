@@ -73,11 +73,9 @@ class TestS3UriToHttps:
             s3_uri_to_https(bad)
 
     def test_matches_ncbi_published_url_for_real_run(self):
-        # issue #47's example accession. NCBI's SDL API publishes this exact
-        # HTTPS link for the run in the AWS Open Data bucket sra-pub-run-odp,
-        # so our translation is pinned against a real, externally-defined URL
-        # rather than only against itself. Verified fetchable (HTTP 206 on a
-        # range request, no credentials).
+        # The HTTPS link NCBI's SDL API gives for this run in the AWS Open Data
+        # bucket sra-pub-run-odp: a URL from outside to check the translation
+        # against.
         assert s3_uri_to_https("s3://sra-pub-run-odp/sra/SRR35264187/SRR35264187") == \
             "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR35264187/SRR35264187"
 
@@ -123,8 +121,7 @@ class TestS3SeqIdAndPath:
         assert path == "https://bucket.s3.amazonaws.com/key/m.bed.gz"
 
     def test_query_string_does_not_defeat_type_detection(self):
-        # Regression: before s3:// was recognised as remote, the query string
-        # was not stripped and this raised "Unrecognized Read_files format".
+        # The query string is stripped before the type is read from the name.
         seq_id, path = get_seq_id_and_path("s3://b/k/reads.fq.gz?v=2", "SE")
         assert seq_id == "URL"
         assert path == "https://b.s3.amazonaws.com/k/reads.fq.gz?v=2"

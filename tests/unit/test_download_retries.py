@@ -209,11 +209,10 @@ def test_curl_retry_flags():
 
 def _scaled_curl_retry():
     """CURL_RETRY with its times divided by 60 (10 s delay -> 1 s, 120 s ->
-    2 s), so a test server can act past them in seconds. A --retry-max-time,
-    if one came back, is scaled the same way."""
+    2 s), so a test server can act past them in seconds."""
     out, flags = [], list(CURL_RETRY)
     for i, f in enumerate(flags):
-        if i and flags[i - 1] in ("--retry-delay", "--speed-time", "--retry-max-time"):
+        if i and flags[i - 1] in ("--retry-delay", "--speed-time"):
             f = str(max(1, int(f) // 60))
         out.append(f)
     return out

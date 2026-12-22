@@ -25,7 +25,7 @@ conda activate epicc
 | `bismark` | Alignment for WGBS/EMseq test data subsetting |
 | `pigz` | Parallel gzip for downloaded FASTQs |
 | `sra-tools` | `fasterq-dump` for SRA downloads |
-| `awscli` | S3 downloads for ONT Open Data (dmC modBAM) |
+| `awscli` | S3 downloads of the ONT Open Data bedMethyl (dmC) |
 
 The aligner and SRA packages are only needed for preparing new test datasets with `scripts/subset_test_data.sh`. For routine development (editing code and running existing tests), just Snakemake + pytest + samtools is sufficient.
 
@@ -116,8 +116,8 @@ See `tests/README.md` for detailed test documentation and `CLAUDE.md` for the fu
 timing, phase summaries, slowest individual jobs, and parallelism stats.
 
 ```bash
-python dev/profile_snakemake_log.py --latest                # markdown to stdout
-python dev/profile_snakemake_log.py --latest --html r.html  # self-contained HTML with Gantt chart
+python dev/profile_snakemake_log.py                # markdown to stdout
+python dev/profile_snakemake_log.py --html r.html  # self-contained HTML with Gantt chart
 python dev/profile_snakemake_log.py .snakemake/log/<file>.snakemake.log
 python dev/profile_snakemake_log.py results/                # aggregate a run by its output_dir
 ```
@@ -130,17 +130,10 @@ dev/
         README.md             # This file
         design-decisions.md   # Architectural decisions and rationale
         sample-sheet-spec.md  # Sample sheet format specification
-        sample-uid-cache.md   # Proposal: per-sample caching via derived UIDs
-        r-plotting-plan.md    # Plan for moving the deeptools plots to R
-        benchmarks.md         # Pipeline benchmarking notes
-        profile_test_cases.html  # Execution profiles of the test-case runs
+        benchmarks.md         # Test-case run times, and what sets the resource tiers
         TODO.md               # Active roadmap and backlog
         upstream_blockers.md  # Pins/workarounds tied to upstream constraints
-    plans/                    # Archived implementation plans (gitignored)
-    reference/                # Frozen old code that tests compare against
     gen_*.py                  # Regenerate the JSON tables scripts and tests read
-    plot_compare.py           # Old/new renders of a plot moved to R, side by side
-    scales_rule.py            # Runs computing_matrix_scales' shell, old or new (tests)
     profile_snakemake_log.py  # Snakemake run profiler (see above)
 tests/
     unit/                     # Unit tests (tests/README.md lists them)
@@ -162,7 +155,8 @@ docs/
 ## Conventions
 
 - **Commits**: Imperative mood, concise subject line. No co-author attribution lines.
+- **Changelog**: A finished item of `dev/docs/TODO.md` is removed from it, and gets a short line in `CHANGELOG.md`, in the pull request that finishes it.
 - **Tests**: Write tests for new logic. Unit tests go in `tests/unit/test_<module>.py`. Use `@pytest.mark.slow` for anything that takes more than a few seconds.
 - **User documentation**: A change users could notice, or could use, updates the pages in `docs/source/` in the same PR, and every other page that mentions what it changed; build them with `sphinx-build -W --keep-going -b html docs/source <dir>` after `pip install -r docs/requirements.txt` in a virtual environment of its own (Python 3.13 or later), not the `epicc` env, whose packages Snakemake runs with (CLAUDE.md, "User Documentation").
 - **Design decisions**: When making a significant architectural choice, add an entry to `dev/docs/design-decisions.md`, at the end of the topic section it belongs to (not at the end of the file).
-- **Conda environments**: Analysis tool environments live in `workflow/envs/`. See `dev/docs/design-decisions.md` (Conda Environment Strategy) for the rationale behind the current 6-env structure (`epibutton_plots.yaml` added to the five of that section's first entry).
+- **Conda environments**: Analysis tool environments live in `workflow/envs/` (six; `dev/docs/design-decisions.md`, Conda Environment Strategy, says which tools share one).

@@ -1,15 +1,12 @@
-"""Builder options from issue #128, and the pipeline side of one of them.
+"""The builder's options form, and the fastp settings by assay.
 
 - fastp settings by assay: an entry for CUT_RUN / CUT_TAG (or any Assay) in
   quality_threshold, min_read_length, trim_front, adapter1, adapter2 wins over
   the data type's (sample_sheet.trimming_setting), and the trimming rules
   look settings up through it.
-- the builder: CUT&RUN / CUT&Tag trimming fields, heatmap colours by data
-  type and mark, structural RNA classes as checkboxes, fingerprint help, and
-  the beginner-facing wording of the 12-01 comment (tiers, results folder,
-  JASPAR link, TMPDIR, SEACR, plot choices).
-  Its helpers run in node (tests/unit/js/builder_options_test.js), skipped
-  where node is absent.
+- the form: its sections, fields and wording, and what import and export read
+  and write, checked in the HTML source. Its helpers run in node
+  (tests/unit/js/builder_options_test.js), skipped where node is absent.
 """
 
 import re
@@ -25,7 +22,10 @@ REPO = Path(__file__).resolve().parents[2]
 BUILDER = REPO / "tools" / "epicc-builder.html"
 sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
-from sample_sheet import TRIMMING_KEYS, trimming_setting  # noqa: E402
+from sample_sheet import trimming_setting  # noqa: E402
+
+# The fastp settings an options file gives per data type or assay.
+TRIMMING_KEYS = ("quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2")
 
 CONFIG = {
     "adapter1": {"ChIP": "auto", "ATAC": "NEXTERA", "mC": "auto",
@@ -53,9 +53,8 @@ class TestTrimmingSetting:
         with pytest.raises(KeyError):
             trimming_setting(CONFIG, "adapter1", "RNAseq", "RNA")
 
-    def test_shipped_options_unchanged_for_every_assay(self):
-        """No assay entries ship, so every assay gets its data type's value
-        and existing runs see the same trimming params (nothing reruns)."""
+    def test_shipped_options_have_no_assay_entries(self):
+        """No assay entries ship, so every assay gets its data type's value."""
         cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
         envs = {"ChIP", "RNA", "mC", "sRNA", "ATAC"}
         for key in TRIMMING_KEYS:
@@ -69,11 +68,10 @@ class TestTrimmingSetting:
     def test_trimming_rules_use_it(self):
         """The trim rules (sample cache) take their fastp settings from the
         trim digest, which _trim_settings fills with trimming_setting."""
-        for rules in ("sample_tree.smk", "sample_download.smk"):
-            smk = (REPO / "workflow" / "rules" / rules).read_text()
-            for key in TRIMMING_KEYS:
-                assert f"config['{key}'][" not in smk
-                assert f'config["{key}"][' not in smk
+        smk = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
+        for key in TRIMMING_KEYS:
+            assert f"config['{key}'][" not in smk
+            assert f'config["{key}"][' not in smk
         snakefile = (REPO / "workflow" / "Snakefile").read_text()
         trim = snakefile[snakefile.index("def _trim_settings(row):"):]
         trim = trim[:trim.index("\ndef ")]
@@ -152,9 +150,8 @@ class TestBuilderSource:
         body = body[:body.index("\n}\n")]
         # The palette, genes and TEs, then collapsed (details) the data types
         # under their warning and a row per mark of the sheet; an add box
-        # outside the row ids (cfg-bc-<key>-<field>) that refuses default and
-        # the renamed types; a drawing of the track in each row, no swatches.
-        assert "heatmapThemeTypes" not in body
+        # outside the row ids (cfg-bc-<key>-<field>) that refuses default; a
+        # drawing of the track in each row.
         assert body.index('id: "cfg-bc-palette"') < body.index('addRow(host, "genes"')
         assert body.index('addRow(host, "genes"') < body.index('el("details"')
         assert body.index('el("details"') < body.index("Warning: a data type's colors apply")
@@ -162,11 +159,10 @@ class TestBuilderSource:
         assert 'id: "cfg-bcnew"' in body
         assert "browserKeyError(m)" in body
         assert "browserTrackSvg(browserTrackColors(" in body
-        assert "color-swatch" not in html
 
 
 class TestBuilderWording:
-    """Beginner-facing wording of the options form (issue #128, 12-01 comment)."""
+    """Beginner-facing wording of the options form."""
 
     def test_required_and_optional_are_the_two_tiers(self, html):
         form = html[html.index("function buildConfigForm() {"):]
@@ -199,18 +195,11 @@ class TestBuilderWording:
             < form.index('"shortstack_params"')
 
     def test_jaspar_is_per_genome_with_a_pin_toggle(self, html):
-        # No global database path any more: each genome has its menu, and the
-        # Motifs section only pins the release.
-        assert 'buildTextRow("JASPAR database:"' not in html
-        assert "JASPAR2024_CORE_plants" not in html.replace(
-            '"data/JASPAR2024_CORE_plants_non-redundant_pfms_meme.txt"', "")
+        # Each genome has its menu; the Motifs section only pins the release.
         assert "body.appendChild(buildJasparRow(g));" in html
         assert 'buildToggleRow("Pin the JASPAR release (2026)", "jaspar_pin_release"' in html
         assert 'releasePinToConfig(cfg, "jaspar_pin_release", configState.jaspar_pin_release);' in html
         assert "if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;" in html
-        # The old top-level key is named on import, not moved into the genomes.
-        assert "jaspar_set" not in html
-        assert 'jaspar_db: "genomes.<GENOME>.jaspar_db",' in html
         # export refuses a custom value the pipeline would reject
         assert "Fix these JASPAR motif databases" in html
 
@@ -238,7 +227,6 @@ class TestBuilderWording:
         assert opts["cut_callpeaks"]["seacr_norm"] == "norm"
         smk = (REPO / "workflow" / "rules" / "ChIPseq.smk").read_text()
         assert smk.count('.get("seacr_norm", "norm")') == 1   # in peak_caller_args
-        assert '.get("seacr_norm", "non")' not in smk
 
     @pytest.mark.parametrize("key", ["heatmaps_scales", "heatmaps_sort_options",
                                      "profiles_scale", "browser_scales"])
@@ -260,7 +248,6 @@ class TestBuilderWording:
         body = html[html.index("function refreshHeatmapColorRows() {"):]
         body = body[:body.index("\n}\n")]
         assert '"as " + typeLabel[heatmapMarkType(m)]' in body
-        assert "as its data type" not in body
         assert "heatmapMarkName(newInp.value)" in body
         assert 'm !== "RAMPAGE"' in body
         # The add box's id must not be a possible colour-row id (cfg-hc-<mark>).
@@ -270,9 +257,8 @@ class TestBuilderWording:
         body = html[html.index("function refreshHeatmapColorRows() {"):]
         body = body[:body.index("\n}\n")]
         assert "heatmapSrnaSizeMarks(configState.srna_heatmap_sizes, sb.min, sb.max)" in body
-        # Under the sRNA type row, with no subheading of their own.
+        # Under the sRNA type row.
         assert 'if (t[0] === "sRNA") sizes.forEach(addMarkRow);' in body
-        assert "sRNA sizes (" not in body
         # A size given a color then dropped from the field moves to "Other marks".
         assert "shownTypes.map(function(t) { return t[0]; }).concat(sizes, marks)" in body
         assert "heatmapColorMarks(table.getData())" in body
@@ -281,13 +267,12 @@ class TestBuilderWording:
         # The heatmap sizes are read against the track range everywhere: the
         # color rows, the plot-order preview and the export, which refuses a
         # bad track range or heatmap size first.
-        assert "return srnaFormHeatmapSizes();" in html  # plot order
+        assert "var sizes = srnaFormHeatmapSizes(), contexts = plotOrderContexts();" in html  # plot order
         assert "cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();" in html
         export = html[html.index("function exportYAML() {"):]
         export = export[:export.index("\n}\n")]
         assert "srnaTrackSizesError(sb)" in export
         # Refused with or without sRNA samples, as the pipeline checks.
-        assert "sheetHasSrnaRows" not in html
         assert "srnaHeatmapSizesError(configState.srna_heatmap_sizes, sb.min, sb.max)" in export
         assert export.index("srnaTrackSizesError") < export.index("configStateToYAML()")
         # The track sizes' own floor moves with the min read length.
@@ -319,13 +304,12 @@ class TestBuilderWording:
         opts = (REPO / "config" / "epicc-options.yaml").read_text()
         assert "--known_miRNAs KNOWN_MIRNAS.fa" in opts and "miRBase" in opts
 
-    def test_results_folder_help_has_no_colon_after_results(self, html):
+    def test_results_folder_help(self, html):
         assert 'a folder named \\"results\\" inside' in html
-        assert 'a folder named \\"results\\":' not in html
 
     def test_seacr_help_gives_seacr_recommendation(self, html):
         row = re.search(r'buildSelectRow\("SEACR normalisation:".*?\)\);', html, re.S).group(0)
-        assert "recommends it unless" in row and "usual choice" not in row
+        assert "recommends it unless" in row
 
 
 class TestBuilderDeg:
@@ -374,9 +358,6 @@ def test_upset_options_wiring():
     assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
             '   "motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"]') in imp
     assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
-    assert "!!cfg.upset_allreps" not in imp and "!!cfg.srna_upset" not in imp
-    assert "!!cfg.motifs" not in imp and "!!cfg.force_bam_realign" not in imp
-    assert "!!cfg.use_node_tmpdir" not in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")

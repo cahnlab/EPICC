@@ -1,6 +1,5 @@
-# Per-replicate bigwig tracks in the sample cache (dev/docs/sample-uid-cache.md
-# §14). Each replicate's tracks are built under the directory they read, in a
-# track digest (w…, _track_settings in the Snakefile):
+# Per-replicate bigwig tracks in the sample cache. Each replicate's tracks are
+# built under the directory they read, in a track digest (w…, _track_settings in the Snakefile):
 #
 #   {uid}/{tdig}/{genome}/{adig}/{wdig}/coverage.bw        ChIP; ATAC (Tn5-shifted)
 #   (an imported BAM's tracks sit under its import directory the same way)
@@ -191,29 +190,7 @@ rule track_srna:
         samtools view -h "{input.bam}" | awk -v n={wildcards.size} '(length($10) == n) || $1 ~ /^@/' \
             | samtools view -b -o "$work/sized.bam" -
         samtools index "$work/sized.bam"
-        ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
-        # Each strand on its own: ShortTracks writes no bigwig for a strand
-        # with no reads at this size, and the other strand may still have
-        # some. ShortTracks also writes chromosomes with reads only, so both
-        # tracks are re-derived through the padding converter.
-        for s in p m; do
-            if [[ -f "$work/sized_$s.bw" ]]; then
-                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.bg"
-            else
-                printf "No %s-strand reads at {wildcards.size}nt: all-zero track\n" "$s"
-                : > "$work/$s.bg"
-            fi
-        done
-        bash "{BG2BW}" "$work/p.bg" "{input.chrom_sizes}" "$work/plus.bw"
-        awk -v OFS="\\t" '{{print $1,$2,$3,-$4}}' "$work/m.bg" > "$work/m_rev.bg"
-        if [[ -s "$work/m_rev.bg" ]]; then
-            bedSort "$work/m_rev.bg" "$work/m_sort.bg"
-        else
-            : > "$work/m_sort.bg"
-        fi
-        bash "{BG2BW}" "$work/m_sort.bg" "{input.chrom_sizes}" "$work/minus.bw"
-        mv "$work/plus.bw" "{output.plus}"
-        mv "$work/minus.bw" "{output.minus}"
+        """ + SRNA_STRAND_TRACKS + """
         }} 2>&1 | tee -a "{log}"
         """
 

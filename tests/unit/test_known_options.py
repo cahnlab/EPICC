@@ -1,0 +1,359 @@
+"""Unknown options, sample-sheet columns and profile rules stop the run.
+
+KNOWN_OPTIONS (config_validation.py) lists every option. Checked here: it is
+in step with the options file, with what the code reads, with the flags of
+epicc and with plot_theme.R; the test options files hold no unknown key; and
+each message names every unknown name and where it was given.
+"""
+
+import importlib.util
+import re
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "workflow" / "scripts"))
+
+from config_validation import (  # noqa: E402
+    ANY,
+    KNOWN_OPTIONS,
+    PLOT_THEMES,
+    SWITCHES,
+    THEME_KEYS,
+    config_entries,
+    plot_choices,
+    plot_theme_spec,
+    switches,
+    unknown_options,
+    unknown_options_error,
+)
+from sample_sheet import SHEET_COLNAMES, read_sample_sheet  # noqa: E402
+
+OPTIONS = REPO / "config" / "epicc-options.yaml"
+WORKFLOW = [REPO / "workflow" / "Snakefile", *sorted((REPO / "workflow" / "rules").glob("*.smk")),
+            *sorted((REPO / "workflow" / "scripts").glob("*.py"))]
+
+
+def _load_epicc():
+    loader = SourceFileLoader("epicc_known_options", str(REPO / "epicc"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+epicc = _load_epicc()
+
+
+def names(node):
+    """Every key of KNOWN_OPTIONS, at any depth."""
+    for key, below in node.items():
+        yield key
+        if isinstance(below, dict):
+            yield from names(below)
+
+
+def nested(path, value=1):
+    """{"a": {"b": value}} for ("a", "b")."""
+    for key in reversed(path):
+        value = {key: value}
+    return value
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    return yaml.safe_load(OPTIONS.read_text())
+
+
+# --- KNOWN_OPTIONS is in step -------------------------------------------------
+
+def test_the_options_file_holds_no_unknown_option(shipped):
+    assert unknown_options(shipped) == []
+
+
+def test_the_options_shown_commented_out_are_known():
+    """`#output_dir: "results"`, `    #te_file: ...`: a key right after the #.
+    A line with nothing after the colon opens an example genome."""
+    shown = set(re.findall(r"^\s*#(\w+): +[^#\s]", OPTIONS.read_text(), re.M))
+    assert {"output_dir", "genome_dir", "chromap_extra_flags"} <= shown
+    assert not shown - set(names(KNOWN_OPTIONS))
+
+
+def test_every_known_option_is_in_the_options_file_or_documented_elsewhere(shipped):
+    """An option nobody can find is as good as none."""
+    text = OPTIONS.read_text()
+    unseen = {k for k in names(KNOWN_OPTIONS) if k != ANY and not re.search(rf"\b{k}\b", text)}
+    # the theme's keys are listed in plot_theme.R; epicc's flags write the others
+    # (--te-file, --*-plot-range)
+    assert unseen - set(THEME_KEYS) <= {"alt_te_file", "plot_ranges", "heatmap", "profile", "browser"}
+
+
+READ = re.compile(r"""\bconfig((?:\[[^\[\]]+\]|\.get\([^(),]+(?=[,)])\)?)+)""")
+
+
+def options_read(text):
+    """The paths of the options a file reads: config["a"]["b"], .get("a"),
+    {config[a][b]}. A key held in a variable stands for any name."""
+    for m in READ.finditer(text):
+        in_shell = text[m.start() - 1] == "{"
+        path = []
+        for part in re.findall(r"\[([^\[\]]+)\]|\.get\(([^(),]+)", m.group(1)):
+            key = (part[0] or part[1]).strip()
+            literal = re.fullmatch(r"""(['"])(.*)\1""", key)
+            path.append(literal.group(2) if literal else key if in_shell else None)
+        if path[0] is not None and re.fullmatch(r"\w+", path[0]):
+            yield path
+
+
+def is_known(path):
+    node = KNOWN_OPTIONS
+    for key in path:
+        if not isinstance(node, dict):
+            return True   # below an option: a list's or a string's own business
+        if key is None:
+            return True
+        if key not in node and ANY not in node:
+            return False
+        node = node[key] if key in node else node[ANY]
+    return True
+
+
+def test_the_code_reads_only_known_options():
+    read, unknown = set(), []
+    for f in WORKFLOW:
+        for path in options_read(f.read_text()):
+            read.add(path[0])
+            if not is_known(path):
+                unknown.append((f.name, path))
+    assert len(read) > 60, "the pattern finds the reads"
+    assert not unknown
+
+
+def test_every_known_option_is_read_by_the_code():
+    """An option nothing reads would be taken in silence."""
+    code = "\n".join(f.read_text() for f in WORKFLOW)
+    start = code.index("KNOWN_OPTIONS = {")
+    code = code[:start] + code[code.index("\n}\n", start):]
+    code += (REPO / "epicc").read_text()
+    code += "\n".join(f.read_text() for f in (REPO / "workflow" / "scripts").glob("*.R"))
+    unread = [k for k in names(KNOWN_OPTIONS) if k != ANY and not re.search(rf"\b{re.escape(k)}\b", code)]
+    assert not unread
+
+
+def test_the_flags_of_epicc_set_known_options():
+    """Each option a flag writes, through --config or the merged options file."""
+    source = (REPO / "epicc").read_text()
+    top = source[source.index("def _collect_config_overrides("):source.index("def _collect_nested_overrides(")]
+    flags = set(re.findall(r"""ov\.append\(f?["'](\w+)=""", top))
+    assert {"output_dir", "only_genome", "sample_registration"} <= flags
+    assert not flags - set(KNOWN_OPTIONS)
+    argv = ["output", "--plot-type", "heatmap", "--input-file", "a.bed", "--ref-genome", "G",
+            "--dmr-min-diff", "CG=0.4", "--dmr-min-cytosines", "5", "--dmr-q-value", "0.01",
+            "--deg-test", "treat", "--deg-fdr", "0.05", "--deg-min-log2fc", "1", "--srna-deg-test", "exact",
+            "--srna-deg-fdr", "0.05", "--srna-deg-min-log2fc", "1", "--chip-callpeaks-params", "x",
+            "--cut-broad-caller", "seacr", "--cut-narrow-caller", "macs2", "--heatmap-colors", "H3K9me2=Reds",
+            "--browser-colors", "H3K9me2=red", "--browser-colors", "genes=red:blue", "--no-heatmap-profile",
+            "--no-jaspar-pin-release", "--no-rfam-pin-release", "--force-bam-realign",
+            "--plot-group-by", "sample", "--sample-order", "sheet", "--mark-order", "sheet",
+            "--heatmap-plot-range", "mCG=0:80", "--profile-plot-range", "mCG=0:80"]
+    args = epicc.build_parser().parse_args(argv)
+    paths = [p.split(".") if isinstance(p, str) else p for p, _ in epicc._collect_nested_overrides(args)]
+    assert len(paths) > 20
+    for path in paths:
+        assert unknown_options(nested(path)) == [], path
+
+
+def test_theme_keys_are_those_of_the_r_themes():
+    text = (REPO / "workflow" / "scripts" / "plot_theme.R").read_text()
+    default = text[text.index(".epicc_default_theme <-"):text.index("EPICC_THEMES <-")]
+    assert set(re.findall(r"^  (\w+) = ", default, re.M)) == set(THEME_KEYS)
+    themes = text[text.index("EPICC_THEMES <-"):text.index(".EPICC_OPEN_MAPS")]
+    assert set(re.findall(r"^  (\w+) = (?:\.epicc_default_theme|modifyList)", themes, re.M)) == set(PLOT_THEMES)
+
+
+@pytest.mark.parametrize("path", sorted((REPO / "tests" / "integration" / "data").glob("*.yaml")),
+                         ids=lambda p: p.name)
+def test_the_test_options_hold_no_unknown_option(path):
+    assert unknown_options(yaml.safe_load(path.read_text())) == []
+
+
+# --- what is named, and how ---------------------------------------------------
+
+def test_names_are_full_paths_in_the_file_s_order():
+    assert unknown_options({
+        "motif": True, "analysis_name": "x",
+        "genomes": {"ColCEN": {"te_fil": "a.bed", "gff_file": "a.gff"}},
+        "bt2_mapping_strategy": {"mine": {"map_pe": "x", "filter": "-q 10"}},
+        "dmr_thresholds": {"min_diff": {"CG": 0.4, "CAG": 0.2}},
+        "resources": {"rule_a": {"threads": 1}},
+    }) == ["motif", "genomes.ColCEN.te_fil", "bt2_mapping_strategy.mine.filter",
+           "dmr_thresholds.min_diff.CAG", "resources"]
+
+
+def test_names_the_user_chooses_are_free():
+    assert unknown_options({
+        "genomes": {"my.genome": {"fasta_file": "a.fa"}}, "bt2_mapping_strategy": {"mine": {"min_mapq": 0}},
+        "browser_colors": {"H3.3": "red", "default": "tab10", "H3K9me2": {"line": "red"}},
+        "plot_theme_overrides": {"heatmap_colors": {"H3K9me2": "Reds"}},
+        "plot_order": {"samples": {"tissue": ["leaf", "root"]}},
+    }) == []
+
+
+def test_an_option_joined_by_dots_says_so():
+    hint = " (one key per line, nested, not joined by dots)"
+    assert unknown_options({"heatmaps.tss.before": 3000, "a.b": 1, "mC_mapping": {"WGBS.map_pe": "x"}}) == [
+        "heatmaps.tss.before" + hint, "a.b", "mC_mapping.WGBS.map_pe" + hint]
+
+
+def test_messages():
+    assert unknown_options_error(["a"], "in /x/o.yaml") == (
+        "Unknown option given in /x/o.yaml: a. Remove it and start a new run.")
+    assert unknown_options_error(["a", "b.c"], "on the command line") == (
+        "Unknown options given on the command line: a, b.c. Remove them and start a new run.")
+
+
+def test_config_entries_are_read_as_yaml():
+    assert config_entries(["a=1", "b={c: x}", "d=k=v", "e=[1", "f="]) == {
+        "a": 1, "b": {"c": "x"}, "d": "k=v", "e": "[1", "f": None}
+
+
+# --- epicc --------------------------------------------------------------------
+
+def run_epicc(*argv, cwd=None):
+    return subprocess.run([sys.executable, str(REPO / "epicc"), *argv], capture_output=True, text=True,
+                          cwd=cwd or REPO, timeout=120)
+
+
+BASES = {
+    "run": ["run", "--samples", "s.tsv", "--cores", "1"],
+    "validate": ["validate", "--samples", "s.tsv"],
+    "output": ["output", "--plot-type", "heatmap", "--input-file", "a.bed", "--ref-genome", "G"],
+    "register": ["register", "--samples", "s.tsv"],
+}
+
+
+@pytest.mark.parametrize("command", BASES)
+def test_every_unknown_option_is_named_with_its_place(tmp_path, command):
+    """All of them in one go, the options file by the path the user gave."""
+    options = tmp_path / "my-options.yaml"
+    options.write_text("analysis_name: x\nmotif: true\ngenomes:\n  G:\n    te_fil: a.bed\n")
+    extra = [] if command == "register" else ["--", "--config", "plot_scales=type", "analysis_name=y"]
+    proc = run_epicc(*BASES[command], "--options", "my-options.yaml", "--samplez", "x", "--fast", *extra,
+                     cwd=tmp_path)
+    assert proc.returncode == 1
+    typed = "--samplez, --fast" + (", plot_scales" if extra else "")
+    assert proc.stderr.splitlines() == [
+        f"Unknown options given in {options}: motif, genomes.G.te_fil. Remove them and start a new run.",
+        f"Unknown options given on the command line: {typed}. Remove them and start a new run."]
+
+
+def test_a_flag_with_its_value_is_named_without_it():
+    proc = run_epicc("run", "--samplez=x.tsv")
+    assert proc.stderr == "Unknown option given on the command line: --samplez. Remove it and start a new run.\n"
+
+
+def test_shortened_flags_are_accepted():
+    args, unknown = epicc.build_parser().parse_known_args(["run", "--analysis-n", "leaf"])
+    assert args.analysis_name == "leaf" and unknown == []
+
+
+def test_known_config_entries_pass():
+    args = epicc.build_parser().parse_args(["run", "--samples", "s.tsv"])
+    epicc._refuse_unknown_options(args, [], ["--config", "browser_scales=type", "sample_file=x", "--keep-going"])
+
+
+@pytest.mark.parametrize("text, message", [
+    ("a: [1\n", "is not valid YAML"), ("- a\n- b\n", "must hold `option: value` lines")])
+def test_a_file_that_holds_no_options(tmp_path, text, message):
+    options = tmp_path / "o.yaml"
+    options.write_text(text)
+    proc = run_epicc("validate", "--options", str(options))
+    assert proc.returncode == 1 and message in proc.stderr and str(options) in proc.stderr
+
+
+# --- rules of a profile -------------------------------------------------------
+
+def test_unknown_rules_of_a_profile_stop_the_run(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    profile = tmp_path / "site"
+    profile.mkdir()
+    base = str(REPO / "profiles" / "default")
+    (profile / "config.yaml").write_text(
+        "set-resources:\n  align_chip:\n    runtime: 10\n  align_chipp:\n    runtime: 10\nset-threads:\n  nope: 4\n")
+    with pytest.raises(SystemExit) as stop:
+        epicc._workflow_profile_with_user_rules(base, str(profile))
+    assert str(stop.value) == (f"Unknown rules align_chipp, nope in {profile / 'config.yaml'}. "
+                               "Check the profile for a typo, or remove them.")
+    (profile / "config.yaml").write_text("set-threads:\n  nope: 4\n")
+    with pytest.raises(SystemExit, match="Unknown rule nope in .*typo, or remove it"):
+        epicc._workflow_profile_with_user_rules(base, str(profile))
+    (profile / "config.yaml").write_text("set-threads:\n  align_chip: 4\n")
+    assert epicc._workflow_profile_with_user_rules(base, str(profile)) != base
+
+
+# --- columns of the sample sheet ----------------------------------------------
+
+def sheet(tmp_path, header, *rows):
+    f = tmp_path / "s.tsv"
+    f.write_text("\n".join("\t".join(r) for r in (header, *rows)) + "\n")
+    return f
+
+
+ROW = ["RNAseq", "G", "genotype:WT", "rep1", "SRR1", "SE", "", "", "", ""]
+
+
+def test_unknown_columns_stop_the_run(tmp_path):
+    f = sheet(tmp_path, [*SHEET_COLNAMES, "Batch", "Sample_ID"], [*ROW, "b1", "x"])
+    with pytest.raises(ValueError) as stop:
+        read_sample_sheet(f)
+    assert str(stop.value) == (f"Unknown columns Batch, Sample_ID in {f}. "
+                               "Remove them or correct their names.")
+
+
+def test_a_misspelt_required_column_is_named_first(tmp_path):
+    header = ["Levles" if c == "Levels" else c for c in SHEET_COLNAMES]
+    with pytest.raises(ValueError, match=r"^Unknown column Levles in .*Remove it or correct its name\.$"):
+        read_sample_sheet(sheet(tmp_path, header, ROW))
+
+
+def test_nameless_empty_columns_are_ignored(tmp_path):
+    """A trailing tab, as a spreadsheet leaves it."""
+    df = read_sample_sheet(sheet(tmp_path, [*SHEET_COLNAMES, "", ""], [*ROW, "", ""]))
+    assert list(df["Sample_ID"]) == ["WT_RNA_rep1"]
+    assert not [c for c in df.columns if c.startswith("Unnamed")]
+
+
+# --- values checked at the start ----------------------------------------------
+
+def test_switches_are_read_as_true_or_false(shipped):
+    """`--config GO=false` reaches the workflow as the text "false"."""
+    for text, value in (("false", False), ("no", False), ("0", False), ("true", True), ("Yes", True), (True, True)):
+        assert switches({"GO": text, "analysis_name": "false"}) == {"GO": value}
+    with pytest.raises(ValueError, match="GO must be true or false; got 'maybe'"):
+        switches({"GO": "maybe"})
+    # every on/off option is read this way, here or by a reader of its own
+    own = {"force_bam_realign", "use_node_tmpdir", "hash_local_inputs", "upset_allreps", "srna_upset_allreps",
+           "srna_upset_require_all_reps", "rfam_pin_release", "motifs", "motifs_allreps", "jaspar_pin_release"}
+    assert {k for k, v in shipped.items() if isinstance(v, bool)} == set(SWITCHES) | own
+
+
+def test_plot_choices(shipped):
+    assert plot_choices(shipped) == {k: shipped[k] for k in
+                                     ("heatmaps_scales", "heatmaps_sort_options", "profiles_scale")}
+    # an unquoted no is a boolean in YAML
+    assert plot_choices({**shipped, "heatmaps_sort_options": False})["heatmaps_sort_options"] == "no"
+    for key in ("heatmaps_scales", "heatmaps_sort_options", "profiles_scale"):
+        with pytest.raises(ValueError, match=f"{key} must be one of .*, got 'types'"):
+            plot_choices({**shipped, key: "types"})
+
+
+@pytest.mark.parametrize("config", [
+    {"plot_theme": "dark"}, {"plot_theme_overrides": {"base_size": "large"}},
+    {"plot_theme_overrides": {"grid_minor": "maybe"}}, {"plot_theme_overrides": {"no_such_key": 1}}])
+def test_theme_values_are_checked_at_the_start(config):
+    with pytest.raises(ValueError, match="plot_theme"):
+        plot_theme_spec(config)

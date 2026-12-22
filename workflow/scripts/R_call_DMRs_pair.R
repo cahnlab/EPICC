@@ -88,9 +88,8 @@ if (use_replicates) {
     # parallelism over chromosomes for correctness here; the bins
     # method is fast enough sequentially that the wall-time cost is
     # acceptable for ColCEN-scale inputs.
-    fnames <- names(formals(computeDMRsReplicates))
-    if ("parallel" %in% fnames) base_args$parallel <- FALSE
-    if ("cores"    %in% fnames) base_args$cores    <- 1L
+    base_args$parallel <- FALSE
+    base_args$cores    <- 1L
     dmrs <- do.call(computeDMRsReplicates, base_args)
 } else {
     warning(sprintf("Pair has insufficient replicates (n1=%d, n2=%d) for the betareg replicate model; falling back to pooled computeDMRs",
@@ -106,12 +105,11 @@ if (use_replicates) {
       minProportionDifference = min_diff,
       minGap = min_gap, minSize = min_size, minReadsPerCytosine = min_reads
     )
-    fnames <- names(formals(computeDMRs))
-    if (workers > 1 && all(c("parallel", "BPPARAM") %in% fnames)) {
+    if (workers > 1) {
         base_args$parallel <- TRUE
         base_args$BPPARAM  <- SnowParam(workers = workers, type = "SOCK")
     }
-    if ("cores" %in% fnames) base_args$cores <- workers
+    base_args$cores <- workers
     dmrs <- do.call(computeDMRs, base_args)
 }
 

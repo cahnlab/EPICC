@@ -222,8 +222,7 @@ submit_job() {
         echo "DRY_RUN_JOBID"
     else
         local output
-        # A command substitution does not inherit errexit, so a rejected
-        # sbatch would otherwise be logged as submitted with no job ID.
+        # Stop on a refused sbatch rather than log it without a job ID.
         if ! output=$("${cmd[@]}"); then
             log "ERROR: sbatch failed for $name"
             exit 1
@@ -729,7 +728,7 @@ fi
 # Align to full genome
 # -------------------------------------------------------------------
 bam_full="${OUTDIR}/tmp_${SAMPLE_ID}_full.bam"
-sort_mem="$(( ${THREADS} > 0 ? 1536 : 768 ))M"
+sort_mem="1536M"
 
 case "$ASSAY" in
     sRNA)

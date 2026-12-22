@@ -54,74 +54,9 @@ rna_tracks:
     multimap: "multiple"
 
 rampage_calltss:
-  peaktype: "narrow"
   params: "--keep-dup all --nomodel --extsize 100"
 
 # Gene expression targets
 rnaseq_target_file_label: "target_genes"
-rnaseq_target_file: "data/target_genes.txt"  # recognized default-stub; skipped by validator
+rnaseq_target_file: "data/example_target_genes.txt"
 rnaseq_background_file: "default"
-
-# Resource allocation (minimal for dry-run)
-low_resources: &low
-  threads: 1
-  mem_mb: 1000
-  tmp_mb: 1000
-  qos: "default"
-
-standard_resources: &standard
-  threads: 2
-  mem_mb: 2000
-  tmp_mb: 2000
-  qos: "default"
-
-heavy_resources: &heavy
-  threads: 4
-  mem_mb: 8000
-  tmp_mb: 16000
-  qos: "default"
-
-max_resources: &max
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 32000
-  qos: "default"
-
-resources:
-  # Environment setup
-  check_fasta: *standard
-  check_gff: *standard
-  check_gtf: *standard
-  check_chrom_sizes: *low
-  compute_genome_stats: *low
-  prep_region_file: *low
-  resolve_taxid: *low
-
-  # Sample download / processing
-  fetch_reads_pe: *standard
-  fetch_reads_se: *standard
-  fastqc_raw: *low
-  trim_reads_pe: *heavy
-  trim_reads_se: *heavy
-  import_bam: *standard
-
-  # RNA-seq rules
-  make_STAR_indices: *heavy
-  align_rna: *heavy
-  count_rna: *heavy
-  make_rna_stats_pe: *low
-  make_rna_stats_se: *low
-  merging_rna_replicates: *heavy
-  track_merged_rna_stranded: *heavy
-  track_merged_rna_unstranded: *heavy
-  prep_files_for_DEGs: *low
-  call_all_DEGs: *low
-  gather_gene_expression_rpkm: *low
-  plot_expression_levels: *low
-  create_GO_database: *low
-  perform_GO_on_target_file: *low
-  call_rampage_TSS: *heavy
-
-  # Combined analysis
-  prepping_mapping_stats: *low
-  plotting_mapping_stats: *low

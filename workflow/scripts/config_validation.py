@@ -48,9 +48,152 @@ def format_quoted_params_error(problems):
     return "\n".join(lines)
 
 
+# --- unknown options ---------------------------------------------------------
+
+ANY = "*"   # in KNOWN_OPTIONS: a key the user names (a genome, a mark)
+
+
+def _keys(names):
+    return dict.fromkeys(names.split())
+
+
+# Theme keys plot_theme_overrides may replace (plot_theme.R holds the themes),
+# with what each takes: a number, a switch, a text, "texts" (one or a list), a
+# tuple of choices, or a map from data type or mark to a value.
+THEME_KEYS = {
+    "base_size": "number", "base_family": "text", "line_width": "number",
+    "profile_type": ("lines", "fill", "se", "std"), "dash_cycle": "texts",
+    "grid_minor": "switch", "panel_spacing": "number", "strip_fill": "text",
+    "strip_face": "text", "legend_position": ("right", "bottom", "top", "left", "none"),
+    "legend_key_width": "number", "legend_max_rows": "number",
+    "legend_row_height": "number", "legend_char_width": "number",
+    "heatmap_colors": "map", "heatmap_missing_color": "text",
+    "heatmap_interpolation": "map", "heatmap_raster_dpi": "number",
+    "heatmap_profile": "switch", "profile_panels_per_row": "number",
+    "panel_width": "number", "panel_height": "number",
+    "heatmap_column_width": "number", "heatmap_height": "number",
+    "profile_strip_height": "number",
+}
+PLOT_THEMES = ("default", "presentation")
+
+_TRIMMED = _keys("ChIP RNA mC sRNA ATAC CUT_RUN CUT_TAG RNAseq RAMPAGE WGBS WGBS_nd PBAT EMseq")
+_CONTEXTS = _keys("CG CHG CHH")
+_DEG = _keys("test fdr min_log2fc prior_count")
+_MATRIX = _keys("base bs base_mc bs_mc before middle after")
+_RNA_TRACKS = _keys("file_order param_bg strandedness multimap")
+_BISMARK = _keys("map_pe map_se process_pe process_se")
+
+# Every option, nested as in the options file. A key mapped to None is an
+# option whose value is checked where it is read; ANY stands for keys the user
+# names. An option added to the pipeline goes here and in
+# config/epicc-options.yaml (tests/unit/test_known_options.py).
+KNOWN_OPTIONS = {
+    **_keys("analysis_name repo_folder output_dir genome_dir sample_file only_genome"),
+    "genomes": {ANY: _keys(
+        "genus species fasta_file gff_file gtf_file te_file alt_te_file gaf_file "
+        "gene_info_file structural_rna_fafile star_index genomesize ncbi_taxid "
+        "jaspar_db conversion_control_chroms")},
+    **_keys("full_analysis te_analysis plot_heatmaps plot_profiles GO trimmed_fastqs "
+            "force_bam_realign keep_intermediates keep_trimmed_fastqs keep_final_bams "
+            "keep_merged_bams keep_shifted_bams keep_cx_reports keep_dmc_intermediates "
+            "keep_dmc_inputs use_node_tmpdir sample_registration uid_prefix_length "
+            "hash_local_inputs"),
+    "quality_threshold": _TRIMMED, "min_read_length": _TRIMMED, "trim_front": _TRIMMED,
+    "adapter1": _TRIMMED, "adapter2": _TRIMMED,
+    **_keys("chip_fingerprint_plots fingerprint_samples chip_aligner atac_aligner "
+            "chromap_extra_flags chip_mapping_strategy atac_mapping_strategy"),
+    "bt2_mapping_strategy": {ANY: _keys("map_pe map_se min_mapq")},
+    "chip_tracks": _keys("binsize params"), "atac_tracks": _keys("binsize params"),
+    "chip_callpeaks": _keys("params"),
+    "cut_callpeaks": _keys("broad_caller narrow_caller epic2_params seacr_norm "
+                           "seacr_threshold macs2_params_pe macs2_params_se"),
+    "pseudorep_control": None,
+    "atac_callpeaks": _keys("peaktype params"),
+    "rampage_calltss": _keys("params"),
+    "diffpeaks_params": _keys("chip_pe chip_se ATAC_pe ATAC_se"),
+    **_keys("upset_allreps srna_upset_allreps srna_upset_require_all_reps upset_n_intersections"),
+    "rna_tracks": {"RNAseq": _RNA_TRACKS, "RAMPAGE": _RNA_TRACKS},
+    **_keys("rna_deduplicate methylation_contexts pca_bs pca_step"),
+    "mC_mapping": dict.fromkeys(("WGBS", "WGBS_nd", "PBAT", "EMseq"), _BISMARK),
+    "dmr_caller": None,
+    "dmr_thresholds": {"min_diff": _CONTEXTS, "valley": _CONTEXTS, "maxseg": _CONTEXTS,
+                       **_keys("sigma_n min_cytosines q_value min_size bin_size min_gap "
+                               "min_reads maxdist")},
+    "deg_options": _DEG, "srna_deg_options": _DEG,
+    "custom_script_dmrs": None,
+    "dmc_methylation": {"alignment": _keys("preset"), "pileup": _keys("combine_mods")},
+    "nextflex_v3_deduplication": None,
+    "structural_rna_classes": _keys("filter keep"),
+    **_keys("rfam_pin_release infernal_threshold shortstack_params shortstack_dn_mirna "
+            "srna_min_size srna_max_size srna_heatmap_sizes plot_theme"),
+    "plot_theme_overrides": {k: {ANY: None} if v == "map" else None
+                             for k, v in THEME_KEYS.items()},
+    "plot_order": _keys("group_by samples marks"),
+    "plot_ranges": {k: {ANY: None} for k in ("heatmap", "profile", "browser")},
+    **_keys("plot_allreps heatmaps_scales stranded_heatmaps heatmaps_sort_options profiles_scale"),
+    "heatmaps": {"regions": _MATRIX, "tss": _MATRIX, "tes": _MATRIX},
+    **_keys("heat_mcg heat_mchg heat_mchh motifs motifs_allreps jaspar_pin_release"),
+    "motif_params": _keys("min_region_size meme_nmotifs streme_nmotifs min_width max_width"),
+    **_keys("motif_target_file_label motif_target_file motif_ref_genome "
+            "rnaseq_target_file_label rnaseq_target_file rnaseq_background_file "
+            "srna_target_file_label srna_target_file heatmap_target_file_label "
+            "heatmap_target_file heatmap_target_labels browser_target_file_label "
+            "browser_target_file browser_TE_file browser_extra_tracks browser_scales"),
+    "browser_colors": {ANY: _keys("line fill fill_below")},
+    **_keys("chromosome_bs fixed_mc_scales fixed_mcg fixed_mchg fixed_mchh"),
+}
+
+
+def _is_option(path, known):
+    for key in path:
+        if not isinstance(known, dict) or (key not in known and ANY not in known):
+            return False
+        known = known[key] if key in known else known[ANY]
+    return True
+
+
+def unknown_options(config, known=KNOWN_OPTIONS, _path=()):
+    """The keys of `config` that name no option, each as its full path
+    (`genomes.ColCEN.te_fil`), in the config's order."""
+    out = []
+    for key, value in config.items():
+        key = str(key)
+        if key not in known and ANY not in known:
+            name = ".".join((*_path, key))
+            if "." in key and _is_option((*_path, *key.split(".")), KNOWN_OPTIONS):
+                name += " (one key per line, nested, not joined by dots)"
+            out.append(name)
+            continue
+        sub = known[key] if key in known else known[ANY]
+        if isinstance(sub, dict) and isinstance(value, dict):
+            out += unknown_options(value, sub, (*_path, key))
+    return out
+
+
+def unknown_options_error(names, where):
+    """The message that stops a run. `where` says where the options were given:
+    "in <options file>" or "on the command line"."""
+    many = len(names) > 1
+    return (f"Unknown option{'s' if many else ''} given {where}: {', '.join(names)}. "
+            f"Remove {'them' if many else 'it'} and start a new run.")
+
+
+def config_entries(entries):
+    """`--config` entries (key=value texts) as a mapping, each value read as
+    YAML, as Snakemake reads them."""
+    import yaml
+    out = {}
+    for entry in entries:
+        key, _, value = entry.partition("=")
+        try:
+            out[key] = yaml.safe_load(value)
+        except yaml.YAMLError:
+            out[key] = value
+    return out
+
+
 # --- plot theme --------------------------------------------------------------
 
-PROFILE_TYPES = ("lines", "fill", "se", "std")
 HEATMAP_INTERPOLATIONS = ("bilinear", "nearest")
 
 # Data types the theme's per-type maps name (plot_theme.R's heatmap_colors /
@@ -58,55 +201,6 @@ HEATMAP_INTERPOLATIONS = ("bilinear", "nearest")
 # display table uses as types. A map entry may also name a single mark.
 THEME_TYPES = ("default", "ChIP", "ATAC", "RNAseq", "RAMPAGE", "sRNA", "mC",
                "mCG", "mCHG", "mCHH")
-
-# Options of the deeptools-drawn plots, removed once heatmaps and profiles
-# were drawn in R, and what replaces each.
-REMOVED_PLOT_OPTIONS = {
-    "heatmaps_plot_params": "plot_theme_overrides: heatmap_colors, heatmap_interpolation "
-                            "and heatmap_missing_color (see config/epicc-options.yaml)",
-    "profiles_plot_params": "plot_theme_overrides.profile_type (lines | fill | se | std)",
-    "heatmap_sort_mc_after_others": "nothing: Heatmap__...__all__ sorts its rows on the "
-                                    "non-mC columns; for mC sorted on itself, "
-                                    "epicc output --plot-type heatmap --env mC",
-}
-
-# Top-level options renamed or removed, and what to write instead. The
-# options with a check of their own (srna_mapping_params, jaspar_db,
-# structural_rna_depletion, the booleans of rna_deduplicate,
-# REMOVED_PLOT_OPTIONS) are refused there.
-REPLACED_OPTIONS = {
-    "chip_mapping_option": "chip_mapping_strategy",
-    "atac_mapping_option": "atac_mapping_strategy",
-    "QC_option": "nothing: FastQC reports are made for every sample, since a report "
-                 "made after the run remade its temporary reads and reran the alignment",
-    "aligned_bams": "nothing: a BAM in Read_files is now read on its own, row by row (its "
-                    "alignment used as it is, unless force_bam_realign / --force-bam-realign "
-                    "aligns the reads of new samples from scratch), and a sheet may mix BAMs "
-                    "with FASTQs and SRA runs",
-}
-# The same for keys of a genome entry (genomes.<G>.*).
-REPLACED_GENOME_OPTIONS = {"ncbiID": "ncbi_taxid"}
-# And for keys of a mapping strategy (bt2_mapping_strategy.<S>.*).
-REPLACED_STRATEGY_OPTIONS = {"filter": "min_mapq"}
-
-
-def replaced_options(config):
-    """One line per renamed or removed option the config sets, naming what
-    replaces it (REPLACED_OPTIONS, REPLACED_GENOME_OPTIONS,
-    REPLACED_STRATEGY_OPTIONS); empty if none."""
-    lines = [f"{k} -> {REPLACED_OPTIONS[k]}" for k in REPLACED_OPTIONS if k in config]
-    genomes = config.get("genomes")
-    for g, entry in (genomes.items() if isinstance(genomes, dict) else ()):
-        if isinstance(entry, dict):
-            lines += [f"genomes.{g}.{k} -> genomes.{g}.{v}"
-                      for k, v in REPLACED_GENOME_OPTIONS.items() if k in entry]
-    strategies = config.get("bt2_mapping_strategy")
-    for s, entry in (strategies.items() if isinstance(strategies, dict) else ()):
-        if isinstance(entry, dict):
-            lines += [f"bt2_mapping_strategy.{s}.{k} -> bt2_mapping_strategy.{s}.{v} "
-                      "(the number after -q; 0 without one)"
-                      for k, v in REPLACED_STRATEGY_OPTIONS.items() if k in entry]
-    return lines
 
 
 def min_mapq(config, strategy):
@@ -142,14 +236,8 @@ def _check_type_maps(overrides):
     list are left to R, which knows them."""
     names = None
     for key in _TYPE_MAPS:
-        value = overrides.get(key)
-        if value is None:
-            continue
-        if not isinstance(value, dict):
-            raise ValueError(f"plot_theme_overrides.{key} must map data types or marks to values")
-        for entry, v in value.items():
+        for entry, v in overrides.get(key, {}).items():
             at = f"plot_theme_overrides.{key}.{entry}"
-            _refuse_renamed_key(at, entry)
             if key == "heatmap_interpolation":
                 if v not in HEATMAP_INTERPOLATIONS:
                     raise ValueError(f"{at} must be one of {', '.join(HEATMAP_INTERPOLATIONS)}, got {v!r}")
@@ -164,16 +252,6 @@ def _check_type_maps(overrides):
             elif not any(is_visible(c) for c in v):
                 raise ValueError(f"{at}: every colour is white or nearly so, so the heatmap "
                                  "would be blank; end the list on a darker colour (white:darkgreen)")
-
-
-# Data-type keys renamed, refused with their new name (no compatibility layer).
-RENAMED_TYPE_KEYS = {"RNA_RAMPAGE": "RAMPAGE", "RNA": "RNAseq"}
-
-
-def _refuse_renamed_key(at, key):
-    if key in RENAMED_TYPE_KEYS:
-        raise ValueError(f"{at}: the {key} data type is now {RENAMED_TYPE_KEYS[key]}; "
-                         "rename the key")
 
 
 # The lightest colour that still shows on a white page: WCAG relative
@@ -206,33 +284,64 @@ def plot_theme_spec(config):
     """The plot-theme choice handed to the R plotting scripts, as JSON.
 
     `plot_theme` names a built-in theme of workflow/scripts/plot_theme.R and
-    `plot_theme_overrides` replaces individual keys of it. The shape is checked
-    here, and the per-type maps' entries; plot_theme.R owns the key list and
-    refuses unknown keys and wrong value types when a plot is drawn.
-
-    Raises ValueError on a malformed setting, or on an option of the old
-    deeptools plots (REMOVED_PLOT_OPTIONS), so the Snakefile can refuse it at
+    `plot_theme_overrides` replaces individual keys of it (THEME_KEYS); a key
+    left empty is as if absent. Raises ValueError on an unknown theme or key
+    and on a value of the wrong kind, so the Snakefile can refuse it at
     startup.
     """
     import json
 
-    removed = [k for k in REMOVED_PLOT_OPTIONS if k in config]
-    if removed:
-        raise ValueError(
-            "Option(s) of the old deeptools plots, removed now that heatmaps and profiles "
-            "are drawn in R: " + "; ".join(
-                f"{k} -> {REMOVED_PLOT_OPTIONS[k]}" for k in removed)
-            + ". Remove them from the options file.")
     name = config.get("plot_theme") or "default"
     overrides = config.get("plot_theme_overrides") or {}
-    if not isinstance(name, str):
-        raise ValueError(f"plot_theme must be a theme name, got {name!r}")
+    if name not in PLOT_THEMES:
+        raise ValueError(f"plot_theme must be one of {', '.join(PLOT_THEMES)}, got {name!r}")
     if not isinstance(overrides, dict):
         raise ValueError(
             "plot_theme_overrides must be a mapping of theme keys to values, "
             f"got {type(overrides).__name__}")
+    overrides = {k: v for k, v in overrides.items() if v is not None}
+    for key, value in overrides.items():
+        _check_theme_value(key, value)
     _check_type_maps(overrides)
     return json.dumps({"theme": name, "overrides": overrides}, sort_keys=True)
+
+
+def _check_theme_value(key, value):
+    at, kind = f"plot_theme_overrides.{key}", THEME_KEYS.get(key)
+    if kind is None:
+        raise ValueError(f"{at} is not a theme key; the keys are {', '.join(THEME_KEYS)}")
+    if isinstance(kind, tuple):
+        if value not in kind:
+            raise ValueError(f"{at} must be one of {', '.join(kind)}, got {value!r}")
+        return
+    texts = value if isinstance(value, list) and value else [value]
+    ok = {"number": isinstance(value, (int, float)) and not isinstance(value, bool),
+          "switch": isinstance(value, bool),
+          "text": isinstance(value, str),
+          "texts": all(isinstance(v, str) for v in texts),
+          "map": isinstance(value, dict)}[kind]
+    if not ok:
+        want = {"number": "a number", "switch": "true or false", "text": "a text",
+                "texts": "a list of texts", "map": "a mapping of data types or marks to values"}
+        raise ValueError(f"{at} must be {want[kind]}, got {value!r}")
+
+
+# Settings the plot scripts take as one of a few words.
+PLOT_CHOICES = {"heatmaps_scales": ("type", "sample", "default", "shared"),
+                "heatmaps_sort_options": ("mean", "median", "no"),
+                "profiles_scale": ("mean", "median")}
+
+
+def plot_choices(config):
+    """The PLOT_CHOICES settings, checked: {option: value}. An unquoted `no`
+    is a boolean in YAML, so heatmaps_sort_options takes false as `no`."""
+    out = {}
+    for key, allowed in PLOT_CHOICES.items():
+        value = "no" if key == "heatmaps_sort_options" and config[key] is False else config[key]
+        if value not in allowed:
+            raise ValueError(f"{key} must be one of {', '.join(allowed)}, got {value!r}")
+        out[key] = value
+    return out
 
 
 def unmatched_theme_entries(config, marks):
@@ -282,7 +391,6 @@ def plot_ranges_spec(config):
                              f"got {ranges!r}")
         for key, rng in ranges.items():
             at = f"plot_ranges.{kind}.{key}"
-            _refuse_renamed_key(at, key)
             if not isinstance(key, str) or not key:
                 raise ValueError(f"plot_ranges.{kind} keys must be data types or marks, got {key!r}")
             if (not isinstance(rng, (list, tuple)) or len(rng) != 2
@@ -316,8 +424,7 @@ def range_for(ranges, dtype, mark):
     up heatmap_colors. None when no entry applies."""
     if not ranges:
         return None
-    for k in (mark, dtype, "mC" if str(dtype).startswith("mC") else None,
-              str(dtype).split("_", 1)[0]):
+    for k in (mark, dtype, "mC" if str(dtype).startswith("mC") else None):
         if k and k in ranges:
             return ranges[k]
     return None
@@ -406,7 +513,6 @@ def browser_colors_spec(config):
         if not isinstance(key, str) or not key:
             raise ValueError(f"browser_colors keys must be marks, data types, genes or TEs, got {key!r}")
         at = f"browser_colors.{key}"
-        _refuse_renamed_key(at, key)
         if key == "default":
             out[key] = _browser_palette(at, entry)
             continue
@@ -520,17 +626,16 @@ def unmatched_browser_colors(spec, marks, types):
     return [f"browser_colors.{key}" for key in spec if key not in known]
 
 
-# --- which heatmaps and profiles a full run draws (#130) ----------------------
+# --- which heatmaps and profiles a full run draws -----------------------------
 
 MATRIX_KINDS = ("regions", "tss", "tes")
-PLOT_SELECTION_KEYS = ("plot_heatmaps", "plot_profiles")
 
 
 def plot_matrix_kinds(config, key):
     """The matrix kinds (regions, tss, tes) whose `key` plots a full run draws.
 
     `plot_heatmaps` / `plot_profiles` list them; [] draws none, and a missing
-    or null key draws all three (the behaviour before the option existed).
+    or null key draws all three.
     The matrices behind a plot are built only when a plot asks for them, so a
     kind no heatmap or profile names costs no computeMatrix run either.
     Returned in MATRIX_KINDS order. Raises ValueError on anything else.
@@ -562,16 +667,11 @@ def motif_settings(config):
     so it reports motifs until its hold-out p-value passes 0.05, as meme-chip
     does without the option. 0 skips that finder in either case. A missing or
     null motif_params gives the defaults. Raises ValueError on a malformed
-    value, and on the old n_motifs, naming the two keys that replaced it.
+    value.
     """
     given = config.get("motif_params") or {}
     if not isinstance(given, dict):
         raise ValueError(f"motif_params must be a mapping; got {given!r}")
-    if "n_motifs" in given:
-        raise ValueError(
-            "motif_params.n_motifs was replaced by motif_params.meme_nmotifs (MEME's motif "
-            "count, default 3) and motif_params.streme_nmotifs (STREME's, default null: "
-            "no cap). Remove n_motifs from the options file.")
     settings = {**MOTIF_DEFAULTS,
                 **{k: v for k, v in given.items() if k in MOTIF_DEFAULTS}}
     for key in MOTIF_DEFAULTS:
@@ -594,12 +694,11 @@ def motif_settings(config):
     if settings["min_width"] > settings["max_width"]:
         raise ValueError("motif_params.min_width is larger than max_width "
                          f"({settings['min_width']} > {settings['max_width']})")
-    warnings = []
     unknown = sorted(set(given) - set(MOTIF_DEFAULTS))
     if unknown:
-        warnings.append("motif_params: unknown key(s) " + ", ".join(unknown)
-                        + " (ignored); known: " + ", ".join(MOTIF_DEFAULTS))
-    return settings, warnings
+        raise ValueError("motif_params: unknown key(s) " + ", ".join(unknown)
+                         + "; known: " + ", ".join(MOTIF_DEFAULTS))
+    return settings
 
 
 RNA_DEDUP_MODES = ("none", "pe", "all")
@@ -610,18 +709,11 @@ def rna_dedup_mode(config):
 
     none marks no mRNA-seq duplicates, pe marks them in paired-end samples
     only, all in single-end samples too; absent or null is none. Raises
-    ValueError on anything else, the old booleans included, naming the
-    value to write.
+    ValueError on anything else.
     """
     value = config.get("rna_deduplicate")
     if value is None:
         return "none"
-    if isinstance(value, bool) or str(value).strip().lower() in (
-            "true", "false", "yes", "no", "on", "off"):
-        raise ValueError(
-            f"rna_deduplicate is now one of {', '.join(RNA_DEDUP_MODES)}, not "
-            f"true/false (got {value!r}): write none to mark no duplicates, pe for "
-            "paired-end samples only (what true meant), or all for single-end too.")
     text = str(value).strip().lower()
     if text in RNA_DEDUP_MODES:
         return text
@@ -694,17 +786,9 @@ def shortstack_settings(config):
     always share one Dicer range. srna_min_size/srna_max_size are separate:
     they pick the read sizes of the tracks and the size-stats zoom.
 
-    Raises ValueError on the removed srna_mapping_params, or on a Dicer
-    bound that is not a positive integer or a min above the max.
+    Raises ValueError on a Dicer bound that is not a positive integer or a
+    min above the max.
     """
-    if "srna_mapping_params" in config:
-        raise ValueError(
-            "srna_mapping_params was renamed shortstack_params (its value is passed "
-            "to ShortStack as before). Rename the key in the options file; to keep "
-            "your settings, set shortstack_params: "
-            f"\"{config['srna_mapping_params'] or ''}\". Its --dicermin/--dicermax "
-            "now also set the joint ShortStack run and the cluster size classes; "
-            "srna_min_size/srna_max_size set only the read sizes of the tracks.")
     params = config.get("shortstack_params")
     params = "" if params is None else str(params)
     tokens = params.split()
@@ -740,6 +824,23 @@ def _flag(config, key, default):
     if text in ("false", "no", "off", "0"):
         return False
     raise ValueError(f"{key} must be true or false; got {value!r}")
+
+
+# The on/off options the workflow reads straight from the config. The others
+# have a reader of their own (motif_switches, upset_settings, node_tmpdir,
+# force_bam_realign_switch, the release pins, sample_registry.hash_setting).
+SWITCHES = tuple(
+    "full_analysis te_analysis GO trimmed_fastqs keep_trimmed_fastqs keep_final_bams "
+    "keep_merged_bams keep_shifted_bams keep_cx_reports keep_dmc_intermediates "
+    "keep_dmc_inputs chip_fingerprint_plots custom_script_dmrs nextflex_v3_deduplication "
+    "shortstack_dn_mirna plot_allreps stranded_heatmaps browser_TE_file fixed_mc_scales".split())
+
+
+def switches(config):
+    """The SWITCHES the config sets, as booleans: {option: value}. Snakemake
+    hands `--config GO=false` over as the text "false", which Python takes as
+    true; so is a quoted "false" in the options file."""
+    return {key: _flag(config, key, False) for key in SWITCHES if key in config}
 
 
 def force_bam_realign_switch(config):
@@ -892,8 +993,8 @@ FALSE_POSITIVE_DIRECT = "estimated from"
 
 
 def false_positive_method(assay):
-    """The words before the chromosome names in the False_positive_rate
-    header of an mC stats file, for an Assay."""
+    """The words before the chromosome names in the False_positive_source
+    column of an mC stats file, for an Assay."""
     return FALSE_POSITIVE_METHODS.get(assay, FALSE_POSITIVE_DIRECT)
 
 

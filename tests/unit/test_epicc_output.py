@@ -54,8 +54,7 @@ class TestDeriveLabel:
 
 class TestOutputRegistry:
     def test_all_documented_types_present(self):
-        # The TODO mentions these seven plot types; make sure none get
-        # accidentally renamed/removed.
+        # The plot types `epicc output --plot-type` takes.
         expected = {
             "rnaseq-histogram", "go", "motifs", "srna-clusters",
             "heatmap", "metaplot", "browser",
@@ -179,3 +178,64 @@ class TestBackgroundArg:
             "--input-file", "genes.txt",
         ])
         assert args.background is None
+
+
+# ---------------------------------------------------------------------------
+# The settings of a run
+# ---------------------------------------------------------------------------
+
+def _options_of(command):
+    """{destination: flags} of a subcommand."""
+    parser = epicc.build_parser()
+    sub = next(a for a in parser._actions if hasattr(a, "choices") and a.choices and command in a.choices)
+    return {a.dest: a.option_strings for a in sub.choices[command]._actions if a.option_strings}
+
+
+def test_output_takes_every_flag_that_changes_data():
+    """`epicc output` reuses the files of a run only when it can be given the
+    run's settings. What it leaves out picks what a run makes, or how it runs."""
+    assert set(_options_of("run")) - set(_options_of("output")) == {
+        "auto_unlock", "forcerun", "until", "target", "no_rerun_incomplete",
+        "full_analysis", "te_analysis", "GO", "plot_heatmaps", "plot_profiles"}
+
+
+def test_the_flags_reach_snakemake_once_each(tmp_path, monkeypatch):
+    import types
+    import yaml
+    bed = tmp_path / "loci.bed"
+    bed.write_text("I\t10000\t20000\tlocus1\t50\n")
+    data = _REPO_ROOT / "tests" / "integration" / "data"
+    args = epicc.build_parser().parse_args([
+        "output", "--plot-type", "browser", "--input-file", str(bed), "--ref-genome", "Spombe", "--env", "all",
+        "--samples", str(data / "test_samples_pombe.tsv"), "--options", str(data / "test_options_pombe.yaml"),
+        "--cores", "1", "--output-dir", str(tmp_path / "out"), "--genome-dir", str(tmp_path / "g"),
+        "--analysis-name", "leaf", "--chip-aligner", "chromap", "--chip-mapping-strategy", "all",
+        "--rna-deduplicate", "all", "--methylation-contexts", "CG", "--dmr-caller", "dmrcaller",
+        "--pseudorep-control", "full", "--registration", "off",
+        "--dmr-q-value", "0.05", "--cut-broad-caller", "seacr", "--chip-callpeaks-params", "--keep-dup all"])
+    seen = {}
+
+    def fake_run(cmd, *a, **k):
+        seen["cmd"] = cmd
+        seen["options"] = yaml.safe_load(Path(cmd[cmd.index("--configfile") + 1]).read_text())
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.chdir(tmp_path)
+    assert epicc.cmd_output(args, []) == 0
+    cmd = seen["cmd"]
+    pairs = [p.split("=", 1) for p in cmd[cmd.index("--config") + 1:cmd.index("--", cmd.index("--config"))]]
+    keys = [k for k, _ in pairs]
+    assert len(keys) == len(set(keys)), "no option twice"
+    given = dict(pairs)
+    assert {k: given[k] for k in ("output_dir", "analysis_name", "only_genome", "chip_aligner",
+                                  "chip_mapping_strategy", "rna_deduplicate", "methylation_contexts",
+                                  "dmr_caller", "pseudorep_control", "sample_registration")} == {
+        "output_dir": str(tmp_path / "out"), "analysis_name": "leaf", "only_genome": "Spombe",
+        "chip_aligner": "chromap", "chip_mapping_strategy": "all", "rna_deduplicate": "all",
+        "methylation_contexts": "[CG]", "dmr_caller": "dmrcaller", "pseudorep_control": "full",
+        "sample_registration": "off"}
+    # nested settings go through the merged options file
+    assert seen["options"]["dmr_thresholds"]["q_value"] == 0.05
+    assert seen["options"]["cut_callpeaks"]["broad_caller"] == "seacr"
+    assert seen["options"]["chip_callpeaks"]["params"] == "--keep-dup all"

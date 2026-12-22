@@ -54,10 +54,6 @@ test-data-prep/
 # --output-dir/--genome-dir and redirect logs into it so a single
 # ignore rule keeps the working tree clean.
 test_runs/
-# Stray run logs that predate the test_runs/ convention.
-.test_logs/
-*.test-*.log
-subset-*.log
 # Empty Read_files placeholders that conftest.py's stage_mock_inputs()
 # autouse fixture regenerates before each integration run. The real
 # binary fixtures in this dir (genome, GFF/GTF, ONT BAMs, bedMethyl)
@@ -78,16 +74,8 @@ profiles/*
 
 # Local notes
 NOTES.local.md
-
-# Auto-generated config files
-# no longer generated; kept to ignore files left behind by older runs
-config/analysis_samplefile_*.tsv
-config/config_test_local.yaml
 dev/plans/
 
 # Local agent scratch (worktrees, drafts) — never part of the repo
 .claude/worktrees/
 .claude/drafts/
-
-# Before/after plot renders (dev/plot_compare.py)
-dev/plot_compare_out/

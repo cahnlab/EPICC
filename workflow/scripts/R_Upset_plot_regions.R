@@ -2,9 +2,9 @@
 
 # UpSet plot of peaks (ChIP, ATAC, all_chip) or RAMPAGE TSS. Arguments:
 #   1 merged regions  2 annotated regions  3 env  4 types (marks)
-#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections (30)
+#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections
 #   9, 10 unused (sRNA only)  11 label=sample map (replicates of one sample
-#     share a band; default: every set its own)
+#     share a band)
 
 library(dplyr)
 library(tidyr)

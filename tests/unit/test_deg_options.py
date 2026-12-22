@@ -102,7 +102,6 @@ class TestRules:
     def test_scripts_read_settings_after_their_arguments(self, script, first):
         text = (SCRIPTS / script).read_text()
         assert f"deg_settings_from_args(args, {first})" in text
-        assert "exactTest(" not in text and "FDR<=0.05" not in text
 
 
 # --- epicc flags -------------------------------------------------------------
@@ -275,9 +274,8 @@ def test_edger_helpers(tmp_path):
 @needs_edger
 @pytest.mark.parametrize("test", ["qlf", "treat", "exact"])
 def test_no_replicates_stops_with_the_reason(tmp_path, test):
-    """With one library per group no test can estimate a dispersion: exact
-    stopped in exactTest ("NA dispersions not allowed"), and the qlf/treat
-    message pointed to test: exact (Evan's review of #167)."""
+    """With one library per group no test can estimate a dispersion: each stops
+    asking for a replicate."""
     script = tmp_path / "norep.R"
     script.write_text(r"""
 args <- commandArgs(trailingOnly = TRUE)
@@ -289,7 +287,6 @@ deg_prepare(y, grp, deg_settings_from_args(c(args[2], "0.05", "1", "2"), 1))
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), test], capture_output=True, text=True)
     assert proc.returncode != 0
     assert "needs replicates" in proc.stderr and "add a replicate" in proc.stderr
-    assert "test: exact" not in proc.stderr
 
 
 R_MDS = r"""
@@ -315,7 +312,7 @@ def _pdf_pages(path):
 def test_mds_plots_are_pages_of_one_pdf(tmp_path):
     """Dimensions 1-2 and 2-3, each with points and with replicate labels:
     four pages; with three libraries, no dimension 3; with two, plotMDS can't
-    run, so one page saying so (Evan's review of #167)."""
+    run, so one page saying so."""
     script = tmp_path / "mds.R"
     script.write_text(R_MDS)
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path)],
@@ -335,7 +332,7 @@ def test_rules_declare_one_mds_pdf():
                         ("smallRNA.smk",
                          "MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf")):
         text = (SCRIPTS.parent / "rules" / rules).read_text()
-        assert name in text and "_d12" not in text
+        assert name in text
 
 
 # --- the DEG scripts end to end, where R has their packages ------------------
@@ -387,8 +384,7 @@ def _samples_table(path, libs):
 @pytest.mark.parametrize("differential", [False, True])
 def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
     """With no differential cluster the DEG table of every pair and the
-    summary are written header only, as the RNA-seq ones are (pombe's
-    all_genes target: no cluster passes, and both files used to be missing)."""
+    summary are written header only, as the RNA-seq ones are."""
     libs, rows = _synthetic_counts(differential)
     counts = tmp_path / "counts.txt"
     counts.write_text("Name\t" + "\t".join(r for _, r in libs) + "\n"

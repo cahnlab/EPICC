@@ -22,22 +22,13 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Codebase Hygiene
 
-* [ ] Remove the leftovers of earlier code: old names, unused code and files, history in comments and docs; an unknown option, sample-sheet column or profile rule stops the run (#194).
-
 * [ ] Remove the second names of five sample-sheet columns (`data_type`, `ref_genome`, `replicate`, `paired`, `sample_name`), which `add_derived_columns` (`sample_sheet.py`) copies from `Assay`, `Genome`, `Replicate_ID`, `Read_layout` and `Sample_ID`. The rules read the copies in several hundred places, and use some as wildcard names, so this is a pull request of its own. (Jon)
 
 ### Documentation (Either)
 
 * [ ] Review the README and CLAUDE.md as a whole. The README was cut down in #189, which also dropped the "EpigeneticButton" name.
 
-* [ ] Restructure CLAUDE.md (to settle with Evan: CLAUDE.md is his working memory):
-  - "Snakemake Structure" leaves out `sample_tree.smk` and `sample_tracks.smk`, and still places mapping in `ChIPseq.smk`, `RNAseq.smk` and `mC.smk`;
-  - `combined_analysis.smk` is described as "(deeptools)";
-  - the DMR caller is given as DMRcaller, though the default is metilene;
-  - removed names appear inline (`sort_heatmap`, `Heatmap_sorted__`, `heatmaps_plot_params`, `filter_bam_*`);
-  - paragraphs run to 10 KB.
-
-  Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
+* [ ] Restructure CLAUDE.md, whose paragraphs run to 10 KB (to settle with Evan: CLAUDE.md is his working memory). Suggestion: keep rules and pointers there, and the reasons in `dev/docs/design-decisions.md`.
 
 ### Distribution (Evan)
 
@@ -126,7 +117,7 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [ ] **Defer** Expression plot of the top 100 unique DEGs rather than the first 100. `plot_expression__…__unique_DEGs.pdf` draws the first 100 genes of `unique_DEGs__…txt`, which lists them by sample, so a first sample with more than 100 unique DEGs fills the plot alone. That file holds only `GID`, `Sample` and `DEG`: `R_call_DEGs.R` would carry each gene's best FDR and |logFC| over the pairwise tests that make it unique as extra columns (GO reads the file by column name, so they do no harm), and `R_plot_expression_level.R` would sort on them, drop a gene listed twice (unique UP in one sample and DOWN in another) and take 100. "Top" to settle first: lowest FDR overall, largest |logFC| overall, or lowest FDR shared out over the samples so each one shows (preferred when last discussed, #190). Reruns only the DEG call and the plot; a unit test on synthetic counts and the `output.rst` entry go with it.
 
-* [ ] **Defer** Heatmap colour range for sparse columns. Under `heatmaps_scales: type`, zMin/zMax are the 10th/90th percentiles of a mark's values (deeptools `dataRange`), and a mark whose range comes out 0..0 falls back to 0..0.005 (`.z_fallback` in `plot_scales.R`, same as the old deeptools rule). Columns that are zero over most regions hit that fallback: on the hg38 chr21 test, sRNA 21/22/24 nt (signal in ~5-8% of genes) and RAMPAGE. Any signal then saturates to solid red and the colour bar says nothing. Kept as is to match deeptools; alternatives previewed on the chr21 TSS heatmap: zMax = non-zero 90th percentile (0..490-890, dominated by a few miRNA loci, nearly everything navy: worse) and zMax = non-zero median (0..17-27, graded signal, readable). Other candidates: a log colour scale for count tracks, or a per-data-type theme switch. A change would alter the golden scales (`tests/unit/data/plot_scales_golden.json`, `test_plot_scales.py`) for any column on the fallback, and needs a `design-decisions.md` entry.
+* [ ] **Defer** Heatmap colour range for sparse columns. Under `heatmaps_scales: type`, zMin/zMax are the 10th/90th percentiles of a mark's values (deeptools `dataRange`), and a mark whose range comes out 0..0 falls back to 0..0.005 (`.z_fallback` in `plot_scales.R`, same as the old deeptools rule). Columns that are zero over most regions hit that fallback: on the hg38 chr21 test, sRNA 21/22/24 nt (signal in ~5-8% of genes) and RAMPAGE. Any signal then saturates to solid red and the colour bar says nothing. Kept as is to match deeptools; alternatives previewed on the chr21 TSS heatmap: zMax = non-zero 90th percentile (0..490-890, dominated by a few miRNA loci, nearly everything navy: worse) and zMax = non-zero median (0..17-27, graded signal, readable). Other candidates: a log colour scale for count tracks, or a per-data-type theme switch. A change would alter the scales `test_plot_scales.py` expects for any column on the fallback, and needs a `design-decisions.md` entry.
 
 * [ ] **Defer** In Plot Expression script, DOWN/UP color coding is based on "unique DEGS", i.e. genes differentially expressed in one sample vs all others, but does not show pairwise comparisons. Could be good to implement pairwise t-test with p-value/significance showing between all pairs of samples instead (or as a toggle option).
 

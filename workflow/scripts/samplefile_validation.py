@@ -1,4 +1,4 @@
-"""Validation for new-format sample sheets.
+"""Validation of sample sheets.
 
 Implements the rules defined in dev/docs/sample-sheet-spec.md.
 """
@@ -102,7 +102,7 @@ def _is_local_path(token):
 
 
 def check_table(tab, check_paths=True):
-    """Validate a new-format sample sheet DataFrame.
+    """Validate a sample sheet DataFrame.
 
     When ``check_paths`` is True (default), local Read_files paths are checked
     for existence on disk. Pass ``check_paths=False`` for dry-run-style
@@ -473,11 +473,9 @@ def check_table(tab, check_paths=True):
                             )
 
     # --- Peak_type: analytical parameter (broad/narrow) ---
-    # Required only where peaks are actually called: a pulldown row with a
-    # Control (the same test as is_peak_call_target). A control-only row calls
-    # no peaks and its Peak_type reaches no output path, so blank is valid
-    # there — though a valid value is still accepted, keeping existing sheets
-    # working. Blank stays mandatory for non-pulldown assays.
+    # Required only where peaks are called: a pulldown row with a Control (the
+    # same test as is_peak_call_target). Optional on a control-only row, which
+    # calls no peaks. Blank for every other assay.
     for i, (_, row) in enumerate(tab.iterrows(), start=1):
         assay = str(row.get("Assay", "")).strip()
         peak_type = str(row.get("Peak_type", "")).strip()
@@ -517,10 +515,6 @@ def check_table(tab, check_paths=True):
         )
 
 
-# Envs that previously required genomesize — now auto-computed from FASTA
-# (kept for reference; genomesize and star_index are no longer validated as required)
-
-
 def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     """Validate that config['genomes'] has required fields for all genomes in the sample sheet.
 
@@ -535,7 +529,6 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     Raises ValueError with all collected error messages if validation fails.
     """
     errors = []
-    warnings = []
     genomes_cfg = config.get("genomes", {})
 
     # Collect which envs are used per genome
@@ -577,9 +570,6 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
                         f"[X] Genome '{genome}': {field} '{val}' does not exist"
                     )
 
-        # genomesize and star_index are auto-computed from the reference FASTA;
-        # user-provided values in the options file are optional overrides
-
         # structural_rna_fafile is optional: auto-derived via Infernal when absent or "<auto>"
         if check_paths and "sRNA" in envs and depletion_enabled(config):
             srna_fa = gcfg.get("structural_rna_fafile", "<auto>")
@@ -609,8 +599,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
                         )
 
         # te_analysis builds TE heatmaps/profiles for every genome (and sRNA
-        # counts on TEs), so each one needs a TE annotation. Without this the
-        # run dies in check_te_file's params with a bare KeyError.
+        # counts on TEs), so each one needs a TE annotation.
         if config.get("te_analysis", False) \
                 and not gcfg.get("te_file") and not gcfg.get("alt_te_file"):
             errors.append(
@@ -628,10 +617,6 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
             errors.append(
                 f"[X] motif_ref_genome '{motif_genome}' not found in config['genomes']"
             )
-
-    # --- Print warnings ---
-    for w in warnings:
-        print(w)
 
     if errors:
         full_message = "\n".join(errors)
@@ -854,20 +839,6 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
             continue
         rpath = resolve_data_path(val, repo_folder)
         if not os.path.exists(rpath):
-            # Skip default placeholder paths that the user clearly hasn't
-            # touched; warn loudly otherwise. The default values shipped
-            # in epicc-options.yaml all live under "data/" and end with
-            # the well-known stub names, so we only flag when the path
-            # has been customized away from those defaults.
-            default_stubs = {
-                "browser_target_file": "data/target_loci.bed",
-                "heatmap_target_file": "data/target_genes.bed",
-                "motif_target_file": "data/target_genes.bed",
-                "rnaseq_target_file": "data/target_genes.txt",
-                "srna_target_file": "config/ath.gff3",
-            }
-            if val == default_stubs.get(key):
-                continue
             errors.append(f"[X] {key}: '{val}' does not exist")
             continue
         if validator is not None:
@@ -877,12 +848,13 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
     if go_on:
         bg = config.get("rnaseq_background_file", "")
         if bg and bg != "default":
-            if check_paths and not os.path.exists(resolve_data_path(bg, repo_folder)):
+            rpath = resolve_data_path(bg, repo_folder)
+            if check_paths and not os.path.exists(rpath):
                 errors.append(
                     f"[X] rnaseq_background_file: '{bg}' does not exist"
                 )
             elif check_paths:
-                _validate_geneid_target_file(bg, "rnaseq_background_file", errors)
+                _validate_geneid_target_file(rpath, "rnaseq_background_file", errors)
 
     # Extra BED tracks for browser plots. The structure (labels, colours) is
     # checked whatever the analysis flags say: a bad entry is a config error

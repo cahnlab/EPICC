@@ -1,4 +1,4 @@
-# Per-sample work in the UID tree (dev/docs/sample-uid-cache.md, step 3):
+# Per-sample work in the sample cache:
 #
 #   {SAMPLES_DIR}/{uid}/raw__R1.fastq.gz                    download (temp)
 #   {SAMPLES_DIR}/{uid}/qc/raw__R1_fastqc.html
@@ -22,12 +22,14 @@
 # These rules know a sample only by its UID and digests: their params come
 # from UID_SOURCE and TREE_DIGESTS, never from a Sample_ID, so a renamed
 # sample reruns nothing here. The results tree reaches them through relative
-# links made by the link_* rules below, dispatch_final_bam (ChIPseq.smk) and
-# dispatch_rna_alignment (RNAseq.smk). An align digest's letter names its
-# aligner family (a: bowtie2/chromap, r: STAR), so the two align rules never
-# claim the same directory.
-# Which envs use this tree: TREE_ENVS (Snakefile); the rest still download
-# and trim by Sample_ID (sample_download.smk).
+# links (dispatch_* and link_* rules of the env files and sample_tracks.smk)
+# and, for reports, named copies (copy_* rules below). An align digest's letter
+# names its aligner family (a: bowtie2/chromap, r: STAR, b: Bismark), so two
+# align rules never claim the same directory.
+
+FETCH_READS = os.path.join(REPO_FOLDER, "workflow", "scripts", "fetch_reads.sh")
+TRIM_READS = os.path.join(REPO_FOLDER, "workflow", "scripts", "trim_reads.sh")
+ENA_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "ena_download.sh")
 
 wildcard_constraints:
     uid = UID_PATTERN,
@@ -248,7 +250,6 @@ rule align_chip:
     shell:
         """
         {{
-        set -o pipefail
         aligner="{params.aligner}"
         layout="{params.layout}"
         fastqs=({input.fastqs})
@@ -463,12 +464,10 @@ BISMARK_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{bdig}}"
 
 rule align_bismark:
     # WGBS, WGBS_nd, PBAT and EMseq: Bismark (bowtie2, --local), duplicate
-    # removal and bam2nuc's nucleotide stats (the Bismark 3.x aligner
-    # recognises --nucleotide_coverage but does not implement it). Bismark's
-    # temp files and intermediate BAM stay in a work directory beside the
-    # outputs, as its --temp_dir under results/ did. Extraction is its own
-    # job (extract_bismark), so a released CX report re-extracts from this
-    # BAM rather than realigning.
+    # removal and bam2nuc's nucleotide stats, on the deduplicated reads.
+    # Bismark's temp files and intermediate BAM stay in a work directory
+    # beside the outputs. Extraction is its own job (extract_bismark), so a released CX
+    # report re-extracts from this BAM rather than realigning.
     input:
         fastqs = lambda wildcards: _trimmed_reads(wildcards, wildcards.bdig),
         index = f"{GENOMES_DIR}/{{genome}}/Bisulfite_Genome"
@@ -579,7 +578,7 @@ rule extract_bismark:
 # an aligned modBAM and its modkit pileup, or the validated bedMethyl, and
 # from either the CX report every mC step reads. The route (modBAM or
 # bedMethyl) comes from the input's name at startup (dmc_input_kind), and
-# fetch_dmc_input checks the content agrees, so there is no checkpoint.
+# fetch_dmc_input checks that the content agrees.
 
 # Scripts go into the shell text, never params: a path in the checkout as a
 # param would rerun these cached steps whenever the checkout moves or epicc is
@@ -587,9 +586,6 @@ rule extract_bismark:
 DMC_VALIDATE = os.path.join(REPO_FOLDER, "workflow", "scripts", "validate_dmc_input.py")
 BEDMETHYL_TO_CX = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedmethyl_to_cx_report.py")
 
-def _dmc_input(wildcards):
-    ext = "bam" if DMC_KIND[wildcards.uid] == "modBAM" else "bedmethyl.gz"
-    return f"{SAMPLES_DIR}/{wildcards.uid}/input.{ext}"
 
 # Place a cached input at a cache path without copying it: a symlink to the
 # user's file is copied as a symlink, a downloaded file is hard-linked (the
@@ -712,8 +708,7 @@ rule prepare_modbam:
 rule summarize_modbam:
     input:
         bam = f"{MODBAM_DIR}/aligned.bam",
-        bai = f"{MODBAM_DIR}/aligned.bam.bai",
-        modkit = MODKIT_BIN
+        bai = f"{MODBAM_DIR}/aligned.bam.bai"
     output:
         f"{MODBAM_DIR}/summary.txt"
     wildcard_constraints:
@@ -723,21 +718,23 @@ rule summarize_modbam:
     conda: CONDA_ENV_MC
     shell:
         """
-        {input.modkit} summary --threads {threads} "{input.bam}" > "{output}" 2> "{log}"
+        modkit summary --threads {threads} "{input.bam}" > "{output}" 2> "{log}"
         """
 
 rule pileup_modbam:
     input:
         bam = f"{MODBAM_DIR}/aligned.bam",
         bai = f"{MODBAM_DIR}/aligned.bam.bai",
-        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
-        modkit = MODKIT_BIN
+        fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa"
     output:
         f"{MODBAM_DIR}/{{pdig}}/pileup.bedmethyl.gz"
     wildcard_constraints:
         genome = "[^/]+"
     params:
-        combine_mods = lambda wildcards: "--combine-mods" if _settings(wildcards.pdig, "combine_mods") else "",
+        # 5mC and 5hmC counted together, or 5mC alone (modkit takes the bare
+        # base C only with --combine-mods)
+        mods = lambda wildcards: ("--combine-mods --modified-bases C" if _settings(wildcards.pdig, "combine_mods")
+                                  else "--modified-bases 5mC"),
         filter_threshold = lambda wildcards: _settings(wildcards.pdig, "filter_threshold")
     log:
         f"{MODBAM_DIR}/{{pdig}}/logs/pileup.log"
@@ -745,8 +742,8 @@ rule pileup_modbam:
     shell:
         """
         {{
-        {input.modkit} pileup --threads {threads} --ref "{input.fasta}" {params.combine_mods} \
-            --modified-bases C --filter-threshold {params.filter_threshold} \
+        modkit pileup --threads {threads} --ref "{input.fasta}" {params.mods} \
+            --filter-threshold {params.filter_threshold} \
             "{input.bam}" /dev/stdout | pigz -p {threads} > "{output}"
         }} 2>&1 | tee -a "{log}"
         """
@@ -828,7 +825,7 @@ rule convert_dmc_cx:
 # depletion (when structural_rna_classes.filter is not empty) and ShortStack,
 # each under its own digest. Each digest names the reads it takes
 # (_srna_settings). The read-length tables beside each read set feed
-# make_srna_size_stats, which before read the temp trimmed FASTQ.
+# make_srna_size_stats.
 
 # Read lengths of a FASTQ on stdin (sequence lines), as "length<TAB>count".
 SRNA_LENGTHS = r"""awk 'NR % 4 == 2 {n[length($0)]++} END {for (l in n) print l "\t" n[l]}' | sort -n"""
@@ -971,8 +968,6 @@ rule map_srna:
         # reads at mincov 1, and then makes whole chromosomes clusters.
         # shortstack_mincov.py counts the reads as ShortStack does and gives
         # the options' --mincov, or the lowest one that makes the cutoff 1.
-        # A library with a cutoff of 1 or more gets the same clusters as a
-        # single run.
         ShortStack --readfile "$work/{wildcards.uid}.fastq.gz" --genomefile "{input.fasta}" \\
             --threads {threads} {params.options} --align_only --outdir "$work/out"
         mincov=$(python3 "{SHORTSTACK_MINCOV}" {params.options:q} "$work/out/{wildcards.uid}_condensed.bam")
@@ -1232,7 +1227,8 @@ ALIGN_REPORTS = {"bt2": "align", "star": "align", "markdup": "markdup",
 
 def _qc_read_name(wildcards, input):
     """The read file a FastQC page names (trim__R1.fastq.gz,
-    deduplicated.fastq.gz), and the name it had before the cache."""
+    deduplicated.fastq.gz), and the name that replaces it, with the
+    sample's."""
     cached = os.path.basename(input[0])[:-len("_fastqc.html")] + ".fastq.gz"
     named = f"{wildcards.step}__{wildcards.sample_name}__{wildcards.read}.fastq.gz"
     return report_names(wildcards.sample_name, input[0], extra=[(cached, named)])

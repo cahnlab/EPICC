@@ -15,11 +15,9 @@ latency-wait: 60
 keep-going: true
 max-jobs-per-second: 2
 max-status-checks-per-second: 5
-# Auto-retry transient cluster glitches: SLURM control-plane hiccups
-# ("Unable to confirm allocation", "Batch job submission failed") and
-# SnowParam PSOCK port collisions in the DMR pair-context rule (random
-# ephemeral-port reuse under high concurrent load; ~1-2 % of jobs on
-# whole-genome plant runs). Real bugs still surface after the retry.
+# Retry a failed job once: transient SLURM errors ("Unable to confirm
+# allocation", "Batch job submission failed") go away on a second try. A real
+# error still surfaces.
 retries: 1
 # Node failures and preemption are SLURM's to requeue; `retries` covers
 # everything else. This flag submits jobs with `sbatch --requeue` and tells
@@ -73,8 +71,6 @@ default-resources:
 #
 #   precommand: 'export SLURM_CONF=/path/to/slurm.conf'
 #
-# (snakemake-executor-plugin-slurm-jobstep 0.6.1 stripped it too, on every
-# run; config/epicc-env.txt excludes that release.)
 # See dev/docs/upstream_blockers.md.
 
 # Per-rule cluster-specific overrides go here if any rule needs different
@@ -130,7 +126,7 @@ default-resources:
 #     slurm_extra: "'--tmp=65536'"    # fasterq-dump spools FASTQs through TMPDIR
 #   fetch_reads_se:
 #     slurm_extra: "'--tmp=65536'"
-#   call_DMRs_pairwise:
+#   call_DMRs_for_pair_context:
 #     slurm_extra: "'--tmp=32768'"
 #   summarize_tracks_pca:
 #     slurm_extra: "'--tmp=32768'"

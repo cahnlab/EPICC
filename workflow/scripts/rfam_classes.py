@@ -45,8 +45,6 @@ in ``keep``: ``keep`` wins. A class listed in both is therefore never depleted
 takes the default. Everything except miRNAs, for example, is
 ``filter: [Gene, Cis-reg, Intron]`` with ``keep: [miRNA]``.
 
-``structural_rna_depletion``, the boolean this option replaced, stops the
-run with the line to write instead.
 """
 
 import argparse
@@ -55,7 +53,6 @@ import sys
 from collections import Counter
 
 CONFIG_KEY = "structural_rna_classes"
-REMOVED_TOGGLE_KEY = "structural_rna_depletion"
 LIST_KEYS = ("filter", "keep")
 DEFAULT_FILTER = ("rRNA", "tRNA", "snRNA")
 DEFAULT_KEEP = ()
@@ -94,10 +91,6 @@ def validate_structural_rna_classes(config):
     apply).
     """
     errors = []
-    if REMOVED_TOGGLE_KEY in config:
-        errors.append(f"{REMOVED_TOGGLE_KEY} was replaced by {CONFIG_KEY}: "
-                      f"remove the line, and to turn depletion off write\n"
-                      f"    {CONFIG_KEY}:\n      filter: []")
     if config.get(CONFIG_KEY) is None:
         return errors
     opt = config[CONFIG_KEY]

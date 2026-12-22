@@ -54,11 +54,9 @@ def _stage_mock_inputs():
     """Create a placeholder for every Read_files path that the dry-run
     sample sheets reference but which isn't already on disk.
 
-    Snakemake's dry-run never reads the file contents, and our sample-sheet
-    validation only checks for existence. Registration keys a local input
-    on its content, though, so each stub holds its own path: empty stubs
-    would all be one input with one UID. An empty one left by an older
-    checkout is filled in the same way.
+    A dry-run reads no input, but registration keys a local input on its
+    content, so each stub holds its own path: empty stubs would all be one
+    input with one UID.
     """
     for sheet_name in _DRYRUN_SAMPLE_SHEETS:
         sheet_path = DATA_DIR / sheet_name
@@ -66,7 +64,7 @@ def _stage_mock_inputs():
             continue
         for rel in _local_paths_from_sheet(sheet_path):
             target = (REPO_ROOT / rel).resolve()
-            if target.exists() and target.stat().st_size > 0:
+            if target.exists():
                 continue
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(f"{rel}\n")
@@ -105,15 +103,10 @@ def repo_root():
 
 @pytest.fixture(scope="session")
 def snakemake_available():
-    """Check if snakemake is available.
+    """Whether snakemake runs.
 
-    Snakemake's startup is import-heavy; when its conda env lives on an
-    NFS-mounted shared filesystem (typical on HPC), a cold first
-    invocation under load can take well over a minute. The fixture is
-    session-scoped, so a single timeout silently skips every dryrun
-    test in the session — better to wait. Cheap shortcut: shutil.which
-    confirms the binary is present without invoking it; only fall back
-    to the subprocess probe if which fails.
+    The long timeout is for a cold start from a conda env on a shared
+    filesystem: a timeout skips every dry-run test of the session.
     """
     if shutil.which("snakemake") is None:
         return False

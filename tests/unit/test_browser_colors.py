@@ -3,7 +3,7 @@ per mark, and of the genes and TEs tracks.
 
 Checked here: the option's parsing (config_validation.browser_colors_spec,
 r_colour_hex), the colours a data track gets (plot_colours.track_colours:
-without an entry, the Set2 shades the browser drew before the option), the
+without an entry, the mark's palette colour and its shades), the
 default palette (one colour per mark of the genome, Set2 then Dark2), the
 browser display the rule joins, the --browser-colors flag, the rule's
 annotation-colour arguments, and that the builder embeds the same R colour
@@ -11,7 +11,6 @@ table as the pipeline.
 """
 
 import argparse
-import colorsys
 import importlib.util
 import json
 import re
@@ -87,14 +86,6 @@ def test_missing_or_empty_is_no_entry():
 def test_not_a_mapping_stops_the_run(value):
     with pytest.raises(ValueError, match="must map marks, data types"):
         browser_colors_spec({"browser_colors": value})
-
-
-@pytest.mark.parametrize("key,match", [
-    ("RNA_RAMPAGE", "now RAMPAGE"), ("RNA", "now RNAseq"),
-])
-def test_refused_keys(key, match):
-    with pytest.raises(ValueError, match=match):
-        browser_colors_spec({"browser_colors": {key: "red"}})
 
 
 @pytest.mark.parametrize("entry", ["white", "#FFF", "ivory", {"line": "grey100", "fill": "white"},
@@ -176,7 +167,7 @@ def test_data_type_entry_reaches_marks_without_their_own():
     assert browser_entry(spec, "mCHG", "mCHG") == {"line": "#ff8c00"}
     assert browser_entry(spec, "RNA", "RNAseq") == {"line": "#000080"}
     assert browser_entry(spec, "RAMPAGE", "RAMPAGE") == {"line": "#006400"}
-    assert browser_entry({"RNA": {"line": "#000080"}}, "RAMPAGE", "RAMPAGE") == {}   # RNA isn't RAMPAGE
+    assert browser_entry({"RNAseq": {"line": "#000080"}}, "RAMPAGE", "RAMPAGE") == {}   # RNAseq isn't RAMPAGE
     assert browser_entry(spec, "ATAC", "ATAC") == {}
 
 
@@ -239,28 +230,19 @@ def test_one_colour_default_says_it_is_a_colour():
 
 # --- the colours a track gets ---------------------------------------------------------
 
-def _old_lighter(c, factor):
-    """make_it_lighter of combined_analysis.smk before browser_colors."""
-    r, g, b = int(c[1:3], 16) / 255, int(c[3:5], 16) / 255, int(c[5:7], 16) / 255
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    rr, gg, bb = colorsys.hls_to_rgb(h, min(0.9, l * factor), s)
-    return f"#{int(rr*255+.5):02x}{int(gg*255+.5):02x}{int(bb*255+.5):02x}"
-
-
 SET2 = ["#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854", "#ffd92f", "#e5c494", "#b3b3b3"]
 
 
 @pytest.mark.parametrize("colour", SET2)
-def test_no_entry_draws_what_the_browser_drew(colour):
+def test_no_entry_takes_shades_of_the_line(colour):
     assert track_colours({}, colour, False) == (
-        colour, _old_lighter(colour, 1.1), _old_lighter(colour, 1.4))
+        colour, lighter(colour, 1.1), lighter(colour, 1.4))
     assert track_colours({}, colour, True) == (
-        colour, _old_lighter(colour, 1.1), _old_lighter(colour, 1.1))
+        colour, lighter(colour, 1.1), lighter(colour, 1.1))
 
 
 def test_palette_one_colour_per_mark():
-    # Set2 first (what the browser always drew), then Dark2: 16 marks before
-    # a colour repeats.
+    # Set2 first, then Dark2: 16 marks before a colour repeats.
     assert BROWSER_TRACK_PALETTE[:8] == SET2
     assert len(set(BROWSER_TRACK_PALETTE)) == 16
     marks = [f"m{i}" for i in range(17)]
@@ -274,8 +256,8 @@ def test_light_colours_are_never_darkened():
     # instead of getting darker ones.
     for c in ("#ffffe0", "#ffffff", "#f0f8ff"):
         assert lighter(c, 1.1) == c and lighter(c, 1.4) == c
-    # Below the cap, as before.
-    assert lighter("#b3b3b3", 1.4) == _old_lighter("#b3b3b3", 1.4)
+    # Below the cap, the lightness is multiplied by the factor, up to 0.9.
+    assert lighter("#b3b3b3", 1.4) == "#e6e6e6"
 
 
 def test_fields_left_out_are_derived():
@@ -319,7 +301,7 @@ def _by_mark(rows):
     return by_mark
 
 
-def test_display_without_entries_is_unchanged():
+def test_display_without_entries_takes_the_palette():
     # Back colour (column 3) stays the sample colour; line and fills are the
     # mark's palette colour and its shades, one line colour per mark.
     by_mark = _by_mark(_browser_rows({}, "all"))
@@ -327,7 +309,7 @@ def test_display_without_entries_is_unchanged():
     for colours in by_mark.values():
         assert len(colours) == 1
         line, fill, below = next(iter(colours))
-        assert fill == _old_lighter(line, 1.1)
+        assert fill == lighter(line, 1.1)
         lines.append(line)
     assert len(set(lines)) == len(lines)
 
@@ -383,14 +365,6 @@ def test_rule_passes_the_annotation_colours_last():
     # Only the browser rule takes them: a change redraws browsers only.
     assert SMK.read_text().count("BROWSER_ANNOTATION_COLOURS") == 2
     assert SMK.read_text().count("BROWSER_COLORS") == 3   # annotation, track colours, palette
-
-
-def test_r_script_reads_arguments_9_to_12():
-    text = R_SCRIPT.read_text()
-    for i, default in ((9, "black"), (10, "grey60"), (11, "darkgray"), (12, "lightgreen")):
-        assert f'colour_arg({i}, "{default}")' in text
-    assert "col=geneline, fill=genefill" in text
-    assert "col = teline, fill = tefill" in text
 
 
 # --- --browser-colors -----------------------------------------------------------------------
@@ -475,11 +449,11 @@ from test_browser_extra_tracks_render import RSCRIPT  # noqa: E402
 
 
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
-@pytest.mark.parametrize("annotation", [[], ["#111111", "#222222", "#333333", "#444444"]])
-def test_colours_reach_the_tracks(tmp_path, annotation):
+def test_colours_reach_the_tracks(tmp_path):
     """Draw a locus and record, from the track list handed to plotTracks, the
     colours of the data, genes and TEs tracks: the display table's for the
-    data track, arguments 9-12 (or the defaults) for genes and TEs."""
+    data track, arguments 9-12 for genes and TEs."""
+    annotation = ["#111111", "#222222", "#333333", "#444444"]
     probe = tmp_path / "probe.R"
     probe.write_text(f"""
 suppressMessages(library(rtracklayer))

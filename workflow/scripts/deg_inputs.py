@@ -11,8 +11,7 @@ names, so a column is never matched by position or by pattern.
 
 RNA-seq also writes a gene table from featureCounts' annotation
 (``count_rna`` adds Chr, Start, End, Strand and Length to ``counts.tab``):
-the coordinates of the FC/DEG tables and the length of RPKM, so neither is
-parsed again from the GFF.
+the coordinates of the FC/DEG tables and the length of RPKM.
 """
 
 import pandas as pd
@@ -63,11 +62,6 @@ def rna_tables(samples, mapped, path_of, strandedness):
     counts, genes, first = None, None, None
     for rep in samples["Replicate"]:
         tab = read_counts_tab(path_of(mapped[rep]))
-        if (tab["Length"].isin([".", ""])).all():
-            raise ValueError(f"{path_of(mapped[rep])} has no gene annotation columns; "
-                             "it was written before count_rna added them. Rerun the "
-                             "counting with `epicc run ... -- --forcerun count_rna`, or "
-                             "delete the counts.tab it links to")
         is_gene = ~tab["GID"].str.startswith("N_")
         part = tab.loc[is_gene, ["GID", column]].rename(columns={column: rep})
         ann = tab.loc[is_gene, GENE_COLUMNS].reset_index(drop=True)
