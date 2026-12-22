@@ -285,9 +285,8 @@ class TestImportThenExport:
         note = [a for a in first["alerts"] if "have no field" in a]
         assert len(note) == 1
         for name in ("genomes.ColCEN.alt_te_file", "heatmaps.tss.base", "rna_tracks.RNAseq.param_bg",
-                     "bt2_mapping_strategy.all.map_pe", "an_option_of_tomorrow.a",
-                     "plot_theme_overrides.palette"):
-            assert f"\n  {name}" in note[0]
+                     "bt2_mapping_strategy.all.map_pe", "plot_theme_overrides.palette"):
+            assert f"\n  {name}\n" in note[0] + "\n"
 
     def test_a_second_import_clears_the_first(self, shipped):
         """An option the second file leaves out gets its default, not the first's."""
@@ -356,6 +355,24 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert quiet["alerts"] == [] and quiet["errors"] == []
         assert quiet["out"]["atac_tracks"] == {"params": ""}
         assert "motif_params" not in quiet["out"]
+
+    def test_an_unknown_block_is_named_once(self):
+        """The old resources: block has hundreds of values."""
+        blocks = {"resources": {f"rule_{i}": {"threads": 1, "mem_mb": 2} for i in range(60)},
+                  "genomes": {"G": {"fasta_file": "a.fa", "new": {"x": 1, "y": 2}, "alt_te_file": "t.bed"}},
+                  "mC_mapping": {"dmC": {"map_pe": "", "map_se": ""}}, "heatmaps": {"tss": {"base": "x"}}}
+        res = run_builder([blocks])["results"][0]
+        assert res["out"]["resources"] == blocks["resources"]
+        assert len(res["alerts"]) == 1
+        assert res["alerts"][0].split("\n  ")[1:] == [
+            "resources", "genomes.G.new", "genomes.G.alt_te_file", "mC_mapping.dmC", "heatmaps.tss.base"]
+
+    def test_a_long_message_is_cut_with_a_count(self):
+        """Chrome shows about 32 lines of an alert."""
+        res = run_builder([{f"unknown_{i}": i for i in range(n)} for n in (30, 45)])["results"]
+        assert "more" not in res[0]["alerts"][0] and "unknown_29" in res[0]["alerts"][0]
+        lines = res[1]["alerts"][0].split("\n")
+        assert len(lines) == 31 and lines[-2:] == ["  unknown_28", "  and 16 more"]
 
     def test_colors_of_another_kind_are_not_imported(self):
         res = run_builder([{"browser_colors": ["red"], "plot_theme_overrides": {"heatmap_colors": "Reds"}}])

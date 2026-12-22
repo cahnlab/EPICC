@@ -6036,17 +6036,30 @@ function mergeUnshownOptions(cfg, extra) {
   return cfg;
 }
 
-// The path of every value of a nested options object, for a message.
-function optionPaths(node) {
-  var out = [];
+// What the form keeps of an imported file without a field, for a message: one
+// path per value, or per block that the builder knows nothing about.
+function keptOptions(state) {
+  var out = [], known = {};
+  optionBlocks().forEach(function(p) { known[p] = true; });
   (function walk(at, parts) {
     Object.keys(at || {}).forEach(function(k) {
-      var here = parts.concat(k), v = at[k];
-      if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) walk(v, here);
-      else out.push(here.join("."));
+      var here = parts.concat(k), path = here.join(".");
+      if (isMapping(at[k]) && known[path.replace(/^genomes\.[^.]+$/, "genomes.*")]) walk(at[k], here);
+      else out.push(path);
     });
-  })(node, []);
+  })(state.unshown_options, []);
+  Object.keys(state.trimming_extra || {}).forEach(function(key) {
+    Object.keys(state.trimming_extra[key]).forEach(function(k) { out.push(key + "." + k); });
+  });
   return out;
+}
+
+// The lines of a message, cut before the browser cuts it (Chrome shows about
+// 32 lines of an alert).
+function messageLines(lines) {
+  var most = 30;
+  if (lines.length <= most) return lines.join("\n  ");
+  return lines.slice(0, most - 1).concat("and " + (lines.length - most + 1) + " more").join("\n  ");
 }
 
 // --- browser_extra_tracks ---------------------------------------------------
@@ -7839,7 +7852,7 @@ function exportYAML() {
     .concat(trimmingErrors(configState))
     .concat(extraTracksErrors(configState.browser_extra_tracks, rColorTable()));
   if (fieldErrs.length) {
-    alert("Fix these options before exporting:\n  " + fieldErrs.join("\n  "));
+    alert("Fix these options before exporting:\n  " + messageLines(fieldErrs));
     return;
   }
   var cfg = configStateToYAML();
@@ -8042,25 +8055,25 @@ function handleYAMLImport(text) {
   buildConfigForm();
   if (badFlags.length) {
     alert("The pipeline refuses the value of these options; the form keeps its own:\n  "
-      + badFlags.join("\n  "));
+      + messageLines(badFlags));
   }
   if (badValues.length) {
     alert("The form can't take the value of these options; it uses their default instead:\n  "
-      + badValues.join("\n  "));
+      + messageLines(badValues));
   }
   var replaced = replacedOptionsInConfig(cfg);
   if (replaced.length) {
     alert("These options were renamed or removed, and the pipeline refuses them; they were not imported:\n  "
-      + replaced.join("\n  "));
+      + messageLines(replaced));
   }
   var unread = unreadOptionsInConfig(cfg);
   if (unread.length) {
-    alert("These options were not imported:\n  " + unread.join("\n  "));
+    alert("These options were not imported:\n  " + messageLines(unread));
   }
-  var kept = optionPaths(configState.unshown_options).concat(optionPaths(configState.trimming_extra));
+  var kept = keptOptions(configState);
   if (kept.length) {
     alert("These options have no field in the form; they are kept, and exported unchanged:\n  "
-      + kept.join("\n  "));
+      + messageLines(kept));
   }
 }
 
