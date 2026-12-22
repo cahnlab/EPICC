@@ -24,7 +24,7 @@ function extract(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
+["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "blockKeys", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "rnaDedupOldValue", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
@@ -383,6 +383,27 @@ test("values the pipeline refuses or never reads are named on import, not import
     "chip_callpeaks.peaktype: not read by the pipeline",
     "mC_mapping.default: not read by the pipeline",
   ]);
+  // keys the form would drop, inside the blocks it reads whole
+  assert.deepStrictEqual(plain(f({
+    deg_options: { test: "treat", fdr_cutoff: 0.01 }, srna_deg_options: 5, plot_order: { groupby: "mark" },
+    structural_rna_classes: { filter: [], remove: [] }, dmr_thresholds: { min_diff: { CG: 0.4, CAG: 0.2 } },
+    browser_colors: { default: "tab10", H3: { line: "red", width: 2 }, genes: { fill_below: "red" }, TEs: "blue" },
+    methylation_contexts: ["CG", "CAG"], plot_profiles: ["body"],
+  })), [
+    "deg_options.fdr_cutoff: not one of test, fdr, min_log2fc, prior_count, which the pipeline refuses",
+    "srna_deg_options: not a list of keys and values, which the pipeline refuses",
+    "plot_order.groupby: not one of group_by, samples, marks, which the pipeline refuses",
+    "structural_rna_classes.remove: not one of filter, keep, which the pipeline refuses",
+    "dmr_thresholds.min_diff.CAG: not one of CG, CHG, CHH, so not read by the pipeline",
+    "browser_colors.H3.width: not one of line, fill, fill_below, which the pipeline refuses",
+    "browser_colors.genes.fill_below: not one of line, fill, which the pipeline refuses",
+    "methylation_contexts, CAG: not one of CG, CHG, CHH, which the pipeline refuses",
+    "plot_profiles, body: not one of regions, tss, tes, which the pipeline refuses",
+  ]);
+  assert.deepStrictEqual(plain(f({
+    deg_options: null, dmr_thresholds: { min_diff: "auto" }, plot_heatmaps: ["tss"],
+    plot_order: { group_by: "sample", samples: { tissue: ["leaf"] }, marks: "sheet" },
+  })), []);
 });
 
 test("a renamed data type is dropped from heatmap_interpolation on import", () => {

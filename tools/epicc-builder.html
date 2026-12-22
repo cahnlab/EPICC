@@ -5631,7 +5631,7 @@ function optionFields() {
 
   // Motifs
   add("motif_params.min_region_size", "number", 8, "Min region size (bp):", whole(0, null, { help:
-    "Shorter regions are left out; keep it at least as long as the shortest motif." }));
+    "Shorter regions are left out. At least the min motif width." }));
   add("motif_params.meme_nmotifs", "number", 3, "Motifs MEME looks for:", whole(0, null, { help:
     "MEME finds them one at a time: each adds minutes per peak file." }));
   add("motif_params.streme_nmotifs", "number", null, "Max motifs STREME reports:", whole(0, null, { help:
@@ -5817,7 +5817,7 @@ function fieldError(f, state, table) {
 }
 
 // Every reason to refuse the export, one "label (path): reason" line each, with the
-// checks that take two fields: motif widths, and computeMatrix's windows,
+// checks that take two fields: motif widths and region size, and computeMatrix's windows,
 // which must be multiples of the bin size.
 function optionFieldErrors(state) {
   var fields = optionFields(), table = rColorTable(), lines = [], num = {}, name = {};
@@ -5831,6 +5831,12 @@ function optionFieldErrors(state) {
   if (lines.length) return lines;
   if (num["motif_params.min_width"] > num["motif_params.max_width"]) {
     lines.push(name["motif_params.min_width"] + ": above the max motif width");
+  }
+  // MEME stops on a region shorter than the min width, and meme-chip goes on
+  // without its motifs.
+  if (num["motif_params.min_region_size"] < num["motif_params.min_width"]) {
+    lines.push(name["motif_params.min_region_size"] + ": below the min motif width ("
+      + num["motif_params.min_width"] + "), and MEME fails on regions shorter than that");
   }
   ["regions", "tss", "tes"].forEach(function(k) {
     var at = "heatmaps." + k + ".";
@@ -5894,7 +5900,11 @@ function optionFieldsFromConfig(cfg, state) {
     state[f.path] = fieldDefault(f);
     if (v === undefined || v === null) return;
     var got = f.type === "flag" ? flagFromConfig(v, null) : fieldText(f, v);
-    if (got === null) bad.push(f.path + ": " + JSON.stringify(v));
+    if (f.dflt === null && /^(null|none|~|)$/i.test(String(got).trim())) return;   // no limit, as the pipeline reads it
+    // An empty value would pass for a field left blank, which is the default.
+    var empty = String(got).trim() === "" && f.dflt !== "" && f.dflt !== null && f.type !== "map"
+      && (f.type !== "text" || f.blank || f.theme);
+    if (got === null || empty) bad.push(f.path + ": " + JSON.stringify(v));
     else state[f.path] = got;
   });
   return bad;
@@ -6439,6 +6449,14 @@ function rnaDedupOldValue(value) {
   return null;
 }
 
+// The keys of the blocks that the form imports whole: any other is refused by
+// the pipeline (under dmr_thresholds.min_diff, not read).
+function blockKeys() {
+  var deg = ["test", "fdr", "min_log2fc", "prior_count"];
+  return { deg_options: deg, srna_deg_options: deg, plot_order: ["group_by", "samples", "marks"],
+           structural_rna_classes: ["filter", "keep"], "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"] };
+}
+
 // What an imported options file sets that is neither current nor a replaced
 // option, so that the pipeline refuses it or never reads it, one line each;
 // none of it is imported.
@@ -6455,6 +6473,40 @@ function unreadOptionsInConfig(cfg) {
   }
   unreadOptionPaths().forEach(function(p) {
     if (getOption(cfg, p.split(".")) !== undefined) lines.push(p + ": not read by the pipeline");
+  });
+  var blocks = blockKeys();
+  Object.keys(blocks).forEach(function(p) {
+    var block = getOption(cfg, p.split("."));
+    if (block == null) return;
+    if (typeof block !== "object" || Array.isArray(block)) {
+      if (p !== "dmr_thresholds.min_diff") lines.push(p + ": not a list of keys and values, which the pipeline refuses");
+      return;
+    }
+    Object.keys(block).forEach(function(k) {
+      if (blocks[p].indexOf(k) < 0) {
+        lines.push(p + "." + k + ": not one of " + blocks[p].join(", ")
+          + (p === "dmr_thresholds.min_diff" ? ", so not read by the pipeline" : ", which the pipeline refuses"));
+      }
+    });
+  });
+  var colors = cfg.browser_colors && typeof cfg.browser_colors === "object" ? cfg.browser_colors : {};
+  Object.keys(colors).forEach(function(k) {
+    var entry = colors[k];
+    if (k === "default" || !entry || typeof entry !== "object" || Array.isArray(entry)) return;
+    Object.keys(entry).forEach(function(f) {
+      if (browserColorFields(k).indexOf(f) < 0) {
+        lines.push("browser_colors." + k + "." + f + ": not one of " + browserColorFields(k).join(", ")
+          + ", which the pipeline refuses");
+      }
+    });
+  });
+  [["methylation_contexts", ["CG", "CHG", "CHH"]], ["plot_heatmaps", ["regions", "tss", "tes"]],
+   ["plot_profiles", ["regions", "tss", "tes"]]].forEach(function(l) {
+    (Array.isArray(cfg[l[0]]) ? cfg[l[0]] : []).forEach(function(v) {
+      if (l[1].indexOf(v) < 0) {
+        lines.push(l[0] + ", " + v + ": not one of " + l[1].join(", ") + ", which the pipeline refuses");
+      }
+    });
   });
   if (cfg.browser_extra_tracks != null && !Array.isArray(cfg.browser_extra_tracks)) {
     lines.push("browser_extra_tracks: not a list, which the pipeline refuses");
@@ -7983,7 +8035,7 @@ function handleYAMLImport(text) {
   if (unread.length) {
     alert("These options were not imported:\n  " + unread.join("\n  "));
   }
-  var kept = optionPaths(configState.unshown_options);
+  var kept = optionPaths(configState.unshown_options).concat(optionPaths(configState.trimming_extra));
   if (kept.length) {
     alert("These options have no field in the form; they are kept, and exported unchanged:\n  "
       + kept.join("\n  "));

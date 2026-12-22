@@ -605,8 +605,8 @@ jaspar_pin_release: true # use JASPAR 2026. false: the latest release, read from
 
 # meme-chip / motif-discovery parameters
 motif_params:
-  min_region_size: 8   # drop input regions shorter than this (bp); regions below
-                       # the motif width make meme-chip error. Negative starts
+  min_region_size: 8   # drop input regions shorter than this (bp), min_width or more:
+                       # MEME fails on regions shorter than that. Negative starts
                        # (peaks near a contig edge) are clamped to 0 first.
   meme_nmotifs: 3      # motifs MEME looks for (meme-chip -meme-nmotifs; MEME-ChIP's default).
                        # MEME finds them one at a time, single-threaded, so each one adds

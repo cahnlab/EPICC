@@ -318,6 +318,44 @@ class TestImportThenExport:
         assert len(res["alerts"]) == 1
         assert "browser_extra_tracks, track 2, name:" in res["alerts"][0]
 
+    def test_block_keys_are_the_pipeline_s(self):
+        """blockKeys names the keys the pipeline takes in each block."""
+        import deg_options
+        import plot_order
+        import rfam_classes
+        code = """
+const fs = require("fs"), vm = require("vm"), ctx = {};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8").match(/^function blockKeys\\([\\s\\S]*?^}/m)[0], ctx);
+console.log(JSON.stringify(ctx.blockKeys()));
+"""
+        proc = subprocess.run(["node", "-e", code, str(BUILDER)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+        assert json.loads(proc.stdout) == {
+            "deg_options": list(deg_options.DEG_DEFAULTS), "srna_deg_options": list(deg_options.DEG_DEFAULTS),
+            "plot_order": list(plot_order.DEFAULT), "structural_rna_classes": list(rfam_classes.LIST_KEYS),
+            "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"]}
+
+    def test_a_trimming_entry_for_an_unknown_assay_is_kept_and_named(self):
+        res = run_builder([{"trim_front": {"mC": 9, "WGSB": 10}}])["results"][0]
+        assert res["out"]["trim_front"]["WGSB"] == 10
+        assert len(res["alerts"]) == 1 and "\n  trim_front.WGSB" in res["alerts"][0]
+
+    def test_empty_values(self):
+        """An empty value is named, unless it is the default or a value of its own."""
+        named, quiet = run_builder([
+            {"heatmaps": {"regions": {"middle": ""}}, "pca_bs": " ", "genome_dir": "",
+             "plot_theme_overrides": {"dash_cycle": []}},
+            {"motif_params": {"streme_nmotifs": "none"}, "chromap_extra_flags": "", "atac_tracks": {"params": ""},
+             "plot_theme_overrides": {"base_family": "", "heatmap_interpolation": {}}},
+        ])["results"]
+        assert len(named["alerts"]) == 1
+        for name in ("heatmaps.regions.middle", "pca_bs", "genome_dir", "plot_theme_overrides.dash_cycle"):
+            assert f"\n  {name}: " in named["alerts"][0]
+        assert quiet["alerts"] == [] and quiet["errors"] == []
+        assert quiet["out"]["atac_tracks"] == {"params": ""}
+        assert "motif_params" not in quiet["out"]
+
     def test_genome_size(self):
         sizes = {"130,000,000": 130000000, "130 000 000": 130000000, "1.3e8": 130000000,
                  "130000000": 130000000, "<auto>": None, "": None}
@@ -360,7 +398,8 @@ class TestImportThenExport:
 class TestChecksBeforeExport:
     BAD = {
         "uid_prefix_length": ["5", "53", "8.5"], "atac_tracks.binsize": ["0", "x"],
-        "motif_params.min_width": ["-1", "2", "21"], "motif_params.max_width": ["31"],
+        "motif_params.min_width": ["-1", "2", "9", "21"], "motif_params.max_width": ["31"],
+        "motif_params.min_region_size": ["5"],
         "motif_params.streme_nmotifs": ["1.5"],
         "atac_tracks.params": ['--normalizeUsing "CPM"'],
         "bt2_mapping_strategy.custom.filter": ["-1"],

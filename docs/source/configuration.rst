@@ -544,7 +544,7 @@ Motifs
 
 - ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a time, so each one adds minutes per peak file.
 - ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value of 0 for either count skips that finder.
-- ``min_region_size`` (default 8): regions shorter than this (bp) are dropped, since meme-chip fails on regions shorter than the motif width.
+- ``min_region_size`` (default 8): regions shorter than this (bp) are dropped, since MEME fails on regions shorter than the motif width. Keep it at least as high as ``min_width``.
 - ``min_width`` and ``max_width`` (default 6 and 20): the motif width range, within 3 to 30 (the widths meme-chip takes).
 
 Motif analysis runs on the narrow peaks of ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq samples.
@@ -1489,7 +1489,7 @@ Motif analysis
    **Builder:** Optional › Output Options › Pin the JASPAR release (2026)
 
 ``motif_params.min_region_size``
-   Default: ``8``. Regions shorter than this (bp) are dropped.
+   Default: ``8``. Regions shorter than this (bp) are dropped. At least ``min_width``.
 
    **Builder:** Optional › Motif Advanced Options › Min region size
 
