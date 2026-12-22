@@ -133,8 +133,8 @@ class TestEveryOptionIsAccountedFor:
         from sample_sheet import ASSAY_TO_ENV
         env = {a.replace("_broad", "").replace("_narrow", ""): e for a, e in ASSAY_TO_ENV.items()}
         assert all(a in env for a in tables["assays"])
-        # The others are alone in their data type, not trimmed, or edited as it.
-        assert set(env) - set(tables["assays"]) == {"ChIP", "ATAC", "RNAseq", "sRNA", "dmC"}
+        # The others go by their data type's name, or aren't trimmed (dmC).
+        assert set(env) - set(tables["assays"]) == {"ChIP", "ATAC", "sRNA", "dmC"}
 
 
 class TestDefaults:
@@ -170,6 +170,9 @@ class TestDefaults:
         large = {k: value(v) for k, v in re.findall(entry, pres, re.M)}
         ours = {f["path"].split(".")[1]: f for f in tables["fields"]
                 if f["path"].startswith("plot_theme_overrides.")}
+        # Every key of the theme, whatever its value is written as. No field:
+        # palette, which no script reads; heatmap_colors has rows of its own.
+        assert set(re.findall(r"^  (\w+) = ", block, re.M)) == set(ours) | {"palette", "heatmap_colors"}
         assert set(base) == set(ours) - {"heatmap_interpolation"}
         for key, dflt in base.items():
             assert ours[key]["dflt"] == dflt, key
@@ -201,7 +204,7 @@ def other_value(path, value):
         "browser_extra_tracks": [{"file": "p.bed", "label": "P", "color": "#112233"}, "q.bed"],
         "srna_deg_options": {"test": "exact"}, "browser_colors": {"H3K9me2": "red"},
         "bt2_mapping_strategy.custom.filter": "-b -h -q 30 -F 256",
-        "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5,
+        "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5, "motif_params.max_width": 25,
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
     }
@@ -287,15 +290,46 @@ class TestImportThenExport:
             assert f"\n  {name}" in note[0]
 
     def test_a_second_import_clears_the_first(self, shipped):
-        """configState starts from the previous file; an absent key is the default."""
-        html = BUILDER.read_text()
-        assert "configState.unshown_options = unshownOptions(cfg);" in html
-        assert "state[f.path] = fieldDefault(f);" in html
+        """An option the second file leaves out gets its default, not the first's."""
+        first = copy.deepcopy(shipped)
+        for path, value in self.cases(shipped):
+            put(first, path, value)
+        second = {"analysis_name": "second"}
+        both, alone = [r["out"] for r in run_builder([{"imports": [first, second]}, second])["results"]]
+        paths = [f["path"] for f in run_builder()["fields"]] + list(NO_FIELD) + [
+            "output_dir", "only_genome", "browser_extra_tracks", "browser_colors",
+            "heatmap_target_labels", "plot_theme_overrides", "an_option_of_tomorrow", "genomes",
+            "trim_front.RNAseq", "trim_front.PBAT", "adapter1.RAMPAGE"]
+        kept = [p for p in paths if get(both, p.split(".")) != get(alone, p.split("."))]
+        assert not kept
 
     def test_removed_genome_takes_its_kept_options_along(self, shipped):
         kept = {"genomes": {"Gone": {"alt_te_file": "x.bed"}}}
         out = run_builder([{"state": {"unshown_options": kept}}])["results"][0]["out"]
         assert "Gone" not in (out.get("genomes") or {})
+
+    def test_a_genome_defined_again_starts_afresh(self):
+        cfg = {"genomes": {"G": {"fasta_file": "old.fa", "alt_te_file": "x.bed"}}}
+        out = run_builder([{"imports": [cfg], "remove_genome": "G"}])["results"][0]["out"]
+        assert out["genomes"] == {"G": {"fasta_file": "new.fa"}}
+
+    def test_unknown_extra_track_keys_are_named(self):
+        res = run_builder([{"browser_extra_tracks": ["b.bed", {"file": "a.bed", "name": "A"}]}])["results"][0]
+        assert len(res["alerts"]) == 1
+        assert "browser_extra_tracks, track 2, name:" in res["alerts"][0]
+
+    def test_genome_size(self):
+        sizes = {"130,000,000": 130000000, "130 000 000": 130000000, "1.3e8": 130000000,
+                 "130000000": 130000000, "<auto>": None, "": None}
+        cases = [{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": s}}} for s in sizes]
+        for (text, want), res in zip(sizes.items(), run_builder(cases)["results"]):
+            assert res["out"]["genomes"]["G"].get("genomesize") == want, text
+        # Refused by exportYAML: NaN, which JSON writes as null.
+        for text in ("130 Mb", "1,3e8", "12,34", "0", "-5", "hs"):
+            out = run_builder([{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": text}}}])
+            assert out["results"][0]["out"]["genomes"]["G"]["genomesize"] is None, text
+        body = BUILDER.read_text().split("function exportYAML() {")[1].split("\n}\n")[0]
+        assert "isNaN(genomeSizeValue(configState.genomes[g].genomesize))" in body
 
     def test_other_spellings(self):
         res = run_builder([
@@ -316,20 +350,25 @@ class TestImportThenExport:
         assert res[3]["out"]["chip_mapping_strategy"] == "mine"
         assert res[4]["out"]["heatmaps"]["regions"] == {"middle": "-m 3000 --unscaled5prime 100"}
         assert res[4]["errors"] == []
-        for name in ("fixed_mc_scales", "browser_extra_tracks", "heat_mcg"):
-            assert name in res[5]["alerts"][0]
+        assert len(res[5]["alerts"]) == 2
+        for name, alert in (("fixed_mc_scales", 0), ("heat_mcg", 0), ("browser_extra_tracks", 1)):
+            assert name in res[5]["alerts"][alert]
             assert name not in res[5]["out"]
+        assert "uses their default instead" in res[5]["alerts"][0]
 
 
 class TestChecksBeforeExport:
     BAD = {
         "uid_prefix_length": ["5", "53", "8.5"], "atac_tracks.binsize": ["0", "x"],
-        "motif_params.min_width": ["-1", "21"], "motif_params.streme_nmotifs": ["1.5"],
+        "motif_params.min_width": ["-1", "2", "21"], "motif_params.max_width": ["31"],
+        "motif_params.streme_nmotifs": ["1.5"],
         "atac_tracks.params": ['--normalizeUsing "CPM"'],
         "bt2_mapping_strategy.custom.filter": ["-1"],
-        "heatmaps.tss.before": ["2010"], "heatmaps.regions.middle": ["5010"],
+        "heatmaps.tss.before": ["2010"],
+        "heatmaps.regions.middle": ["5010", "0", "5kb", "5,000", "--unscaled5prime 100"],
         "heatmaps.regions.bs_mc": ["300"], "heat_mcg": ["0", "101"],
-        "dmr_thresholds.q_value": ["2"], "dmr_thresholds.maxseg.CHH": ["-2"],
+        "dmr_thresholds.q_value": ["2", "0", "1"], "dmr_thresholds.min_cytosines": ["not a number"],
+        "trim_front_PBAT": ["-1", "not a number"], "dmr_thresholds.maxseg.CHH": ["-2"],
         "plot_theme_overrides.strip_fill": ["gray999"], "plot_theme_overrides.dash_cycle": ["solid, wavy"],
         "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest", "RNA=nearest"],
         "plot_theme_overrides.base_size": ["0"],
@@ -339,6 +378,10 @@ class TestChecksBeforeExport:
         states = [{"state": {k: v}} for k, vals in self.BAD.items() for v in vals]
         for case, res in zip(states, run_builder(states)["results"]):
             assert len(res["errors"]) >= 1, case
+
+    def test_a_message_names_the_field(self):
+        res = run_builder([{"state": {"dmr_thresholds.bin_size": "0"}}])["results"][0]
+        assert res["errors"] == ["Bin size (bp) (dmr_thresholds.bin_size): a whole number of 1 or more"]
 
     def test_both_windows_empty(self):
         res = run_builder([{"state": {"heatmaps.tss.before": "0", "heatmaps.tss.after": "0"}},

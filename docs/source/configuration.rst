@@ -545,7 +545,7 @@ Motifs
 - ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a time, so each one adds minutes per peak file.
 - ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value of 0 for either count skips that finder.
 - ``min_region_size`` (default 8): regions shorter than this (bp) are dropped, since meme-chip fails on regions shorter than the motif width.
-- ``min_width`` and ``max_width`` (default 6 and 20): the motif width range.
+- ``min_width`` and ``max_width`` (default 6 and 20): the motif width range, within 3 to 30 (the widths meme-chip takes).
 
 Motif analysis runs on the narrow peaks of ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq samples.
 
@@ -1087,7 +1087,7 @@ Sample registration
 Read trimming
 -------------
 
-Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_). In the builder, each data type's values are in its "Advanced Options" section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA". The ChIP-seq section also has CUT&RUN and CUT&Tag entries. RAMPAGE entries are in the RNA-seq section, and those of each mC assay in its folded "Trimming and mapping" block. A field left blank takes the data type's value.
+Each of these blocks has one entry per data type, and may add an entry for one assay (see `Trimming`_). In the builder, each data type's values are in its "Advanced Options" section: "ChIP-seq / CUT&RUN / CUT&Tag", "ATAC-seq", "RNA-seq", "mC (Methylation)" or "sRNA". The ChIP-seq section also has CUT&RUN and CUT&Tag entries. RNAseq and RAMPAGE entries are in the RNA-seq section, and those of each mC assay in its folded "Trimming and mapping" block. A field left blank takes the data type's value.
 
 ``quality_threshold.<TYPE>``
    Default: ``10`` for every type. The Phred score for 3' quality trimming.
@@ -1499,7 +1499,7 @@ Motif analysis
    **Builder:** Optional › Motif Advanced Options › Motifs MEME looks for, and Max motifs STREME reports
 
 ``motif_params.min_width`` and ``motif_params.max_width``
-   Default: ``6`` and ``20``. The motif width range.
+   Default: ``6`` and ``20``. The motif width range, within 3 to 30.
 
    **Builder:** Optional › Motif Advanced Options › Min motif width, and Max motif width
 

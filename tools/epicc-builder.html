@@ -1640,6 +1640,7 @@ function removeDefinedGenome(name) {
   if (configState.genomes && configState.genomes[name]) {
     delete configState.genomes[name];
   }
+  delete (configState.unshown_options.genomes || {})[name];
   buildGenomesTab();
 }
 
@@ -3405,8 +3406,8 @@ var configState = {
   pseudorep_control: "matched",
   // Trimming by assay (trimmingAssays: quality_threshold_CUT_RUN, ...) is
   // added below: "" = same as the data type (no entry exported). Entries of
-  // the trimming blocks with no field (RNAseq), from an imported YAML, are
-  // exported unchanged.
+  // the trimming blocks with no field, from an imported YAML, are exported
+  // unchanged.
   trimming_extra: {},
   // ATAC advanced
   quality_threshold_ATAC: 10,
@@ -3666,8 +3667,14 @@ function buildSelectRow(label, key, options, help) {
   return row;
 }
 
-// The rows of optionFields() now in the form: {path, row, when, sync}. An
-// option may have two (the custom mapping strategy, under ChIP and ATAC).
+// A field's text. A number field whose text isn't a number ("5-") reports an
+// empty value, which would pass for "left blank".
+function typedText(inp) {
+  return inp.validity && inp.validity.badInput ? "not a number" : inp.value;
+}
+
+// The rows of optionFields() now in the form: {field, path, row, when, sync}.
+// An option may have two (the custom mapping strategy, under ChIP and ATAC).
 var optionRows = [];
 
 // A row for an option of optionFields(); `when(configState)`, if given, says
@@ -3694,15 +3701,13 @@ function buildOptionRow(path, when) {
     if (f.suggest) attrs.list = id + "-list";
     var inp = el("input", attrs);
     var err = el("div", { className: "cfg-error" });
-    inp.addEventListener("input", function() { configState[path] = this.value; sync(); });
+    inp.addEventListener("input", function() { configState[path] = typedText(this); sync(); });
     sync = function() {
-      if (inp.value !== String(configState[path])) inp.value = String(configState[path]);
+      if (typedText(inp) !== String(configState[path])) inp.value = String(configState[path]);
       var d = f.theme && f.pres != null && configState.plot_theme === "presentation" ? f.pres : f.dflt;
       inp.placeholder = f.dflt === null ? "no limit" : f.type === "body" || f.type === "mapq" ? fieldText(f, d)
         : Array.isArray(d) ? d.join(", ") : String(d);
-      // A number the browser can't read leaves the field's value empty.
-      err.textContent = inp.validity && inp.validity.badInput ? "not a number"
-        : fieldError(f, configState, rColorTable());
+      err.textContent = fieldError(f, configState, rColorTable());
     };
     row.appendChild(inp);
     if (f.suggest) {
@@ -3713,15 +3718,18 @@ function buildOptionRow(path, when) {
     row.appendChild(err);
   }
   if (f.help) row.appendChild(el("div", { className: "cfg-help", textContent: f.help }));
-  optionRows.push({ path: path, row: row, when: when, sync: sync });
+  optionRows.push({ field: f, path: path, row: row, when: when, sync: sync });
   return row;
 }
 
 // Shows the rows that apply to the current choices, with their value,
-// default and error. Called when the form is built and on every change in it.
+// default and error. One in error stays, since it stops the export. Called
+// when the form is built and on every change in it.
 function refreshOptionRows() {
+  var table = rColorTable();
   optionRows.forEach(function(r) {
-    r.row.style.display = !r.when || r.when(configState) ? "" : "none";
+    var shown = !r.when || r.when(configState) || fieldError(r.field, configState, table);
+    r.row.style.display = shown ? "" : "none";
     r.sync();
   });
 }
@@ -3898,14 +3906,18 @@ function buildInheritRow(label, key, fromKey, numeric, fromLabel) {
   var inp = el("input", {
     type: numeric ? "number" : "text", id: "cfg-" + key,
     value: configState[key] == null ? "" : String(configState[key]),
-    oninput: function() { configState[key] = this.value; }
+    oninput: function() { configState[key] = typedText(this); check(); }
   });
+  var err = el("div", { className: "cfg-error" });
+  function check() { err.textContent = numeric ? trimmingNumberError(configState[key]) : ""; }
   function refreshPlaceholder() {
     inp.placeholder = "same as " + (fromLabel || "ChIP-seq") + " (" + configState[fromKey] + ")";
   }
   refreshPlaceholder();
   inp.addEventListener("focus", refreshPlaceholder);
   row.appendChild(inp);
+  row.appendChild(err);
+  check();
   return row;
 }
 
@@ -4961,9 +4973,11 @@ function buildConfigForm() {
   rnaBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_RNA", 0, 100));
   rnaBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_RNA", "auto"));
   rnaBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_RNA", "auto"));
-  rnaBody.appendChild(buildFold("Trimming: RAMPAGE", function(body) {
-    appendAssayTrimming(body, "RAMPAGE", "RNA", "RNA-seq", "");
-  }));
+  [["RNAseq", "RNAseq samples only (RAMPAGE left as above)"], ["RAMPAGE", "RAMPAGE"]].forEach(function(a) {
+    rnaBody.appendChild(buildFold("Trimming: " + a[1], function(body) {
+      appendAssayTrimming(body, a[0], "RNA", "the RNA-seq fields above", "");
+    }));
+  });
   rnaBody.appendChild(buildSelectRow("Mark duplicate reads:", "rna_deduplicate", ["none", "pe", "all"],
     "Mark duplicate reads in RNA-seq: \"none\" (default), \"pe\" for paired-end samples only, \"all\" for single-end too. Paired-end reads are marked by STAR, single-end ones by samtools markdup; multi-mappers are never marked. Only with UMIs: without them, duplicates look like genuine high-expression reads. Paired-end RAMPAGE is marked regardless, as ENCODE does."));
   rnaBody.appendChild(buildSelectRow("Strandedness:", "rna_strandedness", ["reverse", "forward", "unstranded"],
@@ -5441,10 +5455,25 @@ function trimmingKeys() {
   return ["quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2"];
 }
 // The assays with trimming fields of their own: those that share their data
-// type with another assay. (ChIP, ATAC and sRNA are alone in their fields; an
-// RNAseq entry would only repeat RNA's, RAMPAGE having its own.)
+// type with another assay. (ChIP, ATAC and sRNA go by their data type's name.)
 function trimmingAssays() {
-  return ["CUT_RUN", "CUT_TAG", "RAMPAGE", "WGBS", "WGBS_nd", "PBAT", "EMseq"];
+  return ["CUT_RUN", "CUT_TAG", "RNAseq", "RAMPAGE", "WGBS", "WGBS_nd", "PBAT", "EMseq"];
+}
+
+function trimmingNumberError(v) {
+  return /^\d*$/.test(String(v == null ? "" : v).trim()) ? "" : "a whole number of 0 or more";
+}
+
+// Why the assay entries (trimmingAssays) can't be exported, one line each.
+function trimmingErrors(state) {
+  var lines = [];
+  ["quality_threshold", "min_read_length", "trim_front"].forEach(function(key) {
+    trimmingAssays().forEach(function(a) {
+      var e = trimmingNumberError(state[key + "_" + a]);
+      if (e) lines.push("Trimming, " + a + " (" + key + "." + a + "): " + e);
+    });
+  });
+  return lines;
 }
 
 function trimmingToConfig(state) {
@@ -5583,7 +5612,7 @@ function optionFields() {
   add("dmr_thresholds.sigma_n", "number", 3, "Automatic threshold, times the noise:", { above: 0, help:
     "The threshold is this many times the noise measured between the two samples (at least 0.05)." });
   add("dmr_thresholds.min_cytosines", "number", 5, "Min cytosines per DMR:", whole(1));
-  add("dmr_thresholds.q_value", "number", 0.01, "FDR cutoff (q-value):", { min: 0, max: 1 });
+  add("dmr_thresholds.q_value", "number", 0.01, "FDR cutoff (q-value):", { above: 0, below: 1 });
   add("dmr_thresholds.min_size", "number", 50, "Min DMR length (bp):", whole(0));
   add("dmr_thresholds.bin_size", "number", 200, "Bin size (bp):", whole(1));
   add("dmr_thresholds.min_gap", "number", 200, "Min gap between DMRs (bp):", whole(0, null, { help: "Closer DMRs are merged." }));
@@ -5607,8 +5636,8 @@ function optionFields() {
     "MEME finds them one at a time: each adds minutes per peak file." }));
   add("motif_params.streme_nmotifs", "number", null, "Max motifs STREME reports:", whole(0, null, { help:
     "Blank = no limit: every motif that passes STREME's own test." }));
-  add("motif_params.min_width", "number", 6, "Min motif width:", whole(0));
-  add("motif_params.max_width", "number", 20, "Max motif width:", whole(0));
+  add("motif_params.min_width", "number", 6, "Min motif width:", whole(3, 30, { help: "From 3 to 30, as meme-chip takes." }));
+  add("motif_params.max_width", "number", 20, "Max motif width:", whole(3, 30));
 
   // Matrices, scales, PCA
   [["regions", 2000, 2000], ["tss", 2000, 6000], ["tes", 6000, 2000]].forEach(function(k) {
@@ -5753,12 +5782,18 @@ function fieldError(f, state, table) {
   if (f.type === "number" || f.type === "mapq") {
     var n = Number(t);
     var ok = !isNaN(n) && isFinite(n) && (!f.whole || /^-?\d+$/.test(t))
-      && (f.min == null || n >= f.min) && (f.above == null || n > f.above) && (f.max == null || n <= f.max);
+      && (f.min == null || n >= f.min) && (f.above == null || n > f.above) && (f.max == null || n <= f.max)
+      && (f.below == null || n < f.below);
     if (ok) return "";
     return "a " + (f.whole ? "whole " : "") + "number"
-      + (f.above != null ? " above " + f.above + (f.max != null ? ", up to " + f.max : "")
+      + (f.above != null ? " above " + f.above + (f.max != null ? ", up to " + f.max : f.below != null ? " and below " + f.below : "")
          : f.min != null && f.max != null ? " from " + f.min + " to " + f.max
          : f.min != null ? " of " + f.min + " or more" : "");
+  }
+  if (f.type === "body") {
+    // a length, or an imported option text such as "-m 3000 --unscaled5prime 100"
+    return /^[1-9]\d*$/.test(t) || /^(-m|--regionBodyLength)[\s=]+[1-9]\d*(\s|$)/.test(t) ? ""
+      : "a whole number above 0";
   }
   if (f.type === "color") return rColorHex(t, table) ? "" : "'" + t + "' is not a hex color or an R color name";
   if (f.type === "list") {
@@ -5781,20 +5816,21 @@ function fieldError(f, state, table) {
   return "";
 }
 
-// Every reason to refuse the export, one "label message" line each, with the
+// Every reason to refuse the export, one "label (path): reason" line each, with the
 // checks that take two fields: motif widths, and computeMatrix's windows,
 // which must be multiples of the bin size.
 function optionFieldErrors(state) {
-  var fields = optionFields(), table = rColorTable(), lines = [], num = {};
+  var fields = optionFields(), table = rColorTable(), lines = [], num = {}, name = {};
   fields.forEach(function(f) {
     var e = fieldError(f, state, table);
-    if (e) lines.push(f.path + ": " + e);
+    name[f.path] = f.label.replace(/:$/, "") + " (" + f.path + ")";
+    if (e) lines.push(name[f.path] + ": " + e);
     var t = String(state[f.path] == null ? "" : state[f.path]).trim();
     num[f.path] = Number(t === "" ? fieldDefault(f) : t);
   });
   if (lines.length) return lines;
   if (num["motif_params.min_width"] > num["motif_params.max_width"]) {
-    lines.push("motif_params: the min motif width is above the max");
+    lines.push(name["motif_params.min_width"] + ": above the max motif width");
   }
   ["regions", "tss", "tes"].forEach(function(k) {
     var at = "heatmaps." + k + ".";
@@ -5802,7 +5838,8 @@ function optionFieldErrors(state) {
       if (isNaN(num[at + p])) return;   // no such field, or a body written as options
       ["bs", "bs_mc"].forEach(function(b) {
         if (num[at + p] % num[at + b]) {
-          lines.push(at + p + ": " + num[at + p] + " is not a multiple of " + at + b + " (" + num[at + b] + ")");
+          lines.push(name[at + p] + ": " + num[at + p] + " is not a multiple of the bin size " + num[at + b]
+            + " (" + at + b + ")");
         }
       });
     });
@@ -6418,6 +6455,17 @@ function unreadOptionsInConfig(cfg) {
   }
   unreadOptionPaths().forEach(function(p) {
     if (getOption(cfg, p.split(".")) !== undefined) lines.push(p + ": not read by the pipeline");
+  });
+  if (cfg.browser_extra_tracks != null && !Array.isArray(cfg.browser_extra_tracks)) {
+    lines.push("browser_extra_tracks: not a list, which the pipeline refuses");
+  }
+  (Array.isArray(cfg.browser_extra_tracks) ? cfg.browser_extra_tracks : []).forEach(function(t, i) {
+    Object.keys(t && typeof t === "object" ? t : {}).forEach(function(k) {
+      if (["file", "label", "color"].indexOf(k) < 0) {
+        lines.push("browser_extra_tracks, track " + (i + 1) + ", " + k
+          + ": not file, label or color, which the pipeline refuses");
+      }
+    });
   });
   // a genome entry at the top level (before genomes: held them)
   Object.keys(cfg).forEach(function(k) {
@@ -7455,6 +7503,16 @@ function structuralRnaClasses() {
   ];
 }
 
+// A genome's size as a number, null when left to the pipeline, NaN when it
+// isn't one. Digits may be grouped by commas or spaces.
+function genomeSizeValue(text) {
+  var t = String(text == null ? "" : text).trim();
+  if (t === "" || t === "<auto>") return null;
+  if (/^\d{1,3}([, ]\d{3})+$/.test(t)) t = t.replace(/[, ]/g, "");
+  var n = Number(t);
+  return n >= 1 && Math.floor(n) === n && isFinite(n) ? n : NaN;
+}
+
 function configStateToYAML() {
   var cfg = {};
   // repo_folder is optional — omit from YAML when blank so the Snakefile auto-detects it
@@ -7482,10 +7540,8 @@ function configStateToYAML() {
     if (g.te_file) cfg.genomes[gn].te_file = g.te_file;
     if (g.structural_rna_fafile && g.structural_rna_fafile !== "<auto>") cfg.genomes[gn].structural_rna_fafile = g.structural_rna_fafile;
     if (g.star_index && g.star_index !== "<auto>") cfg.genomes[gn].star_index = g.star_index;
-    if (g.genomesize && g.genomesize !== "<auto>") {
-      var gs = parseFloat(g.genomesize);
-      cfg.genomes[gn].genomesize = isNaN(gs) ? g.genomesize : gs;
-    }
+    // exportYAML has refused one that is no number first.
+    if (genomeSizeValue(g.genomesize) !== null) cfg.genomes[gn].genomesize = genomeSizeValue(g.genomesize);
     if (g.ncbi_taxid && g.ncbi_taxid !== "<auto>") cfg.genomes[gn].ncbi_taxid = g.ncbi_taxid;
     var jdb = jasparToConfig(g.jaspar_choice, g.jaspar_custom);
     if (jdb != null) cfg.genomes[gn].jaspar_db = jdb;
@@ -7688,6 +7744,14 @@ function exportYAML() {
       + controlBad.join("\n"));
     return;
   }
+  var sizeBad = Object.keys(configState.genomes).filter(function(g) {
+    return isNaN(genomeSizeValue(configState.genomes[g].genomesize));
+  });
+  if (sizeBad.length) {
+    alert("Fix the genome size (Reference Genome entries) of these genomes before exporting: a number of bases, as 130000000 or 1.3e8:\n"
+      + sizeBad.map(function(g) { return "  " + g + ": " + configState.genomes[g].genomesize; }).join("\n"));
+    return;
+  }
   var upsetNErrText = upsetIntersectionsError(configState.upset_n_intersections);
   if (upsetNErrText) {
     alert("Fix Intersections per Upset page (Plotting Options) before exporting: " + upsetNErrText + ".");
@@ -7699,6 +7763,7 @@ function exportYAML() {
     return;
   }
   var fieldErrs = optionFieldErrors(configState)
+    .concat(trimmingErrors(configState))
     .concat(extraTracksErrors(configState.browser_extra_tracks, rColorTable()));
   if (fieldErrs.length) {
     alert("Fix these options before exporting:\n  " + fieldErrs.join("\n  "));
@@ -7806,10 +7871,7 @@ function handleYAMLImport(text) {
   configState.heatmap_colors = heatmapColorsFromConfig((cfg.plot_theme_overrides || {}).heatmap_colors);
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
-  badFlags = badFlags.concat(optionFieldsFromConfig(cfg, configState));
-  if (cfg.browser_extra_tracks != null && !Array.isArray(cfg.browser_extra_tracks)) {
-    badFlags.push("browser_extra_tracks: not a list");
-  }
+  var badValues = optionFieldsFromConfig(cfg, configState);
   configState.unshown_options = unshownOptions(cfg);
 
   // Target files for outputs & plots
@@ -7907,6 +7969,10 @@ function handleYAMLImport(text) {
   if (badFlags.length) {
     alert("The pipeline refuses the value of these options; the form keeps its own:\n  "
       + badFlags.join("\n  "));
+  }
+  if (badValues.length) {
+    alert("The form can't take the value of these options; it uses their default instead:\n  "
+      + badValues.join("\n  "));
   }
   var replaced = replacedOptionsInConfig(cfg);
   if (replaced.length) {

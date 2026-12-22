@@ -1,7 +1,8 @@
 // Runs the builder's whole script on an inert DOM and reports, as JSON, what
 // test_builder_all_options.py asks for. Input (stdin): {"builder": path,
 // "cases": [case, ...]}, each case an options object to import, or
-// {"state": {...}} to set configState directly. Output: one
+// {"state": {...}} to set configState directly, or {"imports": [...]} to
+// import several one after the other in one session. Output: one
 // {"out": exported config, "alerts": [...], "errors": [...]} per case, plus
 // the builder's tables.
 //
@@ -57,11 +58,18 @@ const results = cases.map((c) => {
     ctx.given = JSON.stringify(c.state);
     vm.runInContext("Object.assign(configState, JSON.parse(given))", ctx);
   } else {
-    ctx.text = JSON.stringify(c);
-    vm.runInContext("handleYAMLImport(text)", ctx);
+    (c.imports || [c]).forEach((cfg) => {
+      ctx.text = JSON.stringify(cfg);
+      vm.runInContext("handleYAMLImport(text)", ctx);
+    });
+  }
+  if (c.remove_genome) {
+    ctx.genome = c.remove_genome;
+    vm.runInContext("removeDefinedGenome(genome); definedGenomes.push(genome); "
+      + "configState.genomes[genome] = { fasta_file: 'new.fa' }", ctx);
   }
   return { out: ask(ctx, "configStateToYAML()"), alerts: ctx.alerts,
-           errors: ask(ctx, "optionFieldErrors(configState)") };
+           errors: ask(ctx, "optionFieldErrors(configState).concat(trimmingErrors(configState))") };
 });
 const ctx = load();
 // The options that got a row when the form was built.

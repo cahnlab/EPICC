@@ -90,7 +90,7 @@ test("CUT&Tag entries export typed: numbers as numbers", () => {
 test("import fills CUT&x fields, keeps other assay entries, round-trips", () => {
   const cfg = {
     adapter1: { ChIP: "auto", RNA: "auto", mC: "auto", sRNA: "X", ATAC: "Y",
-                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP", RNAseq: "ZZZ" },
+                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP", OTHER: "ZZZ" },
     trim_front: { ChIP: 0, RNA: 0, mC: 9, sRNA: 0, ATAC: 0, CUT_RUN: 3 },
     quality_threshold: { ChIP: 20, RNA: 10, mC: 10, sRNA: 10, ATAC: 10 },
   };
@@ -101,7 +101,7 @@ test("import fills CUT&x fields, keeps other assay entries, round-trips", () => 
   assert.strictEqual(st.trim_front_CUT_RUN, "3");
   assert.strictEqual(st.adapter2_CUT_RUN, "");
   assert.strictEqual(st.quality_threshold_ChIP, 20);
-  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { RNAseq: "ZZZ" } });
+  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { OTHER: "ZZZ" } });
   assert.strictEqual(st.adapter1_PBAT, "PPP");
   const out = plain(H("trimmingToConfig")(st));
   assert.deepStrictEqual(out.adapter1, cfg.adapter1);

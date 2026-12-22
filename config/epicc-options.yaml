@@ -615,8 +615,8 @@ motif_params:
                        # null = no cap: STREME reports motifs until its hold-out
                        # p-value passes 0.05, as meme-chip does by default.
                        # 0 for either count skips that finder.
-  min_width: 6         # minimum motif width (meme-chip -minw)
-  max_width: 20        # maximum motif width (meme-chip -maxw)
+  min_width: 6         # minimum motif width (meme-chip -minw), 3 to 30
+  max_width: 20        # maximum motif width (meme-chip -maxw), 3 to 30
 
 ## optional targets for extra output
 # motifs analysis
