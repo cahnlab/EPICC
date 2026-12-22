@@ -14,7 +14,7 @@ Do I have to use the EPICC builder?
 
 No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`epicc validate <ref-epicc-validate>`).
 
-A few options have no field in the builder: :ref:`faq-yaml-only`. More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
+More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
 
 .. _faq-factors:
 
@@ -43,15 +43,6 @@ Only a few, and every option has a default. You must describe each reference gen
 The DMR thresholds are tuned for Arabidopsis leaves; elsewhere, consider ``min_diff: "auto"``. If you don't know what an option does, leave it as it is.
 
 See :ref:`Output options <ref-output-options>` and the :ref:`Full list of options <ref-full-options>`.
-
-.. _faq-yaml-only:
-
-Which options can't I set in the builder?
------------------------------------------
-
-Very few: the parts of commands that the rest of the pipeline relies on, such as the fixed options of ``computeMatrix``, and the four ready-made mapping strategies (the ``custom`` one can be edited in the builder). The :ref:`Full list of options <ref-full-options>` marks each of them **YAML only**.
-
-Add them to your exported options file by hand. If you import that file into the builder again, the builder tells you which options have no field, keeps them, and writes them back when you export.
 
 .. _faq-one-run:
 

@@ -493,15 +493,6 @@
     margin-top: 0;
     font-size: 14px;
   }
-  .cfg-footer {
-    text-align: center;
-    font-style: italic;
-    color: var(--text-dim);
-    font-size: 13px;
-    padding: 20px 0;
-    border-top: 1px solid var(--border);
-    margin-top: 24px;
-  }
   #description-panel {
     padding: 8px 20px;
     background: var(--surface);
@@ -3691,7 +3682,7 @@ function buildOptionRow(path, when) {
     var id = "cfg-" + path + (twin ? "-" + (twin + 1) : "");
     row = el("div", { className: "cfg-row" });
     row.appendChild(el("label", { htmlFor: id, textContent: f.label }));
-    var numeric = f.type === "number" || f.type === "mapq";
+    var numeric = f.type === "number";
     var attrs = { type: numeric ? "number" : "text", id: id, value: String(configState[path]) };
     if (numeric) {
       attrs.step = f.whole ? "1" : "any";
@@ -3705,7 +3696,7 @@ function buildOptionRow(path, when) {
     sync = function() {
       if (typedText(inp) !== String(configState[path])) inp.value = String(configState[path]);
       var d = f.theme && f.pres != null && configState.plot_theme === "presentation" ? f.pres : f.dflt;
-      inp.placeholder = f.dflt === null ? "no limit" : f.type === "body" || f.type === "mapq" ? fieldText(f, d)
+      inp.placeholder = f.dflt === null ? "no limit" : f.type === "body" ? fieldText(f, d)
         : Array.isArray(d) ? d.join(", ") : String(d);
       err.textContent = fieldError(f, configState, rColorTable());
     };
@@ -3766,7 +3757,7 @@ function mappingStrategyHelp() {
 
 // The custom strategy's fields, under a data type's Mapping strategy menu.
 function appendCustomStrategy(body, strategyKey) {
-  ["map_pe", "map_se", "filter"].forEach(function(k) {
+  ["map_pe", "map_se", "min_mapq"].forEach(function(k) {
     body.appendChild(buildOptionRow("bt2_mapping_strategy.custom." + k, function(st) {
       return st[strategyKey] === "custom";
     }));
@@ -5365,13 +5356,6 @@ function buildConfigForm() {
     });
   }));
 
-  // --- Footer ---
-  // Keep the trailing emoji upright \u2014 .cfg-footer italicizes its text, which
-  // synthetically slants the emoji on some platforms.
-  container.appendChild(el("div", { className: "cfg-footer" }, [
-    "The few options without a field can be added to the exported YAML; importing it again keeps them... ",
-    el("span", { style: "font-style: normal", textContent: "\uD83E\uDD13" })
-  ]));
   _configFormBuilt = true;
   refreshHeatmapColorRows();
   refreshBrowserColorRows();
@@ -5522,9 +5506,8 @@ function trimmingFromConfig(cfg, state) {
 // row, the default, the export (only when it differs from the default), the
 // import (absent = the default) and the check before export all follow.
 //   path    its place in the options file, and its key in configState
-//   type    text, number, flag, choice; mapq (the filter text of a mapping
-//           strategy, edited as its -q number); body (a "-m N" option edited
-//           as N); list and map (comma-separated in the field); color
+//   type    text, number, flag, choice; body (a "-m N" option edited as N);
+//           list and map (comma-separated in the field); color
 //   dflt    the pipeline's default (config/epicc-options.yaml, or the theme)
 //   blank   a blank text field takes the default (else blank is exported "")
 //   theme   blank = the chosen theme's value; pres: presentation's, if other
@@ -5568,7 +5551,7 @@ function optionFields() {
     "Added to the chromap command, for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq alike." });
   add("bt2_mapping_strategy.custom.map_pe", "text", "--end-to-end --maxins 1500", "Custom strategy, Bowtie2 options (PE):");
   add("bt2_mapping_strategy.custom.map_se", "text", "--end-to-end", "Custom strategy, Bowtie2 options (SE):");
-  add("bt2_mapping_strategy.custom.filter", "mapq", "-b -h -q 10 -F 256", "Custom strategy, minimum MAPQ:", whole(0, 255, { help:
+  add("bt2_mapping_strategy.custom.min_mapq", "number", 10, "Custom strategy, minimum MAPQ:", whole(0, 255, { help:
     "Reads mapped with a lower quality are dropped; 0 keeps them all. The custom strategy "
     + "is one set of options, shared by ChIP-seq and ATAC-seq when both use it. With chromap, "
     + "only the minimum MAPQ applies." }));
@@ -5707,13 +5690,6 @@ function optionFields() {
   return out;
 }
 
-// The minimum MAPQ of a mapping strategy's filter, as the pipeline reads it
-// (get_mapq_filter: the number after -q, 0 without one).
-function mapqFromFilter(text) {
-  var m = /-q\s+(\d+)/.exec(String(text));
-  return m ? m[1] : "0";
-}
-
 // A field's text for a value of the options file, or null for a value it
 // can't hold.
 function fieldText(f, v) {
@@ -5726,7 +5702,6 @@ function fieldText(f, v) {
     return Object.keys(v).map(function(k) { return k + "=" + v[k]; }).join(", ");
   }
   if (v !== null && typeof v === "object") return null;
-  if (f.type === "mapq") return mapqFromFilter(v);
   if (f.type === "body") {
     var m = /^\s*-m\s+(\d+)\s*$/.exec(String(v));
     return m ? m[1] : String(v);
@@ -5752,7 +5727,6 @@ function fieldValue(f, state) {
     var n = Number(t);
     return !f.theme && n === f.dflt ? undefined : isNaN(n) ? t : n;
   }
-  if (f.type === "mapq") return Number(t) === 0 ? "-b -h -F 256" : "-b -h -q " + t + " -F 256";
   if (f.type === "body") return /^\d+$/.test(t) ? "-m " + t : t;
   if (f.type === "list") return commaParts(t);
   if (f.type === "map") {
@@ -5779,7 +5753,7 @@ function fieldError(f, state, table) {
     return values.indexOf(t) >= 0 ? "" : "'" + t + "' is not one of " + values.join(", ");
   }
   if (t === "") return "";
-  if (f.type === "number" || f.type === "mapq") {
+  if (f.type === "number") {
     var n = Number(t);
     var ok = !isNaN(n) && isFinite(n) && (!f.whole || /^-?\d+$/.test(t))
       && (f.min == null || n >= f.min) && (f.above == null || n > f.above) && (f.max == null || n <= f.max)
@@ -5953,10 +5927,10 @@ function unreadOptionPaths() {
 // field: an imported file that repeats them has nothing to keep.
 function unshownDefaults() {
   var out = {
-    "bt2_mapping_strategy.default": { map_pe: "--end-to-end --maxins 1500", map_se: "--end-to-end", filter: "-b -h -q 10 -F 256" },
-    "bt2_mapping_strategy.repeat": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", filter: "-b -h -q 10 -F 256" },
-    "bt2_mapping_strategy.repeatall": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", filter: "-b -h -F 256" },
-    "bt2_mapping_strategy.all": { map_pe: "--end-to-end --maxins 1500", map_se: "--end-to-end", filter: "-b -h -F 256" },
+    "bt2_mapping_strategy.default": { map_pe: "--end-to-end --maxins 1500", map_se: "--end-to-end", min_mapq: 10 },
+    "bt2_mapping_strategy.repeat": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", min_mapq: 10 },
+    "bt2_mapping_strategy.repeatall": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", min_mapq: 0 },
+    "bt2_mapping_strategy.all": { map_pe: "--end-to-end --maxins 1500", map_se: "--end-to-end", min_mapq: 0 },
     "rna_tracks.RNAseq": { file_order: "rnaseq", param_bg: "--outWigType bedGraph" },
     "rna_tracks.RAMPAGE": { file_order: "rampage", param_bg: "--outWigType bedGraph read1_5p" },
     "heatmaps.regions": { base: "scale-regions --missingDataAsZero --skipZeros", base_mc: "scale-regions" },
@@ -6010,7 +5984,7 @@ function unshownOptions(cfg) {
       var v = node[k];
       var path = at === "genomes" ? "genomes.*" : at ? at + "." + k : k;
       if (has(covered, path) || has(skip, path) || isDottedOption(at, k)) return;
-      if (has(shipped, path) && typeof v === "string" && v.trim() === shipped[path]) return;
+      if (has(shipped, path) && typeof v !== "object" && String(v).trim() === String(shipped[path])) return;
       var nested = v && typeof v === "object" && !Array.isArray(v);
       if (has(holds, path)) {
         if (!nested) return;
@@ -6024,7 +5998,11 @@ function unshownOptions(cfg) {
     });
     return out;
   }
-  return JSON.parse(JSON.stringify(rest(cfg, "")));
+  cfg = JSON.parse(JSON.stringify(cfg));
+  mappingStrategies(cfg).forEach(function(s) {
+    Object.keys(REPLACED_STRATEGY_OPTIONS).forEach(function(k) { delete cfg.bt2_mapping_strategy[s][k]; });
+  });
+  return rest(cfg, "");
 }
 
 // Adds them back to an exported configuration; those of a genome since
@@ -6431,6 +6409,13 @@ var REPLACED_OPTIONS = {
   aligned_bams: "nothing: a BAM in Read_files is read on its own, row by row (force_bam_realign starts new BAM samples from their reads)"
 };
 var REPLACED_GENOME_OPTIONS = { ncbiID: "ncbi_taxid" };
+var REPLACED_STRATEGY_OPTIONS = { filter: "min_mapq" };
+
+// The names of an options file's mapping strategies.
+function mappingStrategies(cfg) {
+  var all = isMapping(cfg.bt2_mapping_strategy) ? cfg.bt2_mapping_strategy : {};
+  return Object.keys(all).filter(function(s) { return isMapping(all[s]); });
+}
 
 // What an imported options file sets that the pipeline refuses as renamed or
 // removed, one "old -> new" line each; none of it is imported.
@@ -6455,6 +6440,14 @@ function replacedOptionsInConfig(cfg) {
       });
     });
   }
+  mappingStrategies(cfg).forEach(function(s) {
+    Object.keys(REPLACED_STRATEGY_OPTIONS).forEach(function(k) {
+      if (k in cfg.bt2_mapping_strategy[s]) {
+        lines.push("bt2_mapping_strategy." + s + "." + k + " -> bt2_mapping_strategy." + s + "."
+          + REPLACED_STRATEGY_OPTIONS[k] + " (the number after -q; 0 without one)");
+      }
+    });
+  });
   var theme = cfg.plot_theme_overrides || {};
   [["plot_theme_overrides.heatmap_colors", theme.heatmap_colors],
    ["plot_theme_overrides.heatmap_interpolation", theme.heatmap_interpolation],

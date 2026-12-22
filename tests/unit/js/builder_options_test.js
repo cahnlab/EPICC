@@ -27,7 +27,7 @@ vm.createContext(ctx);
 ["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "blockKeys", "optionBlocks", "isDottedOption", "formOptionPaths", "optionFields", "unshownDefaults", "isMapping", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "rnaDedupOldValue", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "rnaDedupFromConfig", "rnaDedupOldValue", "mappingStrategies", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel",
@@ -43,7 +43,8 @@ vm.runInContext(src.match(/var BROWSER_DATA_TYPES = [^\n]*\n/)[0]
   + src.match(/var VISIBLE_LUMINANCE = [^\n]*\n/)[0]
   + src.match(/var RENAMED_TYPE_KEYS = [^\n]*\n/)[0]
   + src.match(/var REPLACED_OPTIONS = \{[\s\S]*?\n\};\n/)[0]
-  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0], ctx);
+  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0]
+  + src.match(/var REPLACED_STRATEGY_OPTIONS = [^\n]*\n/)[0], ctx);
 
 
 let failures = 0;

@@ -2,7 +2,7 @@ CONDA_ENV_CHIP=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_chip.yaml")
 CONDA_ENV_IDR=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_idr.yaml")
 
 from scripts.sample_sheet import analysis_control_group
-from scripts.config_validation import pseudorep_control_mode
+from scripts.config_validation import min_mapq, pseudorep_control_mode
 
 # The control a pseudo-replicate call is made against (pseudorep_control):
 # matched (default), halves or full; see chip_control_bam.
@@ -42,12 +42,11 @@ def get_effective_aligner(env):
     return aligner
 
 def get_mapq_filter(env):
-    """Extract MAPQ threshold from mapping strategy filter string."""
-    import re
-    strategy = get_mapping_strategy(env)
-    filter_str = config['bt2_mapping_strategy'][strategy]['filter']
-    match = re.search(r'-q\s+(\d+)', filter_str)
-    return int(match.group(1)) if match else 0
+    """Minimum MAPQ of the mapping strategy in use (0 = no filter)."""
+    try:
+        return min_mapq(config, get_mapping_strategy(env))
+    except ValueError as e:
+        sys.exit(f"ERROR: {e}")
 
 def get_peaktype_for_env(sample_name_or_assay, env):
     """Return peaktype using the appropriate config for the environment.

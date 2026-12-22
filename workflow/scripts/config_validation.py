@@ -86,18 +86,38 @@ REPLACED_OPTIONS = {
 }
 # The same for keys of a genome entry (genomes.<G>.*).
 REPLACED_GENOME_OPTIONS = {"ncbiID": "ncbi_taxid"}
+# And for keys of a mapping strategy (bt2_mapping_strategy.<S>.*).
+REPLACED_STRATEGY_OPTIONS = {"filter": "min_mapq"}
 
 
 def replaced_options(config):
     """One line per renamed or removed option the config sets, naming what
-    replaces it (REPLACED_OPTIONS, REPLACED_GENOME_OPTIONS); empty if none."""
+    replaces it (REPLACED_OPTIONS, REPLACED_GENOME_OPTIONS,
+    REPLACED_STRATEGY_OPTIONS); empty if none."""
     lines = [f"{k} -> {REPLACED_OPTIONS[k]}" for k in REPLACED_OPTIONS if k in config]
     genomes = config.get("genomes")
     for g, entry in (genomes.items() if isinstance(genomes, dict) else ()):
         if isinstance(entry, dict):
             lines += [f"genomes.{g}.{k} -> genomes.{g}.{v}"
                       for k, v in REPLACED_GENOME_OPTIONS.items() if k in entry]
+    strategies = config.get("bt2_mapping_strategy")
+    for s, entry in (strategies.items() if isinstance(strategies, dict) else ()):
+        if isinstance(entry, dict):
+            lines += [f"bt2_mapping_strategy.{s}.{k} -> bt2_mapping_strategy.{s}.{v} "
+                      "(the number after -q; 0 without one)"
+                      for k, v in REPLACED_STRATEGY_OPTIONS.items() if k in entry]
     return lines
+
+
+def min_mapq(config, strategy):
+    """The minimum MAPQ of a mapping strategy: a whole number from 0 (no
+    filter) to 255, or a ValueError naming the option."""
+    value = config["bt2_mapping_strategy"][strategy].get("min_mapq")
+    text = str(value).strip()
+    if isinstance(value, bool) or not (text.isascii() and text.isdigit()) or int(text) > 255:
+        raise ValueError(f"bt2_mapping_strategy.{strategy}.min_mapq must be a whole number "
+                         f"from 0 (no MAPQ filter) to 255, not {value!r}")
+    return int(text)
 
 
 # Theme keys that are maps from data type (or mark) to a value.

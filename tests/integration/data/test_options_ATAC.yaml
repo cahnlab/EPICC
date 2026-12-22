@@ -48,19 +48,19 @@ bt2_mapping_strategy:
   default:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end"
-    filter: "-b -h -q 10 -F 256"
+    min_mapq: 10
   repeat:
     map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end"
     map_se: "--very-sensitive --k 100 --end-to-end"
-    filter: "-b -h -q 10 -F 256"
+    min_mapq: 10
   repeatall:
     map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end"
     map_se: "--very-sensitive --k 100 --end-to-end"
-    filter: "-b -h -F 256"
+    min_mapq: 0
   all:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end"
-    filter: "-b -h -F 256"
+    min_mapq: 0
 
 # For ATAC bigwigs
 atac_tracks:

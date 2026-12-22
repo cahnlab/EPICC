@@ -126,7 +126,7 @@ The build must end with no warning. Open ``docs/_build/html/index.html`` to read
 A new page goes in the table of contents of ``docs/source/index.rst``. In the text:
 
 - Write in ``code`` style (double backquotes) anything typed or read as it is: options and their values, file names and paths, commands, sample-file columns and values, messages EPICC prints, and the builder's buttons (``+ Add``, ``Export YAML``).
-- Put the names of the builder's pages, sections and fields in double quotes ("Reference Genomes", "Optional files"). The **Builder:** lines of the :ref:`Full list of options <ref-full-options>` give them as tier › section › field, without quotes.
-- Use bold for the lead word of a paragraph or list item, and for the **YAML only** mark.
+- Put the names of the builder's pages, sections and fields in double quotes ("Reference Genomes", "Optional files").
+- Use bold for the lead word of a paragraph or list item.
 - In a table, the first column holds the name (a subcommand, an option, a value): ``docs/source/_static/tables.css`` keeps it on one line. Give a ``list-table`` ``:widths: auto``.
 - Describe what users see and do (options, defaults, examples, paths), not rule names or internal helpers. Check defaults against ``config/epicc-options.yaml`` and ``epicc <subcommand> --help``.

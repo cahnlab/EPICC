@@ -250,31 +250,31 @@ atac_mapping_strategy: "default" # options: [ 'default' | 'repeat' | 'repeatall'
 
 # Bowtie2-based mapping parameters (shared by ChIP and ATAC)
 # Also used when chromap auto-falls back to bowtie2 for repeat/repeatall strategies
-# map_pe / map_se: Bowtie2's options for paired-end / single-end reads. filter: only
-# the number after -q, the minimum MAPQ, is read (none: 0, no MAPQ filter).
+# map_pe / map_se: Bowtie2's options for paired-end / single-end reads. min_mapq:
+# reads mapped with a lower quality (MAPQ) are dropped; 0 keeps them all.
 # custom is yours to edit: it starts as a copy of default, and is used where a
 # mapping strategy above is "custom" (with chromap, only its minimum MAPQ applies).
 bt2_mapping_strategy:
   default:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end"
-    filter: "-b -h -q 10 -F 256"
+    min_mapq: 10
   repeat:
     map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end"
     map_se: "--very-sensitive --k 100 --end-to-end"
-    filter: "-b -h -q 10 -F 256"
+    min_mapq: 10
   repeatall:
     map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end"
     map_se: "--very-sensitive --k 100 --end-to-end"
-    filter: "-b -h -F 256"
+    min_mapq: 0
   all:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end "
-    filter: "-b -h -F 256"
+    min_mapq: 0
   custom:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end"
-    filter: "-b -h -q 10 -F 256"
+    min_mapq: 10
 
 # For bigwigs
 chip_tracks:

@@ -34,7 +34,7 @@ THEME = REPO / "workflow" / "scripts" / "plot_theme.R"
 NO_FIELD = {
     # The presets of the mapping strategies; "custom" is the one to edit.
     **{f"bt2_mapping_strategy.{s}.{k}": "preset"
-       for s in ("default", "repeat", "repeatall", "all") for k in ("map_pe", "map_se", "filter")},
+       for s in ("default", "repeat", "repeatall", "all") for k in ("map_pe", "map_se", "min_mapq")},
     # Fixed parts of the commands, which the pipeline's other steps rely on.
     **{f"rna_tracks.{a}.{k}": "fixed" for a in ("RNAseq", "RAMPAGE") for k in ("file_order", "param_bg")},
     **{f"heatmaps.{k}.{b}": "fixed" for k in ("regions", "tss", "tes") for b in ("base", "base_mc")},
@@ -109,7 +109,8 @@ class TestEveryOptionIsAccountedFor:
     def test_exceptions_are_real_and_known_to_the_builder(self, shipped, tables):
         flat = {".".join(p): v for p, v in leaves(shipped)}
         assert set(NO_FIELD) <= set(flat)
-        assert {k: v.strip() for k, v in flat.items() if k in NO_FIELD} == tables["shipped"]
+        assert {k: v.strip() if isinstance(v, str) else v
+                for k, v in flat.items() if k in NO_FIELD} == tables["shipped"]
 
     def test_covered_paths_exist(self, shipped, tables):
         """formOptionPaths names no option that the file has lost."""
@@ -203,7 +204,6 @@ def other_value(path, value):
         "heatmap_target_file": ["a.bed", "b.bed"], "heatmap_target_labels": ["one"],
         "browser_extra_tracks": [{"file": "p.bed", "label": "P", "color": "#112233"}, "q.bed"],
         "srna_deg_options": {"test": "exact"}, "browser_colors": {"H3K9me2": "red"},
-        "bt2_mapping_strategy.custom.filter": "-b -h -q 30 -F 256",
         "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5, "motif_params.max_width": 25,
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
@@ -447,6 +447,16 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "uses their default instead" in res[5]["alerts"][0]
 
 
+    def test_the_old_filter_of_a_strategy_is_named_not_kept(self):
+        old = {"map_pe": "x", "filter": "-b -h -q 20 -F 256"}
+        res = run_builder([{"bt2_mapping_strategy": {s: dict(old) for s in ("default", "custom", "mine")}}])
+        res = res["results"][0]
+        assert res["out"]["bt2_mapping_strategy"] == {s: {"map_pe": "x"} for s in ("default", "custom", "mine")}
+        for s in ("default", "custom", "mine"):
+            assert any(f"bt2_mapping_strategy.{s}.filter -> bt2_mapping_strategy.{s}.min_mapq" in a
+                       for a in res["alerts"])
+
+
 class TestChecksBeforeExport:
     BAD = {
         "uid_prefix_length": ["5", "53", "8.5"], "atac_tracks.binsize": ["0", "x"],
@@ -454,7 +464,7 @@ class TestChecksBeforeExport:
         "motif_params.min_region_size": ["5"],
         "motif_params.streme_nmotifs": ["1.5"],
         "atac_tracks.params": ['--normalizeUsing "CPM"'],
-        "bt2_mapping_strategy.custom.filter": ["-1"],
+        "bt2_mapping_strategy.custom.min_mapq": ["-1", "256", "7.5"],
         "heatmaps.tss.before": ["2010"],
         "heatmaps.regions.middle": ["5010", "0", "5kb", "5,000", "--unscaled5prime 100"],
         "heatmaps.regions.bs_mc": ["300"], "heat_mcg": ["0", "101"],

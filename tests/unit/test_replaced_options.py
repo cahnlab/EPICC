@@ -5,7 +5,10 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "workflow", "scripts"))
 
-from config_validation import REPLACED_GENOME_OPTIONS, REPLACED_OPTIONS, replaced_options
+import pytest
+
+from config_validation import (REPLACED_GENOME_OPTIONS, REPLACED_OPTIONS,
+                               REPLACED_STRATEGY_OPTIONS, min_mapq, replaced_options)
 
 
 def test_none_set():
@@ -20,6 +23,23 @@ def test_top_level_and_genome_keys_are_named():
         "QC_option -> " + REPLACED_OPTIONS["QC_option"],
         "genomes.ColCEN.ncbiID -> genomes.ColCEN.ncbi_taxid",
     ]
+
+
+def test_the_filter_of_a_mapping_strategy_is_named():
+    assert replaced_options({"bt2_mapping_strategy": {
+        "default": {"min_mapq": 10}, "mine": {"filter": "-q 20"}, "x": None}}) == [
+        "bt2_mapping_strategy.mine.filter -> bt2_mapping_strategy.mine.min_mapq "
+        "(the number after -q; 0 without one)"]
+    assert replaced_options({"bt2_mapping_strategy": None}) == []
+
+
+def test_min_mapq():
+    def read(value):
+        return min_mapq({"bt2_mapping_strategy": {"s": {"min_mapq": value}}}, "s")
+    assert [read(v) for v in (0, 10, "20", 255)] == [0, 10, 20, 255]
+    for bad in (None, True, -1, 7.5, 256, "", "-q 10", [10]):
+        with pytest.raises(ValueError, match=r"bt2_mapping_strategy\.s\.min_mapq"):
+            read(bad)
 
 
 def test_shipped_options_set_none():
@@ -52,3 +72,4 @@ def test_builder_names_every_option_the_pipeline_refuses():
                | {"srna_mapping_params", "structural_rna_depletion", "jaspar_db"})
     assert js_keys("REPLACED_OPTIONS") == refused
     assert js_keys("REPLACED_GENOME_OPTIONS") == set(REPLACED_GENOME_OPTIONS)
+    assert js_keys("REPLACED_STRATEGY_OPTIONS") == set(REPLACED_STRATEGY_OPTIONS)
