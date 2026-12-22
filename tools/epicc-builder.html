@@ -5983,6 +5983,16 @@ function optionBlocks() {
 
 function isMapping(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
 
+// Whether `key`, in the block at path `at` ("" = the top of the file), is an
+// option written with dots on one line ("heatmaps.tss.before: 3000"), as the
+// documentation names it, in place of nested lines. The pipeline doesn't read
+// it. (A genome's name may hold a dot.)
+function isDottedOption(at, key) {
+  if (at === "genomes" || key.indexOf(".") < 1) return false;
+  var first = (at ? at + "." : "") + key.split(".")[0];
+  return formOptionPaths().concat(optionBlocks()).indexOf(first) >= 0;
+}
+
 // The part of an imported options file that has no field in the form, nested
 // as it was: kept in the state and exported unchanged (mergeUnshownOptions).
 // Left out: the shipped values above, and what the pipeline refuses or doesn't
@@ -5999,7 +6009,7 @@ function unshownOptions(cfg) {
     Object.keys(node).forEach(function(k) {
       var v = node[k];
       var path = at === "genomes" ? "genomes.*" : at ? at + "." + k : k;
-      if (has(covered, path) || has(skip, path)) return;
+      if (has(covered, path) || has(skip, path) || isDottedOption(at, k)) return;
       if (has(shipped, path) && typeof v === "string" && v.trim() === shipped[path]) return;
       var nested = v && typeof v === "object" && !Array.isArray(v);
       if (has(holds, path)) {
@@ -6041,13 +6051,13 @@ function mergeUnshownOptions(cfg, extra) {
 function keptOptions(state) {
   var out = [], known = {};
   optionBlocks().forEach(function(p) { known[p] = true; });
-  (function walk(at, parts) {
-    Object.keys(at || {}).forEach(function(k) {
-      var here = parts.concat(k), path = here.join(".");
-      if (isMapping(at[k]) && known[path.replace(/^genomes\.[^.]+$/, "genomes.*")]) walk(at[k], here);
-      else out.push(path);
+  (function walk(node, at, shown) {
+    Object.keys(node || {}).forEach(function(k) {
+      var path = at === "genomes" ? "genomes.*" : (at ? at + "." : "") + k;
+      if (isMapping(node[k]) && known[path]) walk(node[k], path, shown + k + ".");
+      else out.push(shown + k);
     });
-  })(state.unshown_options, []);
+  })(state.unshown_options, "", "");
   Object.keys(state.trimming_extra || {}).forEach(function(key) {
     Object.keys(state.trimming_extra[key]).forEach(function(k) { out.push(key + "." + k); });
   });
@@ -6503,6 +6513,18 @@ function unreadOptionsInConfig(cfg) {
       if (v == null || isMapping(v) || (perContext[p] && !Array.isArray(v))) return;
       lines.push(p + ": not a block of \"key: value\" lines, as the pipeline needs");
     });
+  var inside = optionBlocks();
+  (function walk(node, at, shown) {
+    Object.keys(node).forEach(function(k) {
+      var path = at === "genomes" ? "genomes.*" : (at ? at + "." : "") + k;
+      if (isDottedOption(at, k)) {
+        lines.push(shown + k + ": written with dots, so not read by the pipeline; give each part a line of its "
+          + "own, indented under the one before");
+      } else if (isMapping(node[k]) && inside.indexOf(path) >= 0) {
+        walk(node[k], path, shown + k + ".");
+      }
+    });
+  })(cfg, "", "");
   Object.keys(isMapping(cfg.genomes) ? cfg.genomes : {}).forEach(function(g) {
     if (cfg.genomes[g] != null && !isMapping(cfg.genomes[g])) {
       lines.push("genomes." + g + ": not a block of \"key: value\" lines, as the pipeline needs");
@@ -6556,7 +6578,7 @@ function unreadOptionsInConfig(cfg) {
   // a genome entry at the top level (before genomes: held them)
   Object.keys(cfg).forEach(function(k) {
     var v = cfg[k];
-    if (k !== "genomes" && v && typeof v === "object" && !Array.isArray(v)
+    if (k !== "genomes" && !isDottedOption("", k) && isMapping(v)
         && (v.fasta_file != null || v.gff_file != null)) {
       lines.push(k + ": a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes." + k);
     }

@@ -367,6 +367,29 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert res["alerts"][0].split("\n  ")[1:] == [
             "resources", "genomes.G.new", "genomes.G.alt_te_file", "mC_mapping.dmC", "heatmaps.tss.base"]
 
+    def test_a_genome_name_may_hold_a_dot(self):
+        genome = {"fasta_file": "a.fa", "alt_te_file": "t.bed", "genomesize": 1000}
+        res = run_builder([{"genomes": {"GRCh38.p14": genome}}])["results"][0]
+        assert res["out"]["genomes"] == {"GRCh38.p14": genome}
+        assert len(res["alerts"]) == 1
+        assert res["alerts"][0].split("\n  ")[1:] == ["genomes.GRCh38.p14.alt_te_file"]
+
+    def test_an_option_written_with_dots_is_named_and_dropped(self):
+        """`heatmaps.tss.before: 3000`: the pipeline reads nested lines only."""
+        dotted = {"heatmaps.tss.before": 3000, "deg_options.fdr": 0.01, "genomes.X": {"fasta_file": "a.fa"},
+                  "bt2_mapping_strategy.default.map_pe": "x"}
+        res = run_builder([{**dotted, "mC_mapping": {"WGBS.map_pe": "-N 1"}, "my.own": 1,
+                            "browser_colors": {"H3.3": "red"}}])["results"][0]
+        refused, kept = res["alerts"]
+        lines = refused.split("\n  ")[1:]
+        assert [line.split(": ")[0] for line in lines] == [
+            "heatmaps.tss.before", "deg_options.fdr", "genomes.X", "bt2_mapping_strategy.default.map_pe",
+            "mC_mapping.WGBS.map_pe"]
+        assert all("written with dots" in line for line in lines)
+        assert kept.split("\n  ")[1:] == ["my.own"]
+        assert not set(dotted) & set(res["out"]) and "mC_mapping" not in res["out"]
+        assert res["out"]["browser_colors"] == {"H3.3": "red"} and res["out"]["my.own"] == 1
+
     def test_a_long_message_is_cut_with_a_count(self):
         """Chrome shows about 32 lines of an alert."""
         res = run_builder([{f"unknown_{i}": i for i in range(n)} for n in (30, 45)])["results"]
