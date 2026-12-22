@@ -5516,7 +5516,7 @@ function optionFields() {
   function whole(min, max, more) { return Object.assign({ whole: true, min: min, max: max }, more || {}); }
 
   add("genome_dir", "text", "genomes", "Genomes folder:", { blank: true, help:
-    "It is recommended to leave this blank. Where EPICC prepares the reference files and indices of "
+    "It is recommended not to change this. Where EPICC prepares the reference files and indices of "
     + "each genome. Blank = a folder named \"genomes\", in the same place as the default results "
     + "folder. With one folder for all your runs, each genome is prepared only once." });
   add("keep_dmc_inputs", "flag", false, "Keep downloaded dmC inputs", {
