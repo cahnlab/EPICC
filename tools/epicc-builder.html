@@ -7901,7 +7901,6 @@ function handleYAMLImport(text) {
   if (cfg.keep_shifted_bams != null) configState.keep_shifted_bams = !!cfg.keep_shifted_bams;
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
-  if (cfg.keep_dmc_inputs != null) configState.keep_dmc_inputs = !!cfg.keep_dmc_inputs;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
@@ -7969,6 +7968,10 @@ function handleYAMLImport(text) {
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
   var badValues = optionFieldsFromConfig(cfg, configState);
+  configState.keep_dmc_inputs = flagFromConfig(cfg.keep_dmc_inputs, false);
+  if (cfg.keep_dmc_inputs != null && flagFromConfig(cfg.keep_dmc_inputs, null) === null) {
+    badValues.push("keep_dmc_inputs: " + JSON.stringify(cfg.keep_dmc_inputs));
+  }
   configState.unshown_options = unshownOptions(cfg);
 
   // Target files for epicc output

@@ -514,6 +514,15 @@ class TestChecksBeforeExport:
             out = {k: v for k, v in r["out"].items() if k.startswith("keep_")}
             assert out == {"keep_intermediates": name, **(tiers["standard"] if name == "custom" else {})}
 
+    def test_imported_dmc_inputs_switch(self):
+        """no/off come as text from js-yaml; each file starts from the default."""
+        custom = {"keep_intermediates": "custom"}
+        values = [True, False, "yes", "no", "off", "maybe"]
+        res = run_builder([{**custom, "keep_dmc_inputs": v} for v in values]
+                          + [{"imports": [{**custom, "keep_dmc_inputs": True}, custom]}])["results"]
+        assert [r["out"]["keep_dmc_inputs"] for r in res] == [True, False, True, False, False, False, False]
+        assert ["keep_dmc_inputs" in "".join(r["alerts"]) for r in res] == [False] * 5 + [True, False]
+
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
         cfg = copy.deepcopy(shipped)
