@@ -44,7 +44,6 @@ dmc_methylation:
 
 # DMR calling
 custom_script_dmrs: false
-dmc_dmr_method: "dmrcaller"
 
 # Trimming parameters (fastp)
 quality_threshold:

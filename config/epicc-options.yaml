@@ -389,8 +389,8 @@ mC_mapping:
     process_pe: "--buffer_size 16G" # change buffer size if not appropriate for setup
     process_se: "--buffer_size 16G" # change buffer size if not appropriate for setup
 
-# DMR caller selection (Bismark-aligned samples only — dmC samples honor
-# the dmc_dmr_method setting below). Choices:
+# DMR caller selection, for every mC sample, dmC included (dmC calls go
+# through the same CX report as Bismark's). Choices:
 #   "metilene" (default): C++ binary segmentation, multi-threaded,
 #     significantly faster than DMRcaller on high-coverage replicate data.
 #   "dmrcaller": R/Bioconductor DMRcaller via computeDMRsReplicates
@@ -489,17 +489,6 @@ dmc_methylation:
     # Minimum read coverage threshold for reporting a methylation call
     # Sites with fewer reads are excluded from bedMethyl output
     min_coverage: 3
-
-# DMR (Differentially Methylated Region) calling method for dmC samples
-# Options:
-#   - "dmrcaller": R/Bioconductor DMRcaller package (default)
-#     Same method used for Bismark samples, enables unified dmC vs Bismark comparisons
-#     Uses sliding window approach with statistical testing
-#   - "modkit": Native modkit DMR caller with HMM-based segmentation (experimental)
-#     Only suitable for dmC vs dmC comparisons, not compatible with Bismark samples
-#     May provide better sensitivity for long-read specific patterns
-# Note: Bismark samples always use dmrcaller regardless of this setting
-dmc_dmr_method: "dmrcaller"
 
 # small RNA parameters
 nextflex_v3_deduplication: false # additional deduplication if nextflex v3 kit was used for sRNA library preparation; not run with trimmed_fastqs (the reads go straight to mapping)

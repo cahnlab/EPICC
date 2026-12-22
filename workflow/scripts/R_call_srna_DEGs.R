@@ -87,10 +87,12 @@ for (i in seq_len(length(genotypes)-1)) {
 		FCtable<-merge(region_file,FCtable,by=c("Name"))
 		write.table(FCtable,paste0(cluster_dir,"/FC_",sample1,"_vs_",sample2,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	}
+	# Written for every pair, header only when no cluster is called, as the
+	# RNA-seq DEG tables are: a missing file would read as a failed step.
 	DEGtable<-mutate(pair[calls != "No",], DEG=as.factor(calls[calls != "No"]), Sample=paste0(sample1,"_vs_",sample2))
+	DEGtable<-merge(region_file,DEGtable,by=c("Name"))
+	write.table(DEGtable,paste0(cluster_dir,"/DEG_",sample1,"_vs_",sample2,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	if ( nrow(DEGtable) > 0 ) {
-		DEGtable<-merge(region_file,DEGtable,by=c("Name"))
-		write.table(DEGtable,paste0(cluster_dir,"/DEG_",sample1,"_vs_",sample2,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 		temptable<-mutate(DEGtable, firstsample = sample1, secondsample = sample2) %>%
 					select(Name, DEG, firstsample, secondsample)
 		allDEG<-rbind(allDEG,temptable)
@@ -148,8 +150,9 @@ if ( nrow(uniqueUP) > 0 && nrow(uniqueDOWN) > 0 ) {
 	write.table(uniqueDEGs,paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname,"/unique_DEGs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 }
 
-#### To create a summary table of number of DEGs
+#### To create a summary table of number of DEGs (header only without any)
 
+stat_table<-data.frame(firstsample=character(), secondsample=character(), DEG=character(), Nb=integer())
 if ( nrow(allDEG) > 0 ) {
 	stat_table<-group_by(allDEG, firstsample, secondsample, DEG) %>%
 				summarize(Nb=n())
@@ -165,8 +168,9 @@ if ( nrow(allDEG) > 0 ) {
 			}
 		}
 	}
-	write.table(stat_table,paste0(output_dir,"/sRNA/reports/summary_DEG_stats__",analysisname,"__",refgenome,"__on_",targetname,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 }
+dir.create(paste0(output_dir,"/sRNA/reports"), recursive=TRUE, showWarnings=FALSE)
+write.table(stat_table,paste0(output_dir,"/sRNA/reports/summary_DEG_stats__",analysisname,"__",refgenome,"__on_",targetname,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 
 #### To create heatmaps over all DEGs (by count per million and z-score)
 

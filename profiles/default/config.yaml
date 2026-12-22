@@ -27,8 +27,18 @@ intermediate_resources: &intermediate
   mem_mb: 8000
   runtime: "4h"
   
+# fetch_reads_* and fetch_aligned_input. Measured 2026-12-21 on SRR4421756
+# (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed): the fasterq-dump
+# fallback (-e 8) peaked at 789 MB, as on S. pombe runs (its buffers are per
+# thread, not per file size), and the ENA path (curl to disk) under 85 MB.
+# A paired BAM whose reads are taken out of it goes through samtools collate,
+# which holds 1/64 of the reads in memory at a time: 964 MB for those 150 M
+# reads in an unaligned BAM, so 4 GB covers about 600 M unaligned reads, and
+# fewer of an aligned BAM, whose records carry CIGAR and tags (Bismark's XM
+# among them). Raise it in a site profile for a deeper BAM, or with more
+# set-threads for these rules.
 download_resources: &download
-  mem_mb: 16000
+  mem_mb: 4000
   runtime: "12h"
 
 heavy_resources: &heavy
@@ -52,8 +62,26 @@ dmr_resources: &dmr
   mem_mb: 64000
   runtime: "2d"
 
+# One-thread rules whose memory grows with the data: the matrix, profile and
+# browser plots (S. pombe: 0.1-1.3 GB, which says little about large
+# matrices), the bowtie1 indices and GO, not measured at scale, and the DEG
+# rules, whose heatmap of every DEG has a distance matrix growing with the
+# square of their number (R_call_DEGs.R, 30,000 genes x 12 libraries:
+# 0.4 GB at 3,082 DEGs, 2.4 GB at 12,005, 5.9 GB at 19,929).
 single_thread: &single
   mem_mb: 32000
+  runtime: "8h"
+
+# Rules whose memory doesn't grow with the data, or barely: FastQC (its Java
+# heap is fixed), fastp, streaming genome checks, JASPAR and TaxId lookups,
+# and the R steps on count tables other than the DEG calls. Measured
+# 2026-12-21: FastQC 0.5 GB and fastp 1.35 GB (4 threads) on a 12.2 GB
+# paired-end run; the others at most 0.3 GB on S. pombe. fastp's memory
+# grows with its threads (each worker holds its own reads): a site profile
+# that raises set-threads for trim_reads_* above 4 should raise their mem_mb
+# with it.
+light_resources: &light
+  mem_mb: 4000
   runtime: "8h"
 
 # ------------------------------------------------------------------------
@@ -65,23 +93,23 @@ set-resources:
   check_fasta: *standard
   check_gff: *standard
   check_gtf: *standard
-  check_chrom_sizes: *single
-  compute_genome_stats: *single
-  resolve_taxid: *single
+  check_chrom_sizes: *light
+  compute_genome_stats: *light
+  resolve_taxid: *light
   prep_region_file: *low
   download_rfam: *standard
-  resolve_jaspar_group: *single
-  download_jaspar_group: *single
-  download_jaspar_url: *single
+  resolve_jaspar_group: *light
+  download_jaspar_group: *light
+  download_jaspar_url: *light
   build_structural_rna_db: *max
   check_te_file: *standard
   # sample_download
   fetch_reads_pe: *download
   fetch_reads_se: *download
-  fastqc_raw: *single
-  fastqc_trimmed: *single
-  trim_reads_pe: *heavy
-  trim_reads_se: *heavy
+  fastqc_raw: *light
+  fastqc_trimmed: *light
+  trim_reads_pe: *light
+  trim_reads_se: *light
   fetch_aligned_input: *download
   import_bam: *heavy
   import_bismark_bam: *heavy
@@ -98,7 +126,7 @@ set-resources:
   make_fingerprint_plot: *heavy
   calling_peaks_pe: *heavy
   calling_peaks_se: *heavy
-  idr_analysis_replicates: *single
+  idr_analysis_replicates: *light
   merging_bam_replicates: *heavy
   making_pseudo_replicates: *heavy
   matching_pseudo_replicate_control: *standard
@@ -123,8 +151,11 @@ set-resources:
   make_mc_stats_pe: *low
   make_mc_stats_se: *low
   merging_mc_replicates: *heavy
-  track_merged_mc: *single
-  track_mc: *single
+  # bedGraphToBigWig grows with the whole track: 240 MB for 50 M sites ~5 bp
+  # apart, 931 MB for 200 M, so ~3.3 GB for a whole human CHH track (0.7
+  # billion sites) and more for larger plant genomes
+  track_merged_mc: *heavy
+  track_mc: *heavy
   cache_mc_replicate_for_context: *heavy
   calibrate_dmr_min_diff: *heavy
   call_DMRs_for_pair_context: *dmr
@@ -154,11 +185,11 @@ set-resources:
   track_merged_rna_unstranded: *heavy
   track_rna_stranded: *heavy
   track_rna_unstranded: *heavy
-  prep_files_for_DEGs: *single
-  call_all_DEGs: *single
+  prep_files_for_DEGs: *light
+  call_all_DEGs: *single   # the heatmap of every DEG grows with their number squared
   call_all_differential_srna_clusters: *single
-  gather_gene_expression_rpkm: *single
-  plot_expression_levels: *single
+  gather_gene_expression_rpkm: *light
+  plot_expression_levels: *light
   create_GO_database: *single
   perform_GO_on_target_file: *single
   call_rampage_TSS: *heavy
@@ -171,7 +202,7 @@ set-resources:
   make_bowtie1_indices_large: *single
   map_srna: *heavier
   dispatch_srna_alignment: *standard
-  fastqc_srna_reads: *single
+  fastqc_srna_reads: *light
   make_cluster_bedfiles: *low
   make_srna_size_stats: *standard
   make_srna_size_stats_imported: *standard
@@ -182,7 +213,7 @@ set-resources:
   analyze_all_srna_samples_on_target_file:
     <<: *heavy
     runtime: "24h"
-  prep_files_for_differential_srna_clusters: *single
+  prep_files_for_differential_srna_clusters: *light
   # combined_analysis
   prepping_mapping_stats: *low
   plotting_mapping_stats: *low
@@ -206,7 +237,7 @@ set-resources:
   make_single_loci_browser_plot: *single
   merge_region_browser_plots: *low
   summarize_tracks_pca: *max
-  plot_PCA_correlation: *single
+  plot_PCA_correlation: *light
 
 set-threads:
   # environment_setup

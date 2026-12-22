@@ -155,16 +155,21 @@ python dev/profile_snakemake_log.py --html dev/docs/profile_test_cases.html --mu
 
 ## Resource tiers
 
-Current resource presets defined in `config/epicc-options.yaml`:
+Memory and runtime tiers of `profiles/default/config.yaml` (threads are set per rule under `set-threads:`):
 
-| Tier | Threads | Memory | Tmp | Runtime | Used by |
-|------|---------|--------|-----|---------|---------|
-| `low` | 1 | 1 GB | 1 GB | 1h | Stats, dispatchers |
-| `standard` | 4 | 2 GB | 2 GB | 2h | Index checks, light processing |
-| `download` | 8 | 16 GB | 48 GB | 12h | SRA downloads, fastp |
-| `heavy` | 4 | 16 GB | 48 GB | 8h | Peak calling, filtering, STAR index |
-| `heavier` | 8 | 32 GB | 64 GB | 8h | BAM filtering, STAR mapping |
-| `max` | 16 | 32 GB | 96 GB | 48h | Bismark, DMR calling, modBAM alignment |
-| `single` | 1 | 32 GB | 48 GB | 8h | High-memory single-thread (genome stats) |
+| Tier | Memory | Runtime | Used by |
+|------|--------|---------|---------|
+| `low` | 1 GB | 1h | Stats, dispatchers |
+| `standard` | 2 GB | 2h | Index checks, links, light processing |
+| `light` | 4 GB | 8h | FastQC, fastp, streaming genome checks, JASPAR/TaxId lookups, R steps on count tables but the DEG calls |
+| `download` | 4 GB | 12h | Read downloads (ENA, fasterq-dump fallback, reads taken out of a BAM), BAM fetches |
+| `intermediate` | 8 GB | 4h | Read counting, sRNA tracks, UpSet plots |
+| `heavy` | 16 GB | 8h | Peak calling, merging, STAR index, mC bigwigs |
+| `heavier` | 32 GB | 8h | Alignment, coverage tracks |
+| `max` | 32 GB | 48h | Bismark, cmscan, modBAM alignment |
+| `dmr` | 64 GB | 48h | DMR calling |
+| `single` | 32 GB | 8h | One-thread rules whose memory grows with the data: matrix, profile and browser plots, bowtie1 indices, GO, DEG calls |
 
-Note: Bismark rules compute `tmp_mb` dynamically from input FASTQ sizes (overriding the tier default).
+Measured peaks behind `download` and `light` (2026-12-21, a WSL2 laptop with 16 CPUs and 31 GB of memory, run locally): on SRR4421756 (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed), the fasterq-dump fallback with 8 threads peaked at 789 MB (as on S. pombe runs: its buffers are per thread) over 1 h 14 min, with 63 GB of disk at its peak (uncompressed FASTQs and their compressed copies); the ENA path (curl to disk) stayed under 85 MB; taking the reads out of the same data as an unaligned BAM (`samtools collate` piped into `samtools fastq`, as `fetch_reads.sh` does for a paired BAM) peaked at 964 MB, since collate holds 1/64 of the reads at a time, so the 4 GB tier covers about 600 M reads of an unaligned BAM, fewer of an aligned one, whose records are larger; FastQC took 0.5 GB on its 6.4 GB R1 and fastp 1.35 GB with 4 threads. The other `light` rules peaked at 0.3 GB or less on S. pombe.
+
+Kept out of `light` after measuring at scale (Evan Ernst, PR #190 review): the mC tracks (`track_mc`, `track_merged_mc`) are `heavy`, since `bedGraphToBigWig` grows with the whole track (105 MB for a synthetic track of 50 M covered cytosines, the same on one 100 Mb chromosome as on four of 25 Mb; 240 MB for 50 M sites about 5 bp apart and 931 MB for 200 M, so about 3.3 GB for a whole human CHH track of 0.7 billion sites, more for larger plant genomes). The DEG calls (`call_all_DEGs`, `call_all_differential_srna_clusters`) stay `single`: their heatmap of every DEG builds a distance matrix that grows with the square of the DEG count (`R_call_DEGs.R` on 30,000 genes and 12 libraries: 0.4 GB at 3,082 DEGs, 2.4 GB at 12,005, 5.9 GB at 19,929).

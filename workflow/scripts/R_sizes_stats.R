@@ -53,9 +53,9 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 
 	count<-mutate(count, dedup=trimmed-deduplicated, struc=deduplicated-filtered, unmap=filtered-mapped) %>%
 		select(-trimmed, -deduplicated, -filtered) %>%
-		rename(deduplicated=dedup, structural_variants=struc, unmapped=unmap) %>%
-		pivot_longer(cols = c(deduplicated, structural_variants, unmapped, mapped), names_to = "Type", values_to = "Count")
-	count$Type<-factor(count$Type, levels=c("deduplicated","structural_variants","unmapped","mapped"))
+		rename(deduplicated=dedup, structural_RNAs=struc, unmapped=unmap) %>%
+		pivot_longer(cols = c(deduplicated, structural_RNAs, unmapped, mapped), names_to = "Type", values_to = "Count")
+	count$Type<-factor(count$Type, levels=c("deduplicated","structural_RNAs","unmapped","mapped"))
 	count$Sample <- factor(count$Sample, levels = sort(unique(count$Sample)))
 
 	if ( sizemin == 20 && sizemax == 25) {
@@ -68,7 +68,7 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 	plot <- ggplot(count, aes(Size, Count, fill=Type)) +
 				geom_bar(stat="identity", position="stack", color="black", linewidth=0.01) +
 				facet_wrap(~Sample, ncol=1, scales="free_y") +
-				scale_fill_manual(values = c("deduplicated"="grey","structural_variants"="purple","unmapped"="blue","mapped"="darkgreen")) +
+				scale_fill_manual(values = c("deduplicated"="grey","structural_RNAs"="purple","unmapped"="blue","mapped"="darkgreen")) +
 				labs(y="Counts", x="Sizes", fill="",
 				     caption=if (prealigned) "* pre-aligned sample: its BAM is used as it is (no trimming, deduplication or depletion step to show)" else NULL) +
 				scale_x_continuous(breaks = breaksarray) +

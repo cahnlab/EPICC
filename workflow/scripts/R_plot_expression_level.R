@@ -18,13 +18,12 @@ load(paste0(output_dir,"/RNA/DEG/ReadyToPlot__",analysisname,"__",refgenome,".RD
 genelist<-read.delim(targetfile, header = FALSE)
 
 if (name == "unique_DEGs") {
+	# unique_DEGs lists genes by sample under a header (GID Sample DEG): the
+	# first 100 genes, the header not counted among them
+	genes<-head(genelist[genelist[,1] != "GID", 1], 100)
 	pdf(paste0(output_dir,"/RNA/plots/plot_expression__",analysisname,"__",refgenome,"__",name,".pdf"), height=8, width=8)
-	for (i in seq_len(min(nrow(genelist),100))) {
-		gene<-genelist[i,1]
-		if ( gene != "GID" ) {
-			label <- "NoLabel"
-			print(plot.Expression(gene, label))
-		}
+	for (gene in genes) {
+		print(plot.Expression(gene, "NoLabel"))
 	}
 	dev.off()
 } else {

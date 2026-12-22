@@ -87,7 +87,8 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_epicc_plot_options.py` | `--heatmap-colors` and `--heatmaps-scales` |
 | `test_epicc_tmp_reclaim.py` | `epicc clean --tmp` and its two safety gates |
 | `test_epicc_version_guard.py` | The Snakemake version guard |
-| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile (#131) |
+| `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force |
+| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile (#131); entries for unknown rules named in a warning |
 | `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` (#98) |
 
 ### Builder (`tools/epicc-builder.html`)
@@ -265,7 +266,7 @@ These need a completed run and skip without one.
 
 | File | What it validates |
 |------|-------------------|
-| `test_pombe_postrun.py` | Outputs of a pombe run: BAMs, bigwigs, peaks, DEG tables, reports (`-m slow`) |
+| `test_pombe_postrun.py` | Outputs of a pombe run: BAMs, bigwigs, peaks, DEG tables, reports (`-m slow`); the results folder is the pombe options' `output_dir`, or `EPICC_POMBE_RESULTS` for a run under another `--output-dir` |
 | `test_colcen_postrun.py` | The per-genome GO package of a ColCEN run (#33) |
 
 ## Test Data Sets

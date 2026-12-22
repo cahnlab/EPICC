@@ -201,6 +201,22 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) Documenting `--resources` for users to pass: a local run would still overcommit by default. (2) Free rather than physical memory: it changes from run to run, and the page cache makes it look small.
 
+### `epicc validate` takes run's target and rerun options
+
+**Decision**: `epicc validate` accepts `--target`, `--until`, `--forcerun` and `--no-rerun-incomplete`, as `epicc run` does (`add_run_options` on both subparsers). Its dry-run, `--dag`, `--rulegraph` and `--build-envs` all carry them: the dry-run and `--build-envs` through `build_snakemake_cmd`, the graphs through `render_graph`, which builds its own call and used to draw `all` whatever the target.
+
+**Rationale**: `validate` is meant to check the run a command line will start, so it takes the run's options. Without these four, a run started with `--target map_only` or `--forcerun` could not be checked as typed, a dry-run of one target needed raw `snakemake`, and `--build-envs` always built the envs of the full run. `build_snakemake_cmd` already passed them on for any subcommand; the parser left them out of `validate`.
+
+**Alternatives considered**: (1) Passing them after `--`: `--forcerun` and a target work there, but `--no-rerun-incomplete` is an `epicc` option (it drops the `--rerun-incomplete` `epicc` adds), and the run's command line could still not be reused as it is. (2) Keeping `--build-envs` on the full run whatever the target: building envs the targeted run never uses is what the target is there to avoid.
+
+### A profile entry for an unknown rule gets a warning
+
+**Decision**: `epicc` reads the rule names the workflow defines (the `rule` and `checkpoint` lines of `workflow/Snakefile` and `workflow/rules/*.smk`, indented ones included) and warns, listing them, about every `set-resources` / `set-threads` entry of the `--profile` or the workflow profile that names none of them. The run goes on. Old names of renamed or removed rules keep stopping the run, as before.
+
+**Rationale**: Snakemake ignores an entry for a rule it doesn't have without a word, so a misspelt rule name in a site profile left the rule on its defaults, which showed only as a job running out of memory or time on the cluster. A warning is enough to point at the typo; stopping would refuse a profile shared by several workflows or kept across versions, whose extra entries do no harm.
+
+**Alternatives considered**: (1) Stopping the run, as for renamed rules: those entries certainly meant a rule of this workflow, while an unknown name may be meant for another one. (2) Asking Snakemake for the rule list (`--list-rules`): it parses the Snakefile, which reads the sample sheet and options and registers the samples, costing seconds on every command for a check a regex does on the rule files.
+
 ---
 
 ## Configuration
@@ -789,6 +805,14 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 
 **Alternatives considered**: (1) Stopping the run with an error naming the genome: it fails a run for a genome where depletion has nothing to remove, and the user's only way on would be `filter: []` for every genome. (2) Building an index on a placeholder sequence: bowtie2 could still align reads to it, and the index would no longer say what it holds. (3) Deciding at startup: the FASTA is not known until cmscan has run.
 
+### Differential-cluster tables are written even with no cluster called
+
+**Decision**: `R_call_srna_DEGs.R` writes the `DEG_<s1>_vs_<s2>.txt` table of every pair and `sRNA/reports/summary_DEG_stats__…__on_<target>.txt` whatever the calls, with only their header when no cluster is called, as `R_call_DEGs.R` always did for genes. `unique_DEGs.txt` is still written only when a cluster is uniquely regulated.
+
+**Rationale**: With the qlf test and a 2-fold cutoff (#124), no pombe cluster on `all_genes` passes (lowest FDR 0.11), so neither file was written and the run looked as if the step had failed or been skipped; the post-run test asked for the table and failed on a complete run. A header-only table says the comparison ran and called nothing, and RNA-seq and sRNA now give the same files.
+
+**Alternatives considered**: (1) Leaving the files out and making the test accept their absence: a missing file can't be told from a step that never ran. (2) Writing `unique_DEGs.txt` header-only too: no step reads it, and the summary already shows that no cluster is unique; it was left as it is.
+
 ---
 
 ## DNA Methylation
@@ -1173,6 +1197,14 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 **Decision**: BAM merging rules for ChIP and RNA-seq pipe uncompressed merge output directly into sort, eliminating a temporary merged BAM on disk.
 
 **Rationale**: Intermediate unsorted merged BAMs are large (sum of all replicate BAM sizes) and immediately consumed by sort. Writing them to disk provides no benefit and doubles the transient disk footprint of the merge operation.
+
+### Rule reservations follow measured peaks, with headroom
+
+**Decision**: The downloads (`fetch_reads_*`, `fetch_aligned_input`) reserve 4 GB, and a `light` tier of 4 GB (8 h) holds FastQC, fastp, the streaming genome checks, the JASPAR and TaxId lookups and the R steps on count tables but the DEG calls. The mC bigwigs reserve 16 GB (`heavy`). Rules whose memory grows with the data (the matrix, profile and browser plots, the bowtie1 indices and GO, not measured at scale, and the DEG calls, whose heatmap grows with the square of the DEG count) keep the 32 GB `single` tier. The measurements are in `dev/docs/benchmarks.md` and beside each tier in `profiles/default/config.yaml`.
+
+**Rationale**: `epicc` caps a local run at the machine's memory, and Snakemake starts only the jobs whose reservations fit together, so a 16 or 32 GB reservation let one download or one FastQC run at a time on a 32 GB laptop (S. pombe, 2026-12-21: 11 of 494 steps after an hour). On a cluster an oversized reservation waits longer in the queue. Measured on a 12.2 GB paired-end run, the largest peaks of the `light` rules are below 1 GB, except fastp (1.35 GB with 4 threads); 4 GB covers them with room, and covers a paired BAM of about 600 M unaligned reads (fewer aligned ones, whose records carry CIGAR and tags), which `samtools collate` holds 1/64 of at a time.
+
+**Alternatives considered**: (1) Reservations sized from the input, as `plotting_heatmap_on_targetfile` does (`heatmap_memory.py`): these rules' memory barely depends on it, except collate's, and a rule edit for each would touch the cache rules. (2) Lowering every one-thread rule: the plots and indices that grow with the data were measured only on S. pombe, which says little about large matrices or genomes. (3) 2 GB for the downloads, 2.5 times the ENA and fasterq-dump peak: a paired BAM of more than about 300 M reads would outgrow it. (4) The mC bigwigs and the DEG calls in `light`, as first proposed: pombe-sized inputs hid their growth, and measured at scale (`bedGraphToBigWig` about 3.3 GB for a whole human CHH track; the DEG heatmap 5.9 GB at 20,000 DEGs) they would outgrow 4 GB.
 
 ---
 

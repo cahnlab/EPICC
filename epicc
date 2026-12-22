@@ -19,6 +19,7 @@ via ``epicc run -- --dry-run`` for the raw output.
 import argparse
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -331,7 +332,7 @@ def fmt_duration(seconds):
 GRAPH_KINDS = (("dag", "--dag"), ("rulegraph", "--rulegraph"))
 
 
-def render_graph(args, kind, snakemake_flag, output_path):
+def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     """Run `snakemake <flag>` and render its dot output to a file.
 
     Output format is inferred from ``output_path``'s extension.  ``.dot``
@@ -346,9 +347,16 @@ def render_graph(args, kind, snakemake_flag, output_path):
 
     options_file = _prepare_options_file(args)
     repo = find_repo_root()
-    cmd = ["snakemake", snakemake_flag,
-           "--configfile", options_file,
-           "--cores", "1", "--quiet", "all"]
+    # The graph shows the jobs of the run validate checks, as its dry-run
+    # does: the target and the passthrough (first, since --dag/--rulegraph
+    # and --quiet take optional values and would read a target after them as
+    # one; with neither, Snakemake's default target, rule all), and the
+    # --until and --forcerun, merged with the passthrough's (below, before
+    # --config, which takes the passthrough's --config entries too).
+    passthrough_config, extra = _split_passthrough_config(list(extra_args))
+    until, forcerun, extra = _merged_rerun_lists(args, extra)
+    cmd = (["snakemake"] + _named_target_first(args, extra)
+           + [snakemake_flag, "--configfile", options_file, "--cores", "1", "--quiet"])
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
     # Honor the same workflow profile and config overrides as the run.
@@ -361,6 +369,8 @@ def render_graph(args, kind, snakemake_flag, output_path):
     if getattr(args, "samples", None):
         overrides.append(f"sample_file={args.samples}")
     overrides.extend(_collect_config_overrides(args))
+    overrides += passthrough_config
+    cmd += _rerun_list_args(until, forcerun)
     if overrides:
         cmd += ["--config"] + overrides
 
@@ -388,7 +398,7 @@ def render_graph(args, kind, snakemake_flag, output_path):
     return render.returncode
 
 
-def maybe_render_graphs(args):
+def maybe_render_graphs(args, extra_args=()):
     """If --dag or --rulegraph was requested, render and return True.
 
     Returns the number of graph files successfully written (0 if none asked).
@@ -399,7 +409,7 @@ def maybe_render_graphs(args):
         out = getattr(args, kind, None)
         if not out:
             continue
-        rc = render_graph(args, kind, flag, out)
+        rc = render_graph(args, kind, flag, out, extra_args)
         if rc != 0:
             sys.exit(rc)
         written += 1
@@ -1326,28 +1336,74 @@ def _refuse_removed_rules(user, user_cfg):
     sys.exit("\n".join(lines))
 
 
+_RULE_DEFINITION = re.compile(r"^[ \t]*(?:rule|checkpoint)\s+([A-Za-z_][A-Za-z_0-9]*)\s*:", re.M)
+
+
+def _workflow_rule_names(repo):
+    """Names of the rules and checkpoints the workflow defines, read from
+    workflow/Snakefile and workflow/rules/*.smk."""
+    workflow = Path(repo) / "workflow"
+    names = set()
+    for f in [workflow / "Snakefile", *sorted((workflow / "rules").glob("*.smk"))]:
+        try:
+            names.update(_RULE_DEFINITION.findall(f.read_text()))
+        except OSError:
+            pass
+    return names
+
+
+_UNKNOWN_RULES_REPORTED = set()
+
+
+def _warn_unknown_rules(cfg, cfg_path, known):
+    """Warn about per-rule entries of a profile that name no rule of the
+    workflow (a typo, a rule of another workflow): Snakemake ignores them
+    without a word. Rules the sample or track cache renamed or removed are
+    refused apart (_refuse_removed_rules), so they are not listed here."""
+    if not known or not isinstance(cfg, dict):
+        return
+    named = (set(_per_rule_entries(cfg.get("set-resources"), "set-resources"))
+             | set(_per_rule_entries(cfg.get("set-threads"), "set-threads")))
+    unknown = sorted(r for r in named
+                     if r not in known and r not in RENAMED_RULES and r not in REMOVED_TRACK_RULES)
+    # once per profile: a command can build several snakemake calls
+    # (validate's dry-run and --build-envs, run's unlock and run)
+    if unknown and str(cfg_path) not in _UNKNOWN_RULES_REPORTED:
+        _UNKNOWN_RULES_REPORTED.add(str(cfg_path))
+        print(f"EPICC: warning: {cfg_path} sets resources/threads for rules the workflow "
+              f"does not have, which Snakemake ignores: {', '.join(unknown)}", file=sys.stderr)
+
+
 def _workflow_profile_with_user_rules(workflow_profile, profile):
     """The --workflow-profile to pass: ``workflow_profile`` itself, or, when
     the --profile in use sets per-rule resources or threads, a copy with them
     merged in (written under the run directory's .snakemake/epicc/ and removed
-    at exit, like the merged options file)."""
+    at exit, like the merged options file).
+
+    On the way it stops on entries for renamed or removed rules in the
+    --profile (_refuse_removed_rules) and warns about entries, in either
+    profile, that name no rule of the workflow (_warn_unknown_rules), with or
+    without a --profile."""
     import atexit
     import tempfile
+    try:
+        import yaml
+    except ImportError:
+        return workflow_profile
+    known = _workflow_rule_names(find_repo_root())
+    base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
+    base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
+    _warn_unknown_rules(base, base_cfg, known)
     if not profile:
         return workflow_profile
     user_cfg = _profile_config_path(profile)
     if user_cfg is None:
         return workflow_profile
-    try:
-        import yaml
-    except ImportError:
-        return workflow_profile
     user = yaml.safe_load(user_cfg.read_text()) or {}
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
     _refuse_removed_rules(user, user_cfg)
-    base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
-    base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
+    _warn_unknown_rules(user, user_cfg, known)
     merged = dict(base)
     merged.update(_merge_per_rule(base, user))
     merged_dir = (Path.cwd() / ".snakemake" / "epicc").resolve()
@@ -1519,6 +1575,180 @@ def _split_passthrough_config(extra_args):
     return config_entries, rest
 
 
+# Snakemake's list options that epicc also sets: (long flag, its shortest
+# unambiguous prefix among Snakemake's options, short flag).
+_RERUN_LIST_OPTIONS = {
+    "until": ("--until", "--unt", "-U"),
+    "forcerun": ("--forcerun", "--forcer", "-R"),
+}
+
+
+_SNAKEMAKE_OPTIONS = []
+
+
+def _snakemake_options():
+    """{option string: nargs} of Snakemake's own parser (nargs 0 for a flag,
+    None for one value), or None when it can't be imported. Imported on first
+    use only (it takes most of a second), and kept."""
+    if not _SNAKEMAKE_OPTIONS:
+        try:
+            from snakemake.cli import get_argument_parser
+            actions = get_argument_parser()._option_string_actions
+            _SNAKEMAKE_OPTIONS.append({o: a.nargs for o, a in actions.items()})
+        except Exception:
+            _SNAKEMAKE_OPTIONS.append(None)
+    return _SNAKEMAKE_OPTIONS[0]
+
+
+def _list_option_value(tok, long, prefix, short):
+    """None when passthrough token ``tok`` is not this list option, else
+    (attached, value): whether a value is attached to it, and that value.
+    Takes the spellings Snakemake's argparse does: the long flag or an
+    abbreviation of it down to ``prefix``, the short flag, alone, after
+    other short flags (-pR) or with a value attached (--forcerun=x, -Rx,
+    -R=x). Grouped short flags need Snakemake's parser to tell flags from
+    options that take a value, and are not matched without it."""
+    if tok.startswith("--"):
+        flag, eq, value = tok.partition("=")
+        if len(flag) >= len(prefix) and long.startswith(flag):
+            return bool(eq), value
+        return None
+    if not tok.startswith("-") or len(tok) < 2:
+        return None
+    body = tok[1:]
+    for j, c in enumerate(body):
+        if "-" + c == short:
+            rest = body[j + 1:]
+            return (True, rest[1:]) if rest.startswith("=") else (bool(rest), rest)
+        # only a flag can come before it in a group: an option that takes a
+        # value takes the rest of the token as that value
+        if (_snakemake_options() or {}).get("-" + c) != 0:
+            return None
+    return None
+
+
+def _pop_passthrough_list(tokens, option):
+    """Take every occurrence of list option ``option`` (a key of
+    _RERUN_LIST_OPTIONS) out of passthrough ``tokens``: ([their values],
+    [the other tokens]). As argparse reads them, an attached value is the
+    only one, even an empty one (--forcerun=x keeps the next token a
+    target), else the values run to the next token that starts with '-'.
+    Empty values are dropped. Other short flags grouped with it (-pR x)
+    stay in the passthrough.
+
+    Snakemake keeps only the last occurrence of a list option, so epicc's
+    --forcerun / --until, emitted after the passthrough, would drop the
+    user's; they are merged instead (_merged_rerun_lists)."""
+    long, prefix, short = _RERUN_LIST_OPTIONS[option]
+    values, rest, i = [], [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        i += 1
+        found = _list_option_value(tok, long, prefix, short)
+        if found is None:
+            rest.append(tok)
+            continue
+        if not tok.startswith("--") and not tok.startswith(short):
+            rest.append(tok[:tok.index(short[1:])])     # the flags grouped before it
+        attached, value = found
+        if attached:
+            if value:
+                values.append(value)
+            continue
+        while i < len(tokens) and not tokens[i].startswith("-"):
+            values.append(tokens[i])
+            i += 1
+    return values, rest
+
+
+def _passthrough_targets(tokens):
+    """Split passthrough ``tokens`` into (targets, the rest), reading them
+    as Snakemake's parser does: an option's values stay with it, everything
+    after a bare -- is a target. Snakemake takes positional targets in one
+    block, so epicc's named target and the passthrough's have to be emitted
+    together. Without Snakemake's parser the tokens are left as they are."""
+    options = _snakemake_options()
+    if options is None:
+        return [], list(tokens)
+    longs = [o for o in options if o.startswith("--")]
+
+    def nargs_of(tok):
+        """(nargs, value attached) of option token ``tok``."""
+        if tok.startswith("--"):
+            flag, eq, _ = tok.partition("=")
+            hits = [flag] if flag in options else [o for o in longs if o.startswith(flag)]
+            return (options[hits[0]] if len(hits) == 1 else 0), bool(eq)
+        body = tok[1:]
+        for j, c in enumerate(body):
+            n = options.get("-" + c, 0)
+            if n != 0:
+                return n, j + 1 < len(body)
+        return 0, False
+
+    targets, rest, i = [], [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        i += 1
+        if tok == "--":
+            targets += tokens[i:]
+            break
+        if not tok.startswith("-") or tok == "-":
+            targets.append(tok)
+            continue
+        rest.append(tok)
+        n, attached = nargs_of(tok)
+        if attached or n == 0:
+            continue
+        if n is None or n == 1:
+            if i < len(tokens):
+                rest.append(tokens[i])
+                i += 1
+            continue
+        if isinstance(n, int):
+            rest += tokens[i:i + n]
+            i += n
+            continue
+        while i < len(tokens) and not tokens[i].startswith("-"):
+            rest.append(tokens[i])
+            i += 1
+            if n == "?":
+                break
+    return targets, rest
+
+
+def _merged_rerun_lists(args, tokens):
+    """epicc's --until and --forcerun, each with the passthrough's own merged
+    in when both give it: (until, forcerun, the other passthrough tokens).
+    A passthrough list epicc doesn't set is left where it is."""
+    lists = {}
+    for option in _RERUN_LIST_OPTIONS:
+        own = getattr(args, option, None)
+        own = ([own] if isinstance(own, str) else list(own)) if own else []
+        if own:
+            theirs, tokens = _pop_passthrough_list(tokens, option)
+            own += theirs
+        lists[option] = own
+    return lists["until"], lists["forcerun"], tokens
+
+
+def _named_target_first(args, tokens):
+    """The passthrough ``tokens`` with epicc's --target in front, and, when
+    there is one, the passthrough's own targets moved next to it: Snakemake
+    takes positional targets in one block, so `--target map_only -- -p
+    file` would otherwise be refused ("unrecognized arguments")."""
+    target = getattr(args, "target", None)
+    if not target:
+        return list(tokens)
+    if not tokens:
+        return [target]
+    targets, rest = _passthrough_targets(tokens)
+    return [target] + targets + rest
+
+
+def _rerun_list_args(until, forcerun):
+    return ((["--until"] + until) if until else []) + ((["--forcerun"] + forcerun) if forcerun else [])
+
+
 def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """Construct the snakemake command line from parsed arguments.
 
@@ -1530,7 +1760,12 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     """
     repo = find_repo_root()
 
+    # --quiet comes first, closed by the option after it: it takes an
+    # optional list of levels, so a target right after it (where it used to
+    # be emitted) was read as a level and refused.
     cmd = ["snakemake"]
+    if args.quiet:
+        cmd.append("--quiet")
     # Installed mode (conda/pip): must point snakemake at the installed
     # Snakefile explicitly since we don't os.chdir to the repo.
     if _is_installed_mode():
@@ -1586,16 +1821,11 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # Verbosity
     if args.verbose:
         cmd.append("--printshellcmds")
-    if args.quiet:
-        cmd.append("--quiet")
 
-    # Subcommand-specific options
-    if hasattr(args, 'target') and args.target:
-        cmd.append(args.target)
-    if hasattr(args, 'until') and args.until:
-        cmd += ["--until", args.until]
-    if hasattr(args, 'forcerun') and args.forcerun:
-        cmd += ["--forcerun"] + args.forcerun
+    # The named target goes with the passthrough's targets (below):
+    # Snakemake's parser takes positional targets in one block. --until and
+    # --forcerun go after the passthrough: Snakemake reads both as lists, so
+    # a target given after -- would otherwise become another rule to force.
 
     # Passthrough arguments (everything after --).
     # Extract any --config key=value tokens and merge into config_overrides so
@@ -1611,7 +1841,9 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # mis-parsed as a key=value config entry and Snakemake aborts ("Config
     # entries have to be defined as name=value pairs"). Putting --config last
     # keeps its overrides self-contained.
-    cmd += _with_local_memory(profile, filtered_extra)
+    until, forcerun, filtered_extra = _merged_rerun_lists(args, filtered_extra)
+    cmd += _with_local_memory(profile, _named_target_first(args, filtered_extra))
+    cmd += _rerun_list_args(until, forcerun)
     if config_overrides:
         cmd += ["--config"] + config_overrides
 
@@ -1856,7 +2088,7 @@ def cmd_validate(args, extra_args):
             if result.returncode == 0:
                 print("\nEPICC: Validation passed.", file=sys.stderr)
                 report_lock_for_validate(repo, getattr(args, "auto_unlock", False))
-                maybe_render_graphs(args)
+                maybe_render_graphs(args, extra_args)
             else:
                 print(f"\nEPICC: Dry-run validation failed (exit code "
                       f"{result.returncode}).", file=sys.stderr)
@@ -1875,7 +2107,7 @@ def cmd_validate(args, extra_args):
             print("  (re-run with --verbose to see the full snakemake output)",
                   file=sys.stderr)
             report_lock_for_validate(repo, getattr(args, "auto_unlock", False))
-            maybe_render_graphs(args)
+            maybe_render_graphs(args, extra_args)
             if getattr(args, "build_envs", False):
                 return _run_build_envs(args, extra_args)
             return 0
@@ -2711,7 +2943,11 @@ def add_lock_options(parser, *, validate=False):
 
 
 def add_run_options(parser):
-    """Add options specific to run."""
+    """Add the target and rerun options, on run and validate.
+
+    validate takes them so its dry-run, graphs and --build-envs plan exactly
+    the jobs the run with the same command line would.
+    """
     parser.add_argument(
         "--target", metavar="TARGET",
         help="Named target (default: all)",
@@ -3358,6 +3594,7 @@ def build_parser():
                     "then run a snakemake dry-run for full DAG validation.",
     )
     add_common_options(p_val)
+    add_run_options(p_val)
     add_lock_options(p_val, validate=True)
     add_graph_options(p_val)
     add_analysis_options(p_val)
