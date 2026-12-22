@@ -14,7 +14,7 @@ Do I have to use the EPICC builder?
 
 No, but it is the easiest way to start. The builder checks your sample file as you fill it, with the same checks a run makes, and writes an options file with the right syntax. You can also write both files by hand: start from ``config/example_samples.tsv`` and ``config/epicc-options.yaml``. Either way, run ``epicc validate`` before a long run to check them (see :ref:`epicc validate <ref-epicc-validate>`).
 
-Some options have no field in the builder: :ref:`faq-yaml-only`. More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
+More details about how to use :ref:`the builder <ref-epicc-builder>` or how to fill the :ref:`Options file <ref-configuration-file>`.
 
 .. _faq-factors:
 
@@ -40,20 +40,9 @@ Only a few, and every option has a default. You must describe each reference gen
 - ``nextflex_v3_deduplication`` for NextFlex v3 small RNA libraries;
 - ``methylation_contexts: ["CG"]`` for animal genomes.
 
-The DMR thresholds are tuned for Arabidopsis leaves; elsewhere, consider ``min_diff: "auto"``. If you don't know what an option does, leave it as it is.
+The DMR thresholds suit most plant samples; for others, consider ``min_diff: "auto"``. If you don't know what an option does, leave it as it is.
 
 See :ref:`Output options <ref-output-options>` and the :ref:`Full list of options <ref-full-options>`.
-
-.. _faq-yaml-only:
-
-Which options can't I set in the builder?
------------------------------------------
-
-The builder has fields for the options most users change, but not for all of them. For example, the DMR caller and its thresholds, the motif settings and the mapping parameters are set in the options file only. Add them to your exported options file by hand.
-
-Keep that edited file: if you import it into the builder again, the builder drops the options it has no field for, and its next export leaves them out.
-
-The :ref:`Full list of options <ref-full-options>` marks each such option **YAML only**.
 
 .. _faq-one-run:
 
@@ -106,7 +95,22 @@ See :ref:`Resources and Profiles <ref-resources-profiles>`.
 Jobs fail at submission with ``sbatch: error: Unable to open file assigned``. What happened?
 ------------------------------------------------------------------------------------------------
 
-After a SLURM node failure, every remaining job can fail at submission with ``sbatch: error: Unable to open file assigned,<node>`` and no SLURM log. This is a bug in ``snakemake-executor-plugin-slurm``, which passes the placeholder node list ``None assigned`` of the requeued job to later submissions. Jobs already running are not affected and the run drains; relaunching resumes it. The shipped SLURM profile sets ``slurm-requeue: true`` so the plugin keeps tracking the requeued job instead of also retrying it. With a site profile that lacks that setting, the old run's job and its retry can both run in the same output directory: ``scancel`` the leftover jobs of the old run before relaunching.
+After a compute node fails, every job submitted afterwards can fail with ``sbatch: error: Unable to open file assigned`` (sometimes followed by a node name, ``assigned,<node>``) and no SLURM log. The run log shows ``--exclude=None assigned`` in the failed ``sbatch`` commands.
+
+This is a bug in ``snakemake-executor-plugin-slurm`` 2.8.0, the plugin that submits EPICC's jobs to SLURM (`issue #485 <https://github.com/snakemake/snakemake-executor-plugin-slurm/issues/485>`_). When a node fails, SLURM puts the job back in the queue, and the plugin then asks which node the job was on so it can avoid that node. The job has no node yet, so SLURM answers ``None assigned``; the plugin takes that text for a node name and adds it, unquoted, to every later ``sbatch`` command, which breaks them. The plugin keeps that list until the run ends, so every job submitted afterwards fails the same way.
+
+**What to do with the run.** Jobs already running are not affected: let them finish. The run then stops on its own (the shipped profile sets ``keep-going: true``). Relaunch it with the same command; it picks up where it stopped and keeps every finished step.
+
+**How to fix it.** The bug is fixed in version 2.8.1 of the plugin, but at the time of writing that release is not on PyPI or Bioconda, so a conda install still gets 2.8.0. Check your version with ``conda list -n epicc snakemake-executor-plugin-slurm``. If it is 2.8.0, install the fixed release from GitHub into the ``epicc`` environment, between runs:
+
+.. code-block:: bash
+
+   conda activate epicc
+   pip install --no-deps "git+https://github.com/snakemake/snakemake-executor-plugin-slurm@v2.8.2"
+
+``--no-deps`` keeps pip from changing any other package of the environment: 2.8.2 needs nothing that 2.8.0 didn't. Once Bioconda ships 2.8.1 or later, ``conda update -n epicc snakemake-executor-plugin-slurm`` does the same.
+
+The shipped SLURM profile sets ``slurm-requeue: true``, so the plugin leaves a node failure to SLURM rather than also retrying the job itself. With a site profile that lacks that setting, the old run's job and its retry can both run in the same output directory: ``scancel`` the leftover jobs of the old run before relaunching.
 
 .. _faq-offline:
 

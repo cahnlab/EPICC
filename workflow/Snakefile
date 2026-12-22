@@ -270,9 +270,9 @@ except ValueError as e:
 # Intermediate file retention
 # ---------------------------------------------------------------------------
 TIER_DEFAULTS = {
-    'none':     {'keep_trimmed_fastqs': False, 'keep_final_bams': False, 'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': False, 'keep_dmc_intermediates': False},
-    'standard': {'keep_trimmed_fastqs': False, 'keep_final_bams': True,  'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': True,  'keep_dmc_intermediates': False},
-    'all':      {'keep_trimmed_fastqs': True,  'keep_final_bams': True,  'keep_merged_bams': True,  'keep_shifted_bams': True,  'keep_cx_reports': True,  'keep_dmc_intermediates': True},
+    'none':     {'keep_trimmed_fastqs': False, 'keep_final_bams': False, 'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': False, 'keep_dmc_intermediates': False, 'keep_dmc_inputs': False},
+    'standard': {'keep_trimmed_fastqs': False, 'keep_final_bams': True,  'keep_merged_bams': False, 'keep_shifted_bams': False, 'keep_cx_reports': True,  'keep_dmc_intermediates': False, 'keep_dmc_inputs': False},
+    'all':      {'keep_trimmed_fastqs': True,  'keep_final_bams': True,  'keep_merged_bams': True,  'keep_shifted_bams': True,  'keep_cx_reports': True,  'keep_dmc_intermediates': True, 'keep_dmc_inputs': True},
 }
 
 _tier = config.get('keep_intermediates', 'standard')

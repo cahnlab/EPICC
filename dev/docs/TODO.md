@@ -292,6 +292,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 ##### epicc-builder
 
+* [x] Give every option of `config/epicc-options.yaml` a field in `tools/epicc-builder.html`, or keep it through an import and export (#192, Jon). **Done**: the builder dropped 113 values of an imported options file without a word (DMR, ATAC, MAnorm, mC mapping, motif and matrix settings among them), and its "Max insert length" field was never exported. The missing options now have fields, those left without one on purpose are kept and named, and a test fails when an option of the file has neither. Adds a `custom` mapping strategy (Bowtie2 options and minimum MAPQ), replaces the strategies' `filter` text by `min_mapq`, and drops the options nothing read.
+
 * [x] Currently, epicc-builder (as referenced in the README) is a standalone web app hosted remotely, and currently broken. We should develop a new version of epicc-builder as a self-contained HTML5/javascript app that helps users create a valid sample sheet with a tabular GUI. It will be deployed as a single HTML file that can be opened offline in any modern browser. **Done**: `tools/epicc-builder.html` (Tabulator 6.x, ~1165 lines), symlinked at repo root.
 
 * [x] Can deletion of rows require confirmation, or is there a way to have a "undo" arrow? (deleting a row or the whole table can be very quick - 1 misclick between duplicate and delete) **Done**: Added visible Undo/Redo toolbar buttons (wired to Tabulator's existing `history:true` — previously keyboard-only via Ctrl+Z/Y, undiscoverable). Added `confirm()` guards to both destructive paths: the context-menu "Remove row" (names the Sample_ID) and the bulk "Delete Selected" (shows the count); both note the action is undoable.

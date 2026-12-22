@@ -97,6 +97,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | File | What it tests |
 |------|---------------|
+| `test_builder_all_options.py` | Every option of `config/epicc-options.yaml` has a builder field with its default, or is listed as having none; import then export loses nothing |
 | `test_builder_commented_rows.py` | `#` sample lines imported as commented rows and exported unchanged (#65) |
 | `test_builder_conversion_controls.py` | The conversion-control chromosome field, checked against `config_validation` |
 | `test_builder_genome_picker.py` | The multi-select Genome editor |

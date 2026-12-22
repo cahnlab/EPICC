@@ -24,10 +24,10 @@ function extract(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
+["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "blockKeys", "optionBlocks", "isDottedOption", "formOptionPaths", "optionFields", "unshownDefaults", "isMapping", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
- "rnaDedupFromConfig", "rnaDedupOldValue", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
+ "rnaDedupFromConfig", "rnaDedupOldValue", "mappingStrategies", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
  "flagFromConfig", "upsetIntersectionsError", "releasePinFromConfig", "releasePinToConfig",
  "targetFilesFromConfig", "targetFilesToConfig", "targetLabelsToConfig", "targetLabelsError",
  "targetLabelsWithCommas", "targetGroupLabel",
@@ -43,7 +43,8 @@ vm.runInContext(src.match(/var BROWSER_DATA_TYPES = [^\n]*\n/)[0]
   + src.match(/var VISIBLE_LUMINANCE = [^\n]*\n/)[0]
   + src.match(/var RENAMED_TYPE_KEYS = [^\n]*\n/)[0]
   + src.match(/var REPLACED_OPTIONS = \{[\s\S]*?\n\};\n/)[0]
-  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0], ctx);
+  + src.match(/var REPLACED_GENOME_OPTIONS = [^\n]*\n/)[0]
+  + src.match(/var REPLACED_STRATEGY_OPTIONS = [^\n]*\n/)[0], ctx);
 
 
 let failures = 0;
@@ -90,7 +91,7 @@ test("CUT&Tag entries export typed: numbers as numbers", () => {
 test("import fills CUT&x fields, keeps other assay entries, round-trips", () => {
   const cfg = {
     adapter1: { ChIP: "auto", RNA: "auto", mC: "auto", sRNA: "X", ATAC: "Y",
-                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "ZZZ" },
+                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP", OTHER: "ZZZ" },
     trim_front: { ChIP: 0, RNA: 0, mC: 9, sRNA: 0, ATAC: 0, CUT_RUN: 3 },
     quality_threshold: { ChIP: 20, RNA: 10, mC: 10, sRNA: 10, ATAC: 10 },
   };
@@ -101,7 +102,8 @@ test("import fills CUT&x fields, keeps other assay entries, round-trips", () => 
   assert.strictEqual(st.trim_front_CUT_RUN, "3");
   assert.strictEqual(st.adapter2_CUT_RUN, "");
   assert.strictEqual(st.quality_threshold_ChIP, 20);
-  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { PBAT: "ZZZ" } });
+  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { OTHER: "ZZZ" } });
+  assert.strictEqual(st.adapter1_PBAT, "PPP");
   const out = plain(H("trimmingToConfig")(st));
   assert.deepStrictEqual(out.adapter1, cfg.adapter1);
   assert.deepStrictEqual(out.trim_front, cfg.trim_front);
@@ -357,6 +359,8 @@ test("renamed or removed options are named on import, not imported", () => {
     "plot_theme_overrides.heatmap_interpolation.RNA_RAMPAGE -> RAMPAGE",
     "browser_colors.RNA_RAMPAGE -> RAMPAGE",
   ]);
+  assert.deepStrictEqual(plain(f({ motif_params: { n_motifs: 5 } })),
+    ["motif_params.n_motifs -> motif_params.meme_nmotifs and motif_params.streme_nmotifs"]);
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "off" })), ["rna_deduplicate: off -> none"]);
   // neither a mistyped value nor a top-level genome entry is a replaced option
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), []);
@@ -371,6 +375,50 @@ test("values the pipeline refuses or never reads are named on import, not import
     "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
     "ColCEN: a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes.ColCEN",
   ]);
+  assert.deepStrictEqual(plain(f({
+    plot_ranges: { heatmap: { mCG: "0:80" } }, chip_callpeaks: { params: "x", peaktype: { broad: "H3" } },
+    mC_mapping: { default: { map_pe: "x" }, WGBS: { map_pe: "y" } },
+  })), [
+    "plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
+      + "--profile-plot-range or --browser-plot-range",
+    "chip_callpeaks.peaktype: not read by the pipeline",
+    "mC_mapping.default: not read by the pipeline",
+  ]);
+  // keys the form would drop, inside the blocks it reads whole
+  assert.deepStrictEqual(plain(f({
+    deg_options: { test: "treat", fdr_cutoff: 0.01 }, plot_order: { groupby: "mark" },
+    structural_rna_classes: { filter: [], remove: [] }, dmr_thresholds: { min_diff: { CG: 0.4, CAG: 0.2 } },
+    browser_colors: { default: "tab10", H3: { line: "red", width: 2 }, genes: { fill_below: "red" }, TEs: "blue" },
+    methylation_contexts: ["CG", "CAG"], plot_profiles: ["body"],
+  })), [
+    "deg_options.fdr_cutoff: not one of test, fdr, min_log2fc, prior_count, which the pipeline refuses",
+    "plot_order.groupby: not one of group_by, samples, marks, which the pipeline refuses",
+    "structural_rna_classes.remove: not one of filter, keep, which the pipeline refuses",
+    "dmr_thresholds.min_diff.CAG: not one of CG, CHG, CHH, so not read by the pipeline",
+    "browser_colors.H3.width: not one of line, fill, fill_below, which the pipeline refuses",
+    "browser_colors.genes.fill_below: not one of line, fill, which the pipeline refuses",
+    "methylation_contexts, CAG: not one of CG, CHG, CHH, which the pipeline refuses",
+    "plot_profiles, body: not one of regions, tss, tes, which the pipeline refuses",
+  ]);
+  assert.deepStrictEqual(plain(f({
+    deg_options: null, dmr_thresholds: { min_diff: "auto" }, plot_heatmaps: ["tss"],
+    plot_order: { group_by: "sample", samples: { tissue: ["leaf"] }, marks: "sheet" },
+  })), []);
+  // one number for the three contexts is fine; blocks and lists of another kind are not
+  assert.deepStrictEqual(plain(f({ dmr_thresholds: { min_diff: 0.2, valley: 0.5, maxseg: -1 } })), []);
+  const at = plain(f({
+    srna_deg_options: 5, trim_front: 5, heatmaps: { tss: "2000" }, browser_colors: ["red"],
+    dmr_thresholds: { min_diff: [0.2] }, bt2_mapping_strategy: { custom: "--local" },
+    plot_theme_overrides: { heatmap_colors: "Reds" }, genomes: { G: "a.fa" },
+    methylation_contexts: "CG", plot_heatmaps: "tss",
+  }));
+  for (const p of ["srna_deg_options", "trim_front", "heatmaps.tss", "browser_colors", "dmr_thresholds.min_diff",
+    "bt2_mapping_strategy.custom", "plot_theme_overrides.heatmap_colors", "genomes.G"]) {
+    assert.ok(at.includes(p + ': not a block of "key: value" lines, as the pipeline needs'), p);
+  }
+  assert.ok(at.includes("methylation_contexts: not a list, which the pipeline refuses"));
+  assert.ok(at.includes("plot_heatmaps: not a list, which the pipeline refuses"));
+  assert.strictEqual(at.length, 10);
 });
 
 test("a renamed data type is dropped from heatmap_interpolation on import", () => {
