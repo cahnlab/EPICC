@@ -376,12 +376,12 @@
     font-size: 13px;
   }
   .cfg-row input::placeholder { color: var(--text-dim); }
-  .cfg-row .cfg-help, .cfg-toggle-row .cfg-help, .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help {
+  .cfg-row .cfg-help, .cfg-toggle-row .cfg-help, .cfg-details-body > .cfg-help, .extra-tracks-help, #structural-rna-classes > .cfg-help {
     font-size: 12px;
     color: var(--text-dim);
     flex-basis: 100%;
   }
-  .cfg-details-body > .cfg-help, #structural-rna-classes > .cfg-help { margin: -4px 0 10px; }
+  .cfg-details-body > .cfg-help, .extra-tracks-help, #structural-rna-classes > .cfg-help { margin: -4px 0 10px; }
   .cfg-row .cfg-error { font-size: 12px; color: var(--err); flex-basis: 100%; }
   .cfg-row .cfg-error:empty { display: none; }
   .cfg-warn { font-size: 12px; color: var(--text); border-left: 3px solid var(--err); padding: 4px 10px; margin: 0 0 10px; }
@@ -3486,7 +3486,7 @@ var configState = {
   // The palette the marks take in turn (browser_colors.default): a name, a
   // list of colors, or null for Set2_Dark2.
   browser_palette: null,
-  // Target files for outputs & plots (per-output-type region/gene lists)
+  // Target files for epicc output (per-output-type region/gene lists)
   rnaseq_target_file_label: "target_genes",
   rnaseq_target_file: "data/target_genes.txt",
   rnaseq_background_file: "default",
@@ -3785,8 +3785,8 @@ function appendDmrOptions(body) {
     "Standard DMR calling."));
   body.appendChild(buildOptionRow("dmr_caller", function(st) { return !custom(st); }));
   body.appendChild(buildToggleRow("Automatic methylation difference", "dmr_min_diff_auto",
-    "The minimum difference is worked out from the noise of each pair of samples; recommended outside "
-    + "Arabidopsis leaves. (The custom script can't: it uses 0.3, 0.2 and 0.1 for CG, CHG and CHH.)",
+    "The minimum difference is worked out from the noise of each pair of samples, for samples the "
+    + "default values don't suit (they suit most plant samples). (The custom script can't: it uses 0.3, 0.2 and 0.1 for CG, CHG and CHH.)",
     "The minimum differences below are used."));
   contexts("min_diff", function(st) { return !st.dmr_min_diff_auto; });
   rows(["sigma_n"], function(st) { return st.dmr_min_diff_auto && !custom(st); });
@@ -3804,8 +3804,8 @@ function buildExtraTracksBlock() {
   function render() {
     while (block.firstChild) block.removeChild(block.firstChild);
     var tracks = configState.browser_extra_tracks;
-    block.appendChild(el("div", { className: "cfg-subhead", textContent: "Extra tracks" }));
-    block.appendChild(el("div", { className: "cfg-help", textContent:
+    block.appendChild(el("h3", { textContent: "Extra browser tracks" }));
+    block.appendChild(el("div", { className: "cfg-help extra-tracks-help", textContent:
       "BED files (plain or .gz) drawn as rows of annotations under the TE track of every browser, in "
       + "this order. Blank label = the file's name; blank color = one of a fixed set." }));
     tracks.forEach(function(t, i) {
@@ -4624,8 +4624,7 @@ function buildJasparRow(g) {
     "Motifs found in this genome's peaks are compared with JASPAR's CORE collection (Motifs "
     + "analysis). auto picks the JASPAR group from the genome's genus and species (or NCBI TaxId), "
     + "and all taxa when it is in none of them; the file is downloaded once and shared by the "
-    + "genomes of one group. custom takes a MEME motif file or its URL. "
-    + "epicc --jaspar-db sets it for one run." }));
+    + "genomes of one group. custom takes a MEME motif file or its URL." }));
   return row;
 }
 
@@ -4715,8 +4714,7 @@ function buildConfigForm() {
     "Where EPICC writes its results. Blank = a folder named \"results\" inside the EPICC folder "
     + "when epicc runs from a clone of the EPICC repository, or in the folder you start epicc "
     + "from when it is installed with conda. A relative path is read from that same folder; an "
-    + "absolute path (/scratch/me/project/results) puts the results anywhere. "
-    + "epicc --output-dir sets it for one run."));
+    + "absolute path (/scratch/me/project/results) puts the results anywhere."));
   optSec.appendChild(buildOptionRow("genome_dir"));
   optSec.appendChild(buildTextRow("EPICC folder:", "repo_folder", "",
     "The folder that holds EPICC itself (its workflow/Snakefile), not your data. Found "
@@ -4803,8 +4801,8 @@ function buildConfigForm() {
   customPanel.appendChild(buildToggleRow("Keep dmC intermediates", "keep_dmc_intermediates",
     "dmC aligned modBAMs and bedMethyl pileups will be linked into results/mC/dmc/",
     "dmC aligned modBAMs will be removed at the end of a successful run (pileups stay cached)"));
+  customPanel.appendChild(buildOptionRow("keep_dmc_inputs"));
   outSec.appendChild(customPanel);
-  outSec.appendChild(buildOptionRow("keep_dmc_inputs"));
 
   // Show/hide custom panel based on tier selection
   var tierSelect = outSec.querySelector("#cfg-keep_intermediates");
@@ -4820,7 +4818,7 @@ function buildConfigForm() {
   // Its genomes are filled in by refreshGenomeMenus, as the motif genome's.
   inSec.appendChild(buildSelectRow("Analyze one genome only:", "only_genome", [["", "all genomes of the sample sheet"]],
     "Skips the samples of the sheet's other genomes, which then need no entry in the "
-    + "Reference Genomes tab. epicc --ref-genome sets it for one run."));
+    + "Reference Genomes tab."));
   var trimmedRow = buildToggleRow("Trimmed FASTQs already available?", "trimmed_fastqs",
     "I do my own trimming, thank you! \u2702\uFE0F",
     "A little bit more off the top, please! \uD83D\uDC87\u200D\u2640\uFE0F\uD83D\uDC87\u200D\u2642\uFE0F");
@@ -4829,21 +4827,8 @@ function buildConfigForm() {
   inSec.appendChild(trimmedRow);
   inSec.appendChild(buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign",
     "Back to the reads! \uD83D\uDD01",
-    "Alignments used as they are \u2714"));
-  inSec.appendChild(el("p", { className: "cfg-help",
-    textContent: "Read_files may give a BAM for any assay (local, URL or s3://), mixed with " +
-      "FASTQs and SRA runs; dmC keeps its own modBAM/bedMethyl route. Off (default): an " +
-      "aligned BAM is used as it is, with no trimming, MAPQ filter, duplicate removal or " +
-      "structural-RNA depletion; it must be aligned to the row's one Genome, exactly (same " +
-      "sequence names and lengths); its mapping-stats row is marked pre-aligned. On: the " +
-      "reads of such a BAM are taken out of it and go through the steps that are on, as FASTQs " +
-      "do: trimming and, for sRNA, NEXTflex deduplication when on; turn a step off if the BAM's " +
-      "reads already went through it. " +
-      "Either way, an unaligned BAM starts from its reads, and a sample already run in the " +
-      "output folder keeps how it was run. mC BAMs used as they are must come from Bismark; " +
-      "RNA BAMs should carry NH tags (STAR, HISAT2); paired-end RAMPAGE BAMs must be aligned " +
-      "with read 2 first, as EPICC aligns them; sRNA BAMs should hold one primary alignment " +
-      "per read. SAM files are not accepted." }));
+    "Alignments used as they are \u2714 They must be aligned to exactly the same genome as the row's "
+    + "Genome (same sequence names and lengths), or the run will fail."));
   container.appendChild(inSec);
 
   // --- Advanced: ChIP-seq / CUT&RUN / CUT&Tag ---
@@ -5168,9 +5153,9 @@ function buildConfigForm() {
       if (f.fine) body.appendChild(buildOptionRow(f.path));
     });
   }));
-  plotBody.appendChild(buildToggleRow("Use all replicates in plots", "plot_allreps",
-    "I want EVERYTHING! \uD83E\uDD24",
-    "Using merged replicates for plots."));
+  plotBody.appendChild(buildToggleRow("Use all replicates in heatmaps, profiles and browsers", "plot_allreps",
+    "I want EVERYTHING! \uD83E\uDD24 Each replicate is drawn on its own.",
+    "Using merged replicates for heatmaps, profiles and browsers."));
   plotBody.appendChild(buildToggleRow("Use all replicates for peak and TSS Upset plots", "upset_allreps",
     "All individual replicates for peak and TSS Upset plots!",
     "Merged replicates for peak and TSS Upset plots."));
@@ -5290,13 +5275,18 @@ function buildConfigForm() {
   plotDet.appendChild(plotBody);
   container.appendChild(plotDet);
 
-  // --- Target files for outputs & plots ---
-  // Region/gene lists that drive per-output-type products, both during a full
-  // run and via `epicc output --plot-type ...`. Each *_label is embedded in the
+  // --- Target files for epicc output ---
+  // Region/gene lists for `epicc output --plot-type ...`; a full run reads none
+  // of them, only the extra browser tracks at the end. Each *_label is embedded in the
   // output filenames; each *_file points at the input regions/genes.
   var tgtDet = el("details", { className: "cfg-details" });
-  tgtDet.appendChild(el("summary", { textContent: "📄 Target Files for Outputs & Plots" }));
+  tgtDet.appendChild(el("summary", { textContent: "📄 Target Files for epicc output" }));
   var tgtBody = el("div", { className: "cfg-details-body" });
+  tgtBody.appendChild(el("div", { className: "cfg-help", textContent:
+    "The regions and genes of the plots made on request with the epicc output command. A normal run "
+    + "doesn't use them, except the extra browser tracks at the end. It is recommended to leave this "
+    + "section alone and give the files on the command line instead (epicc output --input-file). "
+    + "Files named here must exist before the run." }));
 
   tgtBody.appendChild(el("h3", { textContent: "RNA-seq / GO" }));
   tgtBody.appendChild(buildTextRow("Gene list label:", "rnaseq_target_file_label", "target_genes",
@@ -5525,9 +5515,9 @@ function optionFields() {
   function whole(min, max, more) { return Object.assign({ whole: true, min: min, max: max }, more || {}); }
 
   add("genome_dir", "text", "genomes", "Genomes folder:", { blank: true, help:
-    "Where EPICC prepares the reference files and indices of each genome. Blank = a folder named "
-    + "\"genomes\", in the same place as the default results folder. Point several projects at the "
-    + "same folder and each genome is prepared once. epicc --genome-dir sets it for one run." });
+    "It is recommended to leave this blank. Where EPICC prepares the reference files and indices of "
+    + "each genome. Blank = a folder named \"genomes\", in the same place as the default results "
+    + "folder. With one folder for all your runs, each genome is prepared only once." });
   add("keep_dmc_inputs", "flag", false, "Keep downloaded dmC inputs", {
     on: "Downloaded modBAM and bedMethyl files will be kept in the results folder",
     off: "Downloaded modBAM and bedMethyl files are deleted once used (your own local files never are)" });
@@ -5591,7 +5581,7 @@ function optionFields() {
     "\"metilene\" (default) is much faster with replicates and high coverage; \"dmrcaller\" models "
     + "the variation between replicates (beta regression) and takes longer." });
   perContext("min_diff", [0.3, 0.2, 0.1], "Min methylation difference", { min: 0, max: 1, help:
-    "Difference in mean methylation, from 0 to 1. The defaults suit Arabidopsis leaves." });
+    "Difference in mean methylation, from 0 to 1. The defaults suit most plant samples." });
   add("dmr_thresholds.sigma_n", "number", 3, "Automatic threshold, times the noise:", { above: 0, help:
     "The threshold is this many times the noise measured between the two samples (at least 0.05)." });
   add("dmr_thresholds.min_cytosines", "number", 5, "Min cytosines per DMR:", whole(1));
@@ -5852,6 +5842,26 @@ function optionFieldsToConfig(state, cfg) {
   });
   if (state.dmr_min_diff_auto) setOption(cfg, ["dmr_thresholds", "min_diff"], "auto");
   return cfg;
+}
+
+// Keep downloaded dmC inputs is one of the intermediate files here: its switch
+// counts under custom, and it is on with all, off with standard and none. The
+// pipeline reads keep_dmc_inputs whatever keep_intermediates says, so all has
+// to write it.
+function dmcInputsToConfig(state, cfg) {
+  if (state.keep_intermediates === "all") cfg.keep_dmc_inputs = true;
+  else if (state.keep_intermediates !== "custom") delete cfg.keep_dmc_inputs;
+  return cfg;
+}
+
+// An imported standard or none that keeps the dmC inputs is custom, with the
+// other files as that choice has them (TIER_DEFAULTS in the Snakefile).
+function dmcInputsFromConfig(state) {
+  var bams = { standard: true, none: false }[state.keep_intermediates];
+  if (!state.keep_dmc_inputs || bams === undefined) return;
+  state.keep_intermediates = "custom";
+  state.keep_final_bams = state.keep_cx_reports = bams;
+  state.keep_trimmed_fastqs = state.keep_merged_bams = state.keep_shifted_bams = state.keep_dmc_intermediates = false;
 }
 
 // Returns the options whose value the form can't hold, one line each; they
@@ -7772,7 +7782,7 @@ function configStateToYAML() {
   var hc = heatmapColorsToConfig(configState.heatmap_colors, heatmapColormapNames());
   if (Object.keys(hc.map).length) cfg.plot_theme_overrides = { heatmap_colors: hc.map };
 
-  // Target files for outputs & plots
+  // Target files for epicc output
   cfg.rnaseq_target_file_label = configState.rnaseq_target_file_label;
   cfg.rnaseq_target_file = configState.rnaseq_target_file;
   cfg.rnaseq_background_file = configState.rnaseq_background_file;
@@ -7794,6 +7804,7 @@ function configStateToYAML() {
   // The options of optionFields() that differ from their default, then those
   // of the imported file that have no field.
   optionFieldsToConfig(configState, cfg);
+  dmcInputsToConfig(configState, cfg);
   mergeUnshownOptions(cfg, configState.unshown_options);
   return cfg;
 }
@@ -7860,7 +7871,7 @@ function exportYAML() {
   }
   var labelErr = targetLabelsError(configState.heatmap_target_file, configState.heatmap_target_labels);
   if (labelErr) {
-    alert("Fix the heatmap region labels (Target Files for Outputs & Plots) before exporting: " + labelErr);
+    alert("Fix the heatmap region labels (Target Files for epicc output) before exporting: " + labelErr);
     return;
   }
   var fieldErrs = optionFieldErrors(configState)
@@ -7974,9 +7985,10 @@ function handleYAMLImport(text) {
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
   var badValues = optionFieldsFromConfig(cfg, configState);
+  dmcInputsFromConfig(configState);
   configState.unshown_options = unshownOptions(cfg);
 
-  // Target files for outputs & plots
+  // Target files for epicc output
   if (cfg.rnaseq_target_file_label != null) configState.rnaseq_target_file_label = cfg.rnaseq_target_file_label;
   if (cfg.rnaseq_target_file != null) configState.rnaseq_target_file = cfg.rnaseq_target_file;
   if (cfg.rnaseq_background_file != null) configState.rnaseq_background_file = cfg.rnaseq_background_file;

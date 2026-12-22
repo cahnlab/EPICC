@@ -330,7 +330,7 @@ Output folders
 
 ``output_dir`` (default ``results``) is where EPICC writes its results.
 
-``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
+``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended not to change it, and to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
 
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^
@@ -636,7 +636,7 @@ Two DMR callers are available, selected with ``dmr_caller`` (or ``--dmr-caller``
 
 ``methylation_contexts`` covers every mC assay, dmC included. Most Oxford Nanopore basecalling models (Dorado's ``5mCG_5hmCG``) call CpG only. A dmC sample with no call in a listed context stops at the bedMethyl conversion, and the message names the setting. Either list only the contexts the calls cover (``["CG"]``), or call the reads with an all-context model (Dorado's ``5mC_5hmC``).
 
-Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for Arabidopsis leaves (`Catoni et al. 2018 <https://doi.org/10.1093/nar/gky602>`__); methylation varies widely across species and tissues (e.g. maize CHH is very low; pollen differs from leaf), so adjust as needed. Omit a key to use its default.
+Thresholds are set in the ``dmr_thresholds:`` block. Defaults suit most plant samples (`Catoni et al. 2018 <https://doi.org/10.1093/nar/gky602>`__); methylation varies widely across species and tissues (e.g. maize CHH is very low; pollen differs from leaf), so adjust as needed. Omit a key to use its default.
 
 .. code-block:: yaml
 
@@ -655,7 +655,7 @@ Thresholds are set in the ``dmr_thresholds:`` block. Defaults are tuned for Arab
 
 ``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and ``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores the other's keys. ``q_value`` is applied to DMRcaller's BH-adjusted p-value and to metilene's q-value column. For metilene, ``min_size`` is applied after calling as ``(end - start) >= min_size``.
 
-To estimate ``min_diff`` from the data instead, set ``min_diff: "auto"`` (string). For each comparison pair and context, a calibration step first computes ``sigma_n`` x σ, where σ is the standard deviation of the per-position between-group methylation difference. The threshold scales with baseline methylation (CG is highly methylated, so a higher threshold; CHH is near zero, so a lower one) and is floored at 0.05. Tune ``sigma_n`` (default 3.0) to tighten or relax sensitivity. ``auto`` is recommended outside Arabidopsis leaf tissue.
+To estimate ``min_diff`` from the data instead, set ``min_diff: "auto"`` (string). For each comparison pair and context, a calibration step first computes ``sigma_n`` x σ, where σ is the standard deviation of the per-position between-group methylation difference. The threshold scales with baseline methylation (CG is highly methylated, so a higher threshold; CHH is near zero, so a lower one) and is floored at 0.05. Tune ``sigma_n`` (default 3.0) to tighten or relax sensitivity. Use ``auto`` for samples the defaults don't suit.
 
 Each threshold has a command-line override:
 
@@ -673,7 +673,7 @@ A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true`` 
 Target files
 ^^^^^^^^^^^^
 
-Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them from the file and label set here, or from ``--input-file`` and ``--plot-label`` when given (see :doc:`usage`). Each ``*_label`` becomes part of the output file names.
+Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them from the file and label set here, or from ``--input-file`` and ``--plot-label`` when given (see :doc:`usage`). Each ``*_label`` becomes part of the output file names. A normal run (``epicc run``) uses none of them. Giving the files on the command line is recommended over setting them here. Either way, the files must exist before you start the command.
 
 - ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.

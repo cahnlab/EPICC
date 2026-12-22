@@ -406,7 +406,7 @@ mC_mapping: # Bismark options (map_*) and bismark_methylation_extractor options 
 #     useful when you want the betareg statistical model.
 dmr_caller: "metilene"
 
-# DMR calling thresholds. Defaults are tuned for Arabidopsis leaves
+# DMR calling thresholds. Defaults suit most plant samples
 # (Catoni et al. 2018 NAR). Cross-species/cross-tissue methylation varies
 # widely — adjust for your organism (e.g. maize CHH is very low; pollen
 # differs from leaf). Omit any key to use the default.
@@ -415,7 +415,7 @@ dmr_thresholds:
   # Applies to: metilene -d, DMRcaller minProportionDifference.
   # Set to "auto" (string) to let the pipeline estimate per-pair, per-context
   # thresholds from the data (sigma_n * noise-floor sigma; see sigma_n below).
-  # "auto" is recommended when working outside Arabidopsis leaf tissue.
+  # "auto" is for samples the defaults don't suit.
   min_diff:
     CG:  0.3
     CHG: 0.2

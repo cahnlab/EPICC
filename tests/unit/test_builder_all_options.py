@@ -5,6 +5,7 @@ The builder's whole script runs in node on an inert DOM
 (js/all_options_run.js). Run with: pytest tests/unit/test_builder_all_options.py -v
 """
 
+import ast
 import copy
 import json
 import re
@@ -502,6 +503,25 @@ class TestChecksBeforeExport:
                                       "dmc_methylation.alignment.preset": ""}}])["results"][0]["out"]
         assert out["mC_mapping"] == {"PBAT": {"map_se": ""}}
         assert "genome_dir" not in out and "dmc_methylation" not in out
+
+    def test_dmc_inputs_follow_the_intermediate_files(self):
+        """Kept with all, deleted with standard and none, its own switch under custom."""
+        res = run_builder([{"state": {"keep_intermediates": tier, "keep_dmc_inputs": on}}
+                           for tier in ("standard", "none", "all", "custom") for on in (False, True)])
+        kept = [r["out"].get("keep_dmc_inputs") for r in res["results"]]
+        assert kept == [None, None, None, None, True, True, None, True]
+
+    def test_imported_dmc_inputs_kept_outside_custom(self):
+        """standard or none with keep_dmc_inputs: custom, and the same files kept."""
+        snakefile = (REPO / "workflow" / "Snakefile").read_text()
+        tiers = ast.literal_eval(re.search(r"^TIER_DEFAULTS = (\{.*?^\})", snakefile, re.M | re.S).group(1))
+        names = ("standard", "none")
+        # the switches of the file count only under custom: they must not come through
+        noise = {k: not v for k, v in tiers["standard"].items()}
+        res = run_builder([{**noise, "keep_intermediates": t, "keep_dmc_inputs": True} for t in names])
+        for name, r in zip(names, res["results"]):
+            out = {k: v for k, v in r["out"].items() if k.startswith("keep_")}
+            assert out == {"keep_intermediates": "custom", "keep_dmc_inputs": True, **tiers[name]}
 
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
