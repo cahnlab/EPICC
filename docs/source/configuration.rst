@@ -673,7 +673,7 @@ A custom parameter sweep mode is available. Toggle ``custom_script_dmrs: true`` 
 Target files
 ^^^^^^^^^^^^
 
-Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them from the file and label set here, or from ``--input-file`` and ``--plot-label`` when given (see :doc:`usage`). Each ``*_label`` becomes part of the output file names. A normal run (``epicc run``) uses none of them. Giving the files on the command line is recommended over setting them here. Either way, the files must exist before you start the command.
+Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them, from the file and label you give on the command line (``--input-file`` and ``--plot-label``, see :doc:`usage`). These replace the target files and labels below, so leave those as they are. A normal run (``epicc run``) uses none of them. Of the options below, ``epicc output`` reads only ``rnaseq_background_file``, when ``--background`` is not given. The files must exist before you start the command.
 
 - ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.

@@ -5277,17 +5277,19 @@ function buildConfigForm() {
   container.appendChild(plotDet);
 
   // --- Target files for epicc output ---
-  // Region/gene lists for `epicc output --plot-type ...`; a full run reads none
-  // of them, only the extra browser tracks at the end. Each *_label is embedded in the
-  // output filenames; each *_file points at the input regions/genes.
+  // Region/gene lists for the targets of `epicc output --plot-type ...`, whose
+  // --input-file (required), --plot-label and --ref-genome replace them; a full
+  // run reads none, only the extra browser tracks at the end. Each *_label is
+  // embedded in the output filenames; each *_file points at the regions/genes.
   var tgtDet = el("details", { className: "cfg-details" });
   tgtDet.appendChild(el("summary", { textContent: "📄 Target Files for epicc output" }));
   var tgtBody = el("div", { className: "cfg-details-body" });
   tgtBody.appendChild(el("div", { className: "cfg-help", textContent:
-    "The regions and genes of the plots made on request with the epicc output command. A normal run "
-    + "doesn't use them, except the extra browser tracks at the end. It is recommended to leave this "
-    + "section alone and give the files on the command line instead (epicc output --input-file). "
-    + "Files named here must exist before the run." }));
+    "The regions and genes of the plots made on request with the epicc output command; a normal run "
+    + "doesn't use them. It is recommended to leave them as they are: epicc output takes its file and "
+    + "label from the command line (--input-file, --plot-label), in place of those set here. It still "
+    + "reads the GO background file and the extra browser tracks, which are also drawn in the browsers "
+    + "of a normal run. All these files must exist before the run." }));
 
   tgtBody.appendChild(el("h3", { textContent: "RNA-seq / GO" }));
   tgtBody.appendChild(buildTextRow("Gene list label:", "rnaseq_target_file_label", "target_genes",
@@ -5855,14 +5857,16 @@ function dmcInputsToConfig(state, cfg) {
   return cfg;
 }
 
-// An imported standard or none that keeps the dmC inputs is custom, with the
-// other files as that choice has them (TIER_DEFAULTS in the Snakefile).
-function dmcInputsFromConfig(state) {
-  var bams = { standard: true, none: false }[state.keep_intermediates];
-  if (!state.keep_dmc_inputs || bams === undefined) return;
+// An imported standard or none that keeps the dmC inputs, or all that says not
+// to, is custom, with the other files as that choice has them (TIER_DEFAULTS in
+// the Snakefile).
+function dmcInputsFromConfig(cfg, state) {
+  var keep = flagFromConfig(cfg.keep_dmc_inputs, null), tier = state.keep_intermediates;
+  if (keep === null || keep === (tier === "all") || ["standard", "none", "all"].indexOf(tier) < 0) return;
   state.keep_intermediates = "custom";
-  state.keep_final_bams = state.keep_cx_reports = bams;
-  state.keep_trimmed_fastqs = state.keep_merged_bams = state.keep_shifted_bams = state.keep_dmc_intermediates = false;
+  state.keep_final_bams = state.keep_cx_reports = tier !== "none";
+  state.keep_trimmed_fastqs = state.keep_merged_bams = state.keep_shifted_bams =
+    state.keep_dmc_intermediates = tier === "all";
 }
 
 // Returns the options whose value the form can't hold, one line each; they
@@ -7986,7 +7990,7 @@ function handleYAMLImport(text) {
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
   var badValues = optionFieldsFromConfig(cfg, configState);
-  dmcInputsFromConfig(configState);
+  dmcInputsFromConfig(cfg, configState);
   configState.unshown_options = unshownOptions(cfg);
 
   // Target files for epicc output

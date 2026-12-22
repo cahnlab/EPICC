@@ -511,17 +511,23 @@ class TestChecksBeforeExport:
         kept = [r["out"].get("keep_dmc_inputs") for r in res["results"]]
         assert kept == [None, None, None, None, True, True, None, True]
 
-    def test_imported_dmc_inputs_kept_outside_custom(self):
-        """standard or none with keep_dmc_inputs: custom, and the same files kept."""
+    def test_imported_dmc_inputs_against_the_tier(self):
+        """standard or none with keep_dmc_inputs, all without: custom, the same files kept."""
         snakefile = (REPO / "workflow" / "Snakefile").read_text()
         tiers = ast.literal_eval(re.search(r"^TIER_DEFAULTS = (\{.*?^\})", snakefile, re.M | re.S).group(1))
-        names = ("standard", "none")
+        names = ("standard", "none", "all")
         # the switches of the file count only under custom: they must not come through
-        noise = {k: not v for k, v in tiers["standard"].items()}
-        res = run_builder([{**noise, "keep_intermediates": t, "keep_dmc_inputs": True} for t in names])
+        res = run_builder([{**{k: not v for k, v in tiers[t].items()}, "keep_intermediates": t,
+                            "keep_dmc_inputs": t != "all"} for t in names])
         for name, r in zip(names, res["results"]):
             out = {k: v for k, v in r["out"].items() if k.startswith("keep_")}
-            assert out == {"keep_intermediates": "custom", "keep_dmc_inputs": True, **tiers[name]}
+            assert out == {"keep_intermediates": "custom", **tiers[name],
+                           **({} if name == "all" else {"keep_dmc_inputs": True})}
+
+    @pytest.mark.parametrize("tier,keep", [("standard", False), ("none", False), ("all", True), ("all", None)])
+    def test_imported_dmc_inputs_as_the_tier(self, tier, keep):
+        cfg = {"keep_intermediates": tier, **({} if keep is None else {"keep_dmc_inputs": keep})}
+        assert run_builder([cfg])["results"][0]["out"]["keep_intermediates"] == tier
 
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
