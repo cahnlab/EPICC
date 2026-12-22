@@ -425,5 +425,3 @@ def test_dicer_range_of_shortstack_params_reaches_the_joint_run(tmp_path):
                config=("shortstack_params=--mmap u --dicermin 20 --dicermax 25",))
     assert out.count("--dicermin 20 --dicermax 25") >= 2  # per-sample and joint
     assert "-v m=20 -v n=25" in out
-
-

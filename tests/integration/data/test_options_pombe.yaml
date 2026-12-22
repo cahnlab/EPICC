@@ -25,4 +25,3 @@ genomes:
     structural_rna_fafile: "tests/integration/data/Spombe/sp_structural_RNAs.fa.gz"
     ncbi_taxid: "4896"
     genus: "Schizosaccharomyces"
-

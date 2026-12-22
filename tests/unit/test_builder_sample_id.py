@@ -160,7 +160,6 @@ _SHEETS = sorted(
 
 @pytest.mark.parametrize("sheet", _SHEETS, ids=os.path.basename)
 class TestShippedSheets:
-
     def test_validates(self, sheet):
         check_table(read_sample_sheet(sheet), check_paths=False)
 

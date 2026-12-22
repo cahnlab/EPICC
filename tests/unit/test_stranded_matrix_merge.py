@@ -262,5 +262,3 @@ class TestSeveralFiles:
             _matrices(tmp_path, bigwig, [a, b])
         final, _ = _matrices(tmp_path, bigwig, [a, b], region_labels=["genes", "other"])
         assert _read_header(final)["group_labels"] == ["genes", "other"]
-
-

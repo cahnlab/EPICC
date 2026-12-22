@@ -141,7 +141,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_min_mapq.py` | `min_mapq` of the mapping strategies |
-| `test_idr_peaks.py` | `select_idr_peaks`: the last replicate's peaks in reproducible regions |
+| `test_idr_peaks.py` | The two IDR rules: regions reproducible in every pair of replicates, after a stopped try too, and `select_idr_peaks`, the last replicate's peaks in them |
 | `test_convert_peaks.py` | SEACR / epic2 output converted to broadPeak / narrowPeak |
 | `test_diffpeaks.py` | MAnorm on paired-end and mixed pairs, and the differential-peak summary |
 | `test_pseudorep_control.py` | `pseudorep_control`, its flag, and `match_control_depth.sh` |

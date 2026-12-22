@@ -107,6 +107,11 @@ class TestTypeMapEntries:
         with pytest.raises(ValueError, match="at least two colours"):
             plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": value}}})
 
+    def test_an_empty_colour_says_to_quote_it(self):
+        """`RNAseq: #1b9e77`, unquoted, is an empty entry in YAML."""
+        with pytest.raises(ValueError, match="heatmap_colors.RNAseq is empty; quote a hex colour"):
+            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": None}}})
+
     @pytest.mark.parametrize("method", ["bicubic", "none", "lanczos"])
     def test_only_bilinear_and_nearest(self, method):
         with pytest.raises(ValueError, match="bilinear, nearest"):

@@ -306,7 +306,7 @@ Summary
 
 The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options my_options.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
 
-An option left empty (``dmr_caller:`` with nothing after it) keeps its default value too, except in the entry of a genome, where an empty file or setting is one the genome doesn't have.
+An option left empty (``dmr_caller:`` with nothing after it) keeps its default value too, except in the entry of a genome, where an empty file or setting is one the genome doesn't have. An empty entry of ``browser_colors``, ``heatmap_colors`` or ``heatmap_interpolation`` stops the run: write hex colours in quotes (``"#1b9e77"``), since YAML reads what follows an unquoted ``#`` as a comment.
 
 An option EPICC does not know stops the run at startup, with a message naming it and where it was given (see :ref:`faq-unknown-options`). The builder names such options when it imports a file, and leaves them out.
 

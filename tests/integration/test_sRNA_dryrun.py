@@ -297,7 +297,7 @@ class TestNoDepletion:
 
 
 # ===========================================================================
-# TestSizeFiltering
+# TestTargetRegions
 # ===========================================================================
 
 class TestTargetRegions:
@@ -323,6 +323,10 @@ class TestTargetRegions:
         call = next(ln for ln in said.splitlines() if "R_call_srna_DEGs.R" in ln)
         assert f'"mine" "{out}/clusters/test_sRNA__test_genome__on_mine/Results.txt"' in call
 
+
+# ===========================================================================
+# TestSizeFiltering
+# ===========================================================================
 
 class TestSizeFiltering:
     """Test size-filtered bigwig generation."""

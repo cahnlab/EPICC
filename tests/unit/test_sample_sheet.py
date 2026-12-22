@@ -665,4 +665,3 @@ class TestPeakTypeSeparation:
         assert set(c["env"]) == {"ChIP"}
         ip = c[c["Sample_ID"] == "WT_ChIP_H3K9me2_rep1"].iloc[0]
         assert build_analysis_name(ip) == "ChIP_broad__WT__H3K9me2__G"
-

@@ -110,5 +110,3 @@ class TestPerGenomeDatabase:
         for j in _by_rule(jobs, "find_motifs_in_file"):
             assert not any("JASPAR" in p for p in j["input"])
             assert "tomtom -oc" not in j["shell"]
-
-

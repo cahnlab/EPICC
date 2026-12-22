@@ -36,6 +36,7 @@ Changes since 0.9.0.
 - Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
 - SEACR normalises the control by default.
 - ATAC-seq peaks follow the peak type set in the options.
+- An IDR job stopped and tried again lists each region once.
 - `chip_fingerprint_plots: false` makes no fingerprint plot.
 
 ### RNA-seq and RAMPAGE

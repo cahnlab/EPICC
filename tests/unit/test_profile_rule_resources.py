@@ -208,5 +208,3 @@ def test_shipped_workflow_profile_reservations():
         assert res[rule] == {"mem_mb": 16000, "runtime": "8h"}, rule
     for rule in ("call_all_DEGs", "call_all_differential_srna_clusters"):
         assert res[rule] == {"mem_mb": 32000, "runtime": "8h"}, rule
-
-

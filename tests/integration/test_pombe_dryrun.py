@@ -45,7 +45,6 @@ SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1__Spombe/Results.txt"
 # Control sample targets
 INPUT_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_WCE_rep1__Spombe.bw"
 
-
 # PCA matrix over the ChIP replicates' coverage bigwigs
 CHIP_PCA_TARGET = f"{_OUTPUT_DIR}/combined/matrix/pca_matrix__ChIP__test_pombe__Spombe.npz"
 

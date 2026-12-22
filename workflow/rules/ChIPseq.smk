@@ -1121,10 +1121,9 @@ rule idr_analysis_replicates:
         else
             analysis_pre="peaks_se"
         fi
-        temp="{config[output_dir]}/{params.env}/peaks/temp_idr_peaks__{params.sname}.bed"
-        while read chr max; do
-            printf "${{chr}}\t1\t${{max}}\n" >> "${{temp}}"
-        done < "{config[genome_dir]}/{params.ref_genome}/chrom.sizes"
+        # The regions reproducible in every pair so far: at first, whole chromosomes
+        regions="$TMPDIR/regions.bed"
+        awk -v OFS="\t" '{{print $1,0,$2}}' "{config[genome_dir]}/{params.ref_genome}/chrom.sizes" > "$regions"
         mkdir -p {config[output_dir]}/{params.env}/plots/
         idr_failed=false
         for pair in {params.replicate_pairs}; do
@@ -1144,11 +1143,9 @@ rule idr_analysis_replicates:
                     --samples ${{file1}} ${{file2}} -o ${{outfile}} \
                     -l {config[output_dir]}/{params.env}/reports/idr_{params.sname}.log --plot 2>&1; then
                 mv "${{outfile}}.png" {config[output_dir]}/{params.env}/plots/ 2>/dev/null || true
-                filtered="${{outfile}}.filtered"
-                awk -v OFS="\t" '$5>=540 {{print $1,$2,$3}}' ${{outfile}} | sort -k1,1 -k2,2n > "${{filtered}}"
-                new="${{temp}}.new"
-                bedtools intersect -a ${{temp}} -b ${{filtered}} > "${{new}}"
-                mv "${{new}}" "${{temp}}"
+                awk -v OFS="\t" '$5>=540 {{print $1,$2,$3}}' ${{outfile}} | sort -k1,1 -k2,2n > "$TMPDIR/pair.bed"
+                bedtools intersect -a "$regions" -b "$TMPDIR/pair.bed" > "$TMPDIR/regions.new"
+                mv "$TMPDIR/regions.new" "$regions"
             else
                 idr_failed=true
                 printf "\n"
@@ -1167,9 +1164,8 @@ rule idr_analysis_replicates:
             printf "\nIDR analysis incomplete for {params.sname} — creating empty IDR output\n"
             : > {output.merged}
         else
-            cat ${{temp}} > {output.merged}
+            cat "$regions" > {output.merged}
         fi
-        rm -f ${{temp}} "${{temp}}.new" "${{outfile}}.filtered"
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """

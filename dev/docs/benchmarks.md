@@ -6,7 +6,7 @@ Total times of the test-case runs, from their Snakemake logs
 | Dataset | Date | Run on | Jobs | Total time |
 |---------|------|--------|------|------------|
 | *A. thaliana* ColCEN, 16 samples (12 ChIP, 4 dmC) | 2026-01-24 | not recorded | 237 | 5 h 1 min |
-| Human hg38 chr21, 33 samples (ChIP, ATAC, RNA-seq, RAMPAGE, sRNA, WGBS, dmC) | 2026-03-12 | SLURM cluster, 16 jobs at once | 428 | 2 h 0 min |
+| Human hg38 chr21, 33 samples (ChIP, RNA-seq, RAMPAGE, sRNA, WGBS, dmC) | 2026-03-12 | SLURM cluster, 16 jobs at once | 428 | 2 h 0 min |
 | *S. pombe*, 17 samples (ChIP, RNA-seq, sRNA) | 2026-03-12 | SLURM cluster, 16 jobs at once | 274 | 54 min |
 | *S. pombe*, 17 samples (ChIP, RNA-seq, sRNA) | 2026-03-12 | one machine, 56 threads | 274 | 24 min |
 

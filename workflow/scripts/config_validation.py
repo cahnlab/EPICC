@@ -315,6 +315,9 @@ def _check_type_maps(overrides):
     for key in _TYPE_MAPS:
         for entry, v in overrides.get(key, {}).items():
             at = f"plot_theme_overrides.{key}.{entry}"
+            if v is None and key == "heatmap_colors":
+                raise ValueError(f"{at} is empty; quote a hex colour ('#1b9e77'): unquoted, "
+                                 "YAML reads # as the start of a comment")
             if key == "heatmap_interpolation":
                 if v not in HEATMAP_INTERPOLATIONS:
                     raise ValueError(f"{at} must be one of {', '.join(HEATMAP_INTERPOLATIONS)}, got {v!r}")

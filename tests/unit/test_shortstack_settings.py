@@ -76,5 +76,3 @@ def test_track_sizes_do_not_move_the_dicer_range():
 def test_bad_bounds_are_refused(params, msg):
     with pytest.raises(ValueError, match=msg):
         shortstack_settings({"shortstack_params": params})
-
-
