@@ -141,7 +141,9 @@ EPICC checks the names of all options before it starts, so that a typo cannot si
 
 A name with dots shows where the option is: ``genomes.ColCEN.te_fil`` is the line ``te_fil`` under ``ColCEN`` under ``genomes``. Correct the name if it is a typo (here ``te_file`` and ``motifs``), or remove the line; the :ref:`Full list of options <ref-full-options>` has every name. Names must be exact, except that a long command-line option may be shortened as long as only one option starts that way (``--analysis-n``).
 
-The same goes for a step name in a profile (``Unknown rule ... in <profile>``), often a typo or a step of another version of EPICC, and for a column of the sample file (``Unknown column ... in <sample file>``). A column without a name and with nothing in it is ignored.
+``Options without `option: value` lines`` is a similar message, for an option that groups others and has none under it (``genomes.B73:`` with nothing below, or ``deg_options: exact``). Write the options under it, one per line and indented, or remove it.
+
+The same goes for a step name in a profile (``Unknown rule ... in <profile>``), often a typo or a step of another version of EPICC, and for a column of the sample file (``Unknown column ... in <sample file>``). A column without a name and with nothing in it is ignored. ``no. 11 (without a name)`` is the 11th column: some row has a cell beyond the last named column, often a note or a tab too many.
 
 The :ref:`EPICC builder <ref-epicc-builder>` does not stop: it drops the options and columns it does not know when it imports a file, and names them.
 

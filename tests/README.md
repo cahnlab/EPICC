@@ -66,7 +66,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_chip_targets.py` | ChIP peak targets: orphan controls and IPs without a Control are not peak-called |
 | `test_s3_read_files.py` | Public `s3://` Read_files translated to HTTPS at `get_seq_id_and_path` |
 | `test_config_param_quotes.py` | Quoted tool-parameter strings refused at startup |
-| `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; the list of options kept in step with the options file and the code; option values checked at startup |
+| `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; options left empty and blocks without their lines; sheets saved by a spreadsheet program; the list of options kept in step with the options file and the code; option values checked at startup |
 | `test_example_target_files.py` | The example target files of `data/` are valid for their options and right for ColCEN |
 
 ### `epicc` CLI
@@ -264,7 +264,7 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 
 | File | What it validates |
 |------|-------------------|
-| `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off |
+| `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off; an option left empty has its shipped value; a sheet without samples stops the run |
 
 ### Shell
 

@@ -44,7 +44,6 @@ in ``keep``: ``keep`` wins. A class listed in both is therefore never depleted
 (a startup warning names it). Either key may be omitted; an omitted ``filter``
 takes the default. Everything except miRNAs, for example, is
 ``filter: [Gene, Cis-reg, Intron]`` with ``keep: [miRNA]``.
-
 """
 
 import argparse

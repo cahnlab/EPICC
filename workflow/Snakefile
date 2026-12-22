@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 from snakemake.common.configfile import load_configfile
 from scripts.config_validation import (
-    unknown_options,
-    unknown_options_error,
+    option_errors,
+    fill_empty,
     switches,
     plot_choices,
     find_quoted_params,
@@ -118,35 +118,34 @@ def print_banner():
 # ($PREFIX/share/epicc/config/) layouts. A user --configfile overrides it.
 configfile: os.path.join(workflow.basedir, "..", "config", "epicc-options.yaml")
 
-# An option EPICC does not know stops the run, named with where it was given
-# (epicc checks the same before it calls snakemake).
-def _unknown_options():
-    shipped = Path(workflow.basedir).parent / "config" / "epicc-options.yaml"
-    given = {f.resolve(): f for f in (shipped, *workflow.config_settings.configfiles)}
-    lines = [unknown_options_error(names, f"in {f}") for f in given.values()
-             if (names := unknown_options(load_configfile(f)))]
-    names = unknown_options(workflow.config_settings.config)
-    # `name=value`, alone or joined to its flag (--config=name=value, -Cname=value)
-    typed = [n for n in names if any(
-        re.match(rf"(--config=|-C=?)?{re.escape(n.split('.')[0])}[.=]", arg) for arg in sys.argv)]
-    if typed:
-        lines.append(unknown_options_error(typed, "on the command line (--config)"))
-    if len(typed) < len(names):
-        lines.append(unknown_options_error([n for n in names if n not in typed],
-                                           "in the config: entry of the Snakemake profile"))
+_SHIPPED_OPTIONS_FILE = Path(workflow.basedir).parent / "config" / "epicc-options.yaml"
+_SHIPPED_OPTIONS = load_configfile(_SHIPPED_OPTIONS_FILE)
+
+# An option EPICC does not know, or a block without its lines, stops the run,
+# named with where it was given (epicc checks the same before it calls
+# snakemake).
+def _option_errors():
+    given = {f.resolve(): f for f in (_SHIPPED_OPTIONS_FILE, *workflow.config_settings.configfiles)}
+    lines = [line for f in given.values()
+             for line in option_errors(load_configfile(f), f"in {f}", _SHIPPED_OPTIONS)]
+    typed, in_profile = {}, {}
+    for key, value in workflow.config_settings.config.items():
+        # `name=value`, alone or joined to its flag (--config=name=value, -Cname=value)
+        flag = re.compile(rf"(--config=|-C=?)?{re.escape(str(key))}=")
+        (typed if any(map(flag.match, sys.argv)) else in_profile)[key] = value
+    lines += option_errors(typed, "on the command line (--config)", _SHIPPED_OPTIONS)
+    lines += option_errors(in_profile, "in the config: entry of the Snakemake profile", _SHIPPED_OPTIONS)
     return lines
 
-if workflow.is_main_process and (_unknown := _unknown_options()):
-    sys.exit("\n".join(_unknown))
-if not isinstance(config.get("genomes"), dict):
-    sys.exit("ERROR: genomes: in the options file must hold an entry per reference genome "
-             "(see config/epicc-options.yaml).")
+if workflow.is_main_process and (_errors := _option_errors()):
+    sys.exit("\n".join(_errors))
+fill_empty(config, _SHIPPED_OPTIONS)
 
 # ---------------------------------------------------------------------------
 # Configurable output directories
 # ---------------------------------------------------------------------------
-config.setdefault("output_dir", "results")
-config.setdefault("genome_dir", "genomes")
+config["output_dir"] = config.get("output_dir") or "results"
+config["genome_dir"] = config.get("genome_dir") or "genomes"
 RESULTS_DIR = config["output_dir"]
 GENOMES_DIR = config["genome_dir"]
 
@@ -290,7 +289,7 @@ def maybe_temp(path, keep=False):
     return path if keep else temp(path)
 
 # Define the folder in which the snakemake pipeline has been cloned
-REPO_FOLDER = os.path.abspath(config.get("repo_folder", os.path.join(workflow.basedir, "..")))
+REPO_FOLDER = os.path.abspath(config.get("repo_folder") or os.path.join(workflow.basedir, ".."))
 if not os.path.isdir(REPO_FOLDER):
     raise FileNotFoundError(f"Repository folder not found: {REPO_FOLDER}\nUpdate the options file!")
 
@@ -382,11 +381,11 @@ if not config.get("sample_file"):
         pd.DataFrame({c: pd.Series(dtype=str) for c in SAMPLE_COLNAMES})
     )
 else:
-    samples = read_sample_sheet(config["sample_file"])
     # only_genome (epicc run --ref-genome) narrows a multi-genome sheet to one
     # reference before validation, so genomes left out need no config entry.
     try:
-        samples = restrict_to_genome(samples, config.get("only_genome") or "")
+        samples = restrict_to_genome(read_sample_sheet(config["sample_file"]),
+                                     config.get("only_genome") or "")
     except ValueError as e:
         sys.exit(f"Error: {e}")
     check_table(samples)

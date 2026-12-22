@@ -3,6 +3,7 @@
 Kept separate from samplefile_validation.py, which validates sample sheets.
 """
 
+import copy
 import math
 
 
@@ -176,6 +177,61 @@ def unknown_options_error(names, where):
     many = len(names) > 1
     return (f"Unknown option{'s' if many else ''} given {where}: {', '.join(names)}. "
             f"Remove {'them' if many else 'it'} and start a new run.")
+
+
+# Blocks that take one value for all their keys, and those whose entries the
+# user names and that are of no use without their settings.
+_ONE_VALUE_BLOCKS = {("dmr_thresholds", key) for key in ("min_diff", "valley", "maxseg")}
+_NAMED_BLOCKS = ("genomes", "bt2_mapping_strategy")
+
+
+def bare_blocks(config, shipped, known=KNOWN_OPTIONS, _path=()):
+    """The options of `config` that take `option: value` lines and have none:
+    a text, a number or a list in their place, each as its full path. An empty
+    one takes its shipped value (`fill_empty`), so only an entry the user named
+    (a genome, a mapping strategy) and the shipped file lacks is counted."""
+    out = []
+    for key, value in config.items():
+        sub = known.get(key, known.get(ANY))
+        path = (*_path, str(key))
+        if not isinstance(sub, dict) or _path == ("browser_colors",):   # or a colour, or a palette
+            continue
+        if isinstance(value, dict):
+            out += bare_blocks(value, shipped.get(key) or {}, sub, path)
+        elif value is None:
+            if _path in {(block,) for block in _NAMED_BLOCKS} and not shipped.get(key):
+                out.append(".".join(path))
+        elif isinstance(value, list) or path not in _ONE_VALUE_BLOCKS:
+            out.append(".".join(path))
+    return out
+
+
+def option_errors(config, where, shipped, unknown=()):
+    """The messages that stop a run on the options `config` holds, one per kind
+    of error: unknown options (`unknown`: others given at the same place), and
+    blocks without their lines. `shipped` is the options file EPICC ships."""
+    lines = []
+    if names := [*unknown, *unknown_options(config)]:
+        lines.append(unknown_options_error(names, where))
+    if names := bare_blocks(config, shipped):
+        many = len(names) > 1
+        lines.append(f"Option{'s' if many else ''} without `option: value` lines {where}: "
+                     f"{', '.join(names)}. Add the lines or remove {'them' if many else 'it'}, "
+                     "and start a new run.")
+    return lines
+
+
+def fill_empty(config, shipped, _path=()):
+    """Give every option left empty its shipped value, in place, as one that is
+    not in the options file has: Snakemake puts the empty value over the shipped
+    one. In a genome's entry an empty file or setting is one it doesn't have."""
+    for key, value in shipped.items():
+        if key not in config:
+            continue
+        if config[key] is None:
+            config[key] = copy.deepcopy(value)
+        elif isinstance(value, dict) and isinstance(config[key], dict) and _path != ("genomes",):
+            fill_empty(config[key], value, (*_path, key))
 
 
 def config_entries(entries):

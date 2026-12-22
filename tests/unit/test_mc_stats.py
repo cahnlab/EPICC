@@ -28,23 +28,6 @@ MC_RULES = REPO / "workflow" / "rules" / "mC.smk"
 
 AWKS = [a for a in ("awk", "mawk", "gawk") if shutil.which(a)]
 
-# The bisulfite stats awk of MC_STATS_SHELL before the key, frozen
-# (shell-unescaped), to check the other columns did not change.
-OLD_BISULFITE = (
-    '{a+=1; b=$4+$5; i+=b; if ($1 == "Pt" || $1 == "ChrC" || $1 == "chrC") {m+=$4; n+=b;}; '
-    'if (b>0) {c+=1; d+=b;}; if (b>2) e+=1} END {if (n>0) {o=m/n*100;} else o="NA"; '
-    'print l,t,s,r,g,x,y" ("y/x*100"%)",z" ("z/x*100"%)",u" ("u/x*100"%)",'
-    'c/a*100,e/a*100,i/a,d/c,o}')
-
-# The dmC coverage awk of make_mc_stats_dmc before the key, frozen.
-OLD_DMC_COVERAGE = (
-    'BEGIN {total_cov=0; n_sites=0; n_sites_3x=0} '
-    '$6 == "CG" {cov = $4 + $5; total_cov += cov; n_sites += 1; if (cov >= 3) n_sites_3x += 1;} '
-    'END {if (n_sites > 0) {pct_cov = n_sites / gs * 100; pct_cov_3x = n_sites_3x / gs * 100; '
-    'avg_cov_all = total_cov / gs; avg_cov_covered = total_cov / n_sites;} '
-    'else {pct_cov = 0; pct_cov_3x = 0; avg_cov_all = 0; avg_cov_covered = 0;} '
-    'printf "%.4f\\t%.4f\\t%.4f\\t%.4f", pct_cov, pct_cov_3x, avg_cov_all, avg_cov_covered;}')
-
 HEADER = ["Group", "Levels", "Sample", "Rep", "Reference_genome", "Total_reads",
           "Passing_filtering", "All_mapped_reads", "Uniquely_mapped_reads",
           "Percentage_covered", "Percentage_covered_min3reads", "Average_coverage_all",

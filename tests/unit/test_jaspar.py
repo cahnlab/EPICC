@@ -260,12 +260,6 @@ def _api(pages):
     return fetch
 
 
-PAGES = {
-    jaspar.RELEASES_API: {"next": "p2", "results": [{"year": "2026"}, {"year": "2024"}]},
-    "p2": {"next": None, "results": [{"year": "2018"}]},
-}
-
-
 def _all_there(url):
     return True
 

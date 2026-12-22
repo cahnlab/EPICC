@@ -26,7 +26,10 @@ from config_validation import (  # noqa: E402
     PLOT_THEMES,
     SWITCHES,
     THEME_KEYS,
+    bare_blocks,
     config_entries,
+    fill_empty,
+    option_errors,
     plot_choices,
     plot_theme_spec,
     switches,
@@ -222,6 +225,59 @@ def test_config_entries_are_read_as_yaml():
         "a": 1, "b": {"c": "x"}, "d": "k=v", "e": "[1", "f": None}
 
 
+# --- blocks without their lines, options left empty ---------------------------
+
+def test_a_block_without_its_lines_is_named(shipped):
+    config = {
+        "dmr_thresholds": [1], "adapter1": "AGAT", "rna_tracks": {"RNAseq": "forward"}, "heatmaps": 3,
+        "genomes": {"mine": None, "text": "a.fa", "ColCEN": None}, "bt2_mapping_strategy": {"own": None},
+        "analysis_name": "x",
+    }
+    assert bare_blocks(config, shipped) == [
+        "dmr_thresholds", "adapter1", "rna_tracks.RNAseq", "heatmaps", "genomes.mine", "genomes.text",
+        "bt2_mapping_strategy.own"]
+
+
+def test_what_may_stand_in_place_of_a_block(shipped):
+    """One value for the three contexts, a colour or a palette for a browser
+    key, and nothing, which is the shipped value."""
+    assert bare_blocks({
+        "dmr_thresholds": {"min_diff": "auto", "valley": 0.5, "maxseg": None},
+        "browser_colors": {"H3K9me2": "red", "default": ["red", "blue"]},
+        "deg_options": None, "genomes": None}, shipped) == []
+    assert bare_blocks(shipped, shipped) == []
+
+
+def test_messages_name_each_kind_of_error(shipped):
+    assert option_errors({"motif": 1, "heatmaps": 3}, "in o.yaml", shipped) == [
+        "Unknown option given in o.yaml: motif. Remove it and start a new run.",
+        "Option without `option: value` lines in o.yaml: heatmaps. Add the lines or remove it, "
+        "and start a new run."]
+    assert option_errors({"heatmaps": 3, "adapter1": 2}, "in o.yaml", shipped, unknown=["--x"]) == [
+        "Unknown option given in o.yaml: --x. Remove it and start a new run.",
+        "Options without `option: value` lines in o.yaml: heatmaps, adapter1. Add the lines or remove them, "
+        "and start a new run."]
+    assert option_errors({"GO": True}, "in o.yaml", shipped) == []
+
+
+def test_an_empty_option_takes_its_shipped_value(shipped):
+    every = {key: None for key in shipped}
+    fill_empty(every, shipped)
+    assert every == shipped
+    config = {"dmr_thresholds": {"min_diff": {"CG": None, "CHG": 0.4}, "q_value": None}, "GO": True,
+              "genomes": {"ColCEN": {"gaf_file": None, "te_file": "a.bed"}, "mine": {"te_file": None}}}
+    fill_empty(config, shipped)
+    assert config == {
+        "dmr_thresholds": {"min_diff": {"CG": shipped["dmr_thresholds"]["min_diff"]["CG"], "CHG": 0.4},
+                           "q_value": shipped["dmr_thresholds"]["q_value"]},
+        "GO": True,
+        # a genome's empty file is one it doesn't have
+        "genomes": {"ColCEN": {"gaf_file": None, "te_file": "a.bed"}, "mine": {"te_file": None}}}
+    # a copy: a later change of one doesn't reach the other
+    every["dmr_thresholds"]["q_value"] = 1
+    assert shipped["dmr_thresholds"]["q_value"] != 1
+
+
 # --- epicc --------------------------------------------------------------------
 
 def run_epicc(*argv, cwd=None):
@@ -278,6 +334,28 @@ def test_commands_that_need_no_environment_run_without_pyyaml(tmp_path, argv):
     assert "Traceback" not in proc.stderr and "no yaml here" not in proc.stderr, proc.stderr
     if argv[0] == "init-profile":
         assert proc.returncode == 0 and (tmp_path / "xdg" / "snakemake" / "mysite" / "config.yaml").is_file()
+
+
+def test_commands_that_read_the_options_file_ask_for_the_environment(tmp_path):
+    """clean and cache status look for the output directory in it."""
+    (tmp_path / "yaml.py").write_text("raise ImportError('no yaml here')\n")
+    env = {**os.environ, "PYTHONPATH": str(tmp_path)}
+    for argv in (["clean", "--tmp"], ["cache", "status"]):
+        proc = subprocess.run([sys.executable, str(REPO / "epicc"), *argv], capture_output=True, text=True,
+                              cwd=tmp_path, env=env, timeout=120)
+        assert proc.returncode == 1
+        assert proc.stderr == ("Error: PyYAML not available. Activate the epicc conda environment, or give the "
+                               "output directory with --output-dir.\n")
+
+
+def test_a_block_without_its_lines_stops_every_command(tmp_path):
+    options = tmp_path / "o.yaml"
+    options.write_text("adapter1: AGAT\ngenomes:\n  G:\n")
+    for command in BASES:
+        proc = run_epicc(*BASES[command], "--options", str(options))
+        assert proc.returncode == 1
+        assert proc.stderr == (f"Options without `option: value` lines in {options}: adapter1, genomes.G. "
+                               "Add the lines or remove them, and start a new run.\n")
 
 
 def test_shortened_flags_are_accepted():
@@ -355,6 +433,66 @@ def test_a_nameless_column_with_data_is_named_by_its_place(tmp_path):
     f = sheet(tmp_path, [*SHEET_COLNAMES, "", "Batch", " "], [*ROW, "", "b1", "note"])
     with pytest.raises(ValueError, match=r"^Unknown columns Batch, no\. 13 \(without a name\) in "):
         read_sample_sheet(f)
+
+
+def test_rows_longer_than_the_header(tmp_path):
+    """A tab at the end of every row, or of one, is an empty nameless column;
+    a note there is one with data."""
+    for rows in ([[*ROW, ""], [*ROW[:3], "rep2", *ROW[4:], ""]], [[*ROW, "", " "], [*ROW[:3], "rep2", *ROW[4:]]]):
+        df = read_sample_sheet(sheet(tmp_path, SHEET_COLNAMES, *rows))
+        assert list(df["Sample_ID"]) == ["WT_RNA_rep1", "WT_RNA_rep2"]
+        assert list(df["Genome"]) == ["G", "G"]
+    with pytest.raises(ValueError, match=r"^Unknown column no\. 11 \(without a name\) in "):
+        read_sample_sheet(sheet(tmp_path, SHEET_COLNAMES, [*ROW, "a note"]))
+
+
+def test_a_sheet_saved_by_a_spreadsheet_program(tmp_path):
+    """Quotes around cells and comments that hold a comma, a quote or a line
+    break, and lines of tabs under the table."""
+    f = tmp_path / "s.tsv"
+    line = "RNAseq\tG\t\"genotype:WT,tissue:leaf\"\t{}\tSRR1\tSE\t\t\t\t{}"
+    f.write_bytes("\r\n".join([
+        '"# my samples, all of them"' + "\t" * 9, "\t".join(SHEET_COLNAMES),
+        line.format("rep1", '"5"" primer, old"'), line.format("rep2", '"two\nlines"'),
+        '"#RNAseq"\tG', "\t" * 9, ""]).encode("utf-8-sig"))
+    df = read_sample_sheet(f)
+    assert list(df["Sample_ID"]) == ["WT_leaf_RNA_rep1", "WT_leaf_RNA_rep2"]
+    assert list(df["Comments"]) == ['5" primer, old', "two lines"]
+
+
+def test_a_lone_quote_is_text(tmp_path):
+    """It doesn't open a cell that ends at the next quote, rows below."""
+    comments = ['"odd', "", '"x', '5"', '"']
+    df = read_sample_sheet(sheet(tmp_path, SHEET_COLNAMES, *[
+        [*ROW[:3], f"rep{i}", *ROW[4:9], c] for i, c in enumerate(comments, 1)]))
+    assert list(df["Sample_ID"]) == [f"WT_RNA_rep{i}" for i in range(1, 6)]
+    assert list(df["Comments"]) == comments
+
+
+@pytest.mark.parametrize("text, message", [
+    (b"", "No header line in {}: every line is blank or starts with '#'."),
+    (b"# only\n\n# comments\n", "No header line in {}: every line is blank or starts with '#'."),
+    ("\t".join(SHEET_COLNAMES).encode() + b"\n#x\n\t\t\n",
+     "No sample in {}: every line under its header is blank or starts with '#'."),
+    ("\t".join(SHEET_COLNAMES).encode("utf-16"),
+     "{} is not UTF-8 text. Save it as tab-delimited text in UTF-8."),
+])
+def test_a_sheet_without_samples(tmp_path, text, message):
+    f = tmp_path / "s.tsv"
+    f.write_bytes(text)
+    with pytest.raises(ValueError) as stop:
+        read_sample_sheet(f)
+    assert str(stop.value) == message.format(f)
+
+
+def test_epicc_reads_the_sheet_as_the_workflow_does(tmp_path):
+    row = ["ChIP", '"G,H"', "genotype:WT", "rep1", "SRR1", "SE", "TF", "c", "narrow", '"odd']
+    f = sheet(tmp_path, SHEET_COLNAMES, row, [row[0], "K", *row[2:9], '"x', ""])
+    assert epicc._sheet_genomes(f) == ["G", "H", "K"]
+    assert epicc._motif_genomes(f, False) == {"G", "H", "K"}
+    f.write_text("")
+    with pytest.raises(SystemExit, match="^Error: No header line in "):
+        epicc._sheet_genomes(f)
 
 
 def test_a_column_given_twice_stops_the_run(tmp_path):

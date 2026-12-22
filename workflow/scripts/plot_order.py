@@ -13,14 +13,16 @@ Assay, then Levels; `sheet` is the order of each sample's first row in the
 sample sheet; a mapping gives, per factor, the order of its levels, the first
 factor sorting first. Levels a list leaves out go after the listed ones,
 alphabetically, and factors the mapping leaves out break ties in the
-alphabetical order. `marks` orders the marks:
-`default` is ChIP marks, ATAC, RNA, sRNA, mC (alphabetical within each);
-`sheet` is the order of each mark's first row in the sheet (sRNA sizes and
-mC contexts in their default order); a list names marks (`H3K9me2`, `ATAC`,
-`RNAseq`, `RAMPAGE`, `sRNA_24nt`, `mCG`, ...) or a whole family (`ChIP`,
-`RNA`, `sRNA`, `mC`), a mark named itself taking its own place before its
-family's. Marks the list leaves out follow in the default order; names no
-sample has are ignored, so one list can serve several sample sheets.
+alphabetical order.
+
+`marks` orders the marks: `default` is ChIP marks, ATAC, RNA, sRNA, mC
+(alphabetical within each); `sheet` is the order of each mark's first row in
+the sheet (sRNA sizes and mC contexts in their default order); a list names
+marks (`H3K9me2`, `ATAC`, `RNAseq`, `RAMPAGE`, `sRNA_24nt`, `mCG`, ...) or a
+whole family (`ChIP`, `RNA`, `sRNA`, `mC`), a mark named itself taking its own
+place before its family's. Marks the list leaves out follow in the default
+order; names no sample has are ignored, so one list can serve several sample
+sheets.
 
 Plot order is cosmetic: matrices and browser extractions keep a fixed column
 order and the plot rules reorder from the display table, so a change reruns
@@ -200,10 +202,10 @@ def column_key(entry, spec, s_keys, first_row=None):
 
 def colour_order(rows, labels, spec, s_keys):
     """levels_label values in the order their palette colours are handed out:
-    alphabetical under `samples: alphabetical`, else by the first
-    sample of each in plot order. `rows`/`labels`: analysis names and their
-    levels_label, for every analysis sample of the genome, so a sample keeps
-    one colour in every plot of a run."""
+    alphabetical under `samples: alphabetical`, else by the first sample of
+    each in plot order. `rows`/`labels`: analysis names and their levels_label,
+    for every analysis sample of the genome, so a sample keeps one colour in
+    every plot of a run."""
     if spec["samples"] == "alphabetical":
         return sorted(set(labels))
     out = []

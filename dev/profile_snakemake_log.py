@@ -28,7 +28,6 @@ JOBID_RE = re.compile(r"^\s+jobid:\s*(\d+)")
 WILDCARDS_RE = re.compile(r"^\s+wildcards:\s*(.+)")
 THREADS_RE = re.compile(r"^\s+threads:\s*(\d+)")
 FINISHED_RE = re.compile(r"^Finished jobid:\s*(\d+)\s*\(Rule:\s*(\S+)\)")
-STEPS_RE = re.compile(r"^(\d+) of (\d+) steps")
 # SLURM-mode submission line: encodes rule and wildcard path in the slurm log path.
 SLURM_SUBMIT_RE = re.compile(
     r"^Job (\d+) has been submitted with SLURM jobid \d+ \(log: .*?/rule_(\S+?)/(\S+?)/[^/]+\.log\)"

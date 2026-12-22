@@ -33,7 +33,7 @@ epicc = _load_epicc()
 @pytest.fixture
 def files(tmp_path):
     samples = tmp_path / "samples.tsv"
-    samples.touch()
+    samples.write_text("Assay\tGenome\nRNAseq\tG\n")
     options = tmp_path / "opts.yaml"
     options.write_text("analysis_name: fromyaml\ngenomes: {}\n")
     return samples, options

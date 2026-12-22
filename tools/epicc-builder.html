@@ -2513,10 +2513,29 @@ function readFileAsText(inputElement, callback) {
   inputElement.value = "";
 }
 
+// A cell in the quotes a spreadsheet program puts around one that holds a
+// comma, a quote (doubled) or a line break, as sheet_cells() in sample_sheet.py
+// reads it: the quotes are first and last in the cell, and no tab is between.
+var QUOTED_CELL_RE = /(^|\t)"((?:[^"\t]|"")*)"(?=\t|$)/;
+
+// The lines of a sheet, a line break inside a quoted cell turned into a space.
+function sheetLines(text) {
+  return text.replace(/\r\n?/g, "\n")
+    .replace(new RegExp(QUOTED_CELL_RE.source, "gm"), function(cell) { return cell.replace(/\n/g, " "); })
+    .split("\n");
+}
+
+// A line of the sheet with the quotes of its quoted cells taken off.
+function unquoteLine(line) {
+  return line.replace(new RegExp(QUOTED_CELL_RE.source, "g"), function(cell, before, inside) {
+    return before + inside.replace(/""/g, '"');
+  });
+}
+
 // --- Commented samples -----------------------------------------------------
-// read_sample_sheet() in sample_sheet.py drops every line whose first
+// sheet_cells() in sample_sheet.py drops every line whose first
 // non-whitespace character is '#' before parsing (wherever it sits, header
-// included), and pandas skips blank lines. The builder mirrors that, but keeps
+// included), and every blank line. The builder mirrors that, but keeps
 // what it skipped so an import -> export round trip writes the same lines:
 //   - a '#' line shaped like a data row (at least as many tab-separated fields
 //     as the required columns, and not a commented-out copy of the header) is
@@ -2567,12 +2586,13 @@ function setRowsCommented(rows, commented) {
 }
 
 function importTSV(text) {
-  var lines = text.split(/\r?\n/);
+  // `raw` for the comments and blank lines, which are exported as they are.
+  var raw = sheetLines(text.replace(/^\uFEFF/, ""));
   // A final newline leaves one empty string behind; it is not a blank line.
-  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  if (raw.length && raw[raw.length - 1] === "") raw.pop();
+  var lines = raw.map(unquoteLine);
 
-  // The header is the first line that is neither blank nor a comment — the
-  // same line pandas ends up using once the comments are gone.
+  // The header is the first line that is neither blank nor a comment.
   var headerIdx = -1;
   for (var hi = 0; hi < lines.length; hi++) {
     if (lines[hi].trim() && !isCommentLine(lines[hi])) { headerIdx = hi; break; }
@@ -2601,6 +2621,8 @@ function importTSV(text) {
 
   var cells = lines.slice(headerIdx + 1).filter(function(l) { return !isCommentLine(l); })
     .map(function(l) { return l.split("\t"); });
+  // Cells beyond the header are in columns without a name.
+  cells.forEach(function(r) { while (header.length < r.length) header.push(""); });
   var unknown = header.map(function(c, i) {
     if (!c) return cells.some(function(r) { return (r[i] || "").trim(); }) ? "no. " + (i + 1) + " (without a name)" : "";
     if (COLUMNS.indexOf(c) < 0) return c;
@@ -2619,10 +2641,10 @@ function importTSV(text) {
   for (var i = headerIdx + 1; i < lines.length; i++) {
     var line = lines[i];
     var fields, commented = null;
-    if (!line.trim()) { pendingNotes.push(line); continue; }
+    if (!line.trim()) { pendingNotes.push(raw[i]); continue; }
     if (isCommentLine(line)) {
       commented = parseCommentedRow(line, requiredCount);
-      if (!commented) { pendingNotes.push(line); continue; }
+      if (!commented) { pendingNotes.push(raw[i]); continue; }
       fields = commented.fields;
     } else {
       fields = line.split("\t");
@@ -2643,7 +2665,7 @@ function importTSV(text) {
     if (pendingNotes.length) { row._notesBefore = pendingNotes; pendingNotes = []; }
     rows.push(row);
   }
-  sheetPreamble = lines.slice(0, headerIdx);
+  sheetPreamble = raw.slice(0, headerIdx);
   sheetTrailer = pendingNotes;
 
   // Extract factors from the Levels column and set up factor columns. Active

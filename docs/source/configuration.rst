@@ -281,7 +281,9 @@ The sample file has no ``Sample_ID`` column; the builder only shows one, read-on
 
 ``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the ``Sample_ID``.
 
-A column EPICC does not know stops the run, with a message naming it; columns without a name are ignored. The builder drops such columns when it imports the file, and names them.
+A column EPICC does not know stops the run, with a message naming it. A column without a name is ignored when it is empty (a tab left at the end of the lines), and stops the run when a row has something in it. The builder drops the columns that would stop the run when it imports a file, and names them.
+
+You can edit the file in a spreadsheet program: save it as tab-delimited text, in UTF-8. The quotes such programs put around some cells, and the empty lines they leave under the table, are ignored.
 
 Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
@@ -303,6 +305,8 @@ Summary
 -------
 
 The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options my_options.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
+
+An option left empty (``dmr_caller:`` with nothing after it) keeps its default value too, except in the entry of a genome, where an empty file or setting is one the genome doesn't have.
 
 An option EPICC does not know stops the run at startup, with a message naming it and where it was given (see :ref:`faq-unknown-options`). The builder names such options when it imports a file, and leaves them out.
 
@@ -342,7 +346,7 @@ Full documentation is available in ``config/epicc-options.yaml`` (all options ar
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. The namespace is required; a missing ``genomes:`` block is a startup error. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
 
 .. code-block:: yaml
 
@@ -387,7 +391,7 @@ Main output options
 
 - ``full_analysis`` (default ``true``): runs the whole analysis. Each data type gets its own analyses (peak calling, differential expression, DMRs, ...), and the data types are then combined (UpSet plots, heatmaps, metaplots). When ``false``, EPICC stops after mapping and coverage tracks (bigwigs). On the command line: ``--full-analysis`` / ``--no-full-analysis``.
 
-- ``te_analysis`` (default ``false``): when ``true``, the combined analysis also draws heatmaps and metaplots over the transposable elements of the ``te_file`` annotation, in addition to the plots over genes. Every genome of the run needs a ``te_file`` (or ``--te-file``): a genome without one stops the run at startup. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. On the command line: ``--te-analysis`` / ``--no-te-analysis``.
+- ``te_analysis`` (default ``false``): when ``true``, EPICC also draws heatmaps and metaplots over the transposable elements of the ``te_file`` annotation, in addition to the plots over genes. With small RNA samples, it also runs ShortStack on the transposable elements and compares the samples there (differential clusters). The TE analysis is made even when ``full_analysis`` is ``false``. Every genome of the run needs a ``te_file`` (or ``--te-file``): a genome without one stops the run at startup. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. On the command line: ``--te-analysis`` / ``--no-te-analysis``.
 
 - ``GO`` (default ``false``): runs the Gene Ontology analysis on the differentially expressed genes. It is off by default because it needs two files that you prepare for each genome, ``gaf_file`` and ``gene_info_file`` (see :ref:`Reference genome files <ref-reference-genomes>`). EPICC then builds the GO database itself. :ref:`Gene Ontology analysis <ref-help-go-analysis>` explains how to make the two files. They are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN). The Maize B73 (v5) annotation file in ``data/`` is in the standard GAF layout, and must be converted first (Step 1 of that page). On the command line: ``--go`` / ``--no-go``.
 
@@ -948,7 +952,7 @@ Analyses run
    Default: ``true``. ``false`` stops after mapping and coverage tracks. See `Main output options`_.
 
 ``te_analysis``
-   Default: ``false``. Also draws heatmaps and metaplots over the TE annotation. See `Main output options`_.
+   Default: ``false``. Also draws heatmaps and metaplots over the TE annotation, and analyzes small RNAs on it. See `Main output options`_.
 
 ``plot_heatmaps`` and ``plot_profiles``
    Default: ``["regions", "tss", "tes"]``. The heatmaps and metaplots a full run draws; ``[]`` for none.

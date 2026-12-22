@@ -45,8 +45,9 @@ DEFAULT_WORKFLOW_PROFILE = "profiles/default"
 MIN_SNAKEMAKE = (9, 0, 0)
 
 # Subcommands that always run snakemake, whose version is checked first. The
-# others must work on a machine without the epicc environment (`clean` checks
-# in its --conda-envs branch, the only one that needs snakemake).
+# others need less: `init-profile`, `perf`, and `clean` or `cache status` given
+# --output-dir work without the epicc environment (`clean` checks snakemake in
+# its --conda-envs branch, the only one that runs it).
 SNAKEMAKE_COMMANDS = frozenset({"run", "validate", "output", "unlock"})
 
 
@@ -1049,23 +1050,20 @@ class _CwdPathAction(argparse.Action):
         setattr(namespace, self.dest, _cwd_path(values))
 
 
-def _sheet_genomes(sample_file):
-    """Reference genomes named in a sample sheet's Genome column.
+def _sheet_rows(sample_file):
+    """A sample sheet's rows, each {column: text}, read as the workflow does."""
+    try:
+        header, rows = _load_workflow_module("sample_sheet").sheet_cells(sample_file)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    return [dict(zip(header, row)) for row in rows]
 
-    Skips '#'-commented rows and splits comma-separated (multi-genome) cells,
-    matching how the workflow reads the sheet. Returns a sorted list.
-    """
-    import csv
-    with open(sample_file, newline="") as fh:
-        rows = csv.DictReader(
-            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
-        )
-        genomes = set()
-        for row in rows:
-            for g in (row.get("Genome") or "").split(","):
-                if g.strip():
-                    genomes.add(g.strip())
-    return sorted(genomes)
+
+def _sheet_genomes(sample_file):
+    """Reference genomes named in a sample sheet's Genome column, sorted; a cell
+    may name several, separated by commas."""
+    return sorted({g.strip() for row in _sheet_rows(sample_file)
+                   for g in row.get("Genome", "").split(",") if g.strip()})
 
 
 def _shipped_option(*keys):
@@ -1088,22 +1086,16 @@ def _motif_genomes(sample_file, atac_narrow):
 
     Mirrors the motif targets: a ChIP / CUT&RUN / CUT&Tag row with narrow
     peaks and a Control (only those call peaks), and ATAC rows when ATAC
-    peaks are called narrow. Skips '#'-commented rows.
+    peaks are called narrow.
     """
-    import csv
     genomes = set()
-    with open(sample_file, newline="") as fh:
-        rows = csv.DictReader(
-            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
-        )
-        for row in rows:
-            assay = (row.get("Assay") or "").strip()
-            pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
-                        and (row.get("Peak_type") or "").strip() == "narrow"
-                        and (row.get("Control") or "").strip())
-            if pulldown or (assay == "ATAC" and atac_narrow):
-                genomes.update(g.strip() for g in (row.get("Genome") or "").split(",")
-                               if g.strip())
+    for row in _sheet_rows(sample_file):
+        assay = row.get("Assay", "").strip()
+        pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
+                    and row.get("Peak_type", "").strip() == "narrow"
+                    and row.get("Control", "").strip())
+        if pulldown or (assay == "ATAC" and atac_narrow):
+            genomes.update(g.strip() for g in row.get("Genome", "").split(",") if g.strip())
     return genomes
 
 
@@ -1880,7 +1872,9 @@ def cmd_validate(args, extra_args):
     # Read through the merged file so --te-file (and other nested overrides)
     # are what gets checked below.
     with open(_prepare_options_file(args)) as f:
-        config = yaml.safe_load(f)
+        config = yaml.safe_load(f) or {}
+    # An option left empty takes its shipped value, as in the run.
+    _load_workflow_module("config_validation").fill_empty(config, _shipped_option() or {})
     # --analysis-name reaches snakemake through --config, not the merged file.
     if getattr(args, "analysis_name", None):
         config["analysis_name"] = args.analysis_name
@@ -1894,7 +1888,7 @@ def cmd_validate(args, extra_args):
         )
     print(f"  Options file:  {options_file}", file=sys.stderr)
     print(f"  Sample file:   {sample_file}", file=sys.stderr)
-    print(f"  Repo folder:   {config.get('repo_folder', '(auto-detected)')}",
+    print(f"  Repo folder:   {config.get('repo_folder') or '(auto-detected)'}",
           file=sys.stderr)
     print(f"  Analysis name: {config.get('analysis_name', '(not set)')}",
           file=sys.stderr)
@@ -1902,7 +1896,7 @@ def cmd_validate(args, extra_args):
           file=sys.stderr)
 
     # Genomes
-    genomes = config.get("genomes", {})
+    genomes = config.get("genomes") or {}
     if genomes:
         print(f"  Genomes:       {', '.join(genomes.keys())}",
               file=sys.stderr)
@@ -2341,7 +2335,7 @@ def cmd_output(args, extra_args):
         cfg = yaml.safe_load(f) or {}
 
     analysis_name = args.analysis_name or cfg.get("analysis_name") or "epicc"
-    output_dir = args.output_dir or cfg.get("output_dir", "results")
+    output_dir = args.output_dir or cfg.get("output_dir") or "results"
     ref_genome = args.ref_genome
     env = args.env
     matrix = args.matrix or "regions"
@@ -2532,7 +2526,11 @@ def _resolved_output_dir(args):
         return args.output_dir
     config = {}
     if Path(args.options).exists():
-        import yaml
+        try:
+            import yaml
+        except ImportError:
+            sys.exit("Error: PyYAML not available. Activate the epicc conda environment, "
+                     "or give the output directory with --output-dir.")
         with open(args.options) as f:
             config = yaml.safe_load(f) or {}
     elif args.options != DEFAULT_OPTIONS:
@@ -3766,7 +3764,8 @@ def build_parser():
 def _refuse_unknown_options(args, unknown_flags, extra_args):
     """Stop on options EPICC does not know: flags its parser does not take,
     `-- --config` entries, and keys of the options file (config_validation's
-    KNOWN_OPTIONS), named with where they were given."""
+    KNOWN_OPTIONS), named with where they were given. Also on a block of
+    options without its lines (`option_errors`)."""
     try:
         import yaml
     except ImportError:   # clean and cache work without it, given --output-dir
@@ -3783,16 +3782,12 @@ def _refuse_unknown_options(args, unknown_flags, extra_args):
                 sys.exit(f"Error: {options} is not valid YAML: {e}")
             if not isinstance(config, dict):
                 sys.exit(f"Error: {options} must hold `option: value` lines.")
-            names = checks.unknown_options(config)
-            if names:
-                lines.append(checks.unknown_options_error(names, f"in {options}"))
+            lines += checks.option_errors(config, f"in {options}", _shipped_option() or {})
     # the flags, or what was typed without one
     flags = [u.split("=", 1)[0] for u in unknown_flags if u.startswith("-")] or unknown_flags
     entries = _split_passthrough_config(extra_args)[0] if yaml else []
     typed = checks.config_entries(entries) if entries else {}
-    names = [*flags, *checks.unknown_options(typed)]
-    if names:
-        lines.append(checks.unknown_options_error(names, "on the command line"))
+    lines += checks.option_errors(typed, "on the command line", _shipped_option() or {}, unknown=flags)
     if lines:
         sys.exit("\n".join(lines))
 

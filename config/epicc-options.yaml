@@ -93,7 +93,9 @@ genomes:
   #  ncbi_taxid: "<NCBI taxonomy ID>"
 
 # Output options. full_analysis: false stops after mapping and coverage tracks.
-# te_analysis: true also draws the heatmaps and metaplots over TEs.
+# te_analysis: true also draws the heatmaps and metaplots over TEs and, with sRNA
+# samples, runs ShortStack and the differential analysis on them. It does so with
+# full_analysis: false too.
 full_analysis: true
 te_analysis: false
 # Heatmaps and metaplots (profiles) drawn by a full run, by matrix kind:

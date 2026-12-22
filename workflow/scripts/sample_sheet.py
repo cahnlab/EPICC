@@ -2,6 +2,7 @@
 environment mappings and the helper functions that use them.
 """
 
+import csv
 import io
 import os
 import re
@@ -446,31 +447,54 @@ def get_seq_id_and_path(read_files_str, read_layout):
 # Sample sheet I/O
 # ---------------------------------------------------------------------------
 
-def read_sample_sheet(filepath):
-    """Read and validate a sample sheet TSV.
+# A cell in the quotes a spreadsheet program puts around one that holds a comma,
+# a quote (doubled) or a line break: the quotes are first and last in the cell.
+# A tab never sits in a cell, so a lone quote can't reach into the next one.
+_QUOTED_CELL = re.compile(r'(^|\t)"((?:[^"\t]|"")*)"(?=\t|$)', re.MULTILINE)
 
-    Full-line comments (lines whose first non-whitespace character is '#')
-    are skipped — useful for parking samples without deleting their rows.
-    A '#' *within* a field (e.g. a URL fragment or a path) is preserved.
+
+def sheet_cells(filepath):
+    """A sample sheet as (column names, rows), every row a list of texts as long
+    as the names.
+
+    Lines whose first non-blank character is '#' are comments; a '#' within a
+    cell (a URL fragment, a path) is kept. Lines without content are skipped.
+    Rows longer than the header give it nameless columns. Raises ValueError on
+    a file that is not UTF-8 text or has no header.
+    """
+    try:
+        with open(filepath, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except UnicodeDecodeError:
+        raise ValueError(f"{filepath} is not UTF-8 text. Save it as tab-delimited text "
+                         "in UTF-8.") from None
+    text = _QUOTED_CELL.sub(
+        lambda m: m[1] + " ".join(m[2].replace('""', '"').split("\n")), text)
+    rows = [line.split("\t") for line in text.split("\n")
+            if line.strip() and not line.lstrip().startswith("#")]
+    if not rows:
+        raise ValueError(f"No header line in {filepath}: every line is blank or starts with '#'.")
+    width = max(map(len, rows))
+    header, *rows = [row + [""] * (width - len(row)) for row in rows]
+    return [name.strip() for name in header], rows
+
+
+def read_sample_sheet(filepath):
+    """Read and validate a sample sheet TSV (`sheet_cells`).
 
     Sample_ID is derived from each row's metadata (derive_sample_id), never
-    read from the sheet. A column that is not in SHEET_COLNAMES is an error.
+    read from the sheet. A column that is not in SHEET_COLNAMES is an error,
+    but for an empty one without a name (a trailing tab).
 
     Returns a DataFrame sorted by [Genome, Assay, Levels, Sample_ID].
     """
-    # Drop full-line comments before parsing. Note: we deliberately do NOT
-    # use pandas' comment="#", which truncates every line at the first '#'
-    # and would corrupt any Read_files URL/path containing one.
-    with open(filepath) as fh:
-        lines = [ln for ln in fh if not ln.lstrip().startswith("#")]
-    df = pd.read_csv(io.StringIO("".join(lines)), sep="\t", header=0, dtype=str)
-    # pandas calls a column without a name "Unnamed: N". An empty one is a
-    # trailing tab.
-    names = [re.sub(r"^Unnamed: \d+$", "", c.strip()) for c in df.columns]
-    keep = [i for i, name in enumerate(names) if name or df.iloc[:, i].notna().any()]
-    df, names = df.iloc[:, keep], [names[i] for i in keep]
-    # and the second column of one name "name.1"
-    names = [m[1] if (m := re.fullmatch(r"(.+)\.\d+", c)) and m[1] in names else c for c in names]
+    header, rows = sheet_cells(filepath)
+    keep = [i for i, name in enumerate(header) if name or any(row[i].strip() for row in rows)]
+    names = [header[i] for i in keep]
+    # read_csv only turns the empty cells into NaN here.
+    df = pd.read_csv(io.StringIO("".join("\t".join(row) + "\n" for row in rows)), sep="\t",
+                     header=None, names=range(len(header)), index_col=False, dtype=str,
+                     quoting=csv.QUOTE_NONE)[keep]
     df.columns = names
     unknown = list(dict.fromkeys(name or f"no. {i + 1} (without a name)"
                                  for i, name in zip(keep, names) if name not in SHEET_COLNAMES))
@@ -494,13 +518,15 @@ def read_sample_sheet(filepath):
                 df[col] = ""
             else:
                 raise ValueError(f"Required column '{col}' missing from sample sheet")
+    if df.empty:
+        raise ValueError(f"No sample in {filepath}: every line under its header is blank "
+                         "or starts with '#'.")
 
     # Normalize NaN to empty string for optional columns
     for col in OPTIONAL_COLNAMES:
         df[col] = df[col].fillna("")
 
-    df.insert(0, "Sample_ID", _row_apply(df, derive_sample_id).astype(str)
-              if len(df) else pd.Series(dtype=str))
+    df.insert(0, "Sample_ID", _row_apply(df, derive_sample_id).astype(str))
     # The row's place in the sheet, before the sort below: `plot_order:
     # samples: sheet` and `marks: sheet` order plots by it (plot_order.py).
     df["sheet_row"] = range(len(df))
@@ -974,9 +1000,8 @@ def get_sample_field(sample_id, df, field):
 
 
 # ---------------------------------------------------------------------------
-# Environment and peak type
+# Sets of libraries and trimming settings
 # ---------------------------------------------------------------------------
-
 
 def sample_set_digest(names):
     """A short, stable name for a set of libraries: the first 10 hex digits of

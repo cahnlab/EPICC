@@ -82,3 +82,33 @@ def test_values_are_checked_before_any_job_is_planned(tmp_path, entry, message):
     said = proc.stdout + proc.stderr
     assert proc.returncode != 0 and message in said
     assert "Traceback" not in said and "Job stats" not in said
+
+
+def test_options_left_empty_and_blocks_without_their_lines(tmp_path):
+    """An empty block has its shipped values; text in place of one stops the run."""
+    config = yaml.safe_load(OPTIONS.read_text())
+    config.update(dmr_thresholds=None, rna_tracks=None, bt2_mapping_strategy=None, full_analysis=None, output_dir=None)
+    options = tmp_path / "mine.yaml"
+    options.write_text(yaml.safe_dump(config))
+    proc = plan(tmp_path, options)
+    said = proc.stdout + proc.stderr
+    assert proc.returncode == 0 and "plotting_heatmap_on_targetfile" in said, said
+    config["genomes"]["other"] = None
+    options.write_text(yaml.safe_dump(config))
+    proc = plan(tmp_path, options, "adapter1=AGAT")
+    said = proc.stdout + proc.stderr
+    assert proc.returncode != 0
+    assert (f"Option without `option: value` lines in {options}: genomes.other. "
+            "Add the lines or remove it, and start a new run.") in said
+    assert "Option without `option: value` lines on the command line (--config): adapter1. " in said
+
+
+@pytest.mark.parametrize("text, message", [
+    ("", "No header line in"), ("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl\n",
+                                "No sample in")])
+def test_a_sheet_without_samples(tmp_path, text, message):
+    sheet = tmp_path / "s.tsv"
+    sheet.write_text(text)
+    proc = plan(tmp_path, OPTIONS, f"sample_file={sheet}")
+    said = proc.stdout + proc.stderr
+    assert proc.returncode != 0 and f"Error: {message} {sheet}" in said and "Traceback" not in said
