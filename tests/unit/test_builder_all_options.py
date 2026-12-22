@@ -345,16 +345,22 @@ console.log(JSON.stringify(ctx.blockKeys()));
         """An empty value is named, unless it is the default or a value of its own."""
         named, quiet = run_builder([
             {"heatmaps": {"regions": {"middle": ""}}, "pca_bs": " ", "genome_dir": "",
-             "plot_theme_overrides": {"dash_cycle": []}},
+             "plot_theme_overrides": {"dash_cycle": []}, "motif_params": {"streme_nmotifs": [5]}},
             {"motif_params": {"streme_nmotifs": "none"}, "chromap_extra_flags": "", "atac_tracks": {"params": ""},
              "plot_theme_overrides": {"base_family": "", "heatmap_interpolation": {}}},
         ])["results"]
         assert len(named["alerts"]) == 1
-        for name in ("heatmaps.regions.middle", "pca_bs", "genome_dir", "plot_theme_overrides.dash_cycle"):
+        for name in ("heatmaps.regions.middle", "pca_bs", "genome_dir", "plot_theme_overrides.dash_cycle",
+                     "motif_params.streme_nmotifs"):
             assert f"\n  {name}: " in named["alerts"][0]
         assert quiet["alerts"] == [] and quiet["errors"] == []
         assert quiet["out"]["atac_tracks"] == {"params": ""}
         assert "motif_params" not in quiet["out"]
+
+    def test_colors_of_another_kind_are_not_imported(self):
+        res = run_builder([{"browser_colors": ["red"], "plot_theme_overrides": {"heatmap_colors": "Reds"}}])
+        out = res["results"][0]["out"]
+        assert "browser_colors" not in out and "plot_theme_overrides" not in out
 
     def test_genome_size(self):
         sizes = {"130,000,000": 130000000, "130 000 000": 130000000, "1.3e8": 130000000,

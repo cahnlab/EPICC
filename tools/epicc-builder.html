@@ -5900,7 +5900,7 @@ function optionFieldsFromConfig(cfg, state) {
     state[f.path] = fieldDefault(f);
     if (v === undefined || v === null) return;
     var got = f.type === "flag" ? flagFromConfig(v, null) : fieldText(f, v);
-    if (f.dflt === null && /^(null|none|~|)$/i.test(String(got).trim())) return;   // no limit, as the pipeline reads it
+    if (got !== null && f.dflt === null && /^(null|none|~|)$/i.test(String(got).trim())) return;   // no limit, as the pipeline reads it
     // An empty value would pass for a field left blank, which is the default.
     var empty = String(got).trim() === "" && f.dflt !== "" && f.dflt !== null && f.type !== "map"
       && (f.type !== "text" || f.blank || f.theme);
@@ -5971,21 +5971,26 @@ function unshownDefaults() {
   return flat;
 }
 
+// The paths of the options file that hold other options ("dmr_thresholds").
+function optionBlocks() {
+  var holds = {};
+  formOptionPaths().concat(Object.keys(unshownDefaults())).forEach(function(p) {
+    var parts = p.split(".");
+    for (var i = 1; i < parts.length; i++) holds[parts.slice(0, i).join(".")] = true;
+  });
+  return Object.keys(holds);
+}
+
+function isMapping(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
+
 // The part of an imported options file that has no field in the form, nested
 // as it was: kept in the state and exported unchanged (mergeUnshownOptions).
 // Left out: the shipped values above, and what the pipeline refuses or doesn't
 // read, named on import.
 function unshownOptions(cfg) {
   var covered = {}, holds = {}, shipped = unshownDefaults(), skip = { plot_ranges: true, "motif_params.n_motifs": true };
-  formOptionPaths().forEach(function(p) {
-    covered[p] = true;
-    var parts = p.split(".");
-    for (var i = 1; i < parts.length; i++) holds[parts.slice(0, i).join(".")] = true;
-  });
-  Object.keys(shipped).forEach(function(p) {
-    var parts = p.split(".");
-    for (var i = 1; i < parts.length; i++) holds[parts.slice(0, i).join(".")] = true;
-  });
+  formOptionPaths().forEach(function(p) { covered[p] = true; });
+  optionBlocks().forEach(function(p) { holds[p] = true; });
   Object.keys(REPLACED_OPTIONS).concat(unreadOptionPaths()).forEach(function(p) { skip[p] = true; });
   Object.keys(REPLACED_GENOME_OPTIONS).forEach(function(k) { skip["genomes.*." + k] = true; });
   function has(set, key) { return Object.prototype.hasOwnProperty.call(set, key); }
@@ -6474,14 +6479,25 @@ function unreadOptionsInConfig(cfg) {
   unreadOptionPaths().forEach(function(p) {
     if (getOption(cfg, p.split(".")) !== undefined) lines.push(p + ": not read by the pipeline");
   });
-  var blocks = blockKeys();
+  // blocks written as something else; a block of one number per mC context
+  // may be a single value for the three
+  var blocks = blockKeys(), perContext = {};
+  optionFields().forEach(function(f) { if (f.ctx) perContext[f.path.replace(/\.[^.]*$/, "")] = true; });
+  Object.keys(blocks).concat(optionBlocks(), trimmingKeys(), "browser_colors", "plot_theme_overrides.heatmap_colors")
+    .filter(function(p, i, all) { return p.indexOf("*") < 0 && all.indexOf(p) === i; })
+    .forEach(function(p) {
+      var v = getOption(cfg, p.split("."));
+      if (v == null || isMapping(v) || (perContext[p] && !Array.isArray(v))) return;
+      lines.push(p + ": not a block of \"key: value\" lines, as the pipeline needs");
+    });
+  Object.keys(isMapping(cfg.genomes) ? cfg.genomes : {}).forEach(function(g) {
+    if (cfg.genomes[g] != null && !isMapping(cfg.genomes[g])) {
+      lines.push("genomes." + g + ": not a block of \"key: value\" lines, as the pipeline needs");
+    }
+  });
   Object.keys(blocks).forEach(function(p) {
     var block = getOption(cfg, p.split("."));
-    if (block == null) return;
-    if (typeof block !== "object" || Array.isArray(block)) {
-      if (p !== "dmr_thresholds.min_diff") lines.push(p + ": not a list of keys and values, which the pipeline refuses");
-      return;
-    }
+    if (!isMapping(block)) return;
     Object.keys(block).forEach(function(k) {
       if (blocks[p].indexOf(k) < 0) {
         lines.push(p + "." + k + ": not one of " + blocks[p].join(", ")
@@ -6489,10 +6505,10 @@ function unreadOptionsInConfig(cfg) {
       }
     });
   });
-  var colors = cfg.browser_colors && typeof cfg.browser_colors === "object" ? cfg.browser_colors : {};
+  var colors = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
   Object.keys(colors).forEach(function(k) {
     var entry = colors[k];
-    if (k === "default" || !entry || typeof entry !== "object" || Array.isArray(entry)) return;
+    if (k === "default" || !isMapping(entry)) return;
     Object.keys(entry).forEach(function(f) {
       if (browserColorFields(k).indexOf(f) < 0) {
         lines.push("browser_colors." + k + "." + f + ": not one of " + browserColorFields(k).join(", ")
@@ -6502,7 +6518,12 @@ function unreadOptionsInConfig(cfg) {
   });
   [["methylation_contexts", ["CG", "CHG", "CHH"]], ["plot_heatmaps", ["regions", "tss", "tes"]],
    ["plot_profiles", ["regions", "tss", "tes"]]].forEach(function(l) {
-    (Array.isArray(cfg[l[0]]) ? cfg[l[0]] : []).forEach(function(v) {
+    if (cfg[l[0]] == null) return;
+    if (!Array.isArray(cfg[l[0]])) {
+      lines.push(l[0] + ": not a list, which the pipeline refuses");
+      return;
+    }
+    cfg[l[0]].forEach(function(v) {
       if (l[1].indexOf(v) < 0) {
         lines.push(l[0] + ", " + v + ": not one of " + l[1].join(", ") + ", which the pipeline refuses");
       }
@@ -7914,13 +7935,14 @@ function handleYAMLImport(text) {
   if (cfg.browser_TE_file != null) configState.browser_TE_file = !!cfg.browser_TE_file;
   if (cfg.browser_scales != null) configState.browser_scales = cfg.browser_scales;
   // browser_colors: exported only when set, so absent means none
-  var bcIn = cfg.browser_colors && typeof cfg.browser_colors === "object" ? cfg.browser_colors : {};
+  var bcIn = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
   configState.browser_colors = browserColorsFromConfig(bcIn);
   configState.browser_palette = browserPaletteFromConfig(bcIn);
   browserCustomPalette = Array.isArray(configState.browser_palette) ? configState.browser_palette : null;
   browserOverridesOpen = null;
   // Exported only when set, so absent means none.
-  configState.heatmap_colors = heatmapColorsFromConfig((cfg.plot_theme_overrides || {}).heatmap_colors);
+  var hcIn = getOption(cfg, ["plot_theme_overrides", "heatmap_colors"]);
+  configState.heatmap_colors = heatmapColorsFromConfig(isMapping(hcIn) ? hcIn : {});
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
   var badValues = optionFieldsFromConfig(cfg, configState);
