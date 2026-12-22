@@ -1145,6 +1145,14 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ---
 
+### Every option has a builder field, from one table; the others survive an import (#192)
+
+**Decision**: Every option of `config/epicc-options.yaml` has a field in the builder, except those a user should not change (the four preset mapping strategies, `rna_tracks.*.file_order`/`param_bg`, `heatmaps.*.base`/`base_mc`) and `alt_te_file`, which belongs to one run. About a hundred of the fields come from one table, `optionFields()`, which gives an option's path, type, default, bounds and help; the row, export, import and checks are derived from it. A field is exported only when it differs from the default. What an imported file holds without a field is kept as it is, exported unchanged and named after the import. A test fails when an option of the shipped file is neither a field nor on the list of exceptions, or when a default differs. Fields that few users need are in folded blocks, and a field that the current choices make useless (the other DMR caller's thresholds) is hidden. User-chosen Bowtie2 settings go in a `custom` mapping strategy, and the presets stay fixed.
+
+**Rationale**: Importing a file and exporting it lost 113 of 251 values without a word, among them the DMR caller, the Bismark options and the ATAC settings. Nothing tied the form to the options file, so each new option had to be remembered in four places (state, row, export, import), and one field ("Max insert length") was shown but never exported. A `custom` strategy needs no pipeline change, since a strategy is looked up by its name, and leaves `default` meaning the same thing in every project.
+
+**Alternatives considered**: Hand-written rows for each option, as before (four places each, no way to test them together). Generating the whole form from the options file (its comments are not help texts, and it knows neither bounds nor which options go together). Refusing or dropping unknown options on import (loses a user's work). Making the presets editable (a `default` that isn't the default).
+
 ## Documentation and Websites
 
 ### User documentation in the repo, built by Read the Docs; GitHub Pages serves only the builder (#188, after #182)

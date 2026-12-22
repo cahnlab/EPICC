@@ -33,10 +33,6 @@
 
   Suggestion: keep rules and pointers in CLAUDE.md, and the history in `dev/docs/design-decisions.md`.
 
-### UI/UX
-
-* [ ] Give every option of `config/epicc-options.yaml` a field in `tools/epicc-builder.html`, or keep it through an import and export (#192, Jon). The builder dropped 113 values of an imported options file without a word (DMR, ATAC, MAnorm, mC mapping, motif and matrix settings among them), and its "Max insert length" field was never exported.
-
 ### Distribution (Evan)
 
 * [~] **High priority** Prepare for bioconda distribution - sticking point: snakemake execution profiles, investigate snakemake default search paths for these profiles, update README with information on how users can adapt to their cluster. **Done**: Added `epicc init-profile TYPE [NAME]` subcommand (copies bundled profile template to `~/.config/snakemake/<name>/config.yaml`, the XDG path Snakemake searches when `--profile <name>` is used). `find_repo_root()` now detects conda-installed layout (`$PREFIX/share/epicc/`); all command handlers skip `os.chdir(repo)` in installed mode and inject `--snakefile` so Snakemake finds the workflow without needing CWD = repo root. `check_profile_placeholders()` resolves XDG-named profiles. README cluster-setup section updated with both setup paths (init-profile and in-place edit). Packaging infrastructure: `pyproject.toml` (metadata + note on pip-install gap), `conda-recipe/meta.yaml` (Bioconda-ready recipe skeleton). Remaining gap: pip wheel install requires renaming `epicc` → `epicc.py` for `console_scripts`; deferred until Bioconda submission is confirmed working.
@@ -295,6 +291,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [x] For samples without {IP_target}, we should avoid "____" in the filenames. Since many samples could lack an IP_target, best if we can do this by just eliminating the term and spacer, avoiding a placeholder like __NA__. This may already be the case, in which case we should just document the fact in sample-sheet-spec.md. **Done**: `build_analysis_name()` now filters empty parts before joining. E.g. `RNAseq__WT_cell__Spombe` (not `RNAseq__WT_cell____Spombe`). Documented in sample-sheet-spec.md.
 
 ##### epicc-builder
+
+* [x] Give every option of `config/epicc-options.yaml` a field in `tools/epicc-builder.html`, or keep it through an import and export (#192, Jon). **Done**: the builder dropped 113 values of an imported options file without a word (DMR, ATAC, MAnorm, mC mapping, motif and matrix settings among them), and its "Max insert length" field was never exported. The missing options now have fields, those left without one on purpose are kept and named, and a test fails when an option of the file has neither. Adds a `custom` mapping strategy (Bowtie2 options and minimum MAPQ), and drops the options nothing read.
 
 * [x] Currently, epicc-builder (as referenced in the README) is a standalone web app hosted remotely, and currently broken. We should develop a new version of epicc-builder as a self-contained HTML5/javascript app that helps users create a valid sample sheet with a tabular GUI. It will be deployed as a single HTML file that can be opened offline in any modern browser. **Done**: `tools/epicc-builder.html` (Tabulator 6.x, ~1165 lines), symlinked at repo root.
 
