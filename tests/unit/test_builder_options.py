@@ -92,8 +92,11 @@ class TestBuilderSource:
         assert '"Peak calling: CUT&RUN and CUT&Tag"' in html
 
     def test_cut_trimming_fields_fall_back_to_chip(self, html):
-        for key in TRIMMING_KEYS:
-            assert f'"{key}_" + a[0], "{key}_ChIP"' in html
+        assert ('buildInheritRow(r[0], r[1] + "_" + assay, r[1] + "_" + env, r[2], envLabel)'
+                in html)
+        assert 'appendAssayTrimming(chipBody, a[0], "ChIP", "ChIP-seq", a[2]);' in html
+        m = re.search(r"function trimmingKeys\(\) \{\n  return (\[.*?\]);", html)
+        assert sorted(eval(m.group(1))) == sorted(TRIMMING_KEYS)
 
     def test_fingerprint_samples_is_explained(self, html):
         row = re.search(r'buildTextRow\("Fingerprint samples.*?\)\);', html, re.S).group(0)
@@ -118,8 +121,7 @@ class TestBuilderSource:
         assert "rRNA, tRNA and snRNA" in html
 
     def test_heatmap_colours_export_under_theme_overrides(self, html):
-        assert "themeOv.heatmap_colors = hc.map" in html
-        assert "cfg.plot_theme_overrides = themeOv" in html
+        assert "cfg.plot_theme_overrides = { heatmap_colors: hc.map };" in html
         assert "refreshHeatmapColorRows();" in html
 
     def test_export_refuses_bad_colours(self, html):
@@ -130,10 +132,10 @@ class TestBuilderSource:
 
     def test_browser_colours_export_round_trip_and_refuse_bad_ones(self, html):
         assert "if (Object.keys(bc.map).length) cfg.browser_colors = bc.map;" in html
-        assert "configState.browser_colors = browserColorsFromConfig(cfg.browser_colors);" in html
+        assert "configState.browser_colors = browserColorsFromConfig(bcIn);" in html
         # The palette goes out and comes back as browser_colors.default.
         assert 'bc.map = Object.assign({ "default": configState.browser_palette }, bc.map);' in html
-        assert "configState.browser_palette = browserPaletteFromConfig(cfg.browser_colors);" in html
+        assert "configState.browser_palette = browserPaletteFromConfig(bcIn);" in html
         body = html[html.index("function exportYAML() {"):]
         body = body[:body.index("\n}\n")]
         assert "browserColorsToConfig(configState.browser_colors, rColorTable()).errors" in body

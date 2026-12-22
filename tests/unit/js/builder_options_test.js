@@ -24,7 +24,7 @@ function extract(name) {
 
 const ctx = {};
 vm.createContext(ctx);
-["trimmingToConfig", "trimmingFromConfig", "heatmapColormapNames", "heatmapThemeTypes",
+["trimmingKeys", "trimmingAssays", "trimmingToConfig", "trimmingFromConfig", "unreadOptionPaths", "getOption", "heatmapColormapNames", "heatmapThemeTypes",
  "parseHeatmapColorSpec", "heatmapColorsToConfig", "heatmapColorsFromConfig",
  "heatmapColorMarks", "srnaMinSizeFrom", "srnaSizeBounds", "srnaTrackSizesError", "srnaHeatmapSizes", "srnaHeatmapSizesError", "heatmapSrnaSizeMarks", "heatmapShownTypes", "heatmapMarkType", "heatmapMarkName", "structuralRnaClasses", "degToConfig", "degFromConfig", "matrixKindsFromConfig", "matrixKindsToConfig",
  "rnaDedupFromConfig", "rnaDedupOldValue", "replacedOptionsInConfig", "unreadOptionsInConfig", "withoutRenamedTypeKeys", "jasparGroups", "jasparChoice", "jasparToConfig", "jasparCustomError",
@@ -90,7 +90,7 @@ test("CUT&Tag entries export typed: numbers as numbers", () => {
 test("import fills CUT&x fields, keeps other assay entries, round-trips", () => {
   const cfg = {
     adapter1: { ChIP: "auto", RNA: "auto", mC: "auto", sRNA: "X", ATAC: "Y",
-                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "ZZZ" },
+                CUT_TAG: "CTGTCTCTTATACACATCT", PBAT: "PPP", RNAseq: "ZZZ" },
     trim_front: { ChIP: 0, RNA: 0, mC: 9, sRNA: 0, ATAC: 0, CUT_RUN: 3 },
     quality_threshold: { ChIP: 20, RNA: 10, mC: 10, sRNA: 10, ATAC: 10 },
   };
@@ -101,7 +101,8 @@ test("import fills CUT&x fields, keeps other assay entries, round-trips", () => 
   assert.strictEqual(st.trim_front_CUT_RUN, "3");
   assert.strictEqual(st.adapter2_CUT_RUN, "");
   assert.strictEqual(st.quality_threshold_ChIP, 20);
-  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { PBAT: "ZZZ" } });
+  assert.deepStrictEqual(plain(st.trimming_extra), { adapter1: { RNAseq: "ZZZ" } });
+  assert.strictEqual(st.adapter1_PBAT, "PPP");
   const out = plain(H("trimmingToConfig")(st));
   assert.deepStrictEqual(out.adapter1, cfg.adapter1);
   assert.deepStrictEqual(out.trim_front, cfg.trim_front);
@@ -357,6 +358,8 @@ test("renamed or removed options are named on import, not imported", () => {
     "plot_theme_overrides.heatmap_interpolation.RNA_RAMPAGE -> RAMPAGE",
     "browser_colors.RNA_RAMPAGE -> RAMPAGE",
   ]);
+  assert.deepStrictEqual(plain(f({ motif_params: { n_motifs: 5 } })),
+    ["motif_params.n_motifs -> motif_params.meme_nmotifs and motif_params.streme_nmotifs"]);
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "off" })), ["rna_deduplicate: off -> none"]);
   // neither a mistyped value nor a top-level genome entry is a replaced option
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), []);
@@ -370,6 +373,15 @@ test("values the pipeline refuses or never reads are named on import, not import
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "se", ColCEN: { fasta_file: "a.fa" } })), [
     "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
     "ColCEN: a genome entry outside genomes:, which the pipeline doesn't read; move it to genomes.ColCEN",
+  ]);
+  assert.deepStrictEqual(plain(f({
+    plot_ranges: { heatmap: { mCG: "0:80" } }, chip_callpeaks: { params: "x", peaktype: { broad: "H3" } },
+    mC_mapping: { default: { map_pe: "x" }, WGBS: { map_pe: "y" } },
+  })), [
+    "plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
+      + "--profile-plot-range or --browser-plot-range",
+    "chip_callpeaks.peaktype: not read by the pipeline",
+    "mC_mapping.default: not read by the pipeline",
   ]);
 });
 

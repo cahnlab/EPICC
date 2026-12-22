@@ -1,6 +1,13 @@
 # Path to the repository (optional — auto-detected from Snakefile location if omitted)
 #repo_folder: "/path/to/EPICC"
 
+# Where the results go (default: results). Same as `epicc run --output-dir DIR`.
+#output_dir: "results"
+
+# Where reference files and indices are prepared and kept (default: genomes); share
+# one folder between runs so each genome is prepared once. Same as `epicc run --genome-dir DIR`.
+#genome_dir: "genomes"
+
 # Name of the run
 analysis_name: "epicc"
 
@@ -121,6 +128,10 @@ keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by AT
 keep_cx_reports: true        # per-replicate CX methylation reports (merging, bigwigs, DMRs, stats); bisulfite ones live in sample_cache/, and false removes them at the end of a successful run, so a renamed sample re-extracts
 keep_dmc_intermediates: false # links dmC aligned modBAMs and bedMethyl pileups into results/mC/dmc/ (IGV, custom modification analysis); false removes the cached aligned modBAM after a successful run (the pileup stays cached)
 
+# Downloaded dmC inputs (modBAM or bedMethyl given as a URL), whatever keep_intermediates
+# says: deleted once used (false, default), or kept in sample_cache/ (true). A local file is never deleted.
+#keep_dmc_inputs: false
+
 # TMPDIR routing
 # Default (false): each job gets its own subdir under {output_dir}/.tmp/ and
 # TMPDIR (and TMP, TEMP, TEMPDIR) is pointed there, so sort/samtools/
@@ -230,13 +241,19 @@ fingerprint_samples: "auto" # "auto" or integer (e.g. 100000)
 # bowtie2 is used automatically (chromap lacks multi-mapping support).
 chip_aligner: "bowtie2"
 atac_aligner: "bowtie2"
+# Extra options passed to chromap (ChIP and ATAC), e.g. "-e 4". Default: none.
+#chromap_extra_flags: ""
 
 # Mapping strategy
-chip_mapping_strategy: "default" # options: [ 'default' | 'repeat' | 'repeatall' | 'all' ]
-atac_mapping_strategy: "default" # options: [ 'default' | 'repeat' | 'repeatall' | 'all' ]
+chip_mapping_strategy: "default" # options: [ 'default' | 'repeat' | 'repeatall' | 'all' | 'custom' ]
+atac_mapping_strategy: "default" # options: [ 'default' | 'repeat' | 'repeatall' | 'all' | 'custom' ]
 
 # Bowtie2-based mapping parameters (shared by ChIP and ATAC)
 # Also used when chromap auto-falls back to bowtie2 for repeat/repeatall strategies
+# map_pe / map_se: Bowtie2's options for paired-end / single-end reads. filter: only
+# the number after -q, the minimum MAPQ, is read (none: 0, no MAPQ filter).
+# custom is yours to edit: it starts as a copy of default, and is used where a
+# mapping strategy above is "custom" (with chromap, only its minimum MAPQ applies).
 bt2_mapping_strategy:
   default:
     map_pe: "--end-to-end --maxins 1500"
@@ -254,6 +271,10 @@ bt2_mapping_strategy:
     map_pe: "--end-to-end --maxins 1500"
     map_se: "--end-to-end "
     filter: "-b -h -F 256"
+  custom:
+    map_pe: "--end-to-end --maxins 1500"
+    map_se: "--end-to-end"
+    filter: "-b -h -q 10 -F 256"
 
 # For bigwigs
 chip_tracks:
@@ -265,12 +286,7 @@ atac_tracks:
   params: "--normalizeUsing CPM"
 
 # For peaks
-chip_callpeaks:
-  # To link the type of IP with the type of peaks. Can be updated with other marks. If creating regex patterns, make sure to escape "." with "\."
-  peaktype:
-    'H3K4me1|H3K27me1|H3K27me2|H3K27me3|H3K9me1|H3K9me2|H3K9me3|H4K20me1|H4K20me2|H4K20me3|.*DDM1|H3\.3|H3\.1|MGH3|CenH3|PolIIS2P|H2AT120Ph|H2AKub|H3K36me3': "broad"
-    'H3K27ac|H3K4me3|H3K9ac|H4K16ac|H3K23ac|MNase': "narrow"
-    'H3|H4': "broad"
+chip_callpeaks: # broad or narrow is set by the Peak_type column of the sample sheet
   params: "--keep-dup all --nomodel"
 
 # CUT&RUN / CUT&Tag peak calling. Default callers are picked per peak shape:
@@ -305,14 +321,11 @@ atac_callpeaks:
   params: "--keep-dup all --nomodel --shift 75 --extsize 150"
   
 rampage_calltss:
-  peaktype: "narrow"
   params: "--keep-dup all --nomodel --extsize 100"
 
 diffpeaks_params:
   chip_pe: "-w 2000 --pe"
   chip_se: "-w 2000"
-  TF_pe: "-w 1000 --pe"
-  TF_se: "-w 1000"
   ATAC_pe: "-w 1000 --pe"   # PE pairs always run with --pe (fragment centres); without it MAnorm counts no paired reads
   ATAC_se: "-w 1000 --s1 75 --s2 75"
 
@@ -343,7 +356,7 @@ rna_tracks:
 # is paired-end only); multi-mappers are never marked, and marked reads are
 # left out of the coverage tracks and the gene counts. Paired-end RAMPAGE is always marked, with
 # ENCODE's 15 bases of mate 2 in the duplicate signature; single-end RAMPAGE
-# follows this setting. The old true/false still work: false is none, true is
+# follows this setting. The old true/false are refused: false is now none, true is
 # pe.
 rna_deduplicate: none
 
@@ -362,12 +375,7 @@ methylation_contexts: ["CG", "CHG", "CHH"]
 pca_bs: 1000 # binsize for PCA 
 pca_step: 10000 # step between bins for PCA 
 # If using the Pico or EMseq kit for DNA methylation, set trim_front.mC to 10 above
-mC_mapping:
-  default: 
-    map_pe: "--maxins 1000"
-    map_se: ""
-    process_pe: "--ignore_r2 2 --buffer_size 16G" # change buffer size if not appropriate for setup
-    process_se: "--buffer_size 16G" # change buffer size if not appropriate for setup
+mC_mapping: # Bismark options (map_*) and bismark_methylation_extractor options (process_*), by Assay
   WGBS: 
     map_pe: "--maxins 1000"
     map_se: ""
@@ -484,11 +492,8 @@ dmc_methylation:
   pileup:
     # Combine 5mC (5-methylcytosine) and 5hmC (5-hydroxymethylcytosine) into total methylation
     # This matches bisulfite sequencing behavior, which cannot distinguish these modifications
-    # Set to false to analyze them separately (requires changes to downstream bigwig generation)
+    # Set to false to analyze 5mC alone (5hmC calls are then left out)
     combine_mods: true
-    # Minimum read coverage threshold for reporting a methylation call
-    # Sites with fewer reads are excluded from bedMethyl output
-    min_coverage: 3
 
 # small RNA parameters
 nextflex_v3_deduplication: false # additional deduplication if nextflex v3 kit was used for sRNA library preparation; not run with trimmed_fastqs (the reads go straight to mapping)
@@ -534,14 +539,18 @@ plot_theme: "default" # look of the plots drawn in R (workflow/scripts/plot_them
 #   base_size: 12
 #   line_width: 0.8
 #   profile_type: "se" # metaplot style: lines | fill | se | std
-#   heatmap_colors: # per data type: ChIP, ATAC, RNAseq, RAMPAGE, sRNA, mC (or mCG/mCHG/mCHH), default (the fallback); or per mark, which wins over its type: an IP_target (H3K9me2), sRNA_24nt. Also: epicc run/output --heatmap-colors H3K9me2=Reds,RNA=white:darkgreen
-#     RNA: ["white", "darkgreen"] # a colour list, or one matplotlib map name: RNA: "viridis"
+#   heatmap_colors: # per data type: ChIP, ATAC, RNAseq, RAMPAGE, sRNA, mC (or mCG/mCHG/mCHH), default (the fallback); or per mark, which wins over its type: an IP_target (H3K9me2), sRNA_24nt. Also: epicc run/output --heatmap-colors H3K9me2=Reds,RNAseq=white:darkgreen
+#     RNAseq: ["white", "darkgreen"] # a colour list, or one matplotlib map name: RNAseq: "viridis"
 #     H3K9me2: "Reds"
 #   heatmap_interpolation: # per data type: bilinear (smooth) | nearest (blocks); default bilinear, mC nearest
 #     ChIP: "nearest"
 #   heatmap_missing_color: "grey90" # heatmap cells with no data (uncovered cytosines)
 #   heatmap_profile: false # leave out the average profile above each heatmap column (default true). Also: epicc run/validate/output --no-heatmap-profile
 #   profile_panels_per_row: 6 # Profile__ draws a row of panels per mark (plot_order.group_by: mark) or per sample (group_by: sample), wrapped at this many; also the panels per row of Profile_permark__
+#   legend_position: "bottom" # right (default) | bottom | top | left | none
+#   Also: base_family, grid_minor, panel_spacing, strip_fill, strip_face, legend_key_width, legend_max_rows,
+#   legend_row_height, legend_char_width, heatmap_raster_dpi, panel_width, panel_height, heatmap_column_width,
+#   heatmap_height, profile_strip_height (see .epicc_default_theme in workflow/scripts/plot_theme.R)
 #   dash_cycle: ["solid", "dashed", "dotted"] # line patterns handed out per mark (Profile_pergroup__) or per region group (Profile__, Profile_permark__), in order; R names or hex dash strings ("1343")
 # Column order of heatmaps, profiles and browsers. A change reruns plots only.
 # Also: epicc run/validate/output --plot-group-by, --sample-order, --mark-order
