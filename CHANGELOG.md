@@ -1,0 +1,132 @@
+# Changelog
+
+The main changes of each EPICC version, in short.
+
+## Unreleased (1.0)
+
+Changes since 0.9.0.
+
+### Sample sheet
+
+- `Sample_ID` is built from the other columns and is not a column of the sheet.
+- `Peak_type` (broad or narrow) is a column of its own, apart from `Assay`.
+- One sample can be mapped to several genomes (`B73,W22`).
+- A sample can be both a control and a sample with its own control.
+- Optional `Comments` column for free notes.
+- `Read_files` takes public `s3://` files.
+
+### Reads and per-sample cache
+
+- Each sample is identified by its input files, and its work is kept in `sample_cache/`: renaming a sample, changing the analysis name or adding samples doesn't redo alignments.
+- Reports in the results folder carry the sample's name.
+- BAM files are accepted for every assay, used as they are or aligned again from their reads (`--force-bam-realign`).
+- Local files are recognised by their content, so a moved file reruns nothing.
+- Interrupted or refused downloads are tried again.
+- An SRA run whose layout contradicts the sheet, or a sample without reads, stops the run with a clear message.
+- Trimming settings can be given per assay.
+- FastQC runs on every set of reads.
+
+### ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq
+
+- Merged samples are compared with exactly the controls their replicates name.
+- Choice of the control used for pseudo-replicates (`pseudorep_control`).
+- Differential peaks work on paired-end data, with a summary table of all pairs.
+- Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
+- SEACR normalises the control by default.
+- ATAC-seq peaks follow the peak type set in the options.
+
+### RNA-seq and RAMPAGE
+
+- Genes are counted with featureCounts, after duplicates are marked.
+- Duplicate removal is `none`, `pe` or `all`, single-end reads included.
+- Choice of the edgeR test and cutoffs (`deg_options`), and a volcano plot for each pair.
+- Gene RPKM values are normalised by library size.
+- MDS plots are pages of one file.
+- GO results are named after the analysis and the genome.
+
+### Small RNA
+
+- Choice of the structural RNA classes to remove (`structural_rna_classes`).
+- The Rfam release is fixed by default (`rfam_pin_release`).
+- NEXTflex deduplication removes only true PCR copies.
+- One Dicer size range for every ShortStack run and plot.
+- Libraries with few reads give proper clusters.
+- A new analysis name reuses the ShortStack run made on all samples.
+- Test and cutoffs of differential clusters can be set apart from RNA-seq (`srna_deg_options`).
+
+### DNA methylation
+
+- Bismark 3.
+- False-positive rate of each sample, from chromosomes you choose (`conversion_control_chroms`).
+- Direct methylation data follow the same `methylation_contexts` as the other assays, with a clear message when a context is missing.
+- Merging replicates and making tracks are much faster on large genomes.
+
+### Plots
+
+- Heatmaps and profiles are drawn in R, with a common look (`plot_theme`).
+- One heatmap and one profile gather every data type.
+- New profile plot with one panel per mark.
+- Choice of the sample and mark order (`plot_order`).
+- Choice of heatmap colours, browser track colours, and value ranges.
+- Several region files can be drawn as groups in one heatmap or profile.
+- Choice of the heatmaps and profiles of a full run (`plot_heatmaps`, `plot_profiles`).
+- Sample labels show only what differs between samples, and changing a label redraws plots only.
+- With all replicates shown, each has its own shade.
+- Browsers take extra annotation tracks and any number of highlights.
+- UpSet plots share one style, use little memory, and are drawn per size class for small RNAs.
+- PCA is made from the coverage tracks, one point per replicate.
+
+### Command line
+
+- `epicc register` and `epicc cache status` show the samples and what is stored for each.
+- `epicc clean --tmp` removes temporary folders left by killed jobs.
+- `--ref-genome`, `--analysis-name` and `--te-file` for a run.
+- Relative paths are read from the folder the command is run in.
+- `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
+- `epicc output --background` sets the background genes of a GO analysis.
+
+### Builder
+
+- Every option has a field, and importing then exporting a file loses nothing.
+- Clearer texts for beginners, with required and optional sections.
+- Rows can be commented out or duplicated as a block, with undo and redo buttons.
+- The sheet can be copied as a command to paste on a cluster.
+- Factors can be reordered, and several genomes picked for one sample.
+- Previews of the heatmap colours, browser colours and plot order.
+
+### Reference genomes, GO and motifs
+
+- The JASPAR motifs are downloaded for each genome's group of species (`jaspar_db`), with a fixed release by default.
+- Motif analysis is faster, and a new motif database reruns only the comparison.
+- Another transposon file can be used for one run without replacing the first one's results.
+- GO files can be given as URLs, and genome files can end in `.fna`.
+
+### Clusters, profiles and tests
+
+- Memory and time of a rule can be set in your own cluster profile.
+- Each job has its own temporary folder, on the project disk or on the node.
+- Jobs lost with a node are restarted by SLURM only.
+- Local runs keep within the memory of the machine.
+- Lower memory reservations for downloads and light steps.
+- Snakemake older than version 9 is refused at the start.
+
+### Documentation
+
+- The user documentation is part of this repository, and is updated with each change.
+- Shorter README, a FAQ, and a page for contributors.
+- The repository moved to `cahnlab/EPICC`.
+
+## 0.9.0
+
+- `epicc` command: `run`, `validate`, `output`, `perf`, `unlock`, `clean` and `init-profile`.
+- New sample sheet, with factors, named controls and full checks before a run.
+- New builder, a single HTML file opened in a browser.
+- CUT&RUN, CUT&Tag, non-directional WGBS and PBAT.
+- Metilene for DMRs, with thresholds that can be set or estimated from the data.
+- `methylation_contexts` to analyse CG only, for example in animals.
+- fastp for trimming, ENA for downloads, and Chromap as an optional aligner.
+- Annotation in GTF, genome size, taxonomy ID, structural RNAs and GO database are made automatically.
+- Choice of the output and genome folders, and of the intermediate files to keep.
+- Fewer software environments, and cluster settings apart from the settings of each step.
+- Test datasets for fission yeast, *Arabidopsis* and human.
+- MIT license.
