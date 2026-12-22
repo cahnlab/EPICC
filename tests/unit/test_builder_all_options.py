@@ -390,6 +390,12 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert not set(dotted) & set(res["out"]) and "mC_mapping" not in res["out"]
         assert res["out"]["browser_colors"] == {"H3.3": "red"} and res["out"]["my.own"] == 1
 
+    def test_a_file_that_holds_no_options_is_refused(self):
+        for text in (["a", "b"], "text", 5):
+            res = run_builder([{"imports": [text]}])["results"][0]
+            assert res["alerts"] == ["Invalid YAML: expected an object at the top level."]
+            assert "0" not in res["out"]
+
     def test_a_long_message_is_cut_with_a_count(self):
         """Chrome shows about 32 lines of an alert."""
         res = run_builder([{f"unknown_{i}": i for i in range(n)} for n in (30, 45)])["results"]

@@ -7890,7 +7890,7 @@ function handleYAMLImport(text) {
     alert("YAML parse error: " + e.message);
     return;
   }
-  if (!cfg || typeof cfg !== "object") {
+  if (!isMapping(cfg)) {
     alert("Invalid YAML: expected an object at the top level.");
     return;
   }
