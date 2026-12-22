@@ -22,7 +22,7 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Codebase Hygiene
 
-* [ ] Remove the leftovers of earlier code: old names, unused code and files, history in comments and docs; an unknown option, sample-sheet column or profile rule stops the run (#NNN).
+* [ ] Remove the leftovers of earlier code: old names, unused code and files, history in comments and docs; an unknown option, sample-sheet column or profile rule stops the run (#194).
 
 * [ ] Remove the second names of five sample-sheet columns (`data_type`, `ref_genome`, `replicate`, `paired`, `sample_name`), which `add_derived_columns` (`sample_sheet.py`) copies from `Assay`, `Genome`, `Replicate_ID`, `Read_layout` and `Sample_ID`. The rules read the copies in several hundred places, and use some as wildcard names, so this is a pull request of its own. (Jon)
 
