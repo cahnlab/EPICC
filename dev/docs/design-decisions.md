@@ -1169,7 +1169,7 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 ### Configurable intermediate file retention with tiered presets
 
-**Status**: superseded in part: `standard` keeps bisulfite CX reports (`keep_cx_reports` is true by default), and a sixth category, `keep_dmc_intermediates`, keeps dmC's aligned modBAM and pileup links ("Bisulfite mC joins the sample cache", "dmC joins the sample cache").
+**Status**: superseded in part: `standard` keeps bisulfite CX reports (`keep_cx_reports` is true by default), and a sixth category, `keep_dmc_intermediates`, keeps dmC's aligned modBAM and pileup links, and a seventh, `keep_dmc_inputs`, the dmC inputs EPICC downloaded (kept by `all` only; it was an option apart from the tiers, so `all` deleted them) ("Bisulfite mC joins the sample cache", "dmC joins the sample cache").
 
 **Decision**: The `keep_intermediates` options key accepts four tiers: `none`, `standard`, `all`, and `custom`. The default is `standard`, which keeps per-replicate final BAMs and deletes trimmed FASTQs, merged BAMs, ATAC shifted BAMs, and bisulfite CX reports. A `maybe_temp()` helper in the Snakefile conditionally wraps output paths with Snakemake's `temp()` based on the resolved tier.
 

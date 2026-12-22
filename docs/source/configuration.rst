@@ -408,7 +408,7 @@ Main output options
   - ``standard`` (default): keeps per-replicate final BAMs; removes trimmed FASTQs, merged BAMs, and shifted BAMs.
   - ``none``: removes all intermediates, including final BAMs (most aggressive).
   - ``all``: keeps everything (most disk usage).
-  - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``, ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation reports; default ``true``; ``false`` removes them from the sample cache at the end of a successful run, so a renamed sample extracts again), and ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned modBAM after a successful run, and the pileup stays cached). ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted reads.
+  - ``custom``: uses the per-category switches ``keep_trimmed_fastqs``, ``keep_final_bams``, ``keep_merged_bams``, ``keep_shifted_bams`` (ATAC Tn5-shifted BAMs), ``keep_cx_reports`` (per-replicate CX methylation reports; default ``true``; ``false`` removes them from the sample cache at the end of a successful run, so a renamed sample extracts again), ``keep_dmc_intermediates`` (links the dmC aligned modBAMs and bedMethyl pileups into ``results/mC/dmc/``; ``false`` removes the cached aligned modBAM after a successful run, and the pileup stays cached), and ``keep_dmc_inputs`` (the dmC files EPICC downloaded; your own local files are never deleted). ``keep_trimmed_fastqs`` also covers the sRNA deduplicated and depleted reads.
   - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
 
 - ``sample_registration``, ``uid_prefix_length``, ``hash_local_inputs``: see :ref:`Sample registration <ref-sample-registration>`.
@@ -988,7 +988,7 @@ Intermediate file retention
    Default: ``false``. Only with ``custom``. Links the dmC aligned modBAMs and pileups into ``results/mC/dmc/``.
 
 ``keep_dmc_inputs``
-   Default: ``false``. Keeps the dmC input files (modBAM or bedMethyl) EPICC downloaded, whatever ``keep_intermediates`` says. Your own local files are never deleted.
+   Default: ``false``. Only with ``custom``. Keeps the dmC input files (modBAM or bedMethyl) EPICC downloaded. Your own local files are never deleted.
 
 TMPDIR routing
 --------------

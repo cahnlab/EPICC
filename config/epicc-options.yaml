@@ -127,10 +127,7 @@ keep_merged_bams: false      # merged-replicate BAMs and indices (consumed by an
 keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by ATAC bigwigs/peaks)
 keep_cx_reports: true        # per-replicate CX methylation reports (merging, bigwigs, DMRs, stats); bisulfite ones live in sample_cache/, and false removes them at the end of a successful run, so a renamed sample re-extracts
 keep_dmc_intermediates: false # links dmC aligned modBAMs and bedMethyl pileups into results/mC/dmc/ (IGV, custom modification analysis); false removes the cached aligned modBAM after a successful run (the pileup stays cached)
-
-# Downloaded dmC inputs (modBAM or bedMethyl given as a URL), whatever keep_intermediates
-# says: deleted once used (false, default), or kept in sample_cache/ (true). A local file is never deleted.
-#keep_dmc_inputs: false
+keep_dmc_inputs: false       # downloaded dmC inputs (modBAM or bedMethyl given as a URL), kept in sample_cache/; false deletes them once used. A local file is never deleted
 
 # TMPDIR routing
 # Default (false): each job gets its own subdir under {output_dir}/.tmp/ and

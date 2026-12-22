@@ -3368,6 +3368,7 @@ var configState = {
   keep_shifted_bams: false,
   keep_cx_reports: true,
   keep_dmc_intermediates: false,
+  keep_dmc_inputs: false,
   // Motifs
   motifs: true,
   jaspar_pin_release: true,
@@ -4802,7 +4803,9 @@ function buildConfigForm() {
   customPanel.appendChild(buildToggleRow("Keep dmC intermediates", "keep_dmc_intermediates",
     "dmC aligned modBAMs and bedMethyl pileups will be linked into results/mC/dmc/",
     "dmC aligned modBAMs will be removed at the end of a successful run (pileups stay cached)"));
-  customPanel.appendChild(buildOptionRow("keep_dmc_inputs"));
+  customPanel.appendChild(buildToggleRow("Keep downloaded dmC inputs", "keep_dmc_inputs",
+    "Downloaded modBAM and bedMethyl files will be kept in the results folder",
+    "Downloaded modBAM and bedMethyl files are deleted once used (your own local files never are)"));
   outSec.appendChild(customPanel);
 
   // Show/hide custom panel based on tier selection
@@ -5521,9 +5524,6 @@ function optionFields() {
     "It is recommended not to change this. Where EPICC prepares the reference files and indices of "
     + "each genome. Blank = a folder named \"genomes\", in the same place as the default results "
     + "folder. With one folder for all your runs, each genome is prepared only once." });
-  add("keep_dmc_inputs", "flag", false, "Keep downloaded dmC inputs", {
-    on: "Downloaded modBAM and bedMethyl files will be kept in the results folder",
-    off: "Downloaded modBAM and bedMethyl files are deleted once used (your own local files never are)" });
 
   // Advanced caching
   add("sample_registration", "choice", "on", "Check new inputs online:", {
@@ -5847,28 +5847,6 @@ function optionFieldsToConfig(state, cfg) {
   return cfg;
 }
 
-// Keep downloaded dmC inputs is one of the intermediate files here: its switch
-// counts under custom, and it is on with all, off with standard and none. The
-// pipeline reads keep_dmc_inputs whatever keep_intermediates says, so all has
-// to write it.
-function dmcInputsToConfig(state, cfg) {
-  if (state.keep_intermediates === "all") cfg.keep_dmc_inputs = true;
-  else if (state.keep_intermediates !== "custom") delete cfg.keep_dmc_inputs;
-  return cfg;
-}
-
-// An imported standard or none that keeps the dmC inputs, or all that says not
-// to, is custom, with the other files as that choice has them (TIER_DEFAULTS in
-// the Snakefile).
-function dmcInputsFromConfig(cfg, state) {
-  var keep = flagFromConfig(cfg.keep_dmc_inputs, null), tier = state.keep_intermediates;
-  if (keep === null || keep === (tier === "all") || ["standard", "none", "all"].indexOf(tier) < 0) return;
-  state.keep_intermediates = "custom";
-  state.keep_final_bams = state.keep_cx_reports = tier !== "none";
-  state.keep_trimmed_fastqs = state.keep_merged_bams = state.keep_shifted_bams =
-    state.keep_dmc_intermediates = tier === "all";
-}
-
 // Returns the options whose value the form can't hold, one line each; they
 // get their default.
 function optionFieldsFromConfig(cfg, state) {
@@ -5906,7 +5884,7 @@ function formOptionPaths() {
   var paths = ["repo_folder", "output_dir", "analysis_name", "sample_file", "only_genome",
     "full_analysis", "te_analysis", "GO", "rna_deduplicate", "trimmed_fastqs", "force_bam_realign",
     "use_node_tmpdir", "keep_intermediates", "keep_trimmed_fastqs", "keep_final_bams", "keep_merged_bams",
-    "keep_shifted_bams", "keep_cx_reports", "keep_dmc_intermediates", "deg_options", "srna_deg_options",
+    "keep_shifted_bams", "keep_cx_reports", "keep_dmc_intermediates", "keep_dmc_inputs", "deg_options", "srna_deg_options",
     "chip_fingerprint_plots", "fingerprint_samples", "chip_aligner", "atac_aligner",
     "chip_mapping_strategy", "atac_mapping_strategy", "chip_tracks.binsize", "chip_tracks.params",
     "chip_callpeaks.params", "cut_callpeaks.broad_caller", "cut_callpeaks.narrow_caller",
@@ -7688,6 +7666,7 @@ function configStateToYAML() {
     cfg.keep_shifted_bams = configState.keep_shifted_bams;
     cfg.keep_cx_reports = configState.keep_cx_reports;
     cfg.keep_dmc_intermediates = configState.keep_dmc_intermediates;
+    cfg.keep_dmc_inputs = configState.keep_dmc_inputs;
   }
 
   // Differential expression (edgeR)
@@ -7809,7 +7788,6 @@ function configStateToYAML() {
   // The options of optionFields() that differ from their default, then those
   // of the imported file that have no field.
   optionFieldsToConfig(configState, cfg);
-  dmcInputsToConfig(configState, cfg);
   mergeUnshownOptions(cfg, configState.unshown_options);
   return cfg;
 }
@@ -7923,6 +7901,7 @@ function handleYAMLImport(text) {
   if (cfg.keep_shifted_bams != null) configState.keep_shifted_bams = !!cfg.keep_shifted_bams;
   if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
   if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
+  if (cfg.keep_dmc_inputs != null) configState.keep_dmc_inputs = !!cfg.keep_dmc_inputs;
   if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
   if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
@@ -7990,7 +7969,6 @@ function handleYAMLImport(text) {
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
   configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
   var badValues = optionFieldsFromConfig(cfg, configState);
-  dmcInputsFromConfig(cfg, configState);
   configState.unshown_options = unshownOptions(cfg);
 
   // Target files for epicc output

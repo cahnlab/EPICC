@@ -196,3 +196,18 @@ def test_kept_intermediates_are_linked(tmp_path, sheets):
     out = plan(tmp_path, a, f"{tmp_path}/results/mC/dmc/aligned__{MODBAM}__{G}.bam",
                f"{tmp_path}/results/mC/dmc/pileup__{BEDMETHYL}__{G}.bedmethyl.gz", config=config)
     assert {"link_dmc_aligned", "link_dmc_pileup"} <= jobs(out)
+
+
+@pytest.mark.parametrize("config,kept", [
+    (("keep_intermediates=standard", "keep_dmc_inputs=True"), False),
+    (("keep_intermediates=none",), False),
+    (("keep_intermediates=all",), True),
+    (("keep_intermediates=custom",), False),
+    (("keep_intermediates=custom", "keep_dmc_inputs=True"), True),
+])
+def test_downloaded_inputs_follow_the_tier(tmp_path, sheets, config, kept):
+    """all keeps the dmC inputs, standard and none don't, custom asks the switch."""
+    out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM), config=config)
+    assert "fetch_dmc_input" in jobs(out)
+    removed = re.findall(r"^Would remove temporary output (\S+/input\.bam)$", out, flags=re.M)
+    assert bool(removed) is not kept, out[-1500:]

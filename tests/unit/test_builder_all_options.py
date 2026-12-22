@@ -103,7 +103,7 @@ class TestEveryOptionIsAccountedFor:
     def test_options_the_file_shows_commented_out(self, shipped, tables):
         """`#output_dir: "results"`: a default the pipeline has without a line."""
         keys = set(re.findall(r"^#([a-z_]+):", OPTIONS.read_text(), re.M)) - set(shipped)
-        assert {"output_dir", "genome_dir", "chromap_extra_flags", "keep_dmc_inputs"} <= keys
+        assert {"output_dir", "genome_dir", "chromap_extra_flags"} <= keys
         assert not [k for k in keys if not is_covered((k,), tables["covered"])
                     and not any(c.startswith(k + ".") for c in tables["covered"])]
 
@@ -504,30 +504,15 @@ class TestChecksBeforeExport:
         assert out["mC_mapping"] == {"PBAT": {"map_se": ""}}
         assert "genome_dir" not in out and "dmc_methylation" not in out
 
-    def test_dmc_inputs_follow_the_intermediate_files(self):
-        """Kept with all, deleted with standard and none, its own switch under custom."""
-        res = run_builder([{"state": {"keep_intermediates": tier, "keep_dmc_inputs": on}}
-                           for tier in ("standard", "none", "all", "custom") for on in (False, True)])
-        kept = [r["out"].get("keep_dmc_inputs") for r in res["results"]]
-        assert kept == [None, None, None, None, True, True, None, True]
-
-    def test_imported_dmc_inputs_against_the_tier(self):
-        """standard or none with keep_dmc_inputs, all without: custom, the same files kept."""
+    def test_the_keep_switches_are_those_of_the_tiers(self):
+        """Exported under custom only: every other tier sets them itself."""
         snakefile = (REPO / "workflow" / "Snakefile").read_text()
         tiers = ast.literal_eval(re.search(r"^TIER_DEFAULTS = (\{.*?^\})", snakefile, re.M | re.S).group(1))
-        names = ("standard", "none", "all")
-        # the switches of the file count only under custom: they must not come through
-        res = run_builder([{**{k: not v for k, v in tiers[t].items()}, "keep_intermediates": t,
-                            "keep_dmc_inputs": t != "all"} for t in names])
-        for name, r in zip(names, res["results"]):
+        assert {t: tiers[t]["keep_dmc_inputs"] for t in tiers} == {"none": False, "standard": False, "all": True}
+        names = [*tiers, "custom"]
+        for name, r in zip(names, run_builder([{"keep_intermediates": n} for n in names])["results"]):
             out = {k: v for k, v in r["out"].items() if k.startswith("keep_")}
-            assert out == {"keep_intermediates": "custom", **tiers[name],
-                           **({} if name == "all" else {"keep_dmc_inputs": True})}
-
-    @pytest.mark.parametrize("tier,keep", [("standard", False), ("none", False), ("all", True), ("all", None)])
-    def test_imported_dmc_inputs_as_the_tier(self, tier, keep):
-        cfg = {"keep_intermediates": tier, **({} if keep is None else {"keep_dmc_inputs": keep})}
-        assert run_builder([cfg])["results"][0]["out"]["keep_intermediates"] == tier
+            assert out == {"keep_intermediates": name, **(tiers["standard"] if name == "custom" else {})}
 
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
