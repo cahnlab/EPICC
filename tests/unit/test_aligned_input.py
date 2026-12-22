@@ -129,16 +129,17 @@ def test_kinds_record(tmp_path):
 
 
 BAM_NAMES = ["/d/x.bam", "/d/x.BAM", "https://h/x.Bam?sig=1", "https://h/x.bam#v2", "s3://b/x.bam.1",
-             "https://h/x.BAM.12?sig=1", "/d/x.fq.gz", "https://h/x.bam.gz", "/d/x.bam.old", "/d/bam", "/d/x.1"]
+             "https://h/x.BAM.12?sig=1", "s3://b/x.bam?versionId=1", "/d/12345_1#10.bam", "/run#1/what?/x.bam",
+             "/d/x.fq.gz", "/x.bam#1/x.fq.gz", "https://h/x.bam.gz", "/d/x.bam.old", "/d/bam", "/d/x.1"]
 
 
 def test_every_reader_of_a_bam_name_agrees(tmp_path):
     """The sheet check, the dmC route, the fetch script and the builder take the
     same names for a BAM as is_bam: a paired-end row may then name one file."""
     from scripts.samplefile_validation import check_table
-    from scripts.sample_sheet import read_sample_sheet
+    from scripts.sample_sheet import read_sample_sheet, s3_uri_to_https
     want = {f: ai.is_bam(f) for f in BAM_NAMES}
-    assert [f for f, bam in want.items() if bam] == BAM_NAMES[:6]
+    assert [f for f, bam in want.items() if bam] == BAM_NAMES[:9]
 
     def refused(name):
         sheet = tmp_path / "s.tsv"
@@ -158,7 +159,7 @@ def test_every_reader_of_a_bam_name_agrees(tmp_path):
 
     fetch = re.search(r"^is_bam\(\) \{.*?^\}", FETCH.read_text(), re.S | re.M).group(0)
     said = subprocess.run(["bash", "-c", fetch + '\nfor f in "$@"; do is_bam "$f" && echo yes || echo no; done',
-                           "_", *BAM_NAMES], capture_output=True, text=True, check=True).stdout.split()
+                           "_", *map(s3_uri_to_https, BAM_NAMES)], capture_output=True, text=True, check=True).stdout.split()
     assert {f: s == "yes" for f, s in zip(BAM_NAMES, said)} == want
 
 
@@ -851,10 +852,11 @@ def _fastq(path):
 def test_fetch_takes_single_end_reads_out_of_a_bam(tmp_path):
     """Primary records only (a secondary one is a copy), unmapped reads kept,
     reverse-strand reads back to their read orientation, and a
-    ShortStack-condensed record written as many times as its XW count."""
+    ShortStack-condensed record written as many times as its XW count. The file
+    has a name a sequencing centre gives (run_lane#tag)."""
     recs = [_rec("x_Cd1_3", 16, "chr1", 10, "\tXW:i:3"), _rec("y", 0, "chr1", 50),
             _rec("y", 256, "chr2", 20), _rec("u", 4, "*", 0)]
-    bam = _write(tmp_path, "in", _sam(sort="unsorted", records=recs))
+    bam = _write(tmp_path, "12345_1#10", _sam(sort="unsorted", records=recs))
     out = tmp_path / "raw__R0.fastq.gz"
     res = _fetch_reads(tmp_path, "SE", bam, out)
     assert res.returncode == 0, res.stdout + res.stderr

@@ -130,8 +130,10 @@ class TestMergeTypeCompatibility:
         df = pd.DataFrame([_row("s1", "RNAseq", "SRR111+SRR222")])
         check_table(df, check_paths=False)  # no raise
 
-    def test_fastq_se_merge_ok(self):
-        df = pd.DataFrame([_row("s1", "RNAseq", "/d/a.fq.gz+/d/b.fq.gz")])
+    @pytest.mark.parametrize("files", [
+        "/d/a.fq.gz+/d/b.fq.gz", "/run#1/a.fq.gz+/run#1/b.fq.gz", "https://h/a.fq.gz?x=1+s3://b/b.fq.gz#v2"])
+    def test_fastq_se_merge_ok(self, files):
+        df = pd.DataFrame([_row("s1", "RNAseq", files)])
         check_table(df, check_paths=False)  # no raise
 
     def test_fastq_pe_merge_ok(self):

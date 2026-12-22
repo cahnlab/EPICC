@@ -6,7 +6,7 @@ Implements the rules defined in dev/docs/sample-sheet-spec.md.
 import difflib
 import os
 import re
-from scripts.aligned_input import is_bam
+from scripts.aligned_input import bare_path, is_bam
 from scripts.browser_extra_tracks import normalize_extra_tracks
 from scripts.rfam_classes import depletion_enabled
 from scripts.sample_sheet import (
@@ -29,7 +29,7 @@ def _merge_component_kind(comp):
     (needs samtools merge) and bedMethyl (counts must be summed) cannot.
     """
     first = comp.split(",")[0].strip()
-    base = first.split("?")[0].split("#")[0].lower()
+    base = bare_path(first).lower()
     if _SRA_REGEX.match(first):
         return "sra"
     if is_bam(first):
@@ -308,7 +308,7 @@ def check_table(tab, check_paths=True):
             # Each component is either an SRA ID or file path(s)
             files_in_comp = [f.strip() for f in comp.split(",")]
             first = files_in_comp[0]
-            if any(f.split("?")[0].split("#")[0].lower().endswith(".sam") for f in files_in_comp):
+            if any(bare_path(f).lower().endswith(".sam") for f in files_in_comp):
                 # Alignments come as BAM only (any assay; dmC's modBAM)
                 errors.append(
                     f"[X] Row #{i} '{sid}': SAM files are not accepted; convert "

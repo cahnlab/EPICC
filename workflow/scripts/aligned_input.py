@@ -75,14 +75,20 @@ def _strip_version(name):
     return name
 
 
+def is_remote(path):
+    return str(path).startswith(("http://", "https://", "s3://"))
+
+
+def bare_path(path):
+    """A URL or s3:// address without its ?query and #fragment, to read the type
+    of the file from; a local path whole, since both characters may be in it."""
+    return path.split("?")[0].split("#")[0] if is_remote(path) else path
+
+
 def is_bam(read_files):
     """Whether Read_files names a BAM file (local, URL or s3://)."""
     first = str(read_files).split("+")[0].split(",")[0].strip()
-    return _strip_version(first.split("?")[0].split("#")[0]).lower().endswith(".bam")
-
-
-def is_remote(path):
-    return str(path).startswith(("http://", "https://", "s3://"))
+    return _strip_version(bare_path(first)).lower().endswith(".bam")
 
 
 def sheet_errors(rows, direct_assays):

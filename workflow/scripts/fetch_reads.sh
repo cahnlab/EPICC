@@ -31,8 +31,9 @@ fetch_url() {  # fetch_url URL DEST
          --proto '=https,http' -o "$2" "$1"
 }
 
-is_bam() {  # is_bam PATH: a BAM by its name (?query, #fragment and SRA's .1 aside), any case
-    local name="${1%%[?#]*}"
+is_bam() {  # is_bam PATH: a BAM by its name (a URL's ?query and #fragment and SRA's .1 aside), any case
+    local name="$1"
+    if [[ "$name" == http://* || "$name" == https://* ]]; then name="${name%%[?#]*}"; fi
     name="${name,,}"
     [[ "$name" == *.bam || "$name" =~ \.bam\.[0-9]+$ ]]
 }
