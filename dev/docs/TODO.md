@@ -24,6 +24,8 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 * [ ] Review the README and CLAUDE.md as a whole. The README was cut down in #189, which also dropped the "EpigeneticButton" name.
 
+* [ ] Replace the figures of the docs with those of the ColCEN run on elzar (suvh1/3, 2026-12-22), add one for each plot type that has none, and show the plot appearance options; fail the GO analysis of a gene list with no gene in the background. (Jon)
+
 * [ ] Restructure CLAUDE.md, whose paragraphs run to 10 KB (to settle with Evan: CLAUDE.md is his working memory). Suggestion: keep rules and pointers there, and the reasons in `dev/docs/design-decisions.md`.
 
 ### Distribution (Evan)
