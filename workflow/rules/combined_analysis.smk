@@ -400,8 +400,7 @@ def _plot_columns(wildcards):
         track = track or mark
         # The key names a column in every data file (matrix, browser scratch
         # tracks) so they never depend on the label. Its last '__' field is the
-        # track, which computing_matrix_scales reads back, and a minus-strand
-        # key ends in '_minus', which prep_browser_on_region negates on.
+        # track, which computing_matrix_scales reads back.
         grouped[group].append({"bw": bw, "levels": row.Levels, "mark": mark,
                                "assay": row.Assay, "replicate": rep, "sid": sid,
                                "suffix": suffix, "track": track, "key": f"{sid}__{track}",
@@ -1095,7 +1094,18 @@ rule get_annotations_for_bedfile:
             h=="yes" && !seen {{seen=1; next}}
             {{if ($4=="") $4=n"_"NR; print $1,$2,$3,$4}}' {input.bedfile} > {output.temp_bedfile}
         printf "Chr\tStart\tStop\tRegionID\tDistance\tGene_strand\tGID\tCategory\n" > {output.annotated_file}
-        bedtools closest -a {output.temp_bedfile} -b {input.region_file} -g {input.chrom_sizes} -D ref | awk -v OFS="\t" '{{if ($10=="+") print $1,$2,$3,$4,$11,$10,$8; else print $1,$2,$3,$4,-$11,$10,$8}}' | awk -F"[=;]" -v OFS="\t" '{{print $1,$2}}' | sed 's/gene://' | awk -v OFS="\t" '{{if ($5<-2000) {{d="Distal_downstream"}} else if ($5<0) {{d="Terminator"}} else if ($5==0) {{d="Gene_body"}} else if ($5>2000) {{d="Distal_upstream"}} else {{d="Promoter"}}; print $1,$2,$3,$4,$5,$6,$8,d}}' >> {output.annotated_file}
+        # Columns: 1-4 region, 5-10 gene (4: the GFF's attributes), 11 distance.
+        # A region on a sequence without genes gets "." and -1 from bedtools.
+        bedtools closest -a {output.temp_bedfile} -b {input.region_file} -g {input.chrom_sizes} -D ref | awk -F"\t" -v OFS="\t" '
+            $5=="." {{print $1,$2,$3,$4,"NA",".","NA","No_gene"; next}}
+            {{
+                gid = $8
+                sub(/^(.*;)?[ ]*ID=/, "", gid); sub(/;.*/, "", gid); sub(/^gene:/, "", gid)
+                d = ($10=="+" ? $11 : 0-$11)
+                if (d<-2000) c="Distal_downstream"; else if (d<0) c="Terminator"
+                else if (d==0) c="Gene_body"; else if (d>2000) c="Distal_upstream"; else c="Promoter"
+                print $1,$2,$3,$4,d,$10,gid,c
+            }}' >> {output.annotated_file}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1483,15 +1493,15 @@ rule prep_browser_on_region:
         htstart=$(field 6)
         htwidth=$(field 7)
         if [[ ${{htstart}} != "" ]]; then
-            printf "${{htstart}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htstart}"
-            printf "${{htwidth}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htwidth}"
+            printf "%s\n" "${{htstart}}" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htstart}"
+            printf "%s\n" "${{htwidth}}" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htwidth}"
         else
             touch {output.htstart}
             touch {output.htwidth}
         fi
         
         ### To get genes in the region
-        bedtools intersect -a {input.all_genes} -b {output.templocus} | awk '{{print $4}}' > {output.tempgenes}
+        bedtools intersect -a {input.all_genes} -b {output.templocus} | cut -f4 > {output.tempgenes}
         if [[ "{params.target_name}" == "full_chromosomes" ]]; then
             printf "Do not include genes in whole chromosomes\n"
             touch {output.genes}
@@ -1567,7 +1577,8 @@ rule prep_browser_on_region:
             path="{params.trackfolder}/${{key}}"
             printf "Making bw for ${{key}}\n"
             col=$(( col + 1 ))
-            if [[ "${{key}}" == *_minus ]]; then
+            # the reverse strand of a stranded track, drawn below the axis
+            if [[ "${{bw}}" == *__minus.bw ]]; then
                 awk -v OFS="\t" -v a=${{col}} 'NR>1 {{if ($a == "nan") b=0; else b=-$a; print $1,$2,$3,b}}' {output.tempvalues} | bedtools sort -g {input.chrom_sizes} > "${{path}}.bedGraph"
             else
                 awk -v OFS="\t" -v a=${{col}} 'NR>1 {{if ($a == "nan") b=0; else b=$a; print $1,$2,$3,b}}' {output.tempvalues} | bedtools sort -g {input.chrom_sizes} > "${{path}}.bedGraph"

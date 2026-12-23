@@ -30,22 +30,12 @@ def sample_chrom_sizes(temp_dir):
 
 @pytest.fixture
 def valid_bedmethyl_content():
-    """Return valid bedMethyl format content (11 columns)."""
+    """Return valid bedMethyl content (modkit pileup's 18 columns)."""
     return (
-        "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
-        "Chr1\t200\t201\tm\t800\t-\t200\t201\t255,0,0\t8\t62.3\n"
-        "Chr2\t150\t151\tm\t950\t+\t150\t151\t255,0,0\t12\t85.0\n"
-        "Chr3\t300\t301\tm\t700\t+\t300\t301\t255,0,0\t7\t50.0\n"
-    )
-
-
-@pytest.fixture
-def valid_bedmethyl_10col_content():
-    """Return valid bedMethyl format with 10 columns (no percent modified)."""
-    return (
-        "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\n"
-        "Chr1\t200\t201\tm\t800\t-\t200\t201\t255,0,0\t8\n"
-        "Chr2\t150\t151\tm\t950\t+\t150\t151\t255,0,0\t12\n"
+        "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
+        "Chr1\t200\t201\tm\t800\t-\t200\t201\t255,0,0\t8\t62.3\t4\t4\t0\t0\t0\t0\t0\n"
+        "Chr2\t150\t151\tm\t950\t+\t150\t151\t255,0,0\t12\t85.0\t6\t6\t0\t0\t0\t0\t0\n"
+        "Chr3\t300\t301\tm\t700\t+\t300\t301\t255,0,0\t7\t50.0\t3\t4\t0\t0\t0\t0\t0\n"
     )
 
 
@@ -55,20 +45,8 @@ def bedmethyl_with_header():
     return (
         "track name=methylation\n"
         "# This is a comment\n"
-        "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
-        "Chr1\t200\t201\tm\t800\t-\t200\t201\t255,0,0\t8\t62.3\n"
-    )
-
-
-@pytest.fixture
-def mock_bam_header():
-    """Return a mock BAM header with chromosome information."""
-    return (
-        "@HD\tVN:1.6\tSO:coordinate\n"
-        "@SQ\tSN:Chr1\tLN:30427671\n"
-        "@SQ\tSN:Chr2\tLN:19698289\n"
-        "@SQ\tSN:Chr3\tLN:23459830\n"
-        "@PG\tID:minimap2\tPN:minimap2\tVN:2.24\n"
+        "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
+        "Chr1\t200\t201\tm\t800\t-\t200\t201\t255,0,0\t8\t62.3\t4\t4\t0\t0\t0\t0\t0\n"
     )
 
 

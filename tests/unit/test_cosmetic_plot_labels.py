@@ -145,7 +145,7 @@ def test_data_types_of_the_display_table():
 
 def test_keys_end_in_their_track():
     # computing_matrix_scales reads the mark back from the last '__' field, and
-    # prep_browser_on_region negates keys ending in '_minus'.
+    # prep_browser_on_region negates the tracks of a minus strand.
     ns, genome = tpl._builders("test_samples_colcen.tsv", True)
     wc = SimpleNamespace(ref_genome=genome, env="all", strand="unstranded")
     keys, tracks = ns["define_key_for_plots"](wc, "keys"), ns["define_key_for_plots"](wc, "tracks")

@@ -1,5 +1,10 @@
 CONDA_ENV_ATAC=os.path.join(REPO_FOLDER,"workflow","envs","epibutton_chip.yaml")
 
+# The Tn5 shift, single-end reads included (atac_shift_bam, track_coverage).
+# Named in the shell text, never as a param or input: a moved checkout must
+# not redo cached tracks.
+ATAC_SHIFT_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "atac_shift.sh")
+
 def define_final_atac_output(ref_genome):
     analysis = config['full_analysis']
     motifs = config['motifs']
@@ -100,13 +105,7 @@ rule atac_shift_bam:
         """
         {{
         printf "\nApplying Tn5 shift for {params.file_type}__{params.sample_name}\n"
-        # Single-threaded alignmentSieve (stdout-safe) piped into parallel
-        # samtools sort: Tn5 shift is IO-bound and fast, and alignmentSieve's
-        # multithreaded mode emits records out of position order anyway. If
-        # this becomes a wall-time bottleneck on very large BAMs, revisit.
-        alignmentSieve --ATACshift -b {input.bamfile} -p 1 -o /dev/stdout \
-            | samtools sort -@ {threads} -T "$TMPDIR/shift.sort" -o {output.shifted_bam} -
-        samtools index -@ {threads} {output.shifted_bam}
+        bash {ATAC_SHIFT_SCRIPT} {input.bamfile} {output.shifted_bam} "$TMPDIR/shift.sort" {threads}
         }} 2>&1 | tee -a "{log}"
         """
 

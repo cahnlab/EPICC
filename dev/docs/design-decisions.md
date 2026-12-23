@@ -399,6 +399,8 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 **Alternatives considered**: (1) Requiring BED format only and documenting the conversion command. Rejected because it creates a manual step that blocks self-contained test cases. (2) Using `bedtools` or `gffread` for conversion. Rejected because awk is simpler, has no additional dependencies, and handles the specific GFF3→BED6 mapping needed here.
 
+**Status**: superseded in part. `workflow/scripts/region_beds.py` makes the TE BED from either format, and the gene BEDs ("One script makes the gene and TE BED files").
+
 ### One JASPAR database per genome, downloaded by taxonomic group
 
 **Decision** (cahnlab/EPICC#155, from #128): the JASPAR file tomtom compares motifs with is set per genome, `genomes.<GENOME>.jaspar_db`, and downloaded rather than shipped.
@@ -413,6 +415,14 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 **Rationale**: The shipped file was plant-only and a release behind, so any other organism needed a manual download, and one global file could not serve a sheet with genomes of several taxa. The TaxId lookup already exists for GO, so `auto` costs one more query per genome. Group files carry the release in their names, so a pinned release keeps runs reproducible and an unpinned one reruns visibly rather than silently changing results. As a rule input (not a param string), the database can come from a download rule, and splitting tomtom keeps the slow meme-chip step out of a database change.
 
 **Alternatives considered**: (1) A warning or the all-taxa file for mixed-taxa runs. Unneeded: each motif job takes its own genome's database. (2) Resolving the group at startup in Python. Rejected: it would query NCBI on every planning run and need its own cache for cluster jobs; the checkpoint reuses `taxid.json` and runs once per genome. (3) Keeping files per genome under `genomes/<GENOME>/`. Rejected: genomes of one group would each download the same file. (4) Following the latest release by default. Rejected: a run would change whenever JASPAR publishes.
+
+### One script makes the gene and TE BED files (#194)
+
+**Decision**: `workflow/scripts/region_beds.py` writes the BED6 files of the genes (from the GFF) and of the TEs (from a BED or GFF3). It splits on tabs only, tells the format of a TE file by its content, leaves out the genes on sequences the genome lacks with a warning, and stops when no gene is on the genome.
+
+**Rationale**: awk's default split lost genes whose source column holds a space (RefSeq's "Curated Genomic") and cut attributes at the first space; `bedtools sort -g` stops on a chromosome that isn't in `chrom.sizes`, though annotations often have a plastid or contigs their FASTA doesn't; and a BED copied as it was reached deeptools, edgeR and Gviz with seven columns or a text score. Column 4 of the gene BED stays the GFF's attributes: the GO background and the annotation of peaks take the ID out of it.
+
+**Alternatives considered**: stop on a gene outside the genome (every annotation with a plastid would need editing); the gene ID alone in column 4 (shorter names in the sRNA and heatmap tables, but a change of their content nobody asked for).
 
 ---
 

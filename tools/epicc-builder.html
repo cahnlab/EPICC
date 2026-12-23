@@ -1027,7 +1027,10 @@ function assayPeaktype(peakType) {
   return (pt === "broad" || pt === "narrow") ? pt : null;
 }
 
-const UNSAFE_CHARS_RE = /[/\\\s'";&|<>$`!{}()\[\]?*~#]/;
+// What a name, and the path of a folder, can't hold (UNSAFE_NAME_CHARS and
+// _UNSAFE_PATH_CHARS of config_validation.py).
+const UNSAFE_CHARS_RE = /[^A-Za-z0-9._-]/u;
+const UNSAFE_PATH_RE = /[\\\s'";&|<>$`!{}()\[\]?*~#%:,]/;
 const DOUBLE_UNDERSCORE_RE = /__/;
 
 // What is wrong with a cell that takes one of a few words.
@@ -1039,12 +1042,19 @@ function notOneOf(column, value, allowed) {
 // Why a name can't be a field of the output file names, or "" (name_problem of
 // config_validation.py).
 function nameProblem(name) {
-  var bad = (name.match(new RegExp(UNSAFE_CHARS_RE.source, "g")) || [])
+  var bad = (name.match(new RegExp(UNSAFE_CHARS_RE.source, "gu")) || [])
     .filter(function(c, i, all) { return all.indexOf(c) === i; }).sort();
   if (bad.length) return "contains unsafe characters (" + bad.map(function(c) { return "'" + c + "'"; }).join(", ")
     + "); it becomes part of file names, so use letters, digits, '.', '-' and '_'";
   if (DOUBLE_UNDERSCORE_RE.test(name) || /^_|_$/.test(name)) return "must not contain '__' or start/end with '_' ('__' separates the fields of output file names)";
   return name.charAt(0) === "-" ? "must not start with '-'" : "";
+}
+
+// Why a name can't be the genus or species of a GO analysis, or ""
+// (go_name_problem).
+function goNameProblem(name) {
+  return /^[A-Za-z][A-Za-z0-9.]*$/.test(name) ? "" : "must be letters, digits and '.' only, starting with a letter: "
+    + "it is part of the name of the GO database, an R package";
 }
 
 // The same for the label of a target file, which can't be the name of one of
@@ -1067,10 +1077,18 @@ function nameErrors(state) {
   ["rnaseq", "motif", "srna", "heatmap", "browser"].forEach(function(k) { add(k + "_target_file_label", labelProblem); });
   ["output_dir", "genome_dir"].forEach(function(k) {
     add(k, function(v) {
-      var bad = UNSAFE_CHARS_RE.exec(v.replace(/\//g, ""));
+      var bad = UNSAFE_PATH_RE.exec(v);
       return bad ? "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without" : "";
     });
   });
+  if (state.GO) {
+    for (var g in state.genomes || {}) {
+      ["genus", "species"].forEach(function(k) {
+        var value = String(state.genomes[g][k] || "").trim();
+        if (value && goNameProblem(value)) lines.push("genomes." + g + "." + k + " '" + value + "' " + goNameProblem(value));
+      });
+    }
+  }
   return lines;
 }
 const SRA_REGEX = /^[SDE]RR\d+$/;
@@ -2121,6 +2139,7 @@ function runValidation() {
   var warnings = [];
   var sampleIds = new Set();
   var sidRowNum = {};  // Sample_ID + Genome -> first row number using it
+  var labelRows = Object.create(null);  // the levels joined with "_" -> first row with that label
   var rows = table.getRows();
 
   // Commented rows are invisible to the pipeline, so none of the
@@ -2170,13 +2189,19 @@ function runValidation() {
           for (var fj = 0; fj < factors.length; fj++)
             if ((row[factorField(factors[fj])] || "").trim() === pval) { pcell = factorField(factors[fj]); break; }
         }
-        if (UNSAFE_CHARS_RE.test(pval))
+        if (nameProblem(pval))
           addIssue(cellIssues, errors, rowKey, pcell || "Levels", "[X] Row #" + rowNum + " '" + sid + "': " +
-            pcol + " value '" + pval + "' contains unsafe characters (it becomes part of the Sample_ID)");
-        else if (DOUBLE_UNDERSCORE_RE.test(pval) || /^_|_$/.test(pval))
-          addIssue(cellIssues, errors, rowKey, pcell || "Levels", "[X] Row #" + rowNum + " '" + sid + "': " +
-            pcol + " value '" + pval + "' must not contain '__' or start/end with '_' (it becomes part of the Sample_ID)");
+            pcol + " value '" + pval + "' " + nameProblem(pval));
       }
+      // Samples with one label are replicates of one another
+      var levelValues = parts.filter(function(p) { return p[0] === "Levels"; }).map(function(p) { return p[1]; });
+      var sameLabel = labelRows[levelValues.join("_")];
+      if (!sameLabel)
+        labelRows[levelValues.join("_")] = { row: rowNum, values: levelValues.join(", ") };
+      else if (sameLabel.values !== levelValues.join(", "))
+        addIssue(cellIssues, errors, rowKey, factors.length ? factorField(factors[0]) : "Levels", "[X] Row #" + rowNum + " '" + sid +
+          "': its Levels (" + levelValues.join(", ") + ") and those of row #" + sameLabel.row + " (" + sameLabel.values +
+          ") give one name, '" + levelValues.join("_") + "', so the two samples would be merged; change a level");
       var dupKey = sid + "\u0000" + genome;
       if (sidRowNum[dupKey])
         addIssue(cellIssues, errors, rowKey, "Sample_ID", "[X] Row #" + rowNum + " '" + sid +
@@ -3475,8 +3500,8 @@ var configState = {
   quality_threshold_ATAC: 10,
   min_read_length_ATAC: 20,
   trim_front_ATAC: 0,
-  adapter1_ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG",
-  adapter2_ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG",
+  adapter1_ATAC: "CTGTCTCTTATACACATCT",
+  adapter2_ATAC: "CTGTCTCTTATACACATCT",
   atac_aligner: "bowtie2",
   atac_mapping_strategy: "default",
   // RNA advanced
@@ -4983,8 +5008,8 @@ function buildConfigForm() {
   atacBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_ATAC", 0, 40));
   atacBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ATAC", 1, 500));
   atacBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_ATAC", 0, 100));
-  atacBody.appendChild(buildTextRow("Adapter 1:", "adapter1_ATAC", "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG"));
-  atacBody.appendChild(buildTextRow("Adapter 2:", "adapter2_ATAC", "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG"));
+  atacBody.appendChild(buildTextRow("Adapter 1:", "adapter1_ATAC", "CTGTCTCTTATACACATCT"));
+  atacBody.appendChild(buildTextRow("Adapter 2:", "adapter2_ATAC", "CTGTCTCTTATACACATCT"));
   atacBody.appendChild(buildSelectRow("Aligner:", "atac_aligner",
     ["bowtie2", "chromap"],
     "\"bowtie2\" (default) is accurate for both SE and PE and handles repeats. \"chromap\" is ~10x faster but appropriate only for SE data — on PE it maps mates independently and loses most proper pairs over repeats. A repeat/repeatall mapping strategy forces bowtie2 regardless."));
@@ -5591,7 +5616,7 @@ function optionFields() {
   add("atac_tracks.params", "text", "--normalizeUsing CPM", "Bigwig parameters:", { help: "Options of deeptools bamCoverage." });
   add("atac_callpeaks.peaktype", "choice", "narrow", "Peak type:", { values: ["narrow", "broad"], help:
     "For every ATAC sample. With \"broad\", ATAC peaks get no motif analysis." });
-  add("atac_callpeaks.params", "text", "--keep-dup all --nomodel --shift 75 --extsize 150", "MACS2 parameters:");
+  add("atac_callpeaks.params", "text", "--keep-dup all --nomodel --shift -75 --extsize 150", "MACS2 parameters:");
   add("diffpeaks_params.ATAC_pe", "text", "-w 1000 --pe", "MAnorm options (both samples PE):", { help:
     "Differential peaks between two ATAC samples." });
   add("diffpeaks_params.ATAC_se", "text", "-w 1000 --s1 75 --s2 75", "MAnorm options (one or both SE):");
@@ -7535,7 +7560,7 @@ function configStateToYAML() {
   for (var gn in configState.genomes) {
     var g = configState.genomes[gn];
     cfg.genomes[gn] = {};
-    if (g.species) cfg.genomes[gn].species = g.species.replace(/ /g, "_");
+    if (g.species) cfg.genomes[gn].species = g.species;
     if (g.fasta_file) cfg.genomes[gn].fasta_file = g.fasta_file;
     if (g.gff_file) cfg.genomes[gn].gff_file = g.gff_file;
     if (g.gtf_file && g.gtf_file !== "<auto>") cfg.genomes[gn].gtf_file = g.gtf_file;

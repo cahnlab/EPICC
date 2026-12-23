@@ -305,12 +305,14 @@ class TestTargetRegions:
     user's file, and edgeR's tables take the regions from its Results.txt,
     whatever the format of the file."""
 
-    @pytest.mark.parametrize("name", ["miRNAs.gff3", "loci.bed", "loci.txt"])
-    def test_region_table(self, snakemake_available, repo_root, test_options, tmp_path, name):
+    @pytest.mark.parametrize("name,line", [
+        ("miRNAs.gff3", "chr1\tx\tmiRNA\t101\t200\t.\t+\t.\tID=r1"), ("loci.bed", "chr1\t100\t200\tr1"),
+        ("loci.txt", "chr1:101-200\tr1")])
+    def test_region_table(self, snakemake_available, repo_root, test_options, tmp_path, name, line):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         loci = tmp_path / name
-        loci.write_text("chr1\t100\t200\tr1\n")
+        loci.write_text(line + "\n")
         out = f"{tmp_path}/results/sRNA"
         result = run_snakemake_dryrun(
             repo_root, test_options,

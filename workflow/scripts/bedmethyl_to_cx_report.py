@@ -85,12 +85,12 @@ def get_context_and_trinuc_from_seq(chrom_seq, chrom_len, pos, strand):
         start = max(0, pos - 2)
         seq = chrom_seq[start:pos + 1]
 
-        # Reverse complement
+        # Reverse complement (the bases before the chromosome's start come last)
         comp = {'A': 'T', 'T': 'A', 'G': 'C', 'C': 'G', 'N': 'N'}
         seq_rc = ''.join(comp.get(b, 'N') for b in reversed(seq))
 
         if len(seq_rc) < 3:
-            seq_rc = "N" * (3 - len(seq_rc)) + seq_rc
+            seq_rc += "N" * (3 - len(seq_rc))
         trinuc = seq_rc[:3]
 
         # Determine context (same logic as forward, but on rev comp)
@@ -184,7 +184,7 @@ def convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
             if line.startswith('#'):
                 continue
 
-            fields = line.strip().split('\t')
+            fields = line.split()   # modkit can separate the last nine columns with spaces
             if len(fields) < 13:
                 continue
 

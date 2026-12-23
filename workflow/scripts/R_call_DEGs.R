@@ -19,8 +19,7 @@ genecount<-genecount[!grepl("^N_", rownames(genecount)), , drop = FALSE]
 targets<-deg_read_targets(args[2])
 genecount<-deg_counts(genecount, targets)
 
-keep.exprs<-rowSums(cpm(genecount)>1)>=2
-filtered<-genecount[keep.exprs,]
+filtered<-deg_filter(genecount, "genes")
 
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)

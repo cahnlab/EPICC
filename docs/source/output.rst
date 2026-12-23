@@ -229,6 +229,8 @@ Performed with ComplexUpset.
 
 	results/combined/bedfiles/annotated__combined_peaks__ChIP__<analysis_name>__<ref_genome>.bed
 
+  Its ``Category`` column says where the peak is from that gene: ``Gene_body`` (it overlaps the gene), ``Promoter`` (up to 2 kb before its start), ``Terminator`` (up to 2 kb after its end), ``Distal_upstream`` and ``Distal_downstream`` (further away), or ``No_gene`` (no gene on that chromosome). The tables of clusters and TSS below have the same columns.
+
 - Upset plot::
 
 	results/combined/plots/Upset_combined_peaks__ChIP__<analysis_name>__<ref_genome>.pdf

@@ -43,6 +43,17 @@ def test_background_names_are_whole(tmp_path):
     assert run_r(tmp_path, code) == names
 
 
+@pytest.mark.skipif(not _has_packages(), reason="no Rscript with dplyr and stringr")
+def test_every_term_of_a_gene_counts(tmp_path):
+    """topGO looks a gene up by its name: one entry a gene, with all its terms."""
+    text = SCRIPT.read_text()
+    line = re.search(r"^gene2GO<-.*$", text, re.M).group(0)
+    code = ('geneid2GO<-data.frame(GID=c("g1","g2","g1"), GO=c("GO:1","GO:2","GO:3"))\n'
+            f'{line}\ncat(gene2GO[["g1"]], length(gene2GO))')
+    assert run_r(tmp_path, code) == ["GO:1", "GO:3", "2"]
+    assert "gene2GO = gene2GO" in text
+
+
 GENE_LIST = REPO / "workflow" / "scripts" / "gene_list.R"
 
 

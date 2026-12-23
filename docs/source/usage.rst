@@ -377,7 +377,7 @@ Given a file of regions, draws a genome browser view of each, with every sample'
      --ref-genome ColCEN \
      --env all
 
-The regions file has these columns, without ``track`` or ``browser`` lines:
+The regions file has these columns, without ``track`` or ``browser`` lines. The bin size is the length, in bp, over which the signal is averaged: 1 for the finest view, more for a long region. It can't be larger than the region.
 
 +------+-------+------+-------+-----------------+----------------------------+----------------------------+
 | Chr  | Start | End  | ID    | Binsize (in bp) | Highlight_starts (optional)| Highlight_widths (optional)|
@@ -472,7 +472,7 @@ The release is JASPAR 2026 (``jaspar_pin_release: true``). ``false``, or ``--no-
 Performing sRNA differential analysis on target regions
 -------------------------------------------------------
 
-Given a file of regions, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. Each region should have a name, which the results show: the 4th column of a BED file, or the ``ID=`` (else ``Name=``) of a GFF3. The end of the file name tells the format: ``.bed``, ``.gff`` or ``.gff3``; any other file is read as two tab-separated columns, the place (``Chr1:1000-2000``) and the name. Start a header line with ``#``, or leave it out. EPICC ships an example, the miRNA genes of the ColCEN genome, ``data/example_miRNAs.gff3``, which starts with:
+Given a file of regions, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. Each region should have a name, which the results show: the 4th column of a BED file, or the ``ID=`` (else ``Name=``) of a GFF3. The end of the file name tells the format: ``.bed``, ``.gff`` or ``.gff3``; any other file is read as two tab-separated columns, the place (``Chr1:1000-2000``) and the name. Start a header line with ``#``, or leave it out. Each name must be used once: for a miRNA with two loci, write for example ``miR156a_1`` and ``miR156a_2``. EPICC ships an example, the miRNA genes of the ColCEN genome, ``data/example_miRNAs.gff3``, which starts with:
 
 .. literalinclude:: ../../data/example_miRNAs.gff3
    :language: text

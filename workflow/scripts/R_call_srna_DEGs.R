@@ -11,11 +11,11 @@ args = commandArgs(trailingOnly=TRUE)
 script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
 source(file.path(script_dir, "deg_common.R"))
 
-genecount<-read.delim(args[1], header = TRUE, row.names = "Name", check.names = FALSE)
+genecount<-read.delim(args[1], header = TRUE, row.names = "Name", check.names = FALSE, quote = "",
+                      na.strings = character(0))
 targets<-deg_read_targets(args[2])
 genecount<-deg_counts(genecount, targets)
-keep.exprs<-rowSums(cpm(genecount)>1)>=2
-filtered<-genecount[keep.exprs,]
+filtered<-deg_filter(genecount, "regions")
 
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
@@ -44,9 +44,9 @@ is_te_file <- dirname(filename) == paste0(genome_dir,"/",refgenome) &&
 	startsWith(basename(filename), paste0(refgenome,"__TE_file")) &&
 	grepl("^__TE_file(_[A-Za-z0-9_-]+)?\\.bed$", substring(basename(filename), nchar(refgenome) + 1))
 if ( is_te_file || filename %in% c(paste0(output_dir,"/combined/bedfiles/",refgenome,"__all_genes.bed"), paste0(output_dir,"/combined/bedfiles/",refgenome,"__protein_coding_genes.bed")) ) {
-	region_file<-read.delim(filename, header = FALSE, col.names = c("Chr","Start","Stop","Name","Value","Strand"))
+	region_file<-read.delim(filename, header = FALSE, quote = "", na.strings = character(0), col.names = c("Chr","Start","Stop","Name","Value","Strand"))
 } else {
-	region_file<-read.delim(filename, header = TRUE)
+	region_file<-read.delim(filename, header = TRUE, quote = "", na.strings = character(0))
 }
 
 # EdgeR analysis

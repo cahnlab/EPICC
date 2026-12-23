@@ -13,7 +13,7 @@ import pandas as pd
 
 from scripts.aligned_input import bare_path
 from scripts.browser_extra_tracks import normalize_extra_tracks
-from scripts.config_validation import UNSAFE_NAME_CHARS, name_problem
+from scripts.config_validation import go_name_problem, name_problem
 from scripts.rfam_classes import depletion_enabled
 from scripts.sample_sheet import (
     VALID_ASSAYS, ASSAY_TO_ENV, IP_PEAK_ASSAYS,
@@ -22,8 +22,6 @@ from scripts.sample_sheet import (
 
 # Characters that are unsafe for filesystem use in Sample_ID, and so in every
 # field it is derived from (level values, IP_target, Replicate_ID).
-_UNSAFE_CHARS = re.compile(UNSAFE_NAME_CHARS)
-_DOUBLE_UNDERSCORE = re.compile(r'__')
 _SRA_REGEX = re.compile(r'^[SDE]RR\d+$')
 
 
@@ -152,23 +150,12 @@ def check_table(tab, check_paths=True):
             continue
         part_errors = []
         for col, val in sample_id_parts(row) or []:
-            if _UNSAFE_CHARS.search(val):
-                part_errors.append(
-                    f"[X] Row #{i} '{sid}': {col} value '{val}' contains unsafe "
-                    f"characters (it becomes part of the Sample_ID)"
-                )
-            elif "__" in val or val.startswith("_") or val.endswith("_"):
-                part_errors.append(
-                    f"[X] Row #{i} '{sid}': {col} value '{val}' must not contain "
-                    f"'__' or start/end with '_' (parts of the Sample_ID are "
-                    f"joined with '_', and '__' is a reserved delimiter)"
-                )
+            problem = name_problem(val)
+            if problem:
+                part_errors.append(f"[X] Row #{i} '{sid}': {col} value '{val}' {problem}")
         errors.extend(part_errors)
-        if not part_errors:
-            if _UNSAFE_CHARS.search(sid):
-                errors.append(f"[X] Row #{i} '{sid}': Sample_ID contains unsafe characters")
-            if _DOUBLE_UNDERSCORE.search(sid):
-                errors.append(f"[X] Row #{i} '{sid}': Sample_ID must not contain '__'")
+        if not part_errors and name_problem(sid):
+            errors.append(f"[X] Row #{i} '{sid}': Sample_ID {name_problem(sid)}")
         # Keyed on (Sample_ID, Genome): one sheet row mapped to several
         # references is exploded into one row per reference upstream, and those
         # legitimately share a Sample_ID. Two rows with the same ID AND the same
@@ -221,6 +208,7 @@ def check_table(tab, check_paths=True):
 
     # --- Levels: required, consistent factors ---
     all_factors = []
+    first_of_label = {}  # the levels joined with '_' -> (row number, levels)
     for i, row in rows:
         levels = _cell(row, "Levels")
         if not levels:
@@ -250,6 +238,16 @@ def check_table(tab, check_paths=True):
                         f"Levels entry '{pair}' must not contain '='"
                     )
                 factor_names.append(factor.strip())
+        # Samples with one label are replicates of one another, in every file
+        # name and plot
+        values = [p.split(":", 1)[1].strip() for p in pairs if ":" in p]
+        first, same_label = first_of_label.setdefault("_".join(values), (i, values))
+        if values != same_label:
+            errors.append(
+                f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': its Levels ({', '.join(values)}) and "
+                f"those of row #{first} ({', '.join(same_label)}) give one name, "
+                f"'{'_'.join(values)}', so the two samples would be merged; change a level"
+            )
         # Store the sheet row number alongside the factors: rows with blank
         # Levels are skipped above, so a positional index would misreport
         # which row mismatched.
@@ -601,9 +599,9 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
                     errors.append(
                         f"[X] Genome '{genome}': missing '{field}' (required when GO: true)"
                     )
-                elif field in ("genus", "species") and name_problem(str(gcfg[field])):
-                    # they name the GO database
-                    errors.append(f"[X] Genome '{genome}': {field} '{gcfg[field]}' {name_problem(str(gcfg[field]))}")
+                elif field in ("genus", "species") and go_name_problem(str(gcfg[field])):
+                    errors.append(f"[X] Genome '{genome}': {field} '{gcfg[field]}' "
+                                  f"{go_name_problem(str(gcfg[field]))}")
             # Existence check for the GO annotation files
             if check_paths:
                 for field in ("gaf_file", "gene_info_file"):
@@ -737,6 +735,11 @@ def _validate_browser_target_file(path, errors):
                     f"[X] browser_target_file '{path}' line {lineno}: "
                     f"binsize must be >= 1, got {bs}"
                 )
+            elif start_s.isdigit() and end_s.isdigit() and bs > int(end_s) - int(start_s) > 0:
+                errors.append(
+                    f"[X] browser_target_file '{path}' line {lineno}: the bin size "
+                    f"({bs}) is larger than the region ({int(end_s) - int(start_s)} bp)"
+                )
         except ValueError:
             errors.append(
                 f"[X] browser_target_file '{path}' line {lineno}: binsize "
@@ -767,6 +770,57 @@ def _validate_browser_target_file(path, errors):
         errors.append(
             f"[X] browser_target_file '{path}' has no data rows"
         )
+
+
+def _srna_region(ext, number, cols):
+    """(name, place) of the region a line of srna_target_file gives, as
+    ShortStack reads it (the format told by the file's extension), or None for
+    a line it leaves out. Raises ValueError with what is wrong."""
+    if ext == ".bed":
+        if len(cols) < 3 or not (cols[1].isdigit() and cols[2].strip().isdigit()):
+            raise ValueError("a BED line needs at least three columns separated by tabs, with whole "
+                             "numbers in columns 2 and 3 (start a header with '#')")
+        name = cols[3] if len(cols) > 3 else None
+        place = f"{cols[0]}:{int(cols[1]) + 1}-{cols[2].strip()}"
+    elif ext in (".gff", ".gff3"):
+        if len(cols) != 9:
+            raise ValueError(f"a GFF line needs nine columns separated by tabs, got {len(cols)}")
+        found = re.search("ID=([^;]+)", cols[8]) or re.search("Name=([^;]+)", cols[8])
+        name, place = found.group(1) if found else None, f"{cols[0]}:{cols[3]}-{cols[4]}"
+    else:
+        place = cols[0].strip()
+        if not re.fullmatch(r"\S+:\d+-\d+", place):
+            return None
+        name = cols[1] if len(cols) > 1 else None
+    return (f"User_locus_{number}" if name is None else name), place
+
+
+def _validate_srna_target_file(path, errors):
+    """The regions of srna_target_file, which ShortStack reads: at least one,
+    each with a name of its own, which its counts are kept under."""
+    ext = os.path.splitext(path[:-3] if path.endswith(".gz") else path)[1]
+    named = {}   # name -> (line number, place)
+    number = 0
+    for lineno, cols in _iter_data_lines(path):
+        if cols[0].split(None, 1)[0:1] in (["track"], ["browser"]):
+            continue
+        number += 1
+        try:
+            region = _srna_region(ext, number, cols)
+        except ValueError as e:
+            errors.append(f"[X] srna_target_file '{path}' line {lineno}: {e}")
+            continue
+        if region is None:
+            continue
+        name, place = region
+        first, same = named.setdefault(name, (lineno, place))
+        if place != same:
+            errors.append(f"[X] srna_target_file '{path}' line {lineno}: the name {name!r} is "
+                          f"also on line {first}; each region needs a name of its own")
+    if not named and not errors:
+        errors.append(f"[X] srna_target_file '{path}' has no region: ShortStack reads BED (.bed), "
+                      "GFF3 (.gff3) or, with any other extension, chromosome:start-stop in column 1 "
+                      "and a name in column 2")
 
 
 def _validate_bed_target_file(path, key, errors):
@@ -847,7 +901,7 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
         ("heatmap_target_file", full_analysis, lambda p, e: _validate_bed_target_file(p, "heatmap_target_file", e)),
         ("motif_target_file", motifs_on, lambda p, e: _validate_bed_target_file(p, "motif_target_file", e)),
         ("rnaseq_target_file", True, lambda p, e: _validate_geneid_target_file(p, "rnaseq_target_file", e)),
-        ("srna_target_file", True, None),  # ShortStack accepts gff/bed/tab; existence only
+        ("srna_target_file", True, _validate_srna_target_file),
     ]
 
     entries = []
@@ -871,8 +925,7 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
         if not os.path.exists(rpath):
             errors.append(f"[X] {key}: '{val}' does not exist")
             continue
-        if validator is not None:
-            check(key, validator, rpath)
+        check(key, validator, rpath)
 
     # Background file for GO enrichment is optional; "default" is a sentinel
     if go_on:

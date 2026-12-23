@@ -643,9 +643,10 @@ MODBAM_DIR = f"{SAMPLES_DIR}/{{uid}}/{{genome}}/{{mdig}}"
 
 rule prepare_modbam:
     # The modBAM on this genome: claimed as it is when its @SQ lines match
-    # the reference and it is coordinate-sorted, sorted into the cache when
-    # it is not, else realigned with mm2plus (methylation tags kept). Read
-    # counts for the stats file are taken here, while the BAM exists.
+    # the reference (names and lengths) and it is coordinate-sorted, sorted
+    # into the cache when it is not, else realigned with mm2plus (methylation
+    # tags kept). Read counts for the stats file are taken here, while the BAM
+    # exists.
     input:
         bam = f"{SAMPLES_DIR}/{{uid}}/input.bam",
         fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
@@ -664,25 +665,32 @@ rule prepare_modbam:
     shell:
         """
         {{
-        python "{DMC_VALIDATE}" modBAM "{input.bam}" "{input.chrom_sizes}"
+        python "{DMC_VALIDATE}" modBAM "{input.bam}"
         header=$(samtools view -H "{input.bam}")
-        # Full name lists, no head: head closing the pipe early killed sort
-        # with SIGPIPE (exit 141 under pipefail) on references with
-        # thousands of contigs.
-        bam_chroms=$(printf '%s\n' "$header" | awk -F'\t' '$1 == "@SQ" {{for (i = 2; i <= NF; i++) if ($i ~ /^SN:/) print substr($i, 4)}}' | sort -u)
-        realign=false
-        if [[ -z "$bam_chroms" ]]; then
+        # The BAM's chromosomes against the genome's: how many it has, how many
+        # both have, and how many of those have another length (another
+        # version of the genome).
+        counts=$(printf '%s\n' "$header" | awk -F'\t' '
+            NR == FNR {{len[$1] = $2; n_ref++; next}}
+            $1 == "@SQ" {{
+                for (i = 2; i <= NF; i++) {{
+                    if ($i ~ /^SN:/) name = substr($i, 4)
+                    if ($i ~ /^LN:/) size = substr($i, 4)
+                }}
+                n_bam++
+                if (name in len) {{shared++; if (size != len[name]) differ++}}
+            }}
+            END {{print n_bam + 0, shared + 0, differ + 0, n_ref}}' "{input.chrom_sizes}" -)
+        read -r n_bam shared differ n_ref <<< "$counts"
+        realign=true
+        if (( n_bam == 0 )); then
             printf "BAM is unaligned, will align to {wildcards.genome}\n"
-            realign=true
+        elif (( shared < (n_ref < 5 ? n_ref : 5) )); then
+            printf "BAM has $shared of the $n_ref chromosomes of {wildcards.genome}, will realign\n"
+        elif (( differ > 0 )); then
+            printf "$differ of the $shared chromosomes the BAM shares with {wildcards.genome} have another length, will realign\n"
         else
-            ref_chroms=$(cut -f1 "{input.chrom_sizes}" | sort -u)
-            n_ref=$(printf '%s\n' "$ref_chroms" | grep -c .)
-            overlap=$(comm -12 <(printf '%s\n' "$bam_chroms") <(printf '%s\n' "$ref_chroms") | grep -c . || true)
-            min_overlap=$(( n_ref < 5 ? n_ref : 5 ))
-            if [[ "$overlap" -lt "$min_overlap" ]]; then
-                printf "Low chromosome overlap ($overlap/$n_ref) with {wildcards.genome}, will realign\n"
-                realign=true
-            fi
+            realign=false
         fi
         if [[ "$realign" == true ]]; then
             samtools fastq -T MM,ML "{input.bam}" \
@@ -1093,7 +1101,7 @@ rule import_bam:
         if [[ "{params.kind}" == srna ]]; then
             printf "Tagging the alignments for ShortStack (XW:i:1, one read each)\\n"
             samtools view -h "$in" \\
-                | awk -v OFS='\\t' '/^@/ || /\\tXW:i:/ {{print; next}} {{$1 = $1 "_Cd" NR "_1"; print $0, "XW:i:1"}}' \\
+                | awk -F'\\t' -v OFS='\\t' '/^@/ || /\\tXW:i:/ {{print; next}} {{$1 = $1 "_Cd" NR "_1"; print $0, "XW:i:1"}}' \\
                 | samtools sort -@ {threads} -T "$work/sort" -o "$work/final.bam" -
             mv "$work/final.bam" "{output.bam}"
         elif [[ "$sorted_by" == coordinate ]]; then

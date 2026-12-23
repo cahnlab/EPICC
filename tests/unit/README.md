@@ -27,9 +27,8 @@ skip, naming what they need, when it is not on PATH. `dev/docs/README.md`
 ## Fixtures and data
 
 - `tests/conftest.py`: `temp_dir`, `sample_chrom_sizes`, bedMethyl contents
-  (`valid_bedmethyl_content`, `valid_bedmethyl_10col_content`,
-  `bedmethyl_with_header`) and mock BAM header and reads
-  (`mock_bam_header`, `mock_bam_read_with_mm_ml`, `mock_bam_read_without_mm`).
+  (`valid_bedmethyl_content`, `bedmethyl_with_header`) and mock BAM reads
+  (`mock_bam_read_with_mm_ml`, `mock_bam_read_without_mm`).
 - `tests/unit/js/`: the builder suites that `test_builder_*.py` and `test_plot_order_builder.py` run in node.
 
 Most tests build their inputs in `tmp_path`. Tests of rule code read the shipped

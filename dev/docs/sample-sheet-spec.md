@@ -53,7 +53,7 @@ not which library it is.
 |------|--------|
 | Derivable | Levels, Replicate_ID, a valid Assay and (pulldown assays) IP_target must be set |
 | Unique | No two rows may derive the same Sample_ID for the same Genome. Distinct libraries differ in Replicate_ID (or IP_target); several sequencing runs of one library go in one row, Read_files joined with `+` |
-| Safe parts | Each level value, IP_target and Replicate_ID must be free of `/\` whitespace `'";&\|<>$`` !{}()[]?*~#`, must not contain `__`, and must not start or end with `_` (that would join into `__`, the reserved delimiter) |
+| Safe parts | Each level value, IP_target and Replicate_ID hold only letters, digits, `.`, `-` and `_`, must not contain `__`, must not start or end with `_` (that would join into `__`, the reserved delimiter), nor start with `-` (tools would read an option) |
 
 ### Assay
 
@@ -116,7 +116,7 @@ sheet row, remains globally unique, and does not encode the genome.
 |------|--------|
 | Required | Must be non-empty |
 | Each entry must exist | Every listed genome needs an entry under `genomes:` in the options file |
-| Safe name | A genome name follows the rules of the parts of a Sample_ID (above), and must not start with `-`; `__` delimits it in post-alignment filenames |
+| Safe name | A genome name follows the rules of the parts of a Sample_ID (above); `__` delimits it in post-alignment filenames |
 | No duplicates | `A,A` is rejected (`explode_genomes`) |
 | Empties tolerated | `A,,B` parses as two references; the builder flags the stray comma as a warning, not an error |
 

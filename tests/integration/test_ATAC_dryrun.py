@@ -109,7 +109,7 @@ class TestATACWorkflow:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         assert "track_coverage" in output and "link_track" in output
-        assert "alignmentSieve --ATACshift" in output
+        assert "atac_shift.sh" in output
         assert "atac_shift_bam" not in output and "track_merged_atac" not in output
 
     def test_atac_includes_bam_to_bed(self, snakemake_available, repo_root, test_options):

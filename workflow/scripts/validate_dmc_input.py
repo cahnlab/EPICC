@@ -7,12 +7,14 @@ Validates, or tells apart by content:
 - bedMethyl files: pre-computed methylation calls in BED format
 
 Usage:
-    python validate_dmc_input.py modBAM|bedMethyl <input_file> [<chrom_sizes>]
+    python validate_dmc_input.py modBAM <input_file>
+    python validate_dmc_input.py bedMethyl <input_file> [<chrom_sizes>]
     python validate_dmc_input.py sniff <input_file>
 
 Arguments:
     input_file: Path to the input file
-    chrom_sizes: Path to chrom.sizes file (optional, for reference validation)
+    chrom_sizes: Path to the genome's chrom.sizes (optional): the bedMethyl must
+        have calls on its chromosomes, within their lengths
 
 Exit codes:
     0: Validation passed
@@ -27,13 +29,13 @@ import gzip
 from pathlib import Path
 
 
-def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
+def validate_modbam(bam_path: str) -> tuple[bool, str]:
     """
-    Validate a modBAM file for MM/ML tags.
+    Validate a modBAM file for MM/ML tags. It may be unaligned, or aligned to
+    another genome: prepare_modbam then aligns it.
 
     Args:
         bam_path: Path to the BAM file
-        chrom_sizes: Optional path to chrom.sizes for reference validation
 
     Returns:
         Tuple of (is_valid, message)
@@ -85,7 +87,7 @@ def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
                 break
 
         if read_count == 0:
-            return False, "BAM file contains no aligned reads"
+            return False, "BAM file contains no reads"
 
         if not mm_found:
             return False, "No MM (methylation) tags found in BAM file. Ensure this is a modBAM with base modifications."
@@ -100,53 +102,17 @@ def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
     except Exception as e:
         return False, f"Error validating BAM file: {str(e)}"
 
-    # Check reference alignment if chrom.sizes provided
-    if chrom_sizes:
-        try:
-            # Get BAM header chromosomes
-            result = subprocess.run(
-                ["samtools", "view", "-H", str(bam_path)],
-                capture_output=True,
-                text=True
-            )
-            if result.returncode != 0:
-                return False, f"Failed to read BAM header: {result.stderr}"
-
-            bam_chroms = set()
-            for line in result.stdout.split('\n'):
-                if line.startswith('@SQ'):
-                    parts = line.split('\t')
-                    for part in parts:
-                        if part.startswith('SN:'):
-                            bam_chroms.add(part[3:])
-
-            # Get reference chromosomes
-            ref_chroms = set()
-            with open(chrom_sizes) as f:
-                for line in f:
-                    if line.strip():
-                        ref_chroms.add(line.split('\t')[0])
-
-            # Check overlap
-            overlap = bam_chroms & ref_chroms
-            if not overlap:
-                return False, f"No matching chromosomes between BAM and reference. BAM has: {list(bam_chroms)[:5]}..., Reference has: {list(ref_chroms)[:5]}..."
-
-            coverage = len(overlap) / len(ref_chroms) * 100
-            if coverage < 50:
-                return False, f"Only {coverage:.1f}% of reference chromosomes found in BAM. Realignment may be needed."
-
-        except Exception as e:
-            return False, f"Error checking reference alignment: {str(e)}"
-
     return True, f"Valid modBAM with MM/ML tags ({read_count}+ reads checked)"
 
 
 def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
     """
-    Validate a bedMethyl file format.
+    Validate the format of a bedMethyl file, as modkit pileup writes it (18
+    columns, the last nine separated by tabs or by spaces). The conversion to a
+    CX report reads columns 12 and 13, which the 11-column bedMethyl of other
+    tools doesn't have. The first 10,000 lines are checked, and more until one
+    is on a chromosome of the genome.
 
-    bedMethyl format (11 columns):
     1. chrom
     2. start (0-based)
     3. end
@@ -158,6 +124,9 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
     9. color
     10. coverage (Nvalid)
     11. percent modified
+    12. number of modified calls
+    13. number of unmodified calls
+    (then modkit's other counts)
 
     Args:
         bedmethyl_path: Path to the bedMethyl file
@@ -197,19 +166,20 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         chroms_found = set()
 
         for line in fh:
-            line_count += 1
-            if line_count > 10000:  # Sample first 10000 lines
+            if line_count >= 10000 and (not ref_chroms or chroms_found & ref_chroms.keys()):
                 break
+            line_count += 1
 
             line = line.strip()
             if not line or line.startswith('#') or line.startswith('track'):
                 continue
 
-            fields = line.split('\t')
+            fields = line.split()
 
-            # Check column count (bedMethyl should have at least 10-11 columns)
-            if len(fields) < 10:
-                return False, f"Line {line_count}: Expected at least 10 columns, got {len(fields)}"
+            if len(fields) < 13:
+                return False, (f"Line {line_count}: {len(fields)} columns, while EPICC needs the 18 columns of "
+                               "modkit pileup: the numbers of modified and unmodified calls are in columns "
+                               "12 and 13. Make the bedMethyl with modkit pileup, or give the modBAM.")
 
             chrom = fields[0]
             chroms_found.add(chrom)
@@ -239,13 +209,16 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
             except ValueError:
                 return False, f"Line {line_count}: Invalid coverage value '{fields[9]}'"
 
-            if len(fields) >= 11:
-                try:
-                    percent = float(fields[10])
-                    if percent < 0 or percent > 100:
-                        return False, f"Line {line_count}: Percent modified should be 0-100, got {percent}"
-                except ValueError:
-                    return False, f"Line {line_count}: Invalid percent modified value '{fields[10]}'"
+            try:
+                percent = float(fields[10])
+                if percent < 0 or percent > 100:
+                    return False, f"Line {line_count}: Percent modified should be 0-100, got {percent}"
+            except ValueError:
+                return False, f"Line {line_count}: Invalid percent modified value '{fields[10]}'"
+
+            if not (fields[11].isdigit() and fields[12].isdigit()):
+                return False, (f"Line {line_count}: Invalid numbers of modified and unmodified calls "
+                               f"'{fields[11]}' and '{fields[12]}' (columns 12 and 13)")
 
             # Check positions against the reference
             if end > ref_chroms.get(chrom, float('inf')):
@@ -260,7 +233,9 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         if ref_chroms:
             overlap = chroms_found & set(ref_chroms.keys())
             if not overlap:
-                return False, f"No matching chromosomes between bedMethyl and reference"
+                return False, ("No matching chromosomes between bedMethyl and reference: the file has "
+                               f"{', '.join(sorted(chroms_found)[:5])}, the genome "
+                               f"{', '.join(list(ref_chroms)[:5])}")
 
     finally:
         fh.close()
@@ -301,7 +276,7 @@ def main():
 
     # Validate based on type
     if input_type == "modBAM":
-        is_valid, message = validate_modbam(input_file, chrom_sizes)
+        is_valid, message = validate_modbam(input_file)
     elif input_type == "bedMethyl":
         is_valid, message = validate_bedmethyl(input_file, chrom_sizes)
     else:

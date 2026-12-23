@@ -109,7 +109,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file, and follow :ref:`the rules for names <ref-names>`. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
-- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
+- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``), so two different samples must not give the same label: ``genotype:WT_a,tissue:b`` and ``genotype:WT,tissue:a_b`` stop the run. Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
 - **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same ``Levels`` stay two controls.
 
@@ -263,10 +263,10 @@ Direct Methylation from Long-Read Sequencing (dmC)
 
 - **Read_files**: Path to input file. Supports:
 
-  - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy)
-  - **bedMethyl**: Pre-computed methylation calls in bedMethyl format (e.g. from ``modkit pileup``)
+  - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy), aligned or not
+  - **bedMethyl**: methylation calls already made by ``modkit pileup``. The file must have modkit's 18 columns: EPICC reads the numbers of modified and unmodified calls (columns 12 and 13), which the 11-column bedMethyl files of other tools or databases do not have.
 
-  The pipeline automatically detects the format, from the file name and then from the content. modBAM files are aligned (or used as they are, if already aligned and sorted against the reference) and processed through ``modkit pileup``. Both formats are converted to Bismark's CX report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
+  The pipeline automatically detects the format, from the file name and then from the content. A modBAM already aligned to the genome is used as it is (sorted first if needed). One that is not aligned, or is aligned to another genome or another version of it (told by the names and lengths of the chromosomes), is aligned with mm2plus, its methylation tags kept. The calls are then counted with ``modkit pileup``. Both formats are converted to Bismark's CX report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
 
 - **Read_layout**: Only ``SE`` is currently supported.
 - **IP_target**: Leave blank.
@@ -290,7 +290,7 @@ You can edit the file in a spreadsheet program: save it as tab-delimited text, i
 
 .. _ref-names:
 
-**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``. The ``analysis_name`` and the labels of target files, in the options file, follow the same rules.
+**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``, nor start with ``-`` (write ``minusP`` rather than ``-P``). The ``analysis_name`` and the labels of target files, in the options file, follow the same rules.
 
 A message about the sample file gives the number of the row, counted from the first sample: the header, the lines that start with ``#`` and the empty lines are not counted.
 
@@ -380,9 +380,11 @@ For each reference genome name used in the ``Genome`` column of the sample file,
 
 Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Leaving one out, leaving it empty and setting it to ``"<auto>"`` are the same. Any value provided explicitly in the options file overrides the computed value.
 
-The ``te_file`` field accepts ``.bed(.gz)`` (used as-is) or ``.gff3(.gz)`` (auto-converted to BED6 using the GFF3 ``ID=`` attribute as the name column). The name of each feature must be unique.
+The gene annotation (``gff_file``) must be of the same assembly as the FASTA, with the same chromosome names. Genes on a chromosome or contig that the FASTA does not have (often the plastid, or unplaced contigs) are left out, with a warning that names them; a GFF without any gene on the genome stops the run.
 
-The GO database for each genome is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when multiple genomes of the same species are configured (e.g. ColCEN and TAIR10).
+The ``te_file`` field accepts a BED (``.bed(.gz)``) or a GFF3 file (``.gff3(.gz)``), its columns separated by tabs. The name of each TE must be unique: it is the 4th column of the BED, or the ``ID=`` attribute of the GFF3. EPICC keeps the first six columns of a BED (chromosome, start, end, name, score, strand) and leaves out its header, comment and ``track`` lines; a score that is not a number becomes ``0``, and a missing strand ``.``.
+
+The GO database for each genome is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when multiple genomes of the same species are configured (e.g. ColCEN and TAIR10). It is an R package, so with ``GO: true`` the ``genus`` and ``species`` take only letters, digits and ``.`` (``ananassa`` rather than ``x-ananassa``).
 
 Three more genome fields are optional:
 
@@ -514,7 +516,7 @@ Coverage tracks
 
 Each sample gets bigwig coverage tracks.
 
-- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools ``bamCoverage`` options (``params``). ChIP tracks are CPM-normalised with reads extended to 300 bp by default; ATAC tracks are CPM-normalised.
+- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools options (``params``). For ChIP-seq, CUT&RUN and CUT&Tag these are the options of ``bamCompare``, which makes the log2FC tracks (IP over control). The coverage track of each replicate, which the PCA also reads, is made by ``bamCoverage`` with the same options, except the few that only ``bamCompare`` has. By default the tracks are CPM-normalised (counts per million mapped reads, so that samples sequenced to different depths can be compared), with reads extended to 300 bp. ATAC tracks are made by ``bamCoverage`` and are CPM-normalised by default.
 - ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``). The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE. ``file_order`` and ``param_bg`` are internal; leave them as they are.
 
 RNA-seq duplicates
@@ -698,9 +700,9 @@ By default these options name small example files on the ColCEN genome, in the `
 
 - ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. A header line is optional; its first column is then ``GID``. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.
-- ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file.
+- ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file. Each region needs a name of its own.
 - ``heatmap_target_file`` and ``heatmap_target_file_label``: a BED file of regions for heatmaps and metaplots. A list of files makes each one a region group of the same plot, and ``heatmap_target_labels`` names the groups.
-- ``browser_target_file`` and ``browser_target_file_label``: a BED file of regions for browser shots, one page per region.
+- ``browser_target_file`` and ``browser_target_file_label``: a BED file of regions for browser shots, one page per region, each with its bin size.
 
 Plotting options
 ----------------
@@ -929,7 +931,7 @@ Reference genomes
 See `Reference genome files`_.
 
 ``genomes.<GENOME>.genus`` and ``genomes.<GENOME>.species``
-   Default: none. The genus and species, used to name the GO database and to look up the taxonomy.
+   Default: none. The genus and species, used to name the GO database and to look up the taxonomy. With ``GO: true``, letters, digits and ``.`` only.
 
 ``genomes.<GENOME>.fasta_file``
    Default: none (required). The genome sequence: a local path or a URL, gzipped or not.
@@ -1051,7 +1053,7 @@ Each of these blocks has one entry per data type, and may add an entry for one a
    Default: ``0``. Bases cut from the start of each read (e.g. 10 for mC with the Pico kit).
 
 ``adapter1.<TYPE>`` and ``adapter2.<TYPE>``
-   Default: ``"auto"``; NextFlex adapters for sRNA, Nextera adapters for ATAC. The adapter sequences; ``auto`` lets fastp detect them.
+   Default: ``"auto"``; NextFlex adapters for sRNA, the Nextera adapter (``CTGTCTCTTATACACATCT``) for ATAC. The adapter sequences as they are read after a short insert, that is on the 3' side of the read; ``auto`` lets fastp detect them.
 
 ChIP-seq and ATAC-seq mapping
 -----------------------------
@@ -1075,7 +1077,7 @@ ChIP-seq and ATAC-seq mapping
    Default: none. Extra options for chromap, for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq alike.
 
 ``chip_tracks.binsize`` and ``chip_tracks.params``
-   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``. The bin size and ``bamCoverage`` options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
+   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``. The bin size and the deeptools options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
 
 ``atac_tracks.binsize`` and ``atac_tracks.params``
    Default: ``1`` and ``"--normalizeUsing CPM"``. The bin size and ``bamCoverage`` options of ATAC-seq tracks.
@@ -1108,7 +1110,7 @@ Peaks
    Default: ``"matched"``. The control of the pseudo-replicate peak calls: ``matched``, ``halves`` or ``full``.
 
 ``atac_callpeaks.peaktype`` and ``atac_callpeaks.params``
-   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift 75 --extsize 150"``. The ATAC-seq peak type and MACS2 options.
+   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift -75 --extsize 150"``. The ATAC-seq peak type and MACS2 options. The reads, single-end or paired-end, are first shifted onto the Tn5 cut sites (+4 bp on the plus strand, -5 bp on the minus strand); ``--shift`` set to minus half of ``--extsize`` then centres each read on its cut site.
 
 ``rampage_calltss.params``
    Default: ``"--keep-dup all --nomodel --extsize 100"``. The MACS2 options of RAMPAGE TSS calls.

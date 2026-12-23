@@ -212,14 +212,14 @@ adapter1: # "auto" = fastp auto-detection (standard Illumina); set explicitly fo
   RNA: "auto"
   mC: "auto"
   sRNA: "TGGAATTCTCGGGTGCCAAGG" # NextFlex
-  ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG" # Nextera
+  ATAC: "CTGTCTCTTATACACATCT" # Nextera, as read after a short insert
 
 adapter2:
   ChIP: "auto"
   RNA: "auto"
   mC: "auto"
   sRNA: "AGATCGGAAGAGCGTCGTGTAGGGAAAGA" # NextFlex
-  ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG" # Nextera
+  ATAC: "CTGTCTCTTATACACATCT" # Nextera, the same on both mates
 
 # Fingerprint plots (deeptools plotFingerprint): QC diagnostic for ChIP enrichment.
 # Set to false to skip entirely (saves ~15 min per-sample on large genomes).
@@ -275,7 +275,7 @@ bt2_mapping_strategy:
     min_mapq: 10
 
 # For bigwigs
-chip_tracks:
+chip_tracks: # bamCompare options of the log2FC tracks; each replicate's own coverage track takes those bamCoverage knows too
   binsize: 1
   params: "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"
 
@@ -313,7 +313,7 @@ pseudorep_control: "matched"
 
 atac_callpeaks:
   peaktype: "narrow"
-  params: "--keep-dup all --nomodel --shift 75 --extsize 150"
+  params: "--keep-dup all --nomodel --shift -75 --extsize 150" # reads centred on their 5' end, the cut site
   
 rampage_calltss:
   params: "--keep-dup all --nomodel --extsize 100"

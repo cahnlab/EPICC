@@ -1,3 +1,4 @@
+import csv
 from scripts.deg_inputs import edger_samples, srna_counts
 
 def return_log_smallrna(sample_name, step, size):
@@ -151,10 +152,10 @@ rule make_bt2_indices_for_structural_RNAs:
         """
         {{
         if [[ {input.fasta} == *.gz ]]; then
-            printf "Fasta of structural RNAs for {wildcards.ref_genome} is gzipped file: {input.fasta}\n"
+            printf "Fasta of structural RNAs for {wildcards.ref_genome} is gzipped file: %s\n" "{input.fasta}"
             gunzip {input.fasta} -c > {output.temp_fasta}
         else
-            printf "Fasta of structural RNAs for {wildcards.ref_genome} is unzipped file: {input.fasta}\n"
+            printf "Fasta of structural RNAs for {wildcards.ref_genome} is unzipped file: %s\n" "{input.fasta}"
             cp {input.fasta} {output.temp_fasta}
         fi
         mkdir -p "{output.indices}"
@@ -164,7 +165,7 @@ rule make_bt2_indices_for_structural_RNAs:
         # deplete_structural_rnas reads as "nothing to deplete". This log is
         # temp; each depletion job's kept log repeats the warning.
         if ! grep -q '^[^>[:space:]]' "{output.temp_fasta}"; then
-            printf "WARNING: no structural RNA sequence for {wildcards.ref_genome} in {input.fasta}: its sRNA reads will not be depleted.\n" >&2
+            printf "WARNING: no structural RNA sequence for {wildcards.ref_genome} in %s: its sRNA reads will not be depleted.\n" "{input.fasta}" >&2
             touch "{output.indices}/{NO_STRUCTURAL_RNAS}"
         else
             printf "\nBuilding Bowtie2 index for {wildcards.ref_genome}\n"
@@ -262,7 +263,7 @@ rule make_cluster_bedfiles:
         """
         {{
         ## To create a bedfile of clusters for Upset plots
-        awk -v OFS="\t" -v m={params.dicer_min} -v n={params.dicer_max} 'NR==1 {{for (i=1; i<=NF; i++) {{if ($i=="DicerCall") dicer_col=i; if ($i=="MIRNA") mirna_col=i}}}} NR>1 {{if ($mirna_col=="Y") t="MIRNA"; else if ($dicer_col>=m && $dicer_col<=n) t=$dicer_col"nt"; else t="Others"; print $3, $4-1, $5, t}}' {input.count_file} > {output.cluster_bedfile}
+        awk -F"\t" -v OFS="\t" -v m={params.dicer_min} -v n={params.dicer_max} 'NR==1 {{for (i=1; i<=NF; i++) {{if ($i=="DicerCall") dicer_col=i; if ($i=="MIRNA") mirna_col=i}}}} NR>1 {{if ($mirna_col=="Y") t="MIRNA"; else if ($dicer_col>=m && $dicer_col<=n) t=$dicer_col"nt"; else t="Others"; print $3, $4-1, $5, t}}' {input.count_file} > {output.cluster_bedfile}
         }} 2>&1 | tee -a "{log}"
         """
         
@@ -560,7 +561,8 @@ rule prep_files_for_differential_srna_clusters:
         filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == params.ref_genome) ]
         sRNA_samples, mapped = edger_samples(filtered_samples)
         sRNA_samples.to_csv(output.srna_samples, sep="\t", index=False)
-        srna_counts(input.count_file, sRNA_samples, mapped).to_csv(output.srna_counts, sep="\t", index=False)
+        srna_counts(input.count_file, sRNA_samples, mapped).to_csv(output.srna_counts, sep="\t", index=False,
+                                                                   quoting=csv.QUOTE_NONE)
 
 rule call_all_differential_srna_clusters:
     input:

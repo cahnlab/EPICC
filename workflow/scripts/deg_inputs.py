@@ -14,6 +14,8 @@ RNA-seq also writes a gene table from featureCounts' annotation
 the coordinates of the FC/DEG tables and the length of RPKM.
 """
 
+import csv
+
 import pandas as pd
 
 # counts.tab columns (count_rna): STAR's ReadsPerGene layout, then the gene
@@ -87,7 +89,9 @@ def srna_counts(count_file, samples, mapped):
     ShortStack names its columns after the merged BAMs, ``clean__{mapped_name}
     _condensed``; they are renamed to the Replicate names.
     """
-    tab = pd.read_csv(count_file, sep="\t", header=0, keep_default_na=False, na_values={})
+    # a region's name is text, whatever it holds: quotes, NA
+    tab = pd.read_csv(count_file, sep="\t", header=0, keep_default_na=False, na_values={},
+                      quoting=csv.QUOTE_NONE, dtype={"Name": str})
     tab = tab.rename(columns=lambda x: x[7:] if x.startswith("clean__") else x)
     tab = tab.rename(columns=lambda x: x[:-10] if x.endswith("_condensed") else x)
     wanted = [mapped[r] for r in samples["Replicate"]]

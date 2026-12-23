@@ -39,9 +39,9 @@ info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE,
 fGO<-info[,c(1,6,10)]
 colnames(fGO)<-c("GID","GO","EVIDENCE")
 geneid2GO<-unique(fGO[,c(1,2)])
-rn1<-paste(geneid2GO[,1], sep="")
-gene2GO<-geneid2GO[,-1]
-names(gene2GO)<-rn1
+# every term of each gene: topGO looks a gene up by name, and in a vector
+# with repeated names it would find the first term only
+gene2GO<-split(as.character(geneid2GO$GO), as.character(geneid2GO$GID))
 
 # Every GO output carries the analysis name and reference genome, like the
 # other analysis-level RNA outputs (plot_expression__<analysis>__<genome>__...).
@@ -107,7 +107,7 @@ getGO<-function(genelist, target, ont, name) {
 }
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
-	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID")
+	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "")
 	target<-read_gene_list(targetfile)
 
 	genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
@@ -138,7 +138,7 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 
 } else if (startsWith(backgroundfile, paste0(output_dir,"/combined/bedfiles/"))) {
 
-	ref_genes<-read.delim(backgroundfile, header = FALSE, col.names = c("Chr","Start","Stop","Name","Value","Strand"))
+	ref_genes<-read.delim(backgroundfile, header = FALSE, quote = "", col.names = c("Chr","Start","Stop","Name","Value","Strand"))
 	# the GFF's ID attribute, not one ending in it (sequence_ID=, copy_num_ID=)
 	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = "^(.*;)?ID=(gene:)?([^;]+).*", replacement = "\\3")) %>%
 				select(-Name, -Value)

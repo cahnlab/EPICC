@@ -62,12 +62,12 @@ trim_front:
 adapter1:
   ChIP: "auto"
   mC: "auto"
-  ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 adapter2:
   ChIP: "auto"
   mC: "auto"
-  ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 # Aligner
 chip_aligner: "bowtie2"

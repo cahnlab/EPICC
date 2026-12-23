@@ -8,8 +8,8 @@ args = commandArgs(trailingOnly=TRUE)
 
 statfile<-args[1]
 analysisname<-args[2]
-zoommin<-args[3]
-zoommax<-args[4]
+zoommin<-as.numeric(args[3])
+zoommax<-as.numeric(args[4])
 outfile_full<-args[5]
 outfile_zoom<-args[6]
 

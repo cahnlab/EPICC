@@ -2293,9 +2293,7 @@ def cmd_output(args, extra_args):
         try:
             target_regions.group_labels(input_files, label, region_labels)
         except ValueError as e:
-            where = ("--plot-label names the region group of a single file: "
-                     if len(input_files) == 1 and not region_labels else "")
-            sys.exit(f"Error: {where}{e}".replace(
+            sys.exit(f"Error: {e}".replace(
                 "heatmap_target_labels (epicc output --region-labels)", "--region-labels"))
         args.heatmap_target_labels = region_labels or []
     if len(input_files) > 1:

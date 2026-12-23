@@ -67,9 +67,7 @@ rule track_coverage:
         bam="{input.bam}"
         if [[ "{params.shift}" == true ]]; then
             printf "\nApplying the Tn5 shift\n"
-            alignmentSieve --ATACshift -b "{input.bam}" -p 1 -o /dev/stdout \
-                | samtools sort -@ {threads} -T "$work/shift.sort" -o "$work/shifted.bam" -
-            samtools index -@ {threads} "$work/shifted.bam"
+            bash {ATAC_SHIFT_SCRIPT} "{input.bam}" "$work/shifted.bam" "$work/shift.sort" {threads}
             bam="$work/shifted.bam"
         fi
         printf "\nMaking the coverage bigwig with deeptools version:\n"

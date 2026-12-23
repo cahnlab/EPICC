@@ -22,9 +22,9 @@ source(file.path(script_dir, "upset_common.R"))
 
 args = commandArgs(trailingOnly=TRUE)
 
-merged<-read.delim(args[1], header = TRUE)
+merged<-read.delim(args[1], header = TRUE, quote = "")
 # one row per cluster (bedtools closest repeats ties)
-annotated<-read.delim(args[2], header = TRUE) %>%
+annotated<-read.delim(args[2], header = TRUE, quote = "") %>%
 	distinct(RegionID, .keep_all = TRUE) %>%
 	transmute(ClusterID = RegionID, Category, Distance = abs(Distance) + 1)
 env<-args[3]

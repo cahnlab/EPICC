@@ -21,6 +21,8 @@ _GREEK = dict(zip(
 ))
 
 def to_ascii(text):
+    if text.isascii():
+        return text
     out = []
     for c in text:
         if ord(c) < 128:
@@ -32,5 +34,6 @@ def to_ascii(text):
             out.append(norm if norm else '_')
     return ''.join(out)
 
-for line in sys.stdin:
-    sys.stdout.write(to_ascii(line))
+if __name__ == "__main__":
+    for line in sys.stdin:
+        sys.stdout.write(to_ascii(line))

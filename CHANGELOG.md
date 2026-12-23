@@ -18,6 +18,8 @@ Changes since 0.9.0.
 - `Read_files` takes public `s3://` files.
 - Error messages give the row's number in the sheet, and spaces around a value are ignored.
 - A `dmC` row given an SRA run or a FASTQ file stops the run at the start.
+- Two different samples whose levels give one name (`WT_a` + `b`, `WT` + `a_b`) stop the run instead of being merged.
+- Names take letters, digits, `.`, `-` and `_` only, and can't start with `-`.
 
 ### Reads and per-sample cache
 
@@ -38,6 +40,10 @@ Changes since 0.9.0.
 - Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
 - SEACR normalises the control by default.
 - ATAC-seq peaks follow the peak type set in the options.
+- ATAC-seq peaks are centred on the open sites (`--shift -75`), and its adapters are the ones found in the reads.
+- Single-end ATAC-seq samples give peaks and tracks.
+- The coverage tracks of ChIP replicates are normalised for sequencing depth, and so is their PCA.
+- Motifs are looked for around the middle of peaks that have no summit.
 - An IDR job stopped and tried again lists each region once.
 - `chip_fingerprint_plots: false` makes no fingerprint plot.
 
@@ -49,6 +55,7 @@ Changes since 0.9.0.
 - Gene RPKM values are normalised by library size.
 - MDS plots are pages of one file.
 - GO results are named after the analysis and the genome.
+- GO enrichment uses every GO term of a gene.
 - GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA
@@ -59,6 +66,7 @@ Changes since 0.9.0.
 - One Dicer size range for every ShortStack run and plot.
 - Libraries with few reads give proper clusters.
 - Merged tracks are right when one strand has no reads.
+- Differential analysis works on a file of one or two regions; repeated names and libraries without reads are named.
 - A new analysis name reuses the ShortStack run made on all samples.
 - Test and cutoffs of differential clusters can be set apart from RNA-seq (`srna_deg_options`).
 
@@ -68,6 +76,10 @@ Changes since 0.9.0.
 - False-positive rate of each sample, from chromosomes you choose (`conversion_control_chroms`).
 - Direct methylation data follow the same `methylation_contexts` as the other assays, with a clear message when a context is missing.
 - Merging replicates and making tracks are much faster on large genomes.
+- A modBAM that is unaligned, or aligned to another genome or version of it, is aligned again.
+- A bedMethyl file is checked for the columns EPICC needs, whatever chromosomes come first.
+- DMRcaller works on long-read samples with replicates.
+- The automatic DMR threshold (`min_diff: auto`) is right whatever the order of the chromosomes.
 - `combine_mods: false` gives 5mC alone, and modkit is installed with the other tools.
 
 ### Plots
@@ -82,6 +94,7 @@ Changes since 0.9.0.
 - Sample labels show only what differs between samples, and changing a label redraws plots only.
 - With all replicates shown, each has its own shade.
 - Browsers take extra annotation tracks and any number of highlights.
+- Peaks and clusters on a chromosome without genes are marked `No_gene`.
 - UpSet plots share one style, use little memory, and are drawn per size class for small RNAs.
 - PCA is made from the coverage tracks, one point per replicate.
 
@@ -121,6 +134,8 @@ Changes since 0.9.0.
 - Another transposon file can be used for one run without replacing the first one's results.
 - GO works with a genome folder given as a full path.
 - GO files can be given as URLs, and genome files can end in `.fna`.
+- Genes on a chromosome the FASTA doesn't have are left out with a warning, and annotations with spaces in a column are read whole.
+- TE files in BED format can have extra columns, text scores and header lines.
 
 ### Clusters, profiles and tests
 

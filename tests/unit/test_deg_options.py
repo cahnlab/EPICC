@@ -327,6 +327,38 @@ def test_mds_plots_are_pages_of_one_pdf(tmp_path):
     assert _pdf_pages(tmp_path / "mds_2.pdf") == 1
 
 
+R_FEW = r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(args[1], "deg_common.R"))
+what <- args[3]
+counts <- data.frame(WT1 = c(90L, 40L, 0L), WT2 = c(80L, 50L, 0L), mut1 = c(9L, 45L, 0L), mut2 = c(8L, 52L, 1L),
+                     row.names = c("a", "b", "c"))
+if (what == "empty library") counts$mut1 <- 0L
+if (what == "nothing left") counts <- setNames(as.data.frame(diag(4L) * 9L), names(counts))
+kept <- deg_filter(counts, "regions")
+cat("kept", rownames(kept), "\n")
+for (n in seq_len(nrow(kept))) {
+  y <- calcNormFactors(DGEList(kept[seq_len(n), , drop = FALSE], group = factor(c("WT", "WT", "mut", "mut"))))
+  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept)), "\n")
+}
+"""
+
+
+@needs_edger
+@pytest.mark.parametrize("what,said", [
+    ("few regions", None), ("empty library", "mut1"), ("nothing left", "none of the 4 regions")])
+def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said):
+    script = tmp_path / "few.R"
+    script.write_text(R_FEW)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what], capture_output=True, text=True)
+    if said:
+        assert proc.returncode != 0 and said in proc.stderr, proc.stderr
+        return
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "kept a b \n" in proc.stdout and proc.stdout.count("pages 1 ") == 2
+    assert "No MDS plot" in proc.stdout
+
+
 def test_rules_declare_one_mds_pdf():
     for rules, name in (("RNAseq.smk", "MDS_RNAseq_{{analysis_name}}_{{ref_genome}}.pdf"),
                         ("smallRNA.smk",
@@ -381,11 +413,14 @@ def _samples_table(path, libs):
 
 
 @needs_deg_r
-@pytest.mark.parametrize("differential", [False, True])
-def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
+@pytest.mark.parametrize("differential,n", [(False, 600), (True, 600), (True, 1), (True, 2)])
+def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
     """With no differential cluster the DEG table of every pair and the
-    summary are written header only, as the RNA-seq ones are."""
-    libs, rows = _synthetic_counts(differential)
+    summary are written header only, as the RNA-seq ones are. One or two
+    regions are enough."""
+    libs, rows = _synthetic_counts(differential, n=n)
+    if n < 600:   # with reads outside the regions, both would only be scaled
+        rows[-1] = (rows[-1][0], [500, 510, 490, 40, 45, 50])
     counts = tmp_path / "counts.txt"
     counts.write_text("Name\t" + "\t".join(r for _, r in libs) + "\n"
                       + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
@@ -408,7 +443,7 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
     summary_lines = summary.read_text().splitlines()
     assert "DEG" in deg_lines[0].split("\t") and "Name" in deg_lines[0].split("\t")
     assert summary_lines[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
-    if differential:
+    if differential and n > 1:   # a lone region is all of every library
         assert len(deg_lines) > 1 and len(summary_lines) > 1
     else:
         assert len(deg_lines) == 1 and len(summary_lines) == 1

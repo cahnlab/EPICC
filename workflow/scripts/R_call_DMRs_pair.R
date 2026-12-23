@@ -42,6 +42,31 @@ if (workers > 1) {
 
 reps1 <- lapply(reps1_paths, readRDS)
 reps2 <- lapply(reps2_paths, readRDS)
+
+# joinReplicates needs the same cytosines in every replicate from the third
+# one on. Bismark's reports list them all, those of dmC samples only the
+# covered ones: the missing ones are added, with 0 reads. A cytosine is keyed
+# on one number, its chromosome's rank and its position (as in
+# R_call_DMRs_pair_metilene.R): a whole genome's worth of strings is too much.
+on_same_positions <- function(reps) {
+    chr_levels <- sort(unique(unlist(lapply(reps, seqlevels))))
+    key <- function(gr) match(as.character(seqnames(gr)), chr_levels) * 1e10 + start(gr)
+    keys <- lapply(reps, key)
+    same <- function(k) length(k) == length(keys[[1]]) && !anyNA(match(k, keys[[1]]))
+    if (all(vapply(keys, same, logical(1)))) return(reps)
+    every <- do.call(c, lapply(reps, function(gr) { seqlevels(gr) <- chr_levels; gr }))
+    every_keys <- unlist(keys)
+    first <- which(!duplicated(every_keys))
+    first <- first[order(every_keys[first])]
+    every <- every[first]
+    lapply(seq_along(reps), function(i) {
+        at <- match(every_keys[first], keys[[i]])
+        full <- every
+        full$readsM <- ifelse(is.na(at), 0L, reps[[i]]$readsM[at])
+        full$readsN <- ifelse(is.na(at), 0L, reps[[i]]$readsN[at])
+        full
+    })
+}
 cat(sprintf("R_call_DMRs_pair.R: n1=%d n2=%d context=%s threads=%d workers=%d backend=%s\n",
             n1, n2, context, threads, workers, class(bpparam())[1]))
 
@@ -60,7 +85,7 @@ method_pooled <- if (context == "CHH") "bins" else "noise_filter"
 use_replicates <- (n1 >= 2 && n2 >= 2)
 
 if (use_replicates) {
-    joined <- Reduce(joinReplicates, c(reps1, reps2))
+    joined <- Reduce(joinReplicates, on_same_positions(c(reps1, reps2)))
     condition <- c(rep("sample1", n1), rep("sample2", n2))
 
     base_args <- list(

@@ -212,7 +212,9 @@ upset_distance_scale <- function() {
 }
 
 upset_category_colors <- c("Distal_downstream" = "#B8B5B3", "Terminator" = "#B233FF",
-                           "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e")
+                           "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e",
+                           # on a sequence without genes: no distance
+                           "No_gene" = "#F2C14E")
 upset_shared_bars <- function(label) {
 	setNames(list(ComplexUpset::intersection_size(counts = FALSE, mapping = ggplot2::aes(fill = Category)) +
 	              ggplot2::scale_fill_manual(values = upset_category_colors, name = "Distance category")),

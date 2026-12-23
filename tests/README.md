@@ -118,6 +118,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication, depletion of a genome without structural RNA) and the size stats |
 | `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the rules for merged replicates |
+| `test_atac_shift.py` | `atac_shift.sh`: reads moved onto the Tn5 cut sites, single-end and pairs |
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
 | `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
@@ -134,9 +135,11 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_rfam_classes.py` | Rfam class selection for structural-RNA depletion |
 | `test_rfam_release.py` | `rfam_release.py`: the pinned or recorded Rfam release, and the rules that use it |
 | `test_cmscan_split.py` | `build_structural_rna_db`'s cmscan runs (stub cmscan): order, threads within memory and the job's cores, `cmscan_slots.awk`, merged hits |
+| `test_region_beds.py` | `region_beds.py`: the gene and TE BED files made from an annotation; the annotation of regions, those on a sequence without genes included |
 | `test_te_files.py` | `te_files.py`: an alternative TE annotation never shares files with `te_file` |
 | `test_motif_settings.py` | `motif_params` and the `motifs` / `motifs_allreps` switches |
 | `test_motif_target_file.py` | `define_chipseq_target_file`: a motif input known only by the names the pipeline gives |
+| `test_printf_formats.py` | No rule puts text a user gives (a path, a URL) in the format of `printf` |
 | `test_region_files.py` | Region files with comments, blank lines, a header, names with spaces or gzipped: the lines a browser is asked for, and the browser and motif shells that read them |
 
 ### ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq
@@ -158,7 +161,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
-| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header |
+| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene |
 
 ### Small RNA
 
@@ -177,6 +180,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_bedmethyl_to_cx_report.py` | A dmC sample with no call in a listed context stops at conversion |
 | `test_mc_stats.py` | `mc_stats.awk` and the conversion-control chromosomes |
 | `test_merge_cx_reports.py` | `merge_cx_reports.sh`: side-by-side sum and its sort + bedtools fallback |
+| `test_dmr_scripts.py` | The DMR scripts on made-up methylation: replicates with other cytosines, chromosomes in other orders, a sweep with DMRs in one direction |
 | `test_cache_mc_context.py` | `R_cache_mc_replicate_for_context.R` writes `readBismark`'s object byte for byte |
 | `test_bedgraph_to_bigwig.py` | `bedgraph_to_bigwig.sh`: block ordering, sort fallback, zero padding |
 
@@ -220,13 +224,13 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py` |
 | `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
-| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
+| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py`; `alignmentSieve` also `test_atac_shift.py` |
 | `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
 | `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_region_files.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
 | `seqkit` | `test_srna_cache_rules.py` (NEXTflex deduplication) |
 | a conda env with MAnorm under `.snakemake/conda/` | `test_diffpeaks.py::test_manorm_counts_paired_reads_only_with_pe` |
-| a conda env with DMRcaller and pigz under `.snakemake/conda/`, here or in the main checkout (`workflow/envs/epibutton_mc.yaml`) | `test_cache_mc_context.py` |
+| a conda env with DMRcaller and pigz under `.snakemake/conda/`, here or in the main checkout (`workflow/envs/epibutton_mc.yaml`) | `test_cache_mc_context.py`, `test_dmr_scripts.py` |
 
 ## Integration Tests
 

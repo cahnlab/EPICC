@@ -48,21 +48,18 @@ for ( meth in c("noise_filter", "bins") ) {
 
 			DMRs<-computeDMRs(methylationDatasample1pool, methylationDatasample2pool, regions=chrs, context=ctx, method=meth, binSize=bs, test="score", pValueThreshold=q_value, minCytosinesCount=min_cytosines, minProportionDifference=min_diff[[ctx]], minGap=min_gap, minSize=min_size, minReadsPerCytosine=min_reads, cores=threads)
 
-			colname<-paste0(ctx, "_DMRs")
+			n_type<-c(hyper=0L, hypo=0L)
 			if ( length(DMRs) > 0 ) {
 				df<-data.frame(Chr=seqnames(DMRs),Start=start(DMRs)-1,End=end(DMRs),firstsample=mcols(DMRs)$proportion1,secondsample=mcols(DMRs)$proportion2, qValue=mcols(DMRs)$pValue) %>%
 					mutate(Delta=firstsample-secondsample)
 
 				write.table(df,paste0(output_dir,"/mC/DMRs/",sample1,"__vs__",sample2,"__",ctx,"_DMRs_",meth,"_",bs,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 
-				s<-mutate(df, Type=ifelse(Delta>0, "hyper", "hypo"), Method=meth, Binsize=bs) %>%
-					group_by(Type, Method, Binsize) %>%
-					summarize(n=n(), .groups = "drop")
-				names(s)[names(s) == "n"]<-colname
-			} else {
-				s<-tibble::tibble(Type=c("hyper", "hypo"), Method=meth, Binsize=bs)
-				s[[colname]]<-c(0, 0)
+				n_type<-c(hyper=sum(df$Delta > 0), hypo=sum(df$Delta <= 0))
 			}
+			# both rows for every context: merge() keeps only the rows all have
+			s<-data.frame(Type=names(n_type), Method=meth, Binsize=bs)
+			s[[paste0(ctx, "_DMRs")]]<-unname(n_type)
 
 			if (is.null(summary_combo)) {
 				summary_combo<-s

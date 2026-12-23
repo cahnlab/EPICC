@@ -39,7 +39,7 @@ def go_setting(ref_genome, field):
     if missing:
         sys.exit(f"Error: a GO analysis on {ref_genome} needs {', '.join(missing)}: add "
                  f"{'it' if len(missing) == 1 else 'them'} under genomes: {ref_genome}: in the options file.")
-    problem = name_problem(str(entry[field])) if field in ("genus", "species") else None
+    problem = go_name_problem(str(entry[field])) if field in ("genus", "species") else None
     if problem:
         sys.exit(f"Error: genomes.{ref_genome}.{field} {entry[field]!r} {problem}")
     return entry[field]
@@ -525,7 +525,7 @@ rule plot_expression_levels:
     shell:
         """
         {{
-        printf "running plot expression levels for {input.target_file} (from {params.analysis_name} and {params.ref_genome})\n"
+        printf "running plot expression levels for %s (from {params.analysis_name} and {params.ref_genome})\n" "{input.target_file}"
         Rscript "{params.script}" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{params.target_name}" "{config[output_dir]}"
         }} 2>&1 | tee -a "{log}"
         """
@@ -558,7 +558,7 @@ rule create_GO_database:
         gaf_tmp="" ; geneinfo_tmp=""
         trap 'rm -f "$gaf_tmp" "$geneinfo_tmp" 2>/dev/null || true' EXIT
         if [[ "$gaf_src" == http://* || "$gaf_src" == https://* ]]; then
-            printf "\nDownloading GO gaf_file from URL: $gaf_src\n"
+            printf "\nDownloading GO gaf_file from URL: %s\n" "$gaf_src"
             gaf_tmp=$(mktemp --suffix=.gaf.dl)
             curl --fail --silent --show-error --location --max-redirs 5 \
                  --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
@@ -566,7 +566,7 @@ rule create_GO_database:
             gaf_src="$gaf_tmp"
         fi
         if [[ "$geneinfo_src" == http://* || "$geneinfo_src" == https://* ]]; then
-            printf "\nDownloading GO gene_info_file from URL: $geneinfo_src\n"
+            printf "\nDownloading GO gene_info_file from URL: %s\n" "$geneinfo_src"
             geneinfo_tmp=$(mktemp --suffix=.geneinfo.dl)
             curl --fail --silent --show-error --location --max-redirs 5 \
                  --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
@@ -610,7 +610,7 @@ rule perform_GO_on_target_file:
     shell:
         """
         {{
-        printf "running GO analysis for {input.target_file} (from {params.analysis_name} and {params.ref_genome})\n"
+        printf "running GO analysis for %s (from {params.analysis_name} and {params.ref_genome})\n" "{input.target_file}"
         Rscript "{params.script}" "{params.dbname}" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{input.background_file}" "{params.target_name}" "{config[output_dir]}" "{config[genome_dir]}"
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"

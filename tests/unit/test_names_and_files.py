@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "workflow"))
 
 from scripts.config_validation import (  # noqa: E402
-    FOLDERS, LABELS, label_from, label_problem, name_problem, plot_theme_spec, value_errors,
+    FOLDERS, LABELS, go_name_problem, label_from, label_problem, name_problem, plot_theme_spec, value_errors,
 )
 from scripts.sample_sheet import (  # noqa: E402
     get_analysis_samples, get_seq_id_and_path, read_sample_sheet, sheet_cells,
@@ -31,7 +31,9 @@ HEADER = "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_targe
 
 GOOD_NAMES = ["epicc", "Run-2", "a_b", "v1.2", "GRCh38.p14", "WT_vs_mut", "2024"]
 BAD_NAMES = ["my run", "a/b", "a\\b", "my__run", "_lead", "trail_", "x;y", "x$y", "x*y", "x#y",
-             "a(b)", "tab\there", "'q'", "-x", "~x", "a|b"]
+             "a(b)", "tab\there", "'q'", "-x", "~x", "a|b", "50%", "a:b", "a,b", "a=b", "a+b", "é", "x\U0001f33f"]
+GO_NAMES = {"thaliana": True, "Zea": True, "sp.1": True, "x-ananassa": False, "var_x": False, "sativa Japonica": False,
+            "1a": False, "é": False}
 OWN = ["all_genes", "protein_coding_genes", "unique_DEGs", "new_clusters", "full_chromosomes",
        "all_TEs", "all_TEs_mine", "combined_peaks", "combined_TSS"]
 
@@ -73,7 +75,7 @@ def test_name_options_are_checked(key):
 @pytest.mark.parametrize("key", FOLDERS)
 @pytest.mark.parametrize("folder,ok", [
     ("results", True), ("/data/my-run_1.0/results", True), ("../out", True),
-    ("/data/my run", False), ("a(b)", False), ("~/results", False)])
+    ("/data/my run", False), ("a(b)", False), ("~/results", False), ("/data/50%", False), ("a:b", False)])
 def test_folders_are_checked(key, folder, ok):
     errors = value_errors({key: folder}, {})
     assert (errors == []) == ok, errors
@@ -103,6 +105,20 @@ def errors_of(path):
 
 
 RNA = "RNAseq\t{g}\tgenotype:{l}\trep1\t{f}\t{p}\t\t\t"
+
+
+@pytest.mark.parametrize("second,found", [
+    ("genotype:WT,tissue:a_b", True), ("genotype:WT_a,tissue:c", False), ("genotype:WT_a,tissue:b", False)])
+def test_two_samples_of_one_name(tmp_path, second, found):
+    """WT_a + b and WT + a_b both give WT_a_b: the two would be merged."""
+    rows = [f"RNAseq\tA\t{levels}\t{rep}\tSRR{i}\tSE\t\t\t"
+            for i, (levels, rep) in enumerate([("genotype:WT_a,tissue:b", "rep1"), (second, "rep2")])]
+    path = sheet(tmp_path, *rows)
+    if not found:
+        check_table(read_sample_sheet(str(path)))
+        return
+    errors = errors_of(path)
+    assert len(errors) == 1 and "give one name, 'WT_a_b'" in errors[0] and "row #1" in errors[0]
 
 
 @pytest.mark.parametrize("genome", ["Col CEN", "Col(CEN)", "Col__CEN", "_CEN", "-CEN"])
@@ -199,28 +215,31 @@ def test_wrong_theme_values_are_still_refused(key, value):
 def test_the_builder_agrees(tmp_path):
     text = BUILDER.read_text()
     code = "\n".join(re.search(rf"^const {c} = .*;$", text, re.M).group(0)
-                     for c in ("UNSAFE_CHARS_RE", "DOUBLE_UNDERSCORE_RE", "SRA_REGEX"))
-    for name in ("nameProblem", "labelProblem", "nameErrors", "readFileName", "readFileKind", "readFilesProblem"):
+                     for c in ("UNSAFE_CHARS_RE", "UNSAFE_PATH_RE", "DOUBLE_UNDERSCORE_RE", "SRA_REGEX"))
+    for name in ("nameProblem", "goNameProblem", "labelProblem", "nameErrors", "readFileName", "readFileKind", "readFilesProblem"):
         code += "\n" + re.search(rf"^function {name}\([\s\S]*?^}}", text, re.M).group(0)
     names = [n for n in GOOD_NAMES + BAD_NAMES + OWN if "\t" not in n and "'" not in n and "\\" not in n]
     script = tmp_path / "run.js"
     script.write_text(code + f"""
 const names = {json.dumps(names)}, files = {json.dumps(list(ALL_FILES))};
 console.log(JSON.stringify({{
-  name: names.map(nameProblem), label: names.map(labelProblem),
+  name: names.map(nameProblem), go: {json.dumps(list(GO_NAMES))}.map(goNameProblem), label: names.map(labelProblem),
   kind: files.map(f => readFileKind(f.split(",")[0])),
   rna: files.map(f => readFilesProblem(f, "RNAseq", "SE")), dmc: files.map(f => readFilesProblem(f, "dmC", "SE")),
-  form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c"}}),
+  form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c%",
+                    GO: true, genomes: {{A: {{genus: "Fragaria", species: "x-ananassa"}}, B: {{}}}}}}),
   blank: nameErrors({{analysis_name: "", output_dir: "", heatmap_target_file_label: "ok"}})}}));""")
     proc = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     got = json.loads(proc.stdout)
     assert got["name"] == [name_problem(n) or "" for n in names]
+    assert got["go"] == [go_name_problem(n) or "" for n in GO_NAMES]
     assert got["label"] == [label_problem(n) or "" for n in names]
     assert got["kind"] == [v[0] for v in ALL_FILES.values()]
     assert got["rna"] == [sheet_errors_of_files(tmp_path, "RNAseq", f) for f in ALL_FILES]
     assert got["dmc"] == [sheet_errors_of_files(tmp_path, "dmC", f) for f in ALL_FILES]
-    assert [line.split(" ")[0] for line in got["form"]] == ["analysis_name", "srna_target_file_label", "output_dir"]
+    assert [line.split(" ")[0] for line in got["form"]] == [
+        "analysis_name", "srna_target_file_label", "output_dir", "genome_dir", "genomes.A.species"]
     assert got["blank"] == []
 
 
@@ -241,12 +260,12 @@ def test_genome_settings_are_read_from_text():
     assert entry == {"genomesize": 130000000, "conversion_control_chroms": ["Pt"], "ncbi_taxid": "3702"}
 
 
-@pytest.mark.parametrize("species,ok", [("thaliana", True), ("sativa Japonica", False)])
+@pytest.mark.parametrize("species,ok", GO_NAMES.items())
 def test_the_names_of_a_go_database(tmp_path, species, ok):
     df = read_sample_sheet(sheet(tmp_path, RNA.format(g="G", l="WT", f="SRR1", p="SE")))
     config = {"GO": True, "genomes": {"G": {"fasta_file": "f", "gff_file": "g", "genus": "Oryza", "species": species,
                                             "gaf_file": "a", "gene_info_file": "i"}}}
     if ok:
         return check_genome_config(df, config, check_paths=False)
-    with pytest.raises(ValueError, match="species 'sativa Japonica' contains unsafe characters"):
+    with pytest.raises(ValueError, match=f"species '{species}' must be letters, digits and '.' only"):
         check_genome_config(df, config, check_paths=False)

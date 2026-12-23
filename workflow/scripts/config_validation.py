@@ -879,6 +879,32 @@ def shortstack_settings(config):
     return params, tuple(bounds)
 
 
+# Options of bamCompare that bamCoverage doesn't have.
+_BAMCOMPARE_ONLY = {"--scaleFactorsMethod", "--scaleFactors", "--operation", "--pseudocount",
+                    "--skipZeroOverZero", "--sampleLength", "-l", "--numberOfSamples", "-n"}
+
+
+def coverage_options(params):
+    """The bamCoverage options of a ChIP replicate's own track, out of
+    `chip_tracks.params`, which are bamCompare's (IP over control): those only
+    bamCompare has are left out. When bamCompare brings IP and control to one
+    depth itself (--scaleFactorsMethod readCount, its default, or SES), a track
+    alone is normalised by CPM. So the tracks of libraries of different depths
+    can be compared, as the PCA does."""
+    options = []   # [option, its values...]
+    for token in str(params).split():
+        if token.startswith("-") and not re.fullmatch(r"-[\d.]+", token):
+            name, equal, value = token.partition("=")
+            options.append([name, value] if equal else [name])
+        elif options:
+            options[-1].append(token)
+    given = {o[0]: o[1:] for o in options}
+    kept = [o for o in options if o[0] not in _BAMCOMPARE_ONLY]
+    if given.get("--scaleFactorsMethod") != ["None"]:
+        kept = [o for o in kept if o[0] != "--normalizeUsing"] + [["--normalizeUsing", "CPM"]]
+    return " ".join(" ".join(o) for o in kept)
+
+
 def _flag(config, key, default):
     value = config.get(key, default)
     if value is None:
@@ -895,8 +921,13 @@ def _flag(config, key, default):
 
 # --- names that end up in file names -------------------------------------------
 
-# Characters that the file names and shell commands made from a name can't take.
-UNSAFE_NAME_CHARS = r'[/\\\s\'\";&|<>$`!{}()\[\]?*~#]'
+# Names take letters, digits, '.', '-' and '_': file names, shell commands and
+# lists such as `label=type:label=type` are made from them.
+UNSAFE_NAME_CHARS = r"[^A-Za-z0-9._-]"
+
+# What the commands can't take in the path of a folder: %, : and , have a
+# meaning in printf formats, `id:file` lists and lists of read files.
+_UNSAFE_PATH_CHARS = r'[\\\s\'\";&|<>$`!{}()\[\]?*~#%:,]'
 
 # What the pipeline calls its own gene lists and region sets, in the place of
 # a target file's label.
@@ -915,6 +946,15 @@ def name_problem(name):
         return ("must not contain '__' or start/end with '_' ('__' separates the fields of "
                 "output file names)")
     return "must not start with '-'" if name.startswith("-") else None
+
+
+def go_name_problem(name):
+    """Why `name` can't be the genus or species of a GO analysis, or None: they
+    make the name of the GO database's R package, org.<G><species>.eg.db."""
+    if re.fullmatch(r"[A-Za-z][A-Za-z0-9.]*", name):
+        return None
+    return ("must be letters, digits and '.' only, starting with a letter: it is part of the "
+            "name of the GO database, an R package")
 
 
 def label_problem(label):
@@ -1083,7 +1123,7 @@ def value_errors(config, shipped):
     for path in FOLDERS:
         for block, key, at in given(path):
             block[key] = str(block[key])
-            bad = sorted(set(re.findall(UNSAFE_NAME_CHARS, block[key])) - {"/"})
+            bad = sorted(set(re.findall(_UNSAFE_PATH_CHARS, block[key])))
             if bad:
                 errors.append(f"{at} {block[key]!r} contains {', '.join(map(repr, bad))}, which EPICC's "
                               "commands can't take; choose a folder without")

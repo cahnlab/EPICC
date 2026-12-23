@@ -38,10 +38,10 @@ trim_front:
   ATAC: 0
 
 adapter1:
-  ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 adapter2:
-  ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 # Bowtie2-based mapping parameters (shared by ChIP and ATAC)
 bt2_mapping_strategy:
@@ -70,7 +70,7 @@ atac_tracks:
 # For ATAC peaks
 atac_callpeaks:
   peaktype: "narrow"
-  params: "--keep-dup all --nomodel --shift 75 --extsize 150"
+  params: "--keep-dup all --nomodel --shift -75 --extsize 150"
 
 # ChIP peak calling config (needed because ATAC reuses some ChIP rules for pseudo-rep peaks)
 chip_callpeaks:

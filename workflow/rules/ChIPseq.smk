@@ -1395,16 +1395,17 @@ rule find_motifs_in_file:
         ext=${{peakfile%.gz}}
         ext=${{ext##*.}}
         if [[ "${{ext}}" == "narrowPeak" ]]; then
-            printf "\nGetting peak fasta sequences around the summit for narrowPeak file: ${{peakfile}}\n"
-            zcat -f "${{peakfile}}" | sort -t$'\t' -k1,1 -k2,2n -k5,5nr | awk -F"\t" -v OFS="\t" '{{a=$1":"$2":"$3; if (a!=n) {{s=$2+$10; print $1,s-200,s+200,$4;}} n=$1":"$2":"$3}}' > {output.temp_bed}
+            printf "\nGetting peak fasta sequences around the summit for narrowPeak file: %s\n" "${{peakfile}}"
+            # around the middle for a peak without a summit (-1 in column 10)
+            zcat -f "${{peakfile}}" | sort -t$'\t' -k1,1 -k2,2n -k5,5nr | awk -F"\t" -v OFS="\t" '{{a=$1":"$2":"$3; if (a!=n) {{s=($10 ~ /^[0-9]/ ? $2+$10 : int(($2+$3)/2)); print $1,s-200,s+200,$4;}} n=$1":"$2":"$3}}' > {output.temp_bed}
         elif [[ "${{ext}}" == "broadPeak" ]]; then
-            printf "\nGetting peak fasta sequences around the middle for broadPeak file: ${{peakfile}}\n"
+            printf "\nGetting peak fasta sequences around the middle for broadPeak file: %s\n" "${{peakfile}}"
             zcat -f "${{peakfile}}" | sort -t$'\t' -k1,1 -k2,2n -k5,5nr | awk -F"\t" -v OFS="\t" '{{s=int(($2+$3)/2); t=($3-$2); if (t<500) print $1,$2,$3,$4; else print $1,s-200,s+200,$4}}' > {output.temp_bed}
         elif [[ "${{ext}}" == "bedPeak" ]]; then
-            printf "\nGetting peak fasta sequences for bed file: ${{peakfile}}\n"
-            zcat -f "${{peakfile}}" | awk -F"\t" -v OFS="\t" '{{s=$2+$10; print $1,s-200,s+200,$4}}' > {output.temp_bed}
+            printf "\nGetting peak fasta sequences for bed file: %s\n" "${{peakfile}}"
+            zcat -f "${{peakfile}}" | awk -F"\t" -v OFS="\t" '{{s=($10 ~ /^[0-9]/ ? $2+$10 : int(($2+$3)/2)); print $1,s-200,s+200,$4}}' > {output.temp_bed}
         else
-            printf "\nGetting peak fasta sequences for unknown file format: ${{peakfile}}\n"
+            printf "\nGetting peak fasta sequences for unknown file format: %s\n" "${{peakfile}}"
             # comment lines and a header have no coordinates in columns 2 and 3
             zcat -f "${{peakfile}}" | awk -F"\t" -v OFS="\t" '$2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+\r?$/ {{next}} {{sub(/\r$/, ""); n=($4 != "" ? $4 : $1"_"$2"_"$3); s=int(($2+$3)/2); if ($3-$2<500) print $1,$2,$3,n; else print $1,s-200,s+200,n}}' > {output.temp_bed}
         fi
@@ -1456,7 +1457,7 @@ rule compare_motifs_to_jaspar:
         {{
         # a MOTIF, not just a non-empty file: meme-chip can leave a bare header
         if grep -q '^MOTIF' {params.motifs}/meme/combined.meme 2>/dev/null; then
-            printf "\nLooking for similar motifs in JASPAR database with tomtom: {input.jaspar_db}\n"
+            printf "\nLooking for similar motifs in JASPAR database with tomtom: %s\n" "{input.jaspar_db}"
             tomtom -oc {params.motifs}/tomtom/ {params.motifs}/meme/combined.meme {input.jaspar_db}
         else
             printf "\nNo motif found by meme-chip for {wildcards.peak_file}; skipping tomtom.\n"

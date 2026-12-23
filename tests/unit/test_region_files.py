@@ -48,10 +48,28 @@ def test_region_lines(tmp_path, name):
 
 @pytest.mark.parametrize("text,why", [
     ("chrom\tstart\tend\tname\tbin\n", "no data rows"), ("chr1\t1\t100\n", "at least 5 tab-separated"),
-    ("chr1\t100\t1\tA\t10\n", "invalid coordinates")])
+    ("chr1\t100\t1\tA\t10\n", "invalid coordinates"),
+    ("chr1\t1\t301\tA\t1000\n", r"bin size \(1000\) is larger than the region \(300 bp\)")])
 def test_region_lines_of_a_wrong_file(tmp_path, text, why):
     with pytest.raises(ValueError, match=why):
         browser_region_lines(write(tmp_path / "r.bed", text))
+
+
+SRNA = {
+    "a.bed": "chr1\t0\t20\tmiR 1a\nchr2\t0\t20\tmiR1b\n",
+    "a.gff3": "chr1\tx\tmiRNA\t1\t20\t.\t+\t.\tName=n;ID=miR1a\nchr2\tx\tmiRNA\t1\t20\t.\t+\t.\tName=n;ID=miR1b\n",
+    "a.txt": "chr1:1-20\tmiR1a\nchr2:1-20\tmiR1b\n",
+}
+
+
+@pytest.mark.parametrize("name", SRNA)
+def test_srna_regions_have_a_name_each(tmp_path, name):
+    config = {"srna_target_file": str(write(tmp_path / name, SRNA[name]))}
+    check_extra_output_files(config)
+    write(tmp_path / name, SRNA[name].replace("miR1b", "miR1a").replace("miR 1a", "miR1a"))
+    with pytest.raises(ValueError, match="miR1a") as error:
+        check_extra_output_files(config)
+    assert "1" in str(error.value) and "2" in str(error.value)
 
 
 @pytest.mark.parametrize("content", [b"PK\x03\x04\xff\xfe\x00", b"\x1f\x8bnot gzip"])
@@ -125,6 +143,8 @@ def test_browser_values_of_each_region(tmp_path, name):
     ("r.bed.gz", "chr1\t100\t200\tA\n", ["A\t100\t200"]),
     ("r3.bed", "chr1\t100\t200\r\n", ["chr1_100_200\t100\t200"]),
     ("p.narrowPeak.gz", "chr1\t100\t900\tmy P\t10\t.\t5\t5\t5\t250\n", ["my P\t150\t550"]),
+    ("nosummit.narrowPeak", "chr1\t100\t900\tP\t10\t.\t5\t5\t5\t-1\n", ["P\t300\t700"]),
+    ("nosummit.bedPeak", "chr1\t100\t900\tP\t10\t.\t5\t5\t5\t-1\n", ["P\t300\t700"]),
     ("p.broadPeak", "chr1\t100\t900\tP 1\t10\t.\t5\t5\t5\n", ["P 1\t300\t700"]),
 ])
 def test_motif_regions(tmp_path, name, text, want):

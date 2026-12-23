@@ -13,7 +13,7 @@ from scripts.config_validation import (
     option_errors,
     fill_empty,
     value_errors,
-    name_problem,
+    go_name_problem,
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
@@ -27,6 +27,7 @@ from scripts.config_validation import (
     rna_dedup_mode,
     shortstack_settings,
     nextflex_dedup,
+    coverage_options,
     srna_size_settings,
     motif_settings,
     motif_switches,
@@ -997,9 +998,10 @@ def _track_settings(row):
     env, genome = row["env"], row["ref_genome"]
     st = {"step": "tracks", "genome": genome}
     if env == "ChIP":
-        return {"coverage": dict(st, tool="bamCoverage", binsize=config["chip_tracks"]["binsize"])}
+        return {"coverage": dict(st, tool="bamCoverage", binsize=config["chip_tracks"]["binsize"],
+                                 params=coverage_options(config["chip_tracks"]["params"] or ""))}
     if env == "ATAC":
-        return {"coverage": dict(st, tool="bamCoverage", shift="alignmentSieve --ATACshift",
+        return {"coverage": dict(st, tool="bamCoverage", shift="Tn5 +4/-5",
                                  binsize=config["atac_tracks"]["binsize"],
                                  params=config["atac_tracks"]["params"] or "")}
     if env == "RNA":

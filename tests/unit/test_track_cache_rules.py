@@ -23,6 +23,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 RULES = REPO / "workflow" / "rules"
+SCRIPTS = REPO / "workflow" / "scripts"
+sys.path.insert(0, str(REPO / "workflow"))
+from scripts.config_validation import coverage_options  # noqa: E402
+
 TRACKS = (RULES / "sample_tracks.smk").read_text()
 MC = (RULES / "mC.smk").read_text()
 SRNA = (RULES / "smallRNA.smk").read_text()
@@ -273,6 +277,18 @@ def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
     assert _bedgraph(wdir / "plus.bw") != _bedgraph(wdir / "minus.bw")
 
 
+@pytest.mark.parametrize("params,want", [
+    ("--scaleFactorsMethod None --normalizeUsing CPM --extendReads 150", "--normalizeUsing CPM --extendReads 150"),
+    ("--operation=log2 --pseudocount 1 1 --normalizeUsing RPKM --scaleFactorsMethod None --smoothLength 5",
+     "--normalizeUsing RPKM --smoothLength 5"),
+    ("--extendReads", "--extendReads --normalizeUsing CPM"), ("", "--normalizeUsing CPM"),
+    ("--scaleFactorsMethod SES --normalizeUsing None", "--normalizeUsing CPM")])
+def test_coverage_options_of_a_chip_replicate(params, want):
+    """chip_tracks.params are bamCompare's: a replicate's own track takes those
+    bamCoverage has, and is always normalised for depth, but by choice."""
+    assert coverage_options(params) == want
+
+
 need_deeptools = pytest.mark.skipif(not all(shutil.which(t) for t in
                                             ("bamCoverage", "alignmentSieve", "samtools", "bigWigToBedGraph")),
                                     reason="deeptools, samtools or bigWigToBedGraph not on PATH")
@@ -295,13 +311,15 @@ def _coverage_bam(tmp_path):
 @pytest.mark.parametrize("env", ["ChIP", "ATAC"])
 def test_coverage_track_matches_the_results_rules(tmp_path, env):
     """track_coverage: a plain bamCoverage call for ChIP; for ATAC, after the
-    Tn5 shift, as atac_shift_bam then track_merged_atac."""
+    Tn5 shift, as atac_shift_bam then track_merged_atac. The reads are
+    single-end: none is lost."""
     bam = _coverage_bam(tmp_path)
     extra = "--normalizeUsing RPKM" if env == "ATAC" else ""
     wdir = tmp_path / "w"
     (wdir / "logs").mkdir(parents=True)
     ns = dict(input=SimpleNamespace(bam=bam, bai=f"{bam}.bai"), output=wdir / "coverage.bw", threads=1,
               params=SimpleNamespace(shift="true" if env == "ATAC" else "false", binsize=10, extra=extra),
+              ATAC_SHIFT_SCRIPT=SCRIPTS / "atac_shift.sh",
               log=wdir / "logs" / "coverage.log")
     res = _run(_shell(TRACKS, "track_coverage").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -314,6 +332,7 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
     else:
         shifted = old / "shifted.bam"
         ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(shifted_bam=shifted),
+                  ATAC_SHIFT_SCRIPT=SCRIPTS / "atac_shift.sh",
                   params=SimpleNamespace(sample_name="S", file_type="final"), threads=1, log=old / "s.log")
         res = _run(_shell(ATAC, "atac_shift_bam").format(**ns), tmp_path)
         assert res.returncode == 0, res.stdout + res.stderr
@@ -322,3 +341,4 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
         res = _run(_shell(ATAC, "track_merged_atac").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     assert _bedgraph(wdir / "coverage.bw") == _bedgraph(old / "c.bw")
+    assert any(float(line.split("\t")[3]) > 0 for line in _bedgraph(old / "c.bw").splitlines())

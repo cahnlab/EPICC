@@ -146,9 +146,8 @@ class TestOutput:
             self._run(tmp_path, monkeypatch, "browser", [a], "--region-labels", "A")
 
     def test_plot_label_of_one_file_is_its_region_label(self, tmp_path, monkeypatch):
-        # it passed epicc and failed in snakemake's input function (Evan, #167)
         (a,) = self._beds(tmp_path, "up.bed")
-        with pytest.raises(SystemExit, match="--plot-label names the region group.*comma"):
+        with pytest.raises(SystemExit, match="--plot-label 'up,down' contains unsafe characters"):
             self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up,down")
         # with --region-labels the plot label only names the file
         seen = self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up_x",
