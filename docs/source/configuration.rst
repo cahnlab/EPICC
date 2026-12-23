@@ -826,7 +826,7 @@ For example, a heatmap with a colour map per ChIP mark and for RNA-seq, its colu
 
    Open the image on its own to zoom in.
 
-**Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
+**Colours of samples.** A sample keeps one colour in every plot of a run. Up to 10 samples (``Levels``) per genome, each has a hue of its own (matplotlib's ``tab10``); past 10, ``tab20`` is used, where neighbouring samples are a dark and a light shade of one hue; past 20, each plot is coloured on its own. With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 
 **Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each ``Levels`` value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their ``Sample_ID`` appended. A plot of one sample is labelled by its full ``Levels``. Changing labels reruns only the plots.
 
