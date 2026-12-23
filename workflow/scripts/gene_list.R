@@ -31,3 +31,27 @@ read_gene_list<-function(path) {
 	names(genes)[1]<-"GID"
 	genes
 }
+
+# Why the genes of a target list can't be tested against a background, as one
+# line naming both files, or NULL when they can: topGO needs genes of the list
+# and genes outside it. Without this, an analysis of a list whose IDs the
+# annotation doesn't have ended with no result and no error.
+target_list_problem<-function(target, background, targetfile, backgroundfile) {
+	target<-unique(target)
+	background<-unique(background)
+	known<-target[target %in% background]
+	if ( length(target) == 0 ) {
+		return(paste0("The gene list ", targetfile, " has no gene."))
+	}
+	if ( length(known) == 0 ) {
+		return(paste0("No gene of ", targetfile, " (", paste(utils::head(target, 2), collapse = ", "),
+		              if (length(target) > 2) ", ...", ") is in the background, ", backgroundfile,
+		              " (", paste(utils::head(background, 2), collapse = ", "),
+		              if (length(background) > 2) ", ...", "). Give the gene IDs of the genome's annotation."))
+	}
+	if ( all(background %in% known) ) {
+		return(paste0("Every gene of the background, ", backgroundfile, ", is in ", targetfile,
+		              ": there is nothing to compare them with. Give a shorter list, or a larger background with --background."))
+	}
+	NULL
+}

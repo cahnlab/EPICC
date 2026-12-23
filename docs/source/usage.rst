@@ -437,6 +437,8 @@ Given a list of genes (the same file as for the expression levels, above), tests
 
 The genes are compared with all genes of the genome. To compare them with a smaller set, such as the genes expressed in your experiment, add ``--background expressed_genes.txt``, a tab-separated file whose first column holds gene IDs of the genome's annotation (this sets ``rnaseq_background_file`` for this analysis).
 
+Genes of your list that are not in the background are left out, and the log says how many. When none of them is in it (often a list with other gene IDs than the annotation's), or when the list holds every gene of the background, the analysis stops with a message naming both files, since there is nothing to test.
+
 The results are two PDF treemaps (:ref:`examples <ref-go-analysis>`) in ``results/RNA/plots/``, ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``..._MF_treemap.pdf`` (molecular function), and the enrichment tables in ``results/RNA/GO/``.
 
 
