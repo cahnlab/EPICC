@@ -77,9 +77,9 @@ deg_filter <- function(counts, what) {
   with_counts(kept)
 }
 
-# The samples table, with the names read as text.
+# The samples table, with the names read as text, NA included.
 deg_read_targets <- function(file) {
-  read.delim(file, header = TRUE, check.names = FALSE,
+  read.delim(file, header = TRUE, check.names = FALSE, na.strings = character(0),
              colClasses = c(Replicate = "character", Sample = "character"))
 }
 

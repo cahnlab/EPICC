@@ -207,6 +207,11 @@ class TestGenomeConfigPathExistence:
         missing = re.findall(r"missing (?:required field )?'(\w+)'", str(e.value))
         assert missing == ["fasta_file", "gff_file", "species", "gaf_file"]
 
+    @pytest.mark.parametrize("genome", ["nan", "NA", "other"])
+    def test_a_genome_without_an_entry(self, genome):
+        with pytest.raises(ValueError, match=f"Genome '{genome}': no entry in config"):
+            check_genome_config(_minimal_sample_df(genome), self._genome_cfg())
+
     def test_url_not_probed_for_existence(self, tmp_path):
         cfg = self._genome_cfg(
             fasta_file="https://example.org/g.fa",

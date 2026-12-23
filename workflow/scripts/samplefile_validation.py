@@ -580,7 +580,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
         genome = str(row.get("Genome", "")).strip()
         assay = str(row.get("Assay", "")).strip()
         env = ASSAY_TO_ENV.get(assay)
-        if genome and genome != "nan":
+        if genome:
             genome_envs.setdefault(genome, set())
             if env:
                 genome_envs[genome].add(env)

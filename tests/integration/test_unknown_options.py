@@ -2,11 +2,15 @@
 snakemake itself: each is named with the file, command line or profile that
 gave it. (epicc checks the same first: tests/unit/test_known_options.py.)"""
 
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+pytestmark = pytest.mark.skipif(shutil.which("snakemake") is None,
+                                reason="snakemake not on PATH")
 
 REPO = Path(__file__).resolve().parents[2]
 OPTIONS = REPO / "tests" / "integration" / "data" / "test_options_pombe.yaml"

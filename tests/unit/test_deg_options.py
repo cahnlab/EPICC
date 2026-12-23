@@ -459,9 +459,11 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
 
 
 @needs_deg_r
-@pytest.mark.parametrize("differential", [False, True])
-def test_rna_deg_table_and_summary_always_written(tmp_path, differential):
+@pytest.mark.parametrize("differential,wt", [(False, "WT"), (True, "WT"), (True, "NA")])
+def test_rna_deg_table_and_summary_always_written(tmp_path, differential, wt):
+    """Whatever the samples are called, NA included."""
     libs, rows = _synthetic_counts(differential)
+    libs = [(wt if g == "WT" else g, rep) for g, rep in libs]
     counts = tmp_path / "counts.txt"
     counts.write_text("GID\t" + "\t".join(r for _, r in libs) + "\n"
                       + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
@@ -480,7 +482,7 @@ def test_rna_deg_table_and_summary_always_written(tmp_path, differential):
                            str(tmp_path / "samples.txt"), "an", "G", str(genes), str(out),
                            "qlf", "0.05", "1", "2"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
-    deg = (out / "RNA" / "DEG" / "DEG_an__G__WT_vs_mut.txt").read_text().splitlines()
+    deg = (out / "RNA" / "DEG" / f"DEG_an__G__{wt}_vs_mut.txt").read_text().splitlines()
     summary = (out / "RNA" / "DEG" / "summary_DEG_stats__an__G.txt").read_text().splitlines()
     assert "DEG" in deg[0].split("\t") and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
     if differential:

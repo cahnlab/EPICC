@@ -22,7 +22,8 @@ args = commandArgs(trailingOnly=TRUE)
 nonempty_path<-function(p) { file.exists(p) && file.info(p)$size > 0 }
 nonempty<-function(i) { length(args) >= i && nonempty_path(args[i]) }
 
-filenames<-read.delim(args[1], header=TRUE)
+# A track may be named NA: that is its name, not a missing value.
+filenames<-read.delim(args[1], header=TRUE, na.strings=character(0))
 if ( nonempty(2) ) {
 	genes<-txdbmaker::makeTxDbFromGFF(args[2], format="gff")
 } else {
@@ -59,7 +60,7 @@ if ( nonempty(6) ) {
 # below the TEs.
 extratracks<-list()
 if ( nonempty(8) ) {
-	extras<-read.delim(args[8], header=TRUE, colClasses="character", quote="", comment.char="")
+	extras<-read.delim(args[8], header=TRUE, colClasses="character", quote="", comment.char="", na.strings=character(0))
 	for ( i in seq_len(nrow(extras)) ) {
 		features<-if ( nonempty_path(extras$Path[i]) ) import(extras$Path[i], format="bed") else GRanges()
 		extratracks[[i]]<-AnnotationTrack(features, name=extras$Label[i], stacking="dense", fill=extras$Color[i], col=extras$Color[i], shape="box", rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black")

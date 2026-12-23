@@ -948,7 +948,7 @@ def get_control_sample_id(sample_id, df):
         return None
     row = match.iloc[0]
     control = str(row["Control"]).strip()
-    if not control or control == "nan":
+    if not control:
         return None
     # Qualify the control iff the caller used a qualified name.
     if "mapped_name" in df.columns and sample_id == row.get("mapped_name"):

@@ -3,10 +3,14 @@ or stopped at the start with a message of its own, no code lines around it."""
 
 import gzip
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(shutil.which("snakemake") is None,
+                                reason="snakemake not on PATH")
 
 REPO = Path(__file__).resolve().parents[2]
 DATA = REPO / "tests" / "integration" / "data"
