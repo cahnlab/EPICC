@@ -175,8 +175,7 @@ def _sheets(sheet):
     samples = add_derived_columns(read_sample_sheet(str(DATA / sheet)))
     analysis = add_derived_columns(get_analysis_samples(samples))
     # As in the Snakefile: an analysis row is named by its analysis name.
-    analysis["sample_name"] = analysis.apply(build_analysis_name, axis=1)
-    analysis["mapped_name"] = analysis["sample_name"]
+    analysis["mapped_name"] = analysis.apply(build_analysis_name, axis=1)
     return samples, analysis
 
 
@@ -192,7 +191,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
     code = text[:text.index("def define_final_stats_output")]
 
     def replicate(sid):
-        return {"replicate": samples.loc[samples["mapped_name"] == sid, "replicate"].iloc[0]}
+        return {"Replicate_ID": samples.loc[samples["mapped_name"] == sid, "Replicate_ID"].iloc[0]}
 
     ns = {
         "os": os, "pd": pd, "defaultdict": defaultdict,
@@ -201,7 +200,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
         "get_replicate_sample_ids": get_replicate_sample_ids,
         "parse_sample_name": replicate,
         "get_peaktype_for_env": lambda name, env: "broad",
-        "get_sample_info_from_name": lambda name, df, field: "PE",
+        "get_sample_field": lambda name, df, field: "PE",
         "_peak_prefix_for_sample": lambda sid, env: "peaks_atac" if env == "ATAC" else "peaks_pe",
         "get_methylation_contexts": lambda: list(contexts),
         "SHORTSTACK_DICER": shortstack_settings(config)[1],
@@ -213,7 +212,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
         "BROWSER_COLORS": browser_colors_spec(config),
     }
     exec(compile(code, str(SMK), "exec"), ns)
-    return ns, samples["ref_genome"].iloc[0]
+    return ns, samples["Genome"].iloc[0]
 
 
 SHEETS = ["test_samples_CUT.tsv", "test_samples_mC.tsv", "test_samples_colcen.tsv"]
@@ -300,7 +299,7 @@ def test_colour_is_keyed_on_levels_label_not_the_label():
     # Colours are handed out over every analysis sample of the genome, so a
     # sample has one colour in every plot of the run (plot_order.colour_order).
     analysis = ns["analysis_samples"]
-    palette = ns["assign_colors"](analysis.loc[analysis["ref_genome"] == genome, "levels_label"])
+    palette = ns["assign_colors"](analysis.loc[analysis["Genome"] == genome, "levels_label"])
     assert colors == {"Col0": palette["Col0_seedling"], "suvh13": palette["suvh13_seedling"]}
 
 

@@ -15,7 +15,7 @@ def bt1_indices(ref_genome):
 
 def define_input_for_grouped_analysis(ref_genome):
     bamfiles = []
-    filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome) ].copy()
+    filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_rep_samples.iterrows():
         mname = row['mapped_name']
         bamfiles.append(f"{RESULTS_DIR}/sRNA/mapped/{mname}/clean__{mname}_condensed.bam")
@@ -24,7 +24,7 @@ def define_input_for_grouped_analysis(ref_genome):
     
 def srna_libraries(ref_genome):
     """Genome-qualified names of the sRNA libraries mapped to ref_genome."""
-    return sorted(samples.loc[(samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome),
+    return sorted(samples.loc[(samples['env'] == 'sRNA') & (samples['Genome'] == ref_genome),
                               'mapped_name'].unique())
 
 def shortstack_dir(ref_genome, target_name):
@@ -77,9 +77,9 @@ def define_final_srna_output(ref_genome):
     te_analysis_files = []
     te_target = te_target_for(ref_genome)
     
-    filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == ref_genome) ].copy()
+    filtered_rep_samples = samples[ (samples['env'] == 'sRNA') & (samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
+        sname = row['Sample_ID']
         mname = row['mapped_name']
         # Size stats are computed from the ALIGNED condensed BAM, not the FASTQ,
         # so they are genome-specific despite sitting beside the QC reports
@@ -96,15 +96,15 @@ def define_final_srna_output(ref_genome):
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__plus.bw")
             bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{mname}__{size}nt__minus.bw")
         
-    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        rep_ids = get_replicate_sample_ids(row['sample_name'], samples)
+        rep_ids = get_replicate_sample_ids(row['mapped_name'], samples)
         if len(rep_ids) >= 2:
             for size in SRNA_TRACK_SIZES:
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__plus.bw")
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__minus.bw")
     
-    if len(filtered_analysis_samples) >= 2 and any(len(get_replicate_sample_ids(row['sample_name'], samples)) >= 2 for _, row in filtered_analysis_samples.iterrows()):
+    if len(filtered_analysis_samples) >= 2 and any(len(get_replicate_sample_ids(row['mapped_name'], samples)) >= 2 for _, row in filtered_analysis_samples.iterrows()):
         analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_new_clusters.done")
         analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_all_genes.done")
         te_analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_{te_target}.done")
@@ -441,7 +441,7 @@ rule track_merged_srna:
     input:
         bam = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam",
         bai = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.bai",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         plus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__plus.bw",
         minus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__minus.bw"
@@ -558,7 +558,7 @@ rule prep_files_for_differential_srna_clusters:
         # its count columns after the merged BAMs, which
         # define_input_for_grouped_analysis builds from mapped_name
         # ('{Sample_ID}__{Genome}'); they are renamed to the Replicate names.
-        filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['ref_genome'] == params.ref_genome) ]
+        filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['Genome'] == params.ref_genome) ]
         sRNA_samples, mapped = edger_samples(filtered_samples)
         sRNA_samples.to_csv(output.srna_samples, sep="\t", index=False)
         srna_counts(input.count_file, sRNA_samples, mapped).to_csv(output.srna_counts, sep="\t", index=False,

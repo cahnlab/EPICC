@@ -3,7 +3,7 @@
 
 Both write the same two tables:
   samples: Replicate, Sample, Color, one row per library, sorted by Sample
-           then Replicate; Replicate is ``{levels_label}__{replicate}``.
+           then Replicate; Replicate is ``{levels_label}__{Replicate_ID}``.
   counts:  the feature ID column, then one column per library named by its
            Replicate, in the samples table's order.
 The R scripts (deg_common.R, ``deg_counts``) take the counts columns by those
@@ -29,13 +29,13 @@ STRAND_COLUMN = {"unstranded": "unstranded", "forward": "forward", "reverse": "r
 def edger_samples(rows):
     """Samples table and the library behind each Replicate.
 
-    ``rows``: one row per library with ``levels_label``, ``replicate`` and
+    ``rows``: one row per library with ``levels_label``, ``Replicate_ID`` and
     ``mapped_name``. Returns (samples, mapped) where mapped is a dict
     Replicate -> mapped_name.
     """
-    df = rows[["levels_label", "replicate", "mapped_name"]].drop_duplicates().copy()
+    df = rows[["levels_label", "Replicate_ID", "mapped_name"]].drop_duplicates().copy()
     df["Sample"] = df["levels_label"]
-    df["Replicate"] = df["Sample"] + "__" + df["replicate"].astype(str)
+    df["Replicate"] = df["Sample"] + "__" + df["Replicate_ID"].astype(str)
     dup = df["Replicate"][df["Replicate"].duplicated()]
     if len(dup):
         raise ValueError(f"two libraries share the replicate name {dup.iloc[0]!r}")

@@ -20,10 +20,6 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 * [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis. (Either)
   - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review.
 
-### Codebase Hygiene
-
-* [ ] Remove the second names of five sample-sheet columns (`data_type`, `ref_genome`, `replicate`, `paired`, `sample_name`), which `add_derived_columns` (`sample_sheet.py`) copies from `Assay`, `Genome`, `Replicate_ID`, `Read_layout` and `Sample_ID`. The rules read the copies in several hundred places, and use some as wildcard names, so this is a pull request of its own. (Jon)
-
 ### Documentation (Either)
 
 * [ ] Review the README and CLAUDE.md as a whole. The README was cut down in #189, which also dropped the "EpigeneticButton" name.

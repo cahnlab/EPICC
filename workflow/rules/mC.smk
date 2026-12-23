@@ -33,7 +33,7 @@ _ALIGNED_MC_WC = ("(?!(?:" + "|".join(re.escape(s) for s in _dmc_ids + _imported
 # checked at startup. They give the mC stats files' False_positive_rate.
 try:
     CONVERSION_CONTROLS = conversion_controls(
-        config, set(samples.loc[samples["env"] == "mC", "ref_genome"]))
+        config, set(samples.loc[samples["env"] == "mC", "Genome"]))
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -46,7 +46,7 @@ def conversion_control_names(sample_name, direct=False):
     spaces for mc_stats.awk. A dmC sample (direct) gets them only when its
     genome sets the key: the default plastid names are a bisulfite habit, and
     a direct call has no conversion to check."""
-    genome = parse_sample_name(sample_name)['ref_genome']
+    genome = parse_sample_name(sample_name)['Genome']
     names, given = CONVERSION_CONTROLS.get(genome, (CONVERSION_CONTROL_DEFAULT, False))
     return "" if direct and not given else " ".join(names)
 
@@ -56,7 +56,7 @@ def return_log_mc(sample_name, step, paired):
 
 def is_dmc_sample(sample_name):
     """Check if a sample uses direct methylation (dmC) workflow (vs bisulfite)."""
-    return get_sample_info_from_name(sample_name, samples, 'Assay') == "dmC"
+    return get_sample_field(sample_name, samples, 'Assay') == "dmC"
 
 def define_cx_report_input(wildcards):
     """The merged CX report track_merged_mc reads."""
@@ -127,12 +127,12 @@ def define_final_mC_output(ref_genome):
     bigwig_files = []
     qc_files = []
     ont_files = []
-    filtered_rep_samples = samples[ (samples['env'] == 'mC') & (samples['ref_genome'] == ref_genome) ].copy()
+    filtered_rep_samples = samples[ (samples['env'] == 'mC') & (samples['Genome'] == ref_genome) ].copy()
 
     for _, row in filtered_rep_samples.iterrows():
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
-        paired = row['paired']
+        paired = row['Read_layout']
         assay = row['Assay']
 
         # dmC samples use direct methylation workflow
@@ -154,9 +154,9 @@ def define_final_mC_output(ref_genome):
                 map_files.append(f"{RESULTS_DIR}/mC/reports/final_report_{paired.lower()}__{mname}.html")
             map_files += imported_bam_reports(row)
 
-    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'mC') & (analysis_samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        aname = row['sample_name']
+        aname = row['mapped_name']
         rep_sids = get_replicate_sample_ids(aname, samples)
         if len(rep_sids) >= 2:
             bigwig_files.append(f"{RESULTS_DIR}/mC/chkpts/bigwig__{aname}.done") # merged bigwig files
@@ -165,8 +165,8 @@ def define_final_mC_output(ref_genome):
     for a, b in combinations(filtered_analysis_samples.itertuples(index=False), 2):
         a_dict = a._asdict()
         b_dict = b._asdict()
-        sample1 = a_dict['sample_name']
-        sample2 = b_dict['sample_name']
+        sample1 = a_dict['mapped_name']
+        sample2 = b_dict['mapped_name']
         dmr_files.append(f"{RESULTS_DIR}/mC/DMRs/summary__{sample1}__vs__{sample2}__DMRs.txt")
 
     results = map_files + bigwig_files + ont_files
@@ -214,7 +214,7 @@ def mc_stats_inputs(wildcards, layout):
         "splitting_report": f"{xdir}/splitting.txt",
         "mbias_report": f"{xdir}/mbias.txt",
         "cx_report": f"{RESULTS_DIR}/mC/methylcall/{mname}.deduplicated.CX_report.txt.gz",
-        "chrom_sizes": f"{GENOMES_DIR}/{parse_sample_name(mname)['ref_genome']}/chrom.sizes",
+        "chrom_sizes": f"{GENOMES_DIR}/{parse_sample_name(mname)['Genome']}/chrom.sizes",
     }
 
 rule dispatch_mc_alignment:
@@ -318,8 +318,8 @@ rule make_mc_stats_pe:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
         names = _bismark_report_names,
         fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
@@ -353,8 +353,8 @@ rule make_mc_stats_se:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
         names = _bismark_report_names,
         fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type']),
@@ -391,8 +391,8 @@ rule make_mc_stats_imported:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name),
         fp_method = lambda wildcards: false_positive_method(parse_sample_name(wildcards.sample_name)['sample_type'])
     log:
@@ -451,7 +451,7 @@ rule track_merged_mc:
     """Bigwigs of a merged sample, from its merged CX report (Bismark or dmC)."""
     input:
         cx_report = define_cx_report_input,
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         bigwigcg = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CG.bw",
         bigwigchg = f"{RESULTS_DIR}/mC/tracks/{{sample_name}}__CHG.bw",
@@ -560,7 +560,7 @@ if config.get('custom_script_dmrs', False):
         input:
             sample1 = lambda wildcards: define_DMR_samples(wildcards.sample1),
             sample2 = lambda wildcards: define_DMR_samples(wildcards.sample2),
-            chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_info_from_name(wildcards.sample1, analysis_samples, 'ref_genome')}/chrom.sizes"
+            chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_field(wildcards.sample1, analysis_samples, 'Genome')}/chrom.sizes"
         output:
             dmr_summary = f"{RESULTS_DIR}/mC/DMRs/summary__{{sample1}}__vs__{{sample2}}__DMRs.txt"
         params:
@@ -679,7 +679,7 @@ else:
         input:
             reps1 = lambda wildcards: rep_rds_for_group(wildcards.sample1, wildcards.mc_context),
             reps2 = lambda wildcards: rep_rds_for_group(wildcards.sample2, wildcards.mc_context),
-            chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_info_from_name(wildcards.sample1, analysis_samples, 'ref_genome')}/chrom.sizes",
+            chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_field(wildcards.sample1, analysis_samples, 'Genome')}/chrom.sizes",
             calib_json = lambda wildcards: (
                 f"{RESULTS_DIR}/mC/DMRs/.calib__{wildcards.sample1}__vs__{wildcards.sample2}__{wildcards.mc_context}.json"
                 if _dmr_min_diff_auto else []
@@ -864,7 +864,7 @@ rule make_mc_stats_dmc:
     input:
         unpack(_dmc_counts_input),
         cx_report = f"{RESULTS_DIR}/mC/dmc/cx_report__{{sample_name}}.CX_report.txt.gz",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         stat_file = f"{RESULTS_DIR}/mC/reports/summary_mC_SE_mapping_stats_{{sample_name}}.txt"
     wildcard_constraints:
@@ -874,8 +874,8 @@ rule make_mc_stats_dmc:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = "dmC",
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         counts = lambda wildcards, input: input.get("counts", ""),
         controls = lambda wildcards: conversion_control_names(wildcards.sample_name, direct=True),
         fp_method = false_positive_method("dmC")

@@ -71,7 +71,7 @@ def define_final_rna_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
-        paired = row['paired']
+        paired = row['Read_layout']
         # mapping stats come from the trimming and STAR reports, which an
         # aligned BAM has none of
         if not bam_input(row):
@@ -94,7 +94,7 @@ def define_final_rna_output(ref_genome):
         strand = config['rna_tracks'][row['Assay']]['strandedness']
         akey = build_analysis_key(row)
         if len(analysis_to_replicates.get(akey, [])) >= 2:
-            aname = row['sample_name']
+            aname = row['mapped_name']
             if strand == "unstranded":
                 bigwig_files.append(f"{RESULTS_DIR}/RNA/tracks/{aname}__unstranded.bw")
             else:
@@ -121,10 +121,10 @@ def define_final_rna_output(ref_genome):
 
     if analysis:
         # TSS of the RAMPAGE samples with an RNA-seq sample to call them against
-        for file_type, table, name in [("final", samples, "mapped_name"), ("merged", analysis_samples, "sample_name")]:
+        for file_type, table in [("final", samples), ("merged", analysis_samples)]:
             rampage = table[(table['Assay'] == 'RAMPAGE') & (table['Genome'] == ref_genome)]
             tss_files += [f"{RESULTS_DIR}/RNA/TSS/TSS__{file_type}__{m}_peaks.narrowPeak"
-                          for m in rampage[name] if rampage_control_bams(m, samples)]
+                          for m in rampage['mapped_name'] if rampage_control_bams(m, samples)]
         results += deg_files + tss_files
 
     return results
@@ -217,8 +217,8 @@ rule make_rna_stats_pe:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 2
@@ -239,8 +239,8 @@ rule make_rna_stats_se:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 1
@@ -314,7 +314,7 @@ rule merging_rna_replicates:
 rule track_merged_rna_stranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         bw_plus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__plus.bw",
         bw_minus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__minus.bw"
@@ -364,7 +364,7 @@ rule track_merged_rna_stranded:
 rule track_merged_rna_unstranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         bw_unstranded = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__unstranded.bw"
     wildcard_constraints:
@@ -420,7 +420,7 @@ rule prep_files_for_DEGs:
         # define_final_rna_output).
         filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
         rna_samples, mapped = edger_samples(filtered_samples)
-        # mapped_name, not sample_name: the per-replicate counts are a
+        # mapped_name, not Sample_ID: the per-replicate counts are a
         # post-alignment product, so they carry the genome.
         rna_counts, genes = rna_tables(rna_samples, mapped,
                                        lambda mname: f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab",
@@ -592,7 +592,7 @@ rule call_rampage_TSS:
     input:
         ipfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{wildcards.file_type}__{wildcards.sample_name}.bam",
         inputfiles = lambda wildcards: [f"{RESULTS_DIR}/RNA/mapped/{bam}.bam" for bam in rampage_controls(wildcards.sample_name)],
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json"
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json"
     output:
         peakfile = f"{RESULTS_DIR}/RNA/TSS/TSS__{{file_type}}__{{sample_name}}_peaks.narrowPeak"
     wildcard_constraints:
@@ -602,7 +602,7 @@ rule call_rampage_TSS:
         inputname = lambda wildcards: ", ".join(rampage_controls(wildcards.sample_name)),
         filetype = lambda wildcards: wildcards.file_type,
         params = config["rampage_calltss"]['params'],
-        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
+        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['Genome']].get('genomesize', '')
     log:
         temp(return_log_rna("{sample_name}", "{file_type}__TSS_calling", "SE"))
     conda: CONDA_ENV_CHIP

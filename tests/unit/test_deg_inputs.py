@@ -118,7 +118,7 @@ def test_counts_tab_layout(tmp_path):
 # --- deg_inputs.py -----------------------------------------------------------
 
 def _rows(*libs):
-    return pd.DataFrame([{"levels_label": lab, "replicate": rep,
+    return pd.DataFrame([{"levels_label": lab, "Replicate_ID": rep,
                           "mapped_name": f"{lab}_RNA_{rep}__G"} for lab, rep in libs])
 
 

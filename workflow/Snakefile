@@ -489,7 +489,7 @@ if "BAM_ROUTE" not in globals():
 
 
 # Reference genomes and environments of the sheet
-REF_GENOMES = set(samples["ref_genome"].unique())
+REF_GENOMES = set(samples["Genome"].unique())
 UNIQUE_ENVS = samples["env"].unique().tolist()
 
 # Build analysis_to_replicates mapping
@@ -519,17 +519,16 @@ if (samples["env"] == "sRNA").any():
         for _w in _nextflex_warnings:
             print(f"WARNING: {_w}", file=sys.stderr)
 
-# analysis_samples are named by their analysis name (sample_name)
+# analysis_samples are named by their analysis name (mapped_name)
 if not analysis_samples.empty:
-    analysis_samples["sample_name"] = analysis_samples.apply(
-        lambda row: build_analysis_name(row), axis=1
-    )
     # An analysis name already ends in its genome ('ChIP_broad__WT__H3K9me2__Spombe'),
     # so it IS its own post-alignment identity. Point mapped_name at it rather than
     # the per-replicate 'Sample_ID__Genome' add_derived_columns computed, so callers
     # can use mapped_name uniformly for post-alignment paths on either kind of row
     # without appending the genome twice.
-    analysis_samples["mapped_name"] = analysis_samples["sample_name"]
+    analysis_samples["mapped_name"] = analysis_samples.apply(
+        lambda row: build_analysis_name(row), axis=1
+    )
 
 # Heatmap theme entries (plot_theme_overrides.heatmap_colors / _interpolation)
 # may name a data type or one mark of the run: an IP_target, the RNA assay
@@ -538,7 +537,7 @@ if not analysis_samples.empty:
 # parses the Snakefile again).
 if workflow.is_main_process and not analysis_samples.empty:
     _theme_marks = set(analysis_samples.loc[analysis_samples["env"] == "ChIP", "sample_type"])
-    _theme_marks |= set(analysis_samples.loc[analysis_samples["env"] == "RNA", "data_type"])
+    _theme_marks |= set(analysis_samples.loc[analysis_samples["env"] == "RNA", "Assay"])
     _theme_marks |= {f"sRNA_{n}nt" for n in SRNA_HEATMAP_SIZES}
     for _entry in unmatched_theme_entries(config, _theme_marks):
         print(f"WARNING: {_entry} names no data type or mark of this run; "
@@ -556,7 +555,7 @@ if workflow.is_main_process and not analysis_samples.empty:
     # Their data types, as browser_entry names them.
     _browser_types = (({"ChIP"} if "ChIP" in _envs else set())
                       | (_envs & {"ATAC", "sRNA", "mC"})
-                      | set(analysis_samples.loc[analysis_samples["env"] == "RNA", "data_type"]))
+                      | set(analysis_samples.loc[analysis_samples["env"] == "RNA", "Assay"]))
     for _entry in unmatched_browser_colors(BROWSER_COLORS, _browser_marks, _browser_types):
         print(f"WARNING: {_entry} names no mark, data type or annotation track of this "
               "run, so it colours nothing (keys are case-sensitive).", file=sys.stderr)
@@ -608,11 +607,11 @@ def base_sample(token):
 
 def _sample_row_dict(row, replicate=None):
     return {
-        "data_type": row["data_type"],
+        "Assay": row["Assay"],
         "line": row["line"],
         "sample_type": row["sample_type"],
-        "replicate": row["replicate"] if replicate is None else replicate,
-        "ref_genome": row["ref_genome"],
+        "Replicate_ID": row["Replicate_ID"] if replicate is None else replicate,
+        "Genome": row["Genome"],
         "levels_label": row["levels_label"],
     }
 
@@ -632,14 +631,14 @@ def parse_sample_name(sample_name):
     sid, genome = split_mapped_name(sample_name)
     if genome is not None:
         qualified = samples.loc[
-            (samples["sample_name"] == sid) & (samples["ref_genome"] == genome)
+            (samples["Sample_ID"] == sid) & (samples["Genome"] == genome)
         ]
         if not qualified.empty:
             return _sample_row_dict(qualified.iloc[0])
 
-    match = samples.loc[samples["sample_name"] == sample_name]
+    match = samples.loc[samples["Sample_ID"] == sample_name]
     if not match.empty:
-        genomes = match["ref_genome"].unique()
+        genomes = match["Genome"].unique()
         if len(genomes) > 1:
             raise ValueError(
                 f"Sample '{sample_name}' is mapped to multiple genomes "
@@ -650,31 +649,17 @@ def parse_sample_name(sample_name):
         return _sample_row_dict(match.iloc[0])
 
     # Fallback: analysis-level names (always report "merged" for replicate)
-    match2 = analysis_samples.loc[analysis_samples["sample_name"] == sample_name]
+    match2 = analysis_samples.loc[analysis_samples["mapped_name"] == sample_name]
     if not match2.empty:
         return _sample_row_dict(match2.iloc[0], replicate="merged")
     raise ValueError(f"Sample '{sample_name}' not found in samples or analysis_samples")
-
-def get_sample_info_from_name(sname, df, field):
-    """Look up a field value by bare or genome-qualified sample name.
-
-    Post-alignment rules hold '{Sample_ID}__{Genome}' tokens, so match on
-    mapped_name as well as sample_name (see match_sample_rows).
-    """
-    match = df.loc[df["sample_name"] == sname]
-    if match.empty and "mapped_name" in df.columns:
-        match = df.loc[df["mapped_name"] == sname]
-    if match.empty:
-        return None
-    return match[field].iloc[0]
 
 
 def get_mapped_names_by_env(env, df):
     """Genome-qualified names (post-alignment paths) of an env's rows. On
     analysis_samples these are the analysis names, which already carry their
     genome."""
-    col = "mapped_name" if "mapped_name" in df.columns else "sample_name"
-    return df.loc[df['env'] == env, col].tolist()
+    return df.loc[df['env'] == env, "mapped_name"].tolist()
 
 # Logic for intermediate target
 def all_map_only_input(wildcards):
@@ -747,7 +732,7 @@ def imported_bam_reports(row):
     report). sRNA's import has its own directories (srna_dirs), so none."""
     if not bam_input(row) or row["env"] == "sRNA":
         return []
-    return [f"{RESULTS_DIR}/{row['env']}/reports/flagstat_{row['paired'].lower()}__{row['mapped_name']}.txt"]
+    return [f"{RESULTS_DIR}/{row['env']}/reports/flagstat_{row['Read_layout'].lower()}__{row['mapped_name']}.txt"]
 
 
 def dmc_input_kind(path):
@@ -846,37 +831,37 @@ onstart:
 # resources never enter it.
 
 def _trim_settings(row):
-    st = {"step": "trim", "layout": row["paired"],
+    st = {"step": "trim", "layout": row["Read_layout"],
           "trimmed_fastqs": bool(config["trimmed_fastqs"])}
     keys = ["adapter1", "quality_threshold", "min_read_length", "trim_front"]
-    if row["paired"] == "PE":
+    if row["Read_layout"] == "PE":
         keys.append("adapter2")
     for k in keys:
         st[k] = trimming_setting(config, k, row["Assay"], row["env"])
     return st
 
 def _align_settings(row):
-    env, genome = row["env"], row["ref_genome"]
+    env, genome = row["env"], row["Genome"]
     if env == "RNA":
         return _star_settings(row)
     if env == "mC":
         return _bismark_settings(row)
     tool = get_effective_aligner(env)
-    st = {"step": "align", "tool": tool, "layout": row["paired"], "genome": genome,
+    st = {"step": "align", "tool": tool, "layout": row["Read_layout"], "genome": genome,
           "fasta": str(config["genomes"][genome].get("fasta_file", "")),
           "mapq": get_mapq_filter(env)}
     if tool == "chromap":
         st["chromap_extra"] = config.get("chromap_extra_flags", "") or ""
     else:
         st["bowtie2"] = config["bt2_mapping_strategy"][get_mapping_strategy(env)][
-            "map_pe" if row["paired"] == "PE" else "map_se"]
+            "map_pe" if row["Read_layout"] == "PE" else "map_se"]
     return st
 
 def _star_settings(row):
     """STAR's settings: everything that changes final.bam or counts.tab. The
     index is built with the genome's GTF, and the counts use it, so the
     annotation is part of it."""
-    genome, layout = row["ref_genome"], row["paired"]
+    genome, layout = row["Genome"], row["Read_layout"]
     gconf = config["genomes"][genome]
     rampage = row["Assay"] == "RAMPAGE"
     # Paired-end by STAR, UniqueIdenticalNotMulti (multi-mappers are never
@@ -912,7 +897,7 @@ def _star_settings(row):
 
 def _bismark_settings(row):
     """Bismark alignment, deduplication and bam2nuc: final.bam and reports."""
-    genome, layout = row["ref_genome"], row["paired"]
+    genome, layout = row["Genome"], row["Read_layout"]
     return {"step": "align", "tool": "bismark", "layout": layout, "genome": genome,
             "fasta": str(config["genomes"][genome].get("fasta_file", "")),
             "options": config["mC_mapping"][row["Assay"]][
@@ -924,7 +909,7 @@ def _extract_options(row):
     the digest, and reaches extract_bismark as a resource, which unlike a
     param is no rerun trigger."""
     text = config["mC_mapping"][row["Assay"]][
-        "process_pe" if row["paired"] == "PE" else "process_se"] or ""
+        "process_pe" if row["Read_layout"] == "PE" else "process_se"] or ""
     m = re.search(r"--buffer_size(?:\s+|=)(\S+)", text)
     buffer = m.group(1) if m else "none"
     options = " ".join(re.sub(r"--buffer_size(?:\s+|=)\S+", "", text).split())
@@ -933,14 +918,14 @@ def _extract_options(row):
 def _extract_settings(row):
     """Methylation extraction from final.bam: the CX report and its reports."""
     return {"step": "extract", "tool": "bismark_methylation_extractor",
-            "layout": row["paired"], "genome": row["ref_genome"],
-            "fasta": str(config["genomes"][row["ref_genome"]].get("fasta_file", "")),
+            "layout": row["Read_layout"], "genome": row["Genome"],
+            "fasta": str(config["genomes"][row["Genome"]].get("fasta_file", "")),
             "options": _extract_options(row)[0]}
 
 def _dmc_settings(row):
     """The dmC digests' settings: modBAM alignment and pileup, or bedMethyl
     import; then the CX conversion, which keeps only methylation_contexts."""
-    genome = row["ref_genome"]
+    genome = row["Genome"]
     fasta = str(config["genomes"][genome].get("fasta_file", ""))
     dmc = config.get("dmc_methylation") or {}
     out = {}
@@ -963,7 +948,7 @@ def _srna_settings(row):
     length, is in the trim digest, so it sits in the trim directory's
     nextflex/, shared by every genome. Each step names
     the reads it takes, so a change upstream moves it too."""
-    genome = row["ref_genome"]
+    genome = row["Genome"]
     fasta = str(config["genomes"][genome].get("fasta_file", ""))
     reads = "deduplicated" if NEXTFLEX_DEDUP else "trimmed"
     out = {}
@@ -995,7 +980,7 @@ def _track_settings(row):
     has a digest apart from the stranded pair. Merged-replicate and
     fold-change tracks stay in results/ (they depend on an analysis or a
     control)."""
-    env, genome = row["env"], row["ref_genome"]
+    env, genome = row["env"], row["Genome"]
     st = {"step": "tracks", "genome": genome}
     if env == "ChIP":
         return {"coverage": dict(st, tool="bamCoverage", binsize=config["chip_tracks"]["binsize"],
@@ -1040,7 +1025,7 @@ def _import_settings(row):
     """Importing an aligned BAM (import_bam, import_bismark_bam): what
     the job checks it against and writes. The input itself is the UID's.
     RNA's gene counts sit beside the imported BAM, as beside STAR's."""
-    env, genome, layout = row["env"], row["ref_genome"], row["paired"]
+    env, genome, layout = row["env"], row["Genome"], row["Read_layout"]
     st = {"step": "import", "tool": "samtools", "kind": IMPORT_KIND[env],
           "layout": layout, "genome": genome,
           "fasta": str(config["genomes"][genome].get("fasta_file", ""))}
@@ -1056,7 +1041,7 @@ def _import_letter(row):
 def _srna_import_settings(row, gdig):
     """ShortStack's clustering of an imported sRNA BAM (cluster_srna_bam),
     as map_srna's k digest, its reads being the import."""
-    genome = row["ref_genome"]
+    genome = row["Genome"]
     return {"step": "map", "tool": "ShortStack", "genome": genome,
             "fasta": str(config["genomes"][genome].get("fasta_file", "")),
             "options": SHORTSTACK_PARAMS,
@@ -1099,9 +1084,9 @@ TREE_MC_TRACKS = {} # mC mapped_name -> its cached track directory
 for _, _row in samples.iterrows():
     _uid = _row["uid"]
     _UID_SOURCES.setdefault(_uid, []).append(read_source(_row))
-    _UID_USERS.setdefault(_uid, set()).add(_row["sample_name"])
+    _UID_USERS.setdefault(_uid, set()).add(_row["Sample_ID"])
     if _row["Assay"] in DIRECT_ASSAYS:
-        _m, _g = _row["mapped_name"], _row["ref_genome"]
+        _m, _g = _row["mapped_name"], _row["Genome"]
         _ds = _dmc_settings(_row)
         _dig = {k: settings_digest(k, v) for k, v in _ds.items()}
         TREE_DIGESTS.update({_dig[k]: _ds[k] for k in _ds})
@@ -1129,7 +1114,7 @@ for _, _row in samples.iterrows():
         _is = _import_settings(_row)
         _gdig = settings_digest(_import_letter(_row), _is)
         TREE_DIGESTS[_gdig] = _is
-        _gdir = f"{SAMPLES_DIR}/{_uid}/{_row['ref_genome']}/{_gdig}"
+        _gdir = f"{SAMPLES_DIR}/{_uid}/{_row['Genome']}/{_gdig}"
         if _row["env"] == "sRNA":
             _ks = _srna_import_settings(_row, _gdig)
             _kdig = settings_digest("k", _ks)
@@ -1142,21 +1127,21 @@ for _, _row in samples.iterrows():
     _ts = _trim_settings(_row)
     _tdig = settings_digest("t", _ts)
     TREE_DIGESTS[_tdig] = _ts
-    TREE_TRIM[_row["sample_name"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
+    TREE_TRIM[_row["Sample_ID"]] = f"{SAMPLES_DIR}/{_uid}/{_tdig}"
     if _row["env"] == "sRNA":
         _ss = _srna_settings(_row)
         _dig = {k: settings_digest(k, v) for k, v in _ss.items()}
         TREE_DIGESTS.update({_dig[k]: _ss[k] for k in _ss})
-        _gdir = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}"
+        _gdir = f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['Genome']}"
         TREE_SRNA[_row["mapped_name"]] = {
-            "tdir": TREE_TRIM[_row["sample_name"]],
+            "tdir": TREE_TRIM[_row["Sample_ID"]],
             "ddir": f"{_gdir}/{_dig['d']}" if "d" in _dig else None,
             "kdir": f"{_gdir}/{_dig['k']}"}
         continue
     _as = _align_settings(_row)
     _adig = settings_digest(_align_letter(_row), _as)
     TREE_DIGESTS[_adig] = _as
-    _register_alignment(_row, f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['ref_genome']}/{_adig}")
+    _register_alignment(_row, f"{SAMPLES_DIR}/{_uid}/{_tdig}/{_row['Genome']}/{_adig}")
 # Rows whose inputs are copies of one file share its UID; the download rules
 # read the first copy still there, so deleting one copy breaks no rerun.
 UID_SOURCE.update({_u: next((_s for _s in _srcs if source_present(_s[1])), _srcs[0])
@@ -1292,10 +1277,10 @@ def read_qc(row):
     used as it is, which have no reads. Always asked for, map_only
     included: the reads are temp, so a report asked for after they were gone
     remade them, and the remade reads, newer than the alignment, reran it."""
-    env, sname, mname = row['env'], row['sample_name'], row['mapped_name']
+    env, sname, mname = row['env'], row['Sample_ID'], row['mapped_name']
     if row['Assay'] in DIRECT_ASSAYS or bam_input(row):
         return []
-    reads = ["R1", "R2"] if row['paired'] == "PE" else ["R0"]
+    reads = ["R1", "R2"] if row['Read_layout'] == "PE" else ["R0"]
     steps = [("trim", sname, r) for r in reads]
     if not config['trimmed_fastqs']:
         steps += [("raw", sname, r) for r in reads]

@@ -119,7 +119,7 @@ def _resolve_assay(sample_name_or_assay):
     match = match_sample_rows(samples, sample_name_or_assay)
     if not match.empty:
         return match.iloc[0]["Assay"]
-    match2 = analysis_samples.loc[analysis_samples["sample_name"] == sample_name_or_assay]
+    match2 = analysis_samples.loc[analysis_samples["mapped_name"] == sample_name_or_assay]
     if not match2.empty:
         return match2.iloc[0]["Assay"]
     raise ValueError(
@@ -238,14 +238,14 @@ def _peak_prefix_for_sample(sid, env):
     """Return the peak file prefix for a per-replicate sample."""
     if env == "ATAC":
         return "peaks_atac"
-    paired = get_sample_field(sid, samples, 'paired')
+    paired = get_sample_field(sid, samples, 'Read_layout')
     return "peaks_pe" if paired == "PE" else "peaks_se"
 
 
 def assign_peak_files_for_idr(wildcards):
     """Return list of per-replicate peak files for IDR analysis."""
     sname = wildcards.sample_name  # analysis_name
-    env = get_sample_info_from_name(sname, analysis_samples, 'env')
+    env = get_sample_field(sname, analysis_samples, 'env')
     assay = _resolve_assay(sname)
     peaktype = get_peaktype_for_env(assay, env)
     rep_sids = get_replicate_sample_ids(sname, samples)
@@ -255,8 +255,8 @@ def assign_peak_files_for_idr(wildcards):
 def input_peak_files_for_best_peaks(wildcards):
     """Return peak files for selecting best peaks via pseudorep consistency."""
     sname = wildcards.sample_name  # analysis_name
-    paired = get_sample_info_from_name(sname, analysis_samples, 'paired')
-    env = get_sample_info_from_name(sname, analysis_samples, 'env')
+    paired = get_sample_field(sname, analysis_samples, 'Read_layout')
+    env = get_sample_field(sname, analysis_samples, 'env')
     assay = _resolve_assay(sname)
     peaktype = get_peaktype_for_env(assay, env)
 
@@ -288,7 +288,7 @@ def input_peak_files_for_best_peaks(wildcards):
 def get_replicate_name(wildcards, pos):
     """Return the peak file path for replicate at position `pos`."""
     sname = wildcards.sample_name  # analysis_name
-    env = get_sample_info_from_name(sname, analysis_samples, 'env')
+    env = get_sample_field(sname, analysis_samples, 'env')
     assay = _resolve_assay(sname)
     peaktype = get_peaktype_for_env(assay, env)
     rep_sids = get_replicate_sample_ids(sname, samples)
@@ -321,8 +321,8 @@ def _motif_input(env, peak_file):
         # analysis_name is everything after "selected_peaks__" / "idr_peaks__"
         spname = "__".join(parts[1:])
         ext = "bedPeak" if file_type == "selected_peaks" else "bed"
-        if any(analysis_samples['sample_name'] == spname):
-            ref_genome = get_sample_info_from_name(spname, analysis_samples, 'ref_genome')
+        if any(analysis_samples['mapped_name'] == spname):
+            ref_genome = get_sample_field(spname, analysis_samples, 'Genome')
             return f"{RESULTS_DIR}/{env}/peaks/{file_type}__{spname}.{ext}", ref_genome
     elif file_type.startswith("peaks_"):
         # Format: peaks_{pe|se|atac}__{file_cat}__{name}_peaks, file_cat being
@@ -345,7 +345,7 @@ def _motif_input(env, peak_file):
             rows = peak_callable_rows(rows)
             cats = ("final", "pseudo1", "pseudo2")
         else:
-            rows = analysis_samples.loc[analysis_samples['sample_name'] == sname]
+            rows = analysis_samples.loc[analysis_samples['mapped_name'] == sname]
             cats = ("merged", "pseudo1", "pseudo2")
         if rows.empty or file_cat not in cats or rows.iloc[0]['env'] != env:
             return None
@@ -353,11 +353,11 @@ def _motif_input(env, peak_file):
         if env == "ATAC":
             prefix = "peaks_atac"
         else:
-            prefix = "peaks_pe" if row['paired'] == "PE" else "peaks_se"
+            prefix = "peaks_pe" if row['Read_layout'] == "PE" else "peaks_se"
         if file_type == prefix:
             peaktype = get_peaktype_for_env(row['Assay'], env)
             return (f"{RESULTS_DIR}/{env}/peaks/{file_type}__{file_cat}__{sname}_peaks.{peaktype}Peak",
-                    row['ref_genome'])
+                    row['Genome'])
     return None
 
 def define_chipseq_target_file(wildcards):
@@ -384,12 +384,12 @@ def define_input_manorm(wildcards, string):
     sample1 and sample2 are analysis_names (wildcards).
     """
     sample1 = wildcards.sample1
-    env1 = get_sample_info_from_name(sample1, analysis_samples, 'env')
-    paired1 = get_sample_info_from_name(sample1, analysis_samples, 'paired')
+    env1 = get_sample_field(sample1, analysis_samples, 'env')
+    paired1 = get_sample_field(sample1, analysis_samples, 'Read_layout')
 
     sample2 = wildcards.sample2
-    env2 = get_sample_info_from_name(sample2, analysis_samples, 'env')
-    paired2 = get_sample_info_from_name(sample2, analysis_samples, 'paired')
+    env2 = get_sample_field(sample2, analysis_samples, 'env')
+    paired2 = get_sample_field(sample2, analysis_samples, 'Read_layout')
 
     if env1 == "ChIP":
         params = config['diffpeaks_params']['chip_pe'] if paired1 == "PE" and paired2 == "PE" else config['diffpeaks_params']['chip_se']
@@ -450,8 +450,8 @@ def define_logs_final_input(wildcards):
     """Collect all log files needed for peak stats summary."""
     log_files = []
     sname = wildcards.sample_name  # analysis_name
-    paired = get_sample_info_from_name(sname, analysis_samples, 'paired')
-    env = get_sample_info_from_name(sname, analysis_samples, 'env')
+    paired = get_sample_field(sname, analysis_samples, 'Read_layout')
+    env = get_sample_field(sname, analysis_samples, 'env')
     assay = _resolve_assay(sname)
     peaktype = get_peaktype_for_env(assay, env)
     rep_sids = get_replicate_sample_ids(sname, samples)
@@ -461,7 +461,7 @@ def define_logs_final_input(wildcards):
     peakcall_paired = "" if env == "ATAC" else None
 
     for sid in rep_sids:
-        rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'paired')
+        rep_paired = peakcall_paired if peakcall_paired is not None else get_sample_field(sid, samples, 'Read_layout')
         log_files.append(return_log_chip(env, sid, f"final__{peaktype}peak_calling", rep_paired))
         # ATAC's replicate coverage is made in the sample cache (track_coverage),
         # with its log there, and ATAC has no fingerprint; ChIP's bigwig log is
@@ -493,16 +493,16 @@ def diffpeak_pairs(env, ref_genome):
     """(sample1, sample2) analysis names compared by MAnorm for env on
     ref_genome: ChIP pairs share an IP target and a peak type; every ATAC
     pair is compared."""
-    group = analysis_samples[(analysis_samples["env"] == env) & (analysis_samples["ref_genome"] == ref_genome)]
+    group = analysis_samples[(analysis_samples["env"] == env) & (analysis_samples["Genome"] == ref_genome)]
     pairs = []
     if env == "ChIP":
         for _, same_target in group.groupby("sample_type"):
             for a, b in combinations(same_target.itertuples(index=False), 2):
                 if _peaktype_for_assay(a.Assay) == _peaktype_for_assay(b.Assay):
-                    pairs.append((a.sample_name, b.sample_name))
+                    pairs.append((a.mapped_name, b.mapped_name))
     elif env == "ATAC":
         for a, b in combinations(group.itertuples(index=False), 2):
-            pairs.append((a.sample_name, b.sample_name))
+            pairs.append((a.mapped_name, b.mapped_name))
     return pairs
 
 def diffpeak_targets(env, ref_genome):
@@ -526,11 +526,11 @@ def define_final_chip_output(ref_genome):
     allrep_files = []
 
     # All ChIP samples (including controls) for mapping/QC
-    filtered_rep_samples = samples[(samples['env'] == 'ChIP') & (samples['ref_genome'] == ref_genome)].copy()
+    filtered_rep_samples = samples[(samples['env'] == 'ChIP') & (samples['Genome'] == ref_genome)].copy()
     for _, row in filtered_rep_samples.iterrows():
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
-        paired = row['paired']
+        paired = row['Read_layout']
         env = row['env']
         # mapping stats come from the trimming and alignment reports, which
         # an aligned BAM has none of
@@ -548,7 +548,7 @@ def define_final_chip_output(ref_genome):
         assay = row['Assay']
         peaktype = _peaktype_for_assay(assay)
         mname = row['mapped_name']
-        paired = row['paired']
+        paired = row['Read_layout']
         env = row['env']
         bigwig_files.append(f"{RESULTS_DIR}/{env}/tracks/FC__final__{mname}.bw")
         if config.get("chip_fingerprint_plots", True):
@@ -559,9 +559,9 @@ def define_final_chip_output(ref_genome):
             peak_files.append(f"{RESULTS_DIR}/{env}/peaks/peaks_se__final__{mname}_peaks.{peaktype}Peak")
 
     # Analysis-level outputs (merged, IDR, best peaks)
-    filtered_analysis_samples = analysis_samples[(analysis_samples['env'] == 'ChIP') & (analysis_samples['ref_genome'] == ref_genome)].copy()
+    filtered_analysis_samples = analysis_samples[(analysis_samples['env'] == 'ChIP') & (analysis_samples['Genome'] == ref_genome)].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        aname = row['sample_name']  # analysis_name
+        aname = row['mapped_name']  # analysis_name
         env = row['env']
         peak_files.append(f"{RESULTS_DIR}/{env}/peaks/selected_peaks__{aname}.bedPeak")
         rep_sids = get_replicate_sample_ids(aname, samples)
@@ -580,7 +580,7 @@ def define_final_chip_output(ref_genome):
         filtered_analysis_samples['Assay'].map(_is_narrow)
     ]
     for _, row in narrow_analysis.iterrows():
-        aname = row['sample_name']
+        aname = row['mapped_name']
         env = row['env']
         motif_files.append(f"{RESULTS_DIR}/{env}/chkpts/motifs__selected_peaks__{aname}.done")
         if len(get_replicate_sample_ids(aname, samples)) >= 2:
@@ -593,7 +593,7 @@ def define_final_chip_output(ref_genome):
     for _, row in narrow_rep_samples.iterrows():
         mname = row['mapped_name']
         env = row['env']
-        pe = "pe" if row['paired'] == "PE" else "se"
+        pe = "pe" if row['Read_layout'] == "PE" else "se"
         allrep_files.append(f"{RESULTS_DIR}/{env}/chkpts/motifs__peaks_{pe}__final__{mname}_peaks.done")
 
     # Pairwise differential peaks (MAnorm) for ChIP, and their summary
@@ -665,11 +665,11 @@ rule make_mapping_stats_pe:
         # (make_imported_mapping_stats)
         sample_name = NOT_IMPORTED_NAME_WC
     params:
-        group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
-        levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
-        sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
-        replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
-        ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
+        group = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'line'),
+        levels = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'levels_label'),
+        sample_type = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'sample_type'),
+        replicate = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'Replicate_ID'),
+        ref_genome = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'Genome'),
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
@@ -721,11 +721,11 @@ rule make_mapping_stats_se:
         # (make_imported_mapping_stats)
         sample_name = NOT_IMPORTED_NAME_WC
     params:
-        group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'line'),
-        levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'levels_label'),
-        sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'sample_type'),
-        replicate = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'replicate'),
-        ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, samples, 'ref_genome'),
+        group = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'line'),
+        levels = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'levels_label'),
+        sample_type = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'sample_type'),
+        replicate = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'Replicate_ID'),
+        ref_genome = lambda wildcards: get_sample_field(wildcards.sample_name, samples, 'Genome'),
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs)
     shell:
@@ -775,8 +775,8 @@ rule make_imported_mapping_stats:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome']
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome']
     log:
         f"{RESULTS_DIR}/{{env}}/logs/mapping_stats_{{layout}}__{{sample_name}}.log"
     conda: CONDA_ENV
@@ -801,7 +801,7 @@ def tree_logs(mapped_name):
     """The download, trim and alignment logs of a replicate, in the UID tree."""
     adir = tree_align_dir(mapped_name)
     tdir = tree_trim_dir(base_sample(mapped_name))
-    lay = get_sample_info_from_name(mapped_name, samples, "paired").lower()
+    lay = get_sample_field(mapped_name, samples, "Read_layout").lower()
     return [f"{os.path.dirname(tdir)}/logs/fetch_{lay}.log",
             f"{tdir}/logs/trim_{lay}.log", f"{adir}/logs/align.log"]
 
@@ -868,7 +868,7 @@ rule make_fingerprint_plot:
         ipbai = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai",
         inputfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/final__{assign_chip_input(wildcards)}.bam",
         inputbai = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/final__{assign_chip_input(wildcards)}.bam.bai",
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json"
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json"
     output:
         pngplot = f"{RESULTS_DIR}/{{env}}/plots/Fingerprint__final__{{sample_name}}.png"
     wildcard_constraints:
@@ -909,8 +909,8 @@ rule calling_peaks_pe:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
         inputfile = chip_control_bam,
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json",
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes",
         converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
     output:
         peakfile = f"{RESULTS_DIR}/{{env}}/peaks/peaks_pe__{{file_type}}__{{sample_name}}_peaks.{{peaktype}}Peak"
@@ -929,7 +929,7 @@ rule calling_peaks_pe:
         # Only this job's caller's settings (peak_caller_args), so changing
         # one caller's settings doesn't rerun the others' jobs.
         caller_args = lambda wildcards: peak_caller_args(wildcards.sample_name, "PE"),
-        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
+        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['Genome']].get('genomesize', '')
     log:
         temp(return_log_chip("{env}","{sample_name}", "{file_type}__{peaktype}peak_calling", "PE"))
     conda: CONDA_ENV_CHIP
@@ -999,8 +999,8 @@ rule calling_peaks_se:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
         inputfile = chip_control_bam,
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes",
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json",
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes",
         converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
     output:
         peakfile = f"{RESULTS_DIR}/{{env}}/peaks/peaks_se__{{file_type}}__{{sample_name}}_peaks.{{peaktype}}Peak"
@@ -1019,7 +1019,7 @@ rule calling_peaks_se:
         # Only this job's caller's settings (peak_caller_args), so changing
         # one caller's settings doesn't rerun the others' jobs.
         caller_args = lambda wildcards: peak_caller_args(wildcards.sample_name, "SE"),
-        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
+        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['Genome']].get('genomesize', '')
     log:
         temp(return_log_chip("{env}","{sample_name}", "{file_type}__{peaktype}peak_calling", "SE"))
     conda: CONDA_ENV_CHIP
@@ -1092,8 +1092,8 @@ rule idr_analysis_replicates:
     params:
         sname = lambda wildcards: wildcards.sample_name,
         peaktype = lambda wildcards: get_peaktype_for_env(_resolve_assay(wildcards.sample_name), wildcards.env),
-        paired = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'paired'),
-        ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'ref_genome'),
+        paired = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'Read_layout'),
+        ref_genome = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'Genome'),
         env = lambda wildcards: wildcards.env,
         replicate_pairs = lambda wildcards: get_replicate_pairs(wildcards),
         sid_prefixes = lambda wildcards: " ".join(
@@ -1288,7 +1288,7 @@ rule create_empty_file:
 
 rule best_peaks_pseudoreps:
     input:
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'ref_genome')}/chrom.sizes",
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{get_sample_field(wildcards.sample_name, analysis_samples, 'Genome')}/chrom.sizes",
         peakfiles = input_peak_files_for_best_peaks
     output:
         bestpeaks = f"{RESULTS_DIR}/{{env}}/peaks/selected_peaks__{{sample_name}}.bedPeak",
@@ -1343,10 +1343,10 @@ rule make_peak_stats:
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
-        group = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'line'),
-        levels = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'levels_label'),
-        sample_type = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'sample_type'),
-        ref_genome = lambda wildcards: get_sample_info_from_name(wildcards.sample_name, analysis_samples, 'ref_genome'),
+        group = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'line'),
+        levels = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'levels_label'),
+        sample_type = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'sample_type'),
+        ref_genome = lambda wildcards: get_sample_field(wildcards.sample_name, analysis_samples, 'Genome'),
         rep1 = lambda wildcards: get_replicate_name(wildcards, 0),
         rep2 = lambda wildcards: get_replicate_name(wildcards, 1)
     shell:

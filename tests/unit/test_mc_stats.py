@@ -260,7 +260,7 @@ def _conversion_control_names(controls, genome="G"):
     source = text[start:text.index("\ndef ", start + 1)]
     ns = {"CONVERSION_CONTROLS": controls,
           "CONVERSION_CONTROL_DEFAULT": CONVERSION_CONTROL_DEFAULT,
-          "parse_sample_name": lambda name: {"ref_genome": genome}}
+          "parse_sample_name": lambda name: {"Genome": genome}}
     exec(source, ns)
     return ns["conversion_control_names"]
 
@@ -279,7 +279,7 @@ def test_which_names_a_sample_gets(controls, bisulfite, direct):
 
 def test_mc_genomes_are_the_ones_checked():
     text = MC_RULES.read_text()
-    assert 'conversion_controls(\n        config, set(samples.loc[samples["env"] == "mC", "ref_genome"]))' in text
+    assert 'conversion_controls(\n        config, set(samples.loc[samples["env"] == "mC", "Genome"]))' in text
 
 
 def test_stats_logs_are_kept():

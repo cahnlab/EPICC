@@ -138,8 +138,8 @@ def get_matrix_inputs(wildcards):
 def rampage_samples_with_tss(ref_genome):
     """The merged RAMPAGE samples of a genome that have an RNA-seq sample to
     call their TSS against."""
-    rampage = analysis_samples[(analysis_samples['Assay'] == "RAMPAGE") & (analysis_samples['ref_genome'] == ref_genome)]
-    return rampage[[bool(rampage_control_bams(m, samples)) for m in rampage['sample_name']]].copy()
+    rampage = analysis_samples[(analysis_samples['Assay'] == "RAMPAGE") & (analysis_samples['Genome'] == ref_genome)]
+    return rampage[[bool(rampage_control_bams(m, samples)) for m in rampage['mapped_name']]].copy()
 
 def define_samples_for_upset(wildcards, string):
     # One entry per UpSet sample: its label components (build_plot_labels),
@@ -151,48 +151,48 @@ def define_samples_for_upset(wildcards, string):
     globenv = wildcards.env
     allreps = UPSET['allreps']
     if globenv == "all_chip":
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'].isin(["ChIP","ATAC"])) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'].isin(["ChIP","ATAC"])) & (analysis_samples['Genome'] == ref_genome) ].copy()
     elif globenv == "RAMPAGE":
         filtered_analysis_samples = rampage_samples_with_tss(ref_genome)
     else:
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
         if row.env in ["ChIP", "ATAC"]:
             if allreps:
-                for sid in get_replicate_sample_ids(row['sample_name'], samples):
-                    peaktype = get_peaktype_for_env(row['sample_name'], row.env)
+                for sid in get_replicate_sample_ids(row['mapped_name'], samples):
+                    peaktype = get_peaktype_for_env(row['mapped_name'], row.env)
                     file = (f"{RESULTS_DIR}/{row.env}/peaks/{_peak_prefix_for_sample(sid, row.env)}"
                             f"__final__{sid}_peaks.{peaktype}Peak")
-                    rep = parse_sample_name(sid)['replicate']
+                    rep = parse_sample_name(sid)['Replicate_ID']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                        sid=sid, file=file, type=row.sample_type, group=row['sample_name']))
+                                        sid=sid, file=file, type=row.sample_type, group=row['mapped_name']))
                     types.add(row.sample_type)
             else:
                 file = f"{RESULTS_DIR}/{row.env}/peaks/selected_peaks__{row['mapped_name']}.bedPeak"
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
-                                    sid=row['sample_name'], file=file, type=row.sample_type, group=row['sample_name']))
+                                    sid=row['mapped_name'], file=file, type=row.sample_type, group=row['mapped_name']))
                 types.add(row.sample_type)
         elif globenv == "RAMPAGE":
             if allreps:
-                for sid in get_replicate_sample_ids(row['sample_name'], samples):
+                for sid in get_replicate_sample_ids(row['mapped_name'], samples):
                     if not rampage_control_bams(sid, samples):
                         continue
                     file = f"{RESULTS_DIR}/RNA/TSS/TSS__final__{sid}_peaks.narrowPeak"
-                    rep = parse_sample_name(sid)['replicate']
+                    rep = parse_sample_name(sid)['Replicate_ID']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                        sid=sid, file=file, type=row.levels_label, group=row['sample_name']))
+                                        sid=sid, file=file, type=row.levels_label, group=row['mapped_name']))
                     types.add(f"{row.levels_label}")
             else:
-                file = f"{RESULTS_DIR}/RNA/TSS/TSS__merged__{row['sample_name']}_peaks.narrowPeak"
+                file = f"{RESULTS_DIR}/RNA/TSS/TSS__merged__{row['mapped_name']}_peaks.narrowPeak"
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
-                                    sid=row['sample_name'], file=file, type=row.levels_label, group=row['sample_name']))
+                                    sid=row['mapped_name'], file=file, type=row.levels_label, group=row['mapped_name']))
                 types.add(f"{row.levels_label}")
         elif row.env == "sRNA":
-            for sid in get_replicate_sample_ids(row['sample_name'], samples):
+            for sid in get_replicate_sample_ids(row['mapped_name'], samples):
                 file = f"{RESULTS_DIR}/sRNA/mapped/{sid}/clusters.bed"
-                rep = parse_sample_name(sid)['replicate']
+                rep = parse_sample_name(sid)['Replicate_ID']
                 entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
-                                    sid=sid, file=file, type=None, group=row['sample_name']))
+                                    sid=sid, file=file, type=None, group=row['mapped_name']))
 
     labels = build_plot_labels(entries)
     check_unique_labels(labels, f"the {globenv} UpSet plot")
@@ -292,11 +292,11 @@ def browser_marks(ref_genome):
     marks, ATAC, RNA assays, sRNA sizes, mC contexts, each alphabetical, as
     _plot_columns orders them): what the default track colours are assigned
     over."""
-    g = analysis_samples[analysis_samples["ref_genome"] == ref_genome]
+    g = analysis_samples[analysis_samples["Genome"] == ref_genome]
     envs = set(g["env"])
     return (sorted(set(g.loc[g["env"] == "ChIP", "sample_type"]))
             + (["ATAC"] if "ATAC" in envs else [])
-            + sorted(set(g.loc[g["env"] == "RNA", "data_type"]))
+            + sorted(set(g.loc[g["env"] == "RNA", "Assay"]))
             + (sorted(f"sRNA_{n}nt" for n in config["srna_heatmap_sizes"]) if "sRNA" in envs else [])
             + (sorted(f"m{c}" for c in get_methylation_contexts()) if "mC" in envs else []))
 
@@ -412,7 +412,7 @@ def _plot_columns(wildcards):
                                "type": row.levels_label,
                                "dtype": _data_type(row, mark),
                                # plot order (column_key in plot_order.py)
-                               "name": row.sample_name, "family": row.env,
+                               "name": row.mapped_name, "family": row.env,
                                "sheet_row": getattr(row, "sheet_row", None),
                                "rep": rep_pos.get(sid, 0),
                                "strand": 1 if suffix == "_minus" else 0})
@@ -422,13 +422,13 @@ def _plot_columns(wildcards):
         add(group, row, sid, bw2, mark, rep, f"{mark}_minus", "_minus")
 
     if globenv == "all":
-        filtered_analysis_samples = analysis_samples[ analysis_samples['ref_genome'] == ref_genome ].copy()
+        filtered_analysis_samples = analysis_samples[ analysis_samples['Genome'] == ref_genome ].copy()
     elif globenv == "most":
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] != "mC") & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] != "mC") & (analysis_samples['Genome'] == ref_genome) ].copy()
     else:
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        name = row['sample_name']
+        name = row['mapped_name']
         rep_ids = get_replicate_sample_ids(name, samples)
         rep_pos = {sid: i for i, sid in enumerate(rep_ids)}
         if row.env == "ChIP":
@@ -439,41 +439,41 @@ def _plot_columns(wildcards):
             else:
                 for sid in rep_ids:
                     bw = f"{RESULTS_DIR}/{row.env}/tracks/FC__final__{sid}.bw"
-                    rep = parse_sample_name(sid)['replicate']
+                    rep = parse_sample_name(sid)['Replicate_ID']
                     add(f"chip_{row.sample_type}", row, sid, bw, row.sample_type, rep)
 
         elif row.env == "RNA":
-            unique_rna.add(row.data_type)
-            strandedness = config['rna_tracks'][row.data_type]['strandedness']
+            unique_rna.add(row.Assay)
+            strandedness = config['rna_tracks'][row.Assay]['strandedness']
             if strandedness == "unstranded":
                 if not plot_allreps:
                     bw = f"{RESULTS_DIR}/{row.env}/tracks/{row['mapped_name']}__unstranded.bw" if len(rep_ids) >=2 else f"{RESULTS_DIR}/{row.env}/tracks/{rep_ids[0]}__unstranded.bw"
-                    add(row.data_type, row, name, bw, row.data_type)
+                    add(row.Assay, row, name, bw, row.Assay)
                 else:
                     for sid in rep_ids:
                         bw = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__unstranded.bw"
-                        rep = parse_sample_name(sid)['replicate']
-                        add(row.data_type, row, sid, bw, row.data_type, rep)
+                        rep = parse_sample_name(sid)['Replicate_ID']
+                        add(row.Assay, row, sid, bw, row.Assay, rep)
             elif strand == "unstranded":
                 if not plot_allreps:
                     bw1 = f"{RESULTS_DIR}/{row.env}/tracks/{row['mapped_name']}__plus.bw" if len(rep_ids) >=2 else f"{RESULTS_DIR}/{row.env}/tracks/{rep_ids[0]}__plus.bw"
                     bw2 = f"{RESULTS_DIR}/{row.env}/tracks/{row['mapped_name']}__minus.bw" if len(rep_ids) >=2 else f"{RESULTS_DIR}/{row.env}/tracks/{rep_ids[0]}__minus.bw"
-                    add_pair(row.data_type, row, name, bw1, bw2, row.data_type)
+                    add_pair(row.Assay, row, name, bw1, bw2, row.Assay)
                 else:
                     for sid in rep_ids:
                         bw1 = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__plus.bw"
                         bw2 = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__minus.bw"
-                        rep = parse_sample_name(sid)['replicate']
-                        add_pair(row.data_type, row, sid, bw1, bw2, row.data_type, rep)
+                        rep = parse_sample_name(sid)['Replicate_ID']
+                        add_pair(row.Assay, row, sid, bw1, bw2, row.Assay, rep)
             else:
                 if not plot_allreps:
                     bw = f"{RESULTS_DIR}/{row.env}/tracks/{row['mapped_name']}__{strand}.bw" if len(rep_ids) >=2 else f"{RESULTS_DIR}/{row.env}/tracks/{rep_ids[0]}__{strand}.bw"
-                    add(row.data_type, row, name, bw, row.data_type)
+                    add(row.Assay, row, name, bw, row.Assay)
                 else:
                     for sid in rep_ids:
                         bw = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__{strand}.bw"
-                        rep = parse_sample_name(sid)['replicate']
-                        add(row.data_type, row, sid, bw, row.data_type, rep)
+                        rep = parse_sample_name(sid)['Replicate_ID']
+                        add(row.Assay, row, sid, bw, row.Assay, rep)
 
         elif row.env == "sRNA":
             for size in srna_sizes:
@@ -488,7 +488,7 @@ def _plot_columns(wildcards):
                         for sid in rep_ids:
                             bw1 = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__{size}nt__plus.bw"
                             bw2 = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__{size}nt__minus.bw"
-                            rep = parse_sample_name(sid)['replicate']
+                            rep = parse_sample_name(sid)['Replicate_ID']
                             add_pair(mark, row, sid, bw1, bw2, mark, rep)
                 else:
                     if not plot_allreps:
@@ -497,7 +497,7 @@ def _plot_columns(wildcards):
                     else:
                         for sid in rep_ids:
                             bw = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__{size}nt__{strand}.bw"
-                            rep = parse_sample_name(sid)['replicate']
+                            rep = parse_sample_name(sid)['Replicate_ID']
                             add(mark, row, sid, bw, mark, rep)
 
         elif row.env == "mC":
@@ -511,7 +511,7 @@ def _plot_columns(wildcards):
                     for context in mc_contexts:
                         unique_mc.add(f"m{context}")
                         bw = f"{RESULTS_DIR}/{row.env}/tracks/{sid}__{context}.bw"
-                        rep = parse_sample_name(sid)['replicate']
+                        rep = parse_sample_name(sid)['Replicate_ID']
                         add(f"m{context}", row, sid, bw, f"m{context}", rep)
 
         elif row.env == "ATAC":
@@ -521,7 +521,7 @@ def _plot_columns(wildcards):
             else:
                 for sid in rep_ids:
                     bw = f"{RESULTS_DIR}/ATAC/tracks/coverage__final__{sid}.bw"
-                    rep = parse_sample_name(sid)['replicate']
+                    rep = parse_sample_name(sid)['Replicate_ID']
                     add("atac", row, sid, bw, "ATAC", rep)
 
     order = ( [f"chip_{chip}" for chip in sorted(unique_chip)] + ["atac"] + sorted(unique_rna) + sorted(unique_srna) + sorted(unique_mc) )
@@ -542,8 +542,8 @@ def _plot_columns(wildcards):
     # order; plots are drawn in sortkeys order. Sample keys and colours are
     # worked out over every analysis sample of the genome, so a sample keeps
     # its place and its colour in every plot of the run.
-    genome_samples = analysis_samples[analysis_samples['ref_genome'] == ref_genome]
-    genome_names = genome_samples["sample_name"].tolist()
+    genome_samples = analysis_samples[analysis_samples['Genome'] == ref_genome]
+    genome_names = genome_samples["mapped_name"].tolist()
     sheet_rows = (genome_samples["sheet_row"].tolist() if "sheet_row" in genome_samples.columns
                   else [None] * len(genome_names))
     s_keys = plot_sample_keys(list(zip(genome_names, genome_samples["Levels"].tolist(), sheet_rows)),
@@ -624,13 +624,13 @@ def replicate_colours(ref_genome, types):
     """{(levels_label, replicate): colour} for all-replicates plots of a
     genome, over the samples in colour order `types`, or None
     (plot_colours.replicate_shades)."""
-    genome_samples = analysis_samples[analysis_samples['ref_genome'] == ref_genome]
+    genome_samples = analysis_samples[analysis_samples['Genome'] == ref_genome]
     reps = {t: [] for t in types}
-    for name, label in zip(genome_samples["sample_name"], genome_samples["levels_label"]):
+    for name, label in zip(genome_samples["mapped_name"], genome_samples["levels_label"]):
         if label not in reps:
             continue
         for sid in get_replicate_sample_ids(name, samples):
-            rep = parse_sample_name(sid)['replicate']
+            rep = parse_sample_name(sid)['Replicate_ID']
             if rep not in reps[label]:
                 reps[label].append(rep)
     return replicate_shades([(t, sorted(r, key=natural_key)) for t, r in reps.items()])
@@ -688,24 +688,24 @@ def define_input_for_pca(wildcards, string):
     globenv = wildcards.env
 
     if globenv in ["mCG", "mCHG", "mCHH"]:
-        filtered_samples = samples[ (samples['env'] == "mC") & (samples['ref_genome'] == ref_genome) ]
+        filtered_samples = samples[ (samples['env'] == "mC") & (samples['Genome'] == ref_genome) ]
         context = globenv[1:]
         for _, row in filtered_samples.iterrows():
             tracks.append(f"{RESULTS_DIR}/mC/tracks/{row['mapped_name']}__{context}.bw")
             keys.append(row['mapped_name'])
             entries.append(dict(levels=row.Levels, mark=globenv, assay=row.Assay,
-                                replicate=row.replicate, sid=row.Sample_ID))
+                                replicate=row.Replicate_ID, sid=row.Sample_ID))
             groups.append(f"{row.levels_label}")
     elif globenv in ["ChIP", "ATAC", "all_chip"]:
         envs = ["ChIP", "ATAC"] if globenv == "all_chip" else [globenv]
-        filtered_samples = samples[ (samples['env'].isin(envs)) & (samples['ref_genome'] == ref_genome) ]
+        filtered_samples = samples[ (samples['env'].isin(envs)) & (samples['Genome'] == ref_genome) ]
         for _, row in filtered_samples.iterrows():
             name = row['mapped_name']
             tracks.append(f"{RESULTS_DIR}/ChIP/tracks/coverage__{name}.bw" if row.env == "ChIP"
                           else f"{RESULTS_DIR}/ATAC/tracks/coverage__final__{name}.bw")
             keys.append(row['mapped_name'])
             entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay,
-                                replicate=row.replicate, sid=row.Sample_ID))
+                                replicate=row.Replicate_ID, sid=row.Sample_ID))
             groups.append(f"{row.sample_type}_{row.levels_label}")
     # PCA points are replicates, controls included, so two libraries can share
     # Levels, mark, assay and replicate (separate Inputs for two marks); the
@@ -742,10 +742,10 @@ def define_final_combined_output(ref_genome):
     te_plots = []
     te_target = te_target_for(ref_genome)
     
-    all_analysis_samples = analysis_samples[ analysis_samples['ref_genome'] == ref_genome ].copy()
-    chip_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ChIP') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    atac_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    srna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+    all_analysis_samples = analysis_samples[ analysis_samples['Genome'] == ref_genome ].copy()
+    chip_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ChIP') & (analysis_samples['Genome'] == ref_genome) ].copy()
+    atac_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['Genome'] == ref_genome) ].copy()
+    srna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['Genome'] == ref_genome) ].copy()
 
     if len(all_analysis_samples) >=1:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Browser_full_chromosomes__all__{analysis_name}__{ref_genome}.pdf")
@@ -779,19 +779,19 @@ def define_final_combined_output(ref_genome):
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__all__{analysis_name}__{ref_genome}__all_genes.pdf")
         te_plots.append(f"{RESULTS_DIR}/combined/plots/Profile__{mp}__all__{analysis_name}__{ref_genome}__{te_target}.pdf")
 
-    mc_rep_samples = samples[ (samples['env'] == "mC") & (samples['ref_genome'] == ref_genome) ].copy()
+    mc_rep_samples = samples[ (samples['env'] == "mC") & (samples['Genome'] == ref_genome) ].copy()
     if len(mc_rep_samples) >=3:
         for ctxt in mc_contexts:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/PCA__m{ctxt}__{analysis_name}__{ref_genome}.pdf")
     
     # ChIP and ATAC together only when there are both: otherwise it is the
     # PCA of the one env.
-    all_chip_samples = samples[ (samples['env'].isin(["ChIP","ATAC"])) & (samples['ref_genome'] == ref_genome) ].copy()
+    all_chip_samples = samples[ (samples['env'].isin(["ChIP","ATAC"])) & (samples['Genome'] == ref_genome) ].copy()
     if len(all_chip_samples) >=3 and set(all_chip_samples['env']) == {"ChIP", "ATAC"}:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/PCA__all_chip__{analysis_name}__{ref_genome}.pdf")
 
     for env in [e for e in UNIQUE_ENVS if e in ["ChIP", "ATAC"]]:
-        env_rep_samples = samples[ (samples['env'] == env) & (samples['ref_genome'] == ref_genome) ].copy()
+        env_rep_samples = samples[ (samples['env'] == env) & (samples['Genome'] == ref_genome) ].copy()
         if len(env_rep_samples) >=3:
             plot_files.append(f"{RESULTS_DIR}/combined/plots/PCA__{env}__{analysis_name}__{ref_genome}.pdf")
 
@@ -849,7 +849,7 @@ def sample_inputs(mapped_names):
 
 rule prepping_mapping_stats:
     input:
-        sample_stat_files = lambda wildcards: [ f"{RESULTS_DIR}/{wildcards.env}/reports/summary_{wildcards.env}_{get_sample_info_from_name(sample_name, samples, 'paired')}_mapping_stats_{sample_name}.txt"
+        sample_stat_files = lambda wildcards: [ f"{RESULTS_DIR}/{wildcards.env}/reports/summary_{wildcards.env}_{get_sample_field(sample_name, samples, 'Read_layout')}_mapping_stats_{sample_name}.txt"
                                                 for sample_name in get_mapped_names_by_env(wildcards.env, samples) ]
     output:
         temp_stat_file = temp(f"{RESULTS_DIR}/combined/reports/temp_summary_mapping_stats_{{analysis_name}}_{{env}}.txt"),
@@ -1261,7 +1261,7 @@ def get_all_matrix_inputs(wildcards):
     # genome has no samples of that kind.
     prefix = f"{RESULTS_DIR}/combined/matrix/final_matrix_{wildcards.matrix_param}"
     suffix = f"{wildcards.analysis_name}__{wildcards.ref_genome}__{wildcards.target_name}.gz"
-    envs = set(analysis_samples.loc[analysis_samples['ref_genome'] == wildcards.ref_genome, 'env'])
+    envs = set(analysis_samples.loc[analysis_samples['Genome'] == wildcards.ref_genome, 'env'])
     inputs = {}
     if envs - {"mC"}:
         inputs["most"] = f"{prefix}__most__{suffix}"

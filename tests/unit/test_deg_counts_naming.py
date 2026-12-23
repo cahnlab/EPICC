@@ -60,11 +60,11 @@ class TestCountsPathUsesMappedName:
         # edger_samples maps each Replicate to its mapped_name (test_deg_inputs.py)
         assert "edger_samples(filtered_samples)" in deg_rule
         assert 'counts__{mname}.tab' in deg_rule, \
-            "the replicate counts must be addressed by mapped_name, not sample_name"
+            "the replicate counts must be addressed by mapped_name, not Sample_ID"
 
 
 class TestNamesActuallyDiffer:
-    """mapped_name and sample_name differ: the first carries the genome."""
+    """mapped_name and Sample_ID differ: the first carries the genome."""
 
     def test_mapped_name_carries_the_genome(self):
         sheet = os.path.join(_REPO_ROOT, "tests", "integration", "data",
@@ -73,7 +73,7 @@ class TestNamesActuallyDiffer:
         rna = df[df["Assay"] == "RNAseq"]
         assert not rna.empty, "no RNAseq rows in the pombe fixture"
         for _, row in rna.iterrows():
-            assert row["mapped_name"] != row["sample_name"]
+            assert row["mapped_name"] != row["Sample_ID"]
             assert row["mapped_name"].endswith("__" + row["Genome"])
 
 
@@ -93,5 +93,5 @@ class TestShortStackCountsColumns:
         # selects ShortStack's columns by it (behaviour: test_deg_inputs.py)
         assert "edger_samples(filtered_samples)" in srna_prep_rule
         assert "srna_counts(input.count_file, sRNA_samples, mapped)" in srna_prep_rule
-        assert "sample_name" not in srna_prep_rule.split("run:", 1)[1], \
-            "sample_name lacks the genome suffix ShortStack's columns carry"
+        assert "Sample_ID']" not in srna_prep_rule.split("run:", 1)[1], \
+            "Sample_ID lacks the genome suffix ShortStack's columns carry"
