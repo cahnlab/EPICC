@@ -67,7 +67,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_s3_read_files.py` | Public `s3://` Read_files translated to HTTPS at `get_seq_id_and_path` |
 | `test_config_param_quotes.py` | Quoted tool-parameter strings refused at startup |
 | `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; options left empty and blocks without their lines; sheets saved by a spreadsheet program; the list of options kept in step with the options file and the code; option values checked at startup |
-| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, what `Read_files` may hold for each assay, and which rows repeat or mix layouts, in the pipeline and in the builder alike |
+| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, what `Read_files` may hold for each assay, and rows that repeat reads, mix layouts or name a control on another genome, in the pipeline and in the builder alike |
 | `test_example_target_files.py` | The example target files of `data/` are valid for their options and right for ColCEN |
 
 ### `epicc` CLI
@@ -106,6 +106,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_builder_options.py` | Options-form helpers and assay-keyed fastp settings |
 | `test_builder_peaktype_and_order.py` | Peak_type optional on control-only rows; row order kept through import and export |
 | `test_builder_sample_id.py` | Sample_ID derived from the other columns, with builder parity on every shipped sheet |
+| `test_builder_undo.py` | Ctrl+Z and Ctrl+Y: one step of the sample table, only while it is shown |
 | `test_plot_order_builder.py` | The Plot order block and its preview, against the pipeline's order |
 
 ### Sample registration, sample cache and rule shells
@@ -151,6 +152,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_convert_peaks.py` | SEACR / epic2 output converted to broadPeak / narrowPeak |
 | `test_diffpeaks.py` | MAnorm on paired-end and mixed pairs, and the differential-peak summary |
 | `test_pseudorep_control.py` | `pseudorep_control`, its flag, and `match_control_depth.sh` |
+| `test_mapping_stats.py` | Mapping statistics of a ChIP or ATAC replicate, from bowtie2's or chromap's report, trimmed by EPICC or not |
 
 ### RNA-seq
 
@@ -161,7 +163,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
-| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one |
+| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run |
 
 ### Small RNA
 

@@ -21,6 +21,7 @@ Changes since 0.9.0.
 - Two different samples whose levels give one name (`WT_a` + `b`, `WT` + `a_b`) stop the run instead of being merged.
 - Names take letters, digits, `.`, `-` and `_` only, and can't start with `-`.
 - The Control of a RAMPAGE sample can be an RNA-seq sample with other levels.
+- A run or file given twice in one row, other reads for the same sample on another genome, and a Control that isn't mapped to its sample's genome stop the run at the start.
 
 ### Reads and per-sample cache
 
@@ -47,6 +48,7 @@ Changes since 0.9.0.
 - The selected peaks of a merged sample are those found in both pseudo-replicates.
 - Motifs are looked for around the middle of peaks that have no summit, and in peaks at the end of a sequence.
 - An IDR job stopped and tried again lists each region once.
+- Mapping statistics work for reads given already trimmed and aligned with chromap.
 - `chip_fingerprint_plots: false` makes no fingerprint plot.
 
 ### RNA-seq and RAMPAGE
@@ -58,6 +60,7 @@ Changes since 0.9.0.
 - MDS plots are pages of one file.
 - GO results are named after the analysis and the genome.
 - GO enrichment uses every GO term of a gene, and GO tables are written only when a term is enriched.
+- A new run that finds no DEG or GO term leaves no table or heatmap of the run before it.
 - GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA
@@ -98,7 +101,7 @@ Changes since 0.9.0.
 - Browsers take extra annotation tracks and any number of highlights.
 - Peaks and clusters on a chromosome without genes are marked `No_gene`.
 - UpSet plots of single replicates take each one's own peaks, single-end or paired-end.
-- UpSet plots share one style, use little memory, and are drawn per size class for small RNAs.
+- UpSet plots share one style, use little memory, and are drawn per size class for small RNAs, however many sizes there are.
 - PCA is made from the coverage tracks, one point per replicate.
 
 ### Command line
@@ -119,7 +122,7 @@ Changes since 0.9.0.
 - `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.
 - Example target files for `epicc output` come with EPICC.
 - Target files can be compressed and hold comments, and names with spaces are kept whole.
-- A genome, analysis or label name that can't be part of a file name stops the run at the start.
+- A genome, analysis or label name that can't be part of a file name stops the run at the start, and so does a folder name the tools can't take.
 - Names that look like numbers (`2024.10`) are kept as written; in the options file, put them in quotes.
 - `epicc perf` counts every job.
 
@@ -129,7 +132,7 @@ Changes since 0.9.0.
 - An imported value that EPICC doesn't take is listed, and an import starts from the default settings.
 - One library can have a row per genome, and the mixed-layout warning is given for the replicates of a sample only.
 - Clearer texts for beginners, with required and optional sections.
-- Rows can be commented out or duplicated as a block, with undo and redo buttons.
+- Rows can be commented out or duplicated as a block, with undo and redo buttons; Ctrl+Z undoes one change of the sample table, and only while it is shown.
 - The sheet can be copied as a command to paste on a cluster.
 - Every factor of an imported sheet is kept, changing a row's assay clears what the new one doesn't take, and an emptied number is reported.
 - Factors can be reordered, and several genomes picked for one sample.

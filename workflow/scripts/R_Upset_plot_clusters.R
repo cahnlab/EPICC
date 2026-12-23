@@ -133,8 +133,10 @@ mixed<-which(n_types >= 2)
 mixed_sets<-c(all_sets, sets_info$notfound)
 mixed_class<-c(set_class_all, setNames(rep(notfound_class, length(sets_info$notfound)), sets_info$notfound))
 
-# Okabe-Ito (no yellow, no black), then Dark2
+# Okabe-Ito (no yellow, no black), then Dark2, then as many more as a wide
+# Dicer range needs
 colorlist<-c("#0072B2", "#009E73", "#E69F00", "#D55E00", "#CC79A7", "#56B4E9", brewer.pal(8, "Dark2"))
+colorlist<-c(colorlist, hcl.colors(max(0, length(types) - length(colorlist)), "Dark 3"))
 colmarks<-setNames(colorlist[seq_along(types)], types)
 fill_values<-c(colmarks, setNames("grey35", notfound_class), "Multiple sizes"="grey75")
 

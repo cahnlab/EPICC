@@ -34,6 +34,7 @@ BAD_NAMES = ["my run", "a/b", "a\\b", "my__run", "_lead", "trail_", "x;y", "x$y"
              "a(b)", "tab\there", "'q'", "-x", "~x", "a|b", "50%", "a:b", "a,b", "a=b", "a+b", "é", "x\U0001f33f"]
 GO_NAMES = {"thaliana": True, "Zea": True, "sp.1": True, "x-ananassa": False, "var_x": False, "sativa Japonica": False,
             "1a": False, "é": False}
+FOLDER_PATHS = ["results", "/data/run_1.0", "/data/my run", "a%b", "q=0.05/r", "-r", "runs/q=0.05", "../-r"]
 OWN = ["all_genes", "protein_coding_genes", "unique_DEGs", "new_clusters", "full_chromosomes",
        "all_TEs", "all_TEs_mine", "combined_peaks", "combined_TSS"]
 
@@ -77,7 +78,10 @@ def test_name_options_are_checked(key):
 @pytest.mark.parametrize("key", FOLDERS)
 @pytest.mark.parametrize("folder,ok", [
     ("results", True), ("/data/my-run_1.0/results", True), ("../out", True),
-    ("/data/my run", False), ("a(b)", False), ("~/results", False), ("/data/50%", False), ("a:b", False)])
+    ("/data/my run", False), ("a(b)", False), ("~/results", False), ("/data/50%", False), ("a:b", False),
+    # awk takes q=0.05/a.bg for a variable to set, and a tool -r/a.bg for an option
+    ("q=0.05", False), ("q=0.05/results", False), ("-r", False), ("runs/q=0.05", True), ("/data/q=0.05", True),
+    ("../-r", True)])
 def test_folders_are_checked(key, folder, ok):
     errors = value_errors({key: folder}, {})
     assert (errors == []) == ok, errors
@@ -231,6 +235,7 @@ console.log(JSON.stringify({{
   rna: files.map(f => readFilesProblem(f, "RNAseq", "SE")), dmc: files.map(f => readFilesProblem(f, "dmC", "SE")),
   form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c%",
                     GO: true, genomes: {{A: {{genus: "Fragaria", species: "x-ananassa"}}, B: {{}}}}}}),
+  folder: {json.dumps(FOLDER_PATHS)}.map(folderProblem),
   blank: nameErrors({{analysis_name: "", output_dir: "", heatmap_target_file_label: "ok"}})}}));""")
     proc = subprocess.run(["node", str(script)], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
@@ -244,20 +249,22 @@ console.log(JSON.stringify({{
     assert [line.split(" ")[0] for line in got["form"]] == [
         "analysis_name", "srna_target_file_label", "output_dir", "genome_dir", "genomes.A.species"]
     assert got["blank"] == []
+    assert [f"output_dir {path!r} {why}" for path, why in zip(FOLDER_PATHS, got["folder"]) if why] == [
+        e for path in FOLDER_PATHS for e in value_errors({"output_dir": path}, {})]
 
 
 def _both_say(tmp_path, capsys, rows):
     """What the builder and the pipeline say of the same rows (dicts of the
-    sheet's columns): whether there are errors, and the samples whose
-    replicates mix layouts."""
+    sheet's columns): the errors, and the samples whose replicates mix
+    layouts."""
     columns = HEADER.rstrip("\n").split("\t")
     path = sheet(tmp_path, *("\t".join(r.get(c, "") for c in columns) for r in rows))
     df = read_sample_sheet(str(path))
     try:
         check_table(df, check_paths=False)
-        errors = False
-    except ValueError:
-        errors = True
+        errors = []
+    except ValueError as e:
+        errors = str(e).splitlines()[1:]
     capsys.readouterr()
     get_analysis_samples(df)
     mixed = {frozenset(m.split(", ")) for m in re.findall(r"replicates \(([^)]*)\)", capsys.readouterr().err)}
@@ -271,7 +278,7 @@ def _both_say(tmp_path, capsys, rows):
                           capture_output=True)
     said = json.loads(proc.stdout)["results"][0]
     found = {frozenset(m.split(", ")) for w in said["warnings"] for m in re.findall(r"group \(([^)]*)\)", w)}
-    return (bool(said["errors"]), found), (errors, mixed)
+    return (said["errors"], found), (errors, mixed)
 
 
 def _row(assay, levels, rep, reads, layout="SE", genome="A", **more):
@@ -305,8 +312,52 @@ SHEETS = {
 def test_the_builder_reads_a_sheet_as_the_pipeline(tmp_path, capsys, name):
     rows, errors, mixed = SHEETS[name]
     builder, pipeline = _both_say(tmp_path, capsys, rows)
-    assert builder == pipeline
-    assert (pipeline[0], len(pipeline[1])) == (errors, mixed)
+    assert (bool(builder[0]), builder[1]) == (bool(pipeline[0]), pipeline[1])
+    assert (bool(pipeline[0]), len(pipeline[1])) == (errors, mixed)
+
+
+WGBS_PAIR = "https://e.org/R1.fq.gz,https://e.org/R2.fq.gz"
+RAMPAGE = dict(Control="WT_RNA_rep1")
+# rows -> the errors, a part of each
+WRONG_SHEETS = {
+    "other reads on another genome": (
+        [_row("RNAseq", "genotype:WT", "rep1", r, genome=g) for g, r in (("A", "SRR1"), ("B", "SRR2"))],
+        ["Row #2 'WT_RNA_rep1': Read_files 'SRR2' is not that of row #1, the same sample on another genome"]),
+    "another layout on another genome": (
+        [_row("RNAseq", "genotype:WT", "rep1", "SRR1", layout, g) for g, layout in (("A", "SE"), ("B,C", "PE"))],
+        ["Row #2 'WT_RNA_rep1': Read_layout 'PE' is not that of row #1"]),
+    "the same runs in another order": (
+        [_row("RNAseq", "genotype:WT", "rep1", r, genome=g) for g, r in (("A", "SRR1+SRR2"), ("B", "SRR2 + SRR1"))], []),
+    "one run twice": ([_row("RNAseq", "genotype:WT", "rep1", "SRR1+SRR2+SRR1", genome="A,B")],
+                      ["Row #1 'WT_RNA_rep1': Read_files names 'SRR1' more than once"]),
+    "one file for both mates": (
+        [_row("WGBS", "genotype:WT", "rep1", "https://e.org/R1.fq.gz,https://e.org/R1.fq.gz", "PE")],
+        ["Read_files names 'https://e.org/R1.fq.gz' more than once"]),
+    "two mates": ([_row("WGBS", "genotype:WT", "rep1", WGBS_PAIR, "PE")], []),
+    "a control on one of two genomes": (
+        [_row("ChIP", "genotype:WT", "rep1", "SRR1", IP_target="Input"),
+         _row("ChIP", "genotype:WT", "rep1", "SRR2", genome="A,B", **K9)],
+        ["Row #2 'WT_ChIP_H3K9me2_rep1': Control 'WT_ChIP_Input_rep1' (row #1) is not mapped to genome 'B'; "
+         "add 'B' to its Genome, or choose another Control"]),
+    "a control with a row per genome": (
+        [_row("ChIP", "genotype:WT", "rep1", "SRR1", genome=g, IP_target="Input") for g in "AB"]
+        + [_row("ChIP", "genotype:WT", "rep1", "SRR2", genome="A,B", **K9)], []),
+    "a RAMPAGE control on another genome": (
+        [_row("RAMPAGE", "genotype:WT", "rep1", "SRR2", "PE", "B", **RAMPAGE),
+         _row("RNAseq", "genotype:WT", "rep1", "SRR1")],
+        ["Control 'WT_RNA_rep1' (row #2) is not mapped to genome 'B'"]),
+    "paired-end small RNA": ([_row("sRNA", "genotype:WT", "rep1", "SRR1", "PE")],
+                             ["Row #1 'WT_sRNA_rep1': Small RNA libraries are single-end by nature"]),
+}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+@pytest.mark.parametrize("name", WRONG_SHEETS)
+def test_the_builder_says_what_the_pipeline_says(tmp_path, capsys, name):
+    rows, errors = WRONG_SHEETS[name]
+    builder, pipeline = _both_say(tmp_path, capsys, rows)
+    assert len(pipeline[0]) == len(errors) and all(e in said for e, said in zip(errors, pipeline[0])), pipeline[0]
+    assert builder[0] == pipeline[0]
 
 
 # --- genome entries ---------------------------------------------------------------

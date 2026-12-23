@@ -198,3 +198,16 @@ def test_script_rejects_a_bad_intersection_count(tmp_path):
         capture_output=True, text=True, timeout=300)
     assert proc.returncode != 0
     assert "upset_n_intersections must be an integer from 1 to 500" in proc.stderr
+
+
+@needs_r
+@pytest.mark.parametrize("n", [3, 14, 17, 40])
+def test_every_size_class_has_a_colour(n):
+    """Whatever the Dicer range: a class without one would be invisible."""
+    lines = re.findall(r"^(?:colorlist|colmarks)<-.*$", CLUSTERS.read_text(), re.M)
+    proc = subprocess.run(
+        [RSCRIPT, "-e", "\n".join(["library(RColorBrewer)", f"types<-paste0(seq_len({n}), 'nt')", *lines,
+                                   "cat(length(unique(colmarks)), anyNA(colmarks))"])],
+        capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split() == [str(n), "FALSE"]

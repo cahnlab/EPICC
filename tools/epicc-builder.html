@@ -1078,7 +1078,9 @@ function labelProblem(label) {
 // Why EPICC's commands can't take a folder, or "".
 function folderProblem(path) {
   var bad = UNSAFE_PATH_RE.exec(path);
-  return bad ? "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without" : "";
+  if (bad) return "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without";
+  return /^-|^[^\/]*=/.test(path) ? "starts with '-' or holds '=' before its first '/', which EPICC's commands take for an option "
+    + "or a setting; give the folder's full path, or choose another name" : "";
 }
 
 // The names and folders of the options form the pipeline would refuse, one
@@ -1119,7 +1121,7 @@ const COLUMN_DESCRIPTIONS = {
   Read_files: "SRA accession (SRR12345678), local path, or URL (https:// or public s3://) of FASTQ files or of a BAM (dmC: modBAM or bedMethyl). PE: comma-separated R1,R2 pair; an accession or a BAM stands alone. Join several accessions or FASTQ inputs of one library with '+'.",
   Read_layout: "Sequencing layout: SE (single-end) or PE (paired-end).",
   IP_target: "What was immunoprecipitated. Required for ChIP and CUT&RUN/CUT&Tag assays (e.g. H3K9me2, Input, WCE, IgG). Must be blank for non-IP assays.",
-  Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). The referenced control may declare its own Control (dual-role case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
+  Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). It must be mapped to the same genomes as the sample. The referenced control may declare its own Control (dual-role case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
   Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG with no Control of its own), and on all non-pulldown assays (ATAC's is the ATAC peak type of the options file; the rest have no peaks).",
   Comments: "Free-text notes for your own use — batch, library prep, sequencing run, anything. Optional, unconstrained, and completely ignored by the pipeline: it never affects analysis names or outputs. Tabs and newlines are stripped on export so the TSV stays intact."
 };
@@ -2180,6 +2182,14 @@ function readFilesProblem(entry, assay, layout) {
   return "";
 }
 
+// The reads of a Read_files cell, whatever its spaces and the order of its
+// '+'-joined runs.
+function readsOf(readFiles) {
+  return readFiles.split("+").map(function(entry) {
+    return entry.split(",").map(function(f) { return f.trim(); }).join(",");
+  }).sort().join("+");
+}
+
 function runValidation() {
   cellIssues = {};
   var data = table.getData();
@@ -2187,6 +2197,7 @@ function runValidation() {
   var warnings = [];
   var sampleIds = new Set();
   var sidRowNum = {};  // Sample_ID + Genome -> first row number using it
+  var firstRow = new Map();  // Sample_ID -> { num, reads, layout } of its first row
   var labelRows = Object.create(null);  // the levels joined with "_" -> first row with that label
   var rows = table.getRows();
 
@@ -2261,6 +2272,15 @@ function runValidation() {
         addIssue(cellIssues, errors, rowKey, "Sample_ID", "[X] Row #" + rowNum + " '" + sid +
           "': same Sample_ID as row #" + sameSid + " — the rows must differ in Levels, Assay, IP_target or Replicate_ID " +
           "(several sequencing runs of one library belong in one row, Read_files joined with '+')");
+      // The reads are downloaded and trimmed once for every genome.
+      if (!firstRow.has(sid)) firstRow.set(sid, { num: rowNum, reads: readFiles, layout: readLayout });
+      var first = firstRow.get(sid);
+      [["Read_files", readFiles, first.reads, readsOf], ["Read_layout", readLayout, first.layout, String]].forEach(function(c) {
+        if (!sameSid && c[1] && c[2] && c[3](c[1]) !== c[3](c[2]))
+          addIssue(cellIssues, errors, rowKey, c[0], "[X] Row #" + rowNum + " '" + sid + "': " + c[0] + " '" + c[1] +
+            "' is not that of row #" + first.num + ", the same sample on another genome. A sample has the same reads on every genome; " +
+            "other reads need another Replicate_ID.");
+      });
       sampleIds.add(sid);
     }
 
@@ -2337,6 +2357,9 @@ function runValidation() {
     // Read_layout
     if (readLayout !== "SE" && readLayout !== "PE")
       addIssue(cellIssues, errors, rowKey, "Read_layout", "[X] Row #" + rowNum + " '" + sid + "': " + notOneOf("Read_layout", readLayout, ["SE", "PE"]));
+    else if (readLayout === "PE" && assay === "sRNA")
+      addIssue(cellIssues, errors, rowKey, "Read_layout", "[X] Row #" + rowNum + " '" + sid + "': Small RNA libraries are single-end by nature " +
+        "(inserts are shorter than a single read), so paired-end is not supported; set Read_layout to SE");
 
     // Read_files
     if (!readFiles) {
@@ -2433,7 +2456,8 @@ function runValidation() {
     }
   }
 
-  // Read_files: reads given for two samples (one sample may have a row per genome)
+  // Read_files: reads given twice in a row, or for two samples (one sample may
+  // have a row per genome)
   var seenInputs = Object.create(null);  // path/accession -> Sample_ID
   for (var i = 0; i < data.length; i++) {
     var readFiles = (data[i].Read_files || "").trim();
@@ -2441,18 +2465,18 @@ function runValidation() {
     var rowNum = i + 1;
     var rowKey = rows[i] ? rows[i].getIndex() : i;
     if (!readFiles || data[i]._commented) continue;
-    var components = readFiles.split("+").map(function(s) { return s.trim(); });
-    for (var ci = 0; ci < components.length; ci++) {
-      var files = components[ci].split(",").map(function(s) { return s.trim(); });
-      for (var fi = 0; fi < files.length; fi++) {
-        var f = files[fi];
-        if (!f) continue;
-        if (f in seenInputs && seenInputs[f] !== sid) {
-          addIssue(cellIssues, errors, rowKey, "Read_files",
-            "[X] Row #" + rowNum + " '" + sid + "': Read_files entry '" + f + "' is also used by '" + seenInputs[f] + "'");
-        } else {
-          seenInputs[f] = sid;
-        }
+    var files = readFiles.split(/[+,]/).map(function(s) { return s.trim(); });
+    for (var fi = 0; fi < files.length; fi++) {
+      var f = files[fi];
+      if (!f || files.indexOf(f) !== fi) continue;
+      if (files.lastIndexOf(f) !== fi)
+        addIssue(cellIssues, errors, rowKey, "Read_files",
+          "[X] Row #" + rowNum + " '" + sid + "': Read_files names '" + f + "' more than once; give each run or file once");
+      if (f in seenInputs && seenInputs[f] !== sid) {
+        addIssue(cellIssues, errors, rowKey, "Read_files",
+          "[X] Row #" + rowNum + " '" + sid + "': Read_files entry '" + f + "' is also used by '" + seenInputs[f] + "'");
+      } else {
+        seenInputs[f] = sid;
       }
     }
   }
@@ -2480,6 +2504,12 @@ function runValidation() {
     } else {
       var chain = controlChainError(control, sidToRow);
       if (chain) addIssue(cellIssues, errors, rowKey, "Control", "[X] Row #" + rowNum + " '" + sid + "': " + chain);
+      // Peaks and TSS are called against the control's BAM on the sample's own genome.
+      parseGenomeList(data[i].Genome).forEach(function(g) {
+        if (!sidRowNum[control + "\u0000" + g])
+          addIssue(cellIssues, errors, rowKey, "Control", "[X] Row #" + rowNum + " '" + sid + "': Control '" + control + "' (row #" +
+            firstRow.get(control).num + ") is not mapped to genome '" + g + "'; add '" + g + "' to its Genome, or choose another Control");
+      });
     }
   }
 
@@ -3160,6 +3190,7 @@ table = new Tabulator("#table-container", {
   selectableRows: true,
   movableRows: true,
   history: true,
+  keybindings: { undo: false, redo: false },  // tableUndoKey
   placeholder: "No data \u2014 click '+ Add Row' or import a TSV file",
   rowHeight: 32,
   index: "id",
@@ -3457,17 +3488,23 @@ document.getElementById("btn-dup-selected").addEventListener("click", function()
 // Keyboard shortcuts
 // ===========================================================================
 
+// What a key press does to the sample table: "undo" (Ctrl+Z), "redo"
+// (Ctrl+Shift+Z, Ctrl+Y) or "". Nothing while another section is shown, nor in a
+// text field, which undoes its own typing.
+function tableUndoKey(e, samplesShown) {
+  var key = (e.key || "").toLowerCase();
+  if (!samplesShown || !(e.ctrlKey || e.metaKey) || e.altKey || (key !== "z" && key !== "y")) return "";
+  if (e.target && e.target.closest
+      && e.target.closest("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]")) return "";
+  return key === "y" || e.shiftKey ? "redo" : "undo";
+}
+
 document.addEventListener("keydown", function(e) {
-  // Ctrl+Z: undo
-  if (e.ctrlKey && e.key === "z" && !e.shiftKey) {
-    table.undo();
-    refreshUI();
-  }
-  // Ctrl+Shift+Z or Ctrl+Y: redo
-  if ((e.ctrlKey && e.shiftKey && e.key === "Z") || (e.ctrlKey && e.key === "y")) {
-    table.redo();
-    refreshUI();
-  }
+  var action = tableUndoKey(e, document.getElementById("samplesheet-section").classList.contains("active"));
+  if (!action) return;
+  e.preventDefault();
+  table[action]();
+  refreshUI();
 });
 
 // ===========================================================================

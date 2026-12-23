@@ -434,6 +434,11 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
     cluster_dir = out / "sRNA" / "clusters" / "an__G__on_tgt"
     cluster_dir.mkdir(parents=True)
     (out / "combined" / "plots").mkdir(parents=True)
+    # of an earlier run, under the same analysis name
+    optional = [cluster_dir / "unique_DEGs.txt",
+                *(out / "combined" / "plots" / f"Heatmap_sRNA_{v}__an__G__on_tgt.pdf" for v in ("cpm", "zscore"))]
+    for path in optional:
+        path.write_text("old")
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts),
                            str(tmp_path / "samples.txt"), "an", "G", "tgt", str(regions),
                            str(out), str(tmp_path / "genomes"), "qlf", "0.05", "1", "2"],
@@ -449,11 +454,14 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
         assert len(deg_lines) > 1 and len(summary_lines) > 1
     else:
         assert len(deg_lines) == 1 and len(summary_lines) == 1
+        assert not any(path.exists() for path in optional)
+    assert not any(path.exists() and path.read_bytes() == b"old" for path in optional)
 
 
 @needs_deg_r
-def test_rna_deg_table_and_summary_written_without_degs(tmp_path):
-    libs, rows = _synthetic_counts(False)
+@pytest.mark.parametrize("differential", [False, True])
+def test_rna_deg_table_and_summary_written_without_degs(tmp_path, differential):
+    libs, rows = _synthetic_counts(differential)
     counts = tmp_path / "counts.txt"
     counts.write_text("GID\t" + "\t".join(r for _, r in libs) + "\n"
                       + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
@@ -464,11 +472,18 @@ def test_rna_deg_table_and_summary_written_without_degs(tmp_path):
     out = tmp_path / "results"
     (out / "RNA" / "DEG").mkdir(parents=True)
     (out / "combined" / "plots").mkdir(parents=True)
+    # of an earlier run, under the same analysis name
+    heatmaps = [out / "combined" / "plots" / f"Heatmap_RNAseq_{v}__an__G.pdf" for v in ("cpm", "zscore")]
+    for path in heatmaps:
+        path.write_text("old")
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_DEGs.R"), str(counts),
                            str(tmp_path / "samples.txt"), "an", "G", str(genes), str(out),
                            "qlf", "0.05", "1", "2"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
     deg = (out / "RNA" / "DEG" / "DEG_an__G__WT_vs_mut.txt").read_text().splitlines()
     summary = (out / "RNA" / "DEG" / "summary_DEG_stats__an__G.txt").read_text().splitlines()
-    assert len(deg) == 1 and "DEG" in deg[0].split("\t")
-    assert len(summary) == 1 and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
+    assert "DEG" in deg[0].split("\t") and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
+    if differential:
+        assert len(deg) > 2 and all(path.read_bytes().startswith(b"%PDF") for path in heatmaps)
+    else:
+        assert len(deg) == 1 and len(summary) == 1 and not any(path.exists() for path in heatmaps)

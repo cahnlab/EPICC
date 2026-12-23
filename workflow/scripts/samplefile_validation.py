@@ -113,6 +113,12 @@ def _not_one_of(column, value, allowed):
         f"{column} must be one of {words}, got '{value}'"
 
 
+def _reads_of(read_files):
+    """The reads of a Read_files cell, whatever its spaces and the order of its
+    '+'-joined runs."""
+    return sorted(tuple(f.strip() for f in comp.split(",")) for comp in read_files.split("+"))
+
+
 def check_table(tab, check_paths=True):
     """Validate a sample sheet DataFrame.
 
@@ -137,6 +143,7 @@ def check_table(tab, check_paths=True):
     # The checks on the joined ID stay as a backstop for frames built in code.
     sample_ids = set()
     first_row_for = {}  # (Sample_ID, Genome) -> row number
+    first_row = {}  # Sample_ID -> (row number, row)
     for i, row in rows:
         sid = _cell(row, "Sample_ID")
         if not sid:
@@ -170,6 +177,17 @@ def check_table(tab, check_paths=True):
             )
         else:
             first_row_for[(sid, genome_key)] = i
+            # The reads are downloaded and trimmed once for every genome.
+            j, other = first_row.setdefault(sid, (i, row))
+            for column, reads in (("Read_files", _reads_of), ("Read_layout", str)):
+                mine, theirs = _cell(row, column), _cell(other, column)
+                if mine and theirs and reads(mine) != reads(theirs):
+                    errors.append(
+                        f"[X] Row #{i} '{sid}': {column} '{mine}' is not that of row "
+                        f"#{j}, the same sample on another genome. A sample has the "
+                        f"same reads on every genome; other reads need another "
+                        f"Replicate_ID."
+                    )
         sample_ids.add(sid)
 
     # --- Assay: controlled vocabulary ---
@@ -365,19 +383,21 @@ def check_table(tab, check_paths=True):
                     + " Read_files has multiple comma-separated paths"
                 )
 
-    # --- Read_files: cross-row duplicate check ---
+    # --- Read_files: each run or file once ---
     seen_inputs = {}  # path/accession -> Sample_ID
     for i, row in rows:
         read_files = _cell(row, "Read_files")
         sid = _cell(row, "Sample_ID")
         if not read_files:
             continue
-        components = [c.strip() for c in read_files.split("+")]
-        for comp in components:
-            files_in_comp = [f.strip() for f in comp.split(",")]
-            for f in files_in_comp:
-                if not f:
-                    continue
+        entries = [f.strip() for comp in read_files.split("+") for f in comp.split(",")]
+        for f in dict.fromkeys(entries):
+            if f and entries.count(f) > 1:
+                errors.append(
+                    f"[X] Row #{i} '{sid}': Read_files names '{f}' more than once; "
+                    f"give each run or file once"
+                )
+            if f:
                 if f in seen_inputs and seen_inputs[f] != sid:
                     errors.append(
                         f"[X] Row #{i} '{sid}': Read_files entry '{f}' is also "
@@ -458,6 +478,17 @@ def check_table(tab, check_paths=True):
                     f"any Sample_ID in the sheet{hint} (Sample_IDs are derived: "
                     f"'{{level values}}_ChIP_{{IP_target}}_{{Replicate_ID}}' for ChIP)"
                 )
+            else:
+                # Peaks and TSS are called against the control's BAM on the
+                # sample's own genome.
+                genome = _cell(row, "Genome")
+                if genome and (control, genome) not in first_row_for:
+                    errors.append(
+                        f"[X] Row #{i} '{sid}': Control '{control}' (row "
+                        f"#{first_row[control][0]}) is not mapped to genome "
+                        f"'{genome}'; add '{genome}' to its Genome, or choose "
+                        f"another Control"
+                    )
             # A sample cannot be its own control.
             if control == sid:
                 errors.append(

@@ -675,11 +675,6 @@ rule make_mapping_stats_pe:
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // 2)")
-        else
-            tot=$(grep "reads" "{input.metrics_map}" | awk '{{print $1}}')
-        fi
         # Detect aligner from metrics format
         if grep -q "overall alignment rate" "{input.metrics_map}"; then
             # bowtie2 format (numbers are read pairs for PE)
@@ -697,6 +692,11 @@ rule make_mapping_stats_pe:
             mapped=$((mapped / 2))
             multi=$((multi / 2))
             single=$((mapped - multi))
+        fi
+        if [[ "{params.trimmed_fastq}" == "False" ]]; then
+            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'] // 2)")
+        else
+            tot=${{filt}}  # no trimming here: the reads given to the aligner
         fi
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}
@@ -731,11 +731,6 @@ rule make_mapping_stats_se:
     shell:
         """
         printf "\nMaking mapping statistics summary\n"
-        if [[ "{params.trimmed_fastq}" == "False" ]]; then
-            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'])")
-        else
-            tot=$(grep "reads" "{input.metrics_map}" | awk '{{print $1}}')
-        fi
         # Detect aligner from metrics format
         if grep -q "overall alignment rate" "{input.metrics_map}"; then
             # bowtie2 format
@@ -749,6 +744,11 @@ rule make_mapping_stats_se:
             multi=$(grep "^Number of reads have multi-mappings:" "{input.metrics_map}" | awk '{{sub(/\\.$/, ""); print $NF}}')
             multi=${{multi:-0}}
             single=$((mapped - multi))
+        fi
+        if [[ "{params.trimmed_fastq}" == "False" ]]; then
+            tot=$(python3 -c "import json; print(json.load(open('{input.metrics_trim}'))['summary']['before_filtering']['total_reads'])")
+        else
+            tot=${{filt}}  # no trimming here: the reads given to the aligner
         fi
         allmap=$((multi+single))
         printf "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\tAll_mapped_reads\tUniquely_mapped_reads\n" > {output.stat_file}

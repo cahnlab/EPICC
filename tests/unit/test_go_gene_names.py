@@ -118,3 +118,40 @@ def test_tables_of_none_one_or_two_terms(tmp_path, pvalues, terms):
         return
     assert [row[0] for row in tables["GOs.txt"][1:]] == terms
     assert sorted(row[1] for row in tables["GIDs.txt"][1:]) == terms
+
+
+@pytest.mark.skipif(not _has_packages(), reason="no Rscript with dplyr and stringr")
+@pytest.mark.parametrize("background,cleared", [
+    ("RNA/DEG/counts__A__G.txt", ["UP_in_WT", "DOWN_in_WT", "UP_in_m-1", "DOWN_in_m-1"]),
+    ("combined/bedfiles/G__all_genes.bed", ["mine"]), ("genes.txt", ["mine"])])
+def test_no_file_of_an_earlier_run_is_left(tmp_path, background, cleared):
+    """A run that finds no term writes nothing: what an earlier one of the same
+    analysis found would read as its result. The files of other analyses,
+    genomes and gene lists stay."""
+    def files(name, prefix="A__G"):
+        stem = f"topGO__{prefix}__{name}__"
+        return [f"RNA/GO/{stem}{ont}_{kind}.txt" for ont in ("BP", "MF") for kind in ("GOs", "GIDs")] \
+            + [f"RNA/plots/{stem}{ont}_treemap.pdf" for ont in ("BP", "MF")]
+    names = ["UP_in_WT", "DOWN_in_WT", "UP_in_m-1", "DOWN_in_m-1", "mine", "mine2"]
+    kept = files("UP_in_WT", "A2__G") + files("mine", "A__G2") + [f for n in names if n not in cleared for f in files(n)]
+    for path in [*(f for n in cleared for f in files(n)), *kept, background]:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text("")
+    if background.endswith(".bed"):
+        (tmp_path / background).write_text("Chr1\t1\t5\tID=g1\t.\t+\nChr1\t7\t9\tID=g2\t.\t+\n")
+    else:   # counts of two samples, or a list of genes
+        (tmp_path / background).write_text("GID\tWT__rep1\tWT__rep2\tm-1__rep1\ng1\t5\t5\t5\ng2\t5\t5\t5\n")
+    target = tmp_path / "target.txt"
+    target.write_text("GID\tSample\tDEG\n")
+    text = SCRIPT.read_text()
+    functions = "".join(re.search(rf"^{name}<-function.*?^}}\n", text, re.S | re.M).group(0)
+                        for name in ("go_prefix", "clearGO"))
+    branches = text[text.index("if (startsWith(backgroundfile"):]
+    run_r(tmp_path, f'''suppressMessages({{library(dplyr); library(stringr)}}); source("{GENE_LIST}")
+analysisname <- "A"; refgenome <- "G"; targetname <- "mine"; output_dir <- "{tmp_path}"
+targetfile <- "{target}"; backgroundfile <- "{tmp_path / background}"
+cpm <- function(x) x
+getGO <- function(...) stop("no gene to look at")
+{functions}{branches}''')
+    left = {str(p.relative_to(tmp_path)) for d in ("GO", "plots") for p in (tmp_path / "RNA" / d).iterdir()}
+    assert left == set(kept)

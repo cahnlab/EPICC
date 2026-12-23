@@ -38,6 +38,13 @@ genome_dir<-args[8]
 deg<-deg_settings_from_args(args, 9)
 cat(paste0("Calling differential sRNA clusters with ", deg_describe(deg), "\n"))
 
+# Written only when there is something to show: those of an earlier run would
+# stay without
+cluster_dir<-paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname)
+unique_txt<-paste0(cluster_dir,"/unique_DEGs.txt")
+heatmap_pdf<-function(value) paste0(output_dir,"/combined/plots/Heatmap_sRNA_",value,"__",analysisname,"__",refgenome,"__on_",targetname,".pdf")
+unlink(c(unique_txt, heatmap_pdf(c("cpm","zscore"))), expand=FALSE)
+
 # The prepared TE file is <G>__TE_file.bed, or <G>__TE_file_<tag>.bed for an
 # alternative annotation (epicc --te-file); both are headerless BED6.
 is_te_file <- dirname(filename) == paste0(genome_dir,"/",refgenome) &&
@@ -65,7 +72,6 @@ dev.off()
 
 #### For every pair of samples: fold changes for all clusters, the differential ones among them, and a volcano plot
 
-cluster_dir<-paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname)
 dir.create(paste0(output_dir,"/sRNA/plots"), recursive=TRUE, showWarnings=FALSE)
 allDEG<-data.frame()
 for (i in seq_len(length(genotypes)-1)) {
@@ -139,13 +145,13 @@ uniqueDEGs<-data.frame()
 if ( nrow(uniqueUP) > 0 && nrow(uniqueDOWN) > 0 ) {
 	uniqueDEGs<-rbind(uniqueUP, uniqueDOWN) %>%
 				arrange(Sample)
-	write.table(uniqueDEGs,paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname,"/unique_DEGs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
+	write.table(uniqueDEGs,unique_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 } else if ( nrow(uniqueUP) > 0 ) {
 	uniqueDEGs<-uniqueUP
-	write.table(uniqueDEGs,paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname,"/unique_DEGs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
+	write.table(uniqueDEGs,unique_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 } else if ( nrow(uniqueDOWN) > 0 ) {
 	uniqueDEGs<-uniqueDOWN
-	write.table(uniqueDEGs,paste0(output_dir,"/sRNA/clusters/",analysisname,"__",refgenome,"__on_",targetname,"/unique_DEGs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
+	write.table(uniqueDEGs,unique_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 }
 
 #### To create a summary table of number of DEGs (header only without any)
@@ -179,14 +185,14 @@ if ( nrow(allDEG) > 0 ) {
 		logcounts<-cpm(y, log=TRUE)
 		lcpm<-logcounts[keepDEG,]
 
-		pdf(paste0(output_dir,"/combined/plots/Heatmap_sRNA_cpm__",analysisname,"__",refgenome,"__on_",targetname,".pdf"),10,15)
+		pdf(heatmap_pdf("cpm"),10,15)
 		heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 				main=paste0("Differential sRNA in ",refgenome," from ",analysisname," mapping to ",targetname),
 				margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45,
 				lwid=c(1,5),lhei=c(0.5,5,0.1), key.title = "", key.xlab = "log(cpm)")
 		dev.off()
 
-		pdf(paste0(output_dir,"/combined/plots/Heatmap_sRNA_zscore__",analysisname,"__",refgenome,"__on_",targetname,".pdf"),10,15)
+		pdf(heatmap_pdf("zscore"),10,15)
 		heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 				main=paste0("Differential sRNA in ",refgenome," from ",analysisname," mapping to ",targetname),
 				margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45, scale="row",

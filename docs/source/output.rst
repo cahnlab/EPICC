@@ -509,7 +509,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
-  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated.
+  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
 
 - For each differential analysis (e.g. on new clusters), output similar to that of the RNAseq DEGs is generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters``. It includes::
 	

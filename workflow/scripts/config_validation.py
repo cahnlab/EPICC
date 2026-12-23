@@ -969,6 +969,10 @@ UNSAFE_NAME_CHARS = r"[^A-Za-z0-9._-]"
 # meaning in printf formats, `id:file` lists and lists of read files.
 _UNSAFE_PATH_CHARS = r'[\\\s\'\";&|<>$`!{}()\[\]?*~#%:,]'
 
+# A relative path the tools take for an option (-results/a.bg) or awk for a
+# variable to set (results_q=0.05/a.bg).
+_OPTION_LIKE_PATH = re.compile(r"-|[^/]*=")
+
 # What the pipeline calls its own gene lists and region sets, in the place of
 # a target file's label.
 _OWN_TARGETS = re.compile(r"all_genes|protein_coding_genes|unique_DEGs|new_clusters|full_chromosomes"
@@ -1180,6 +1184,10 @@ def value_errors(config, shipped):
             if bad:
                 errors.append(f"{at} {block[key]!r} contains {', '.join(map(repr, bad))}, which EPICC's "
                               "commands can't take; choose a folder without")
+            elif _OPTION_LIKE_PATH.match(block[key]):
+                errors.append(f"{at} {block[key]!r} starts with '-' or holds '=' before its first '/', which "
+                              "EPICC's commands take for an option or a setting; give the folder's full path, "
+                              "or choose another name")
     for path in SWITCHES:
         for block, key, at in given(path):
             try:

@@ -126,7 +126,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
   A ``dmC`` row takes a modBAM or a bedMethyl file, never an SRA run or a FASTQ file; every other assay takes SRA runs, FASTQ files or a BAM.
 
-  Local paths must exist before the run starts, and the same file or accession must not appear in more than one sample.
+  Local paths must exist before the run starts, and the same file or accession must not appear twice in one row, nor in two samples.
 
   If a download fails, see :ref:`faq-download-failed`.
 
@@ -305,6 +305,8 @@ Mapping one sample to several genomes
 
 A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed reference. Reads are downloaded and trimmed once, and then aligned to each reference. From alignment onward every file name carries the genome as ``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the analyses for different references never collide. Each genome needs its own entry under ``genomes:`` in the options file and may not appear twice in the list.
 
+A sample can also have one row per genome. These rows must have the same ``Read_files`` and the same ``Read_layout``. A ``Control`` must be mapped to every genome of the samples that name it.
+
 Analysis-level (merged-replicate) files use a derived name, ``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined with the peak type for pulldown assays (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in output paths; it is not a valid sample file value.
 
 .. _ref-configuration-file:
@@ -349,7 +351,7 @@ Output folders
 
 ``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended not to change it, and to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
 
-The path of either folder must not hold spaces, quotes or characters such as ``(``, ``&`` or ``*``: the tools EPICC runs can't take them.
+The path of either folder must not hold spaces, quotes or characters such as ``(``, ``&`` or ``*``: the tools EPICC runs can't take them. A relative path must not start with ``-`` or have ``=`` in its first folder either (``q=0.05/results``): give the full path (``/home/me/q=0.05/results``), or choose another name.
 
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^

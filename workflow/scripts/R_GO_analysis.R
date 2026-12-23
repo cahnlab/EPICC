@@ -51,6 +51,13 @@ go_prefix<-function(name, ont) {
 	paste0("topGO__",analysisname,"__",refgenome,"__",name,"__",ont)
 }
 
+# The files of an earlier run, which one that finds no term would leave as they are
+clearGO<-function(name) {
+	for ( ont in c("BP","MF") ) {
+		unlink(paste0(output_dir, "/RNA/", c("GO/","GO/","plots/"), go_prefix(name, ont), c("_GOs.txt","_GIDs.txt","_treemap.pdf")), expand=FALSE)
+	}
+}
+
 getGO<-function(genelist, target, ont, name) {
 	GOdata<-new("topGOdata", 
 				ontology = ont, 
@@ -106,8 +113,13 @@ getGO<-function(genelist, target, ont, name) {
 }
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
-	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "")
+	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "", check.names = FALSE)
 	target<-read_gene_list(targetfile)
+
+	# every sample's, those without a unique DEG included (columns: <sample>__<replicate>)
+	for ( samp in unique(sub("__.*", "", colnames(genecount))) ) {
+		for ( deg in c("UP","DOWN") ) clearGO(paste0(deg,"_in_",samp))
+	}
 
 	genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
 	keep.exprs<-rowSums(cpm(genecount)>1)>=2
@@ -137,6 +149,7 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 
 } else if (startsWith(backgroundfile, paste0(output_dir,"/combined/bedfiles/"))) {
 
+	clearGO(targetname)
 	ref_genes<-read.delim(backgroundfile, header = FALSE, quote = "", col.names = c("Chr","Start","Stop","Name","Value","Strand"))
 	# the GFF's ID attribute, not one ending in it (sequence_ID=, copy_num_ID=)
 	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = "^(.*;)?ID=(gene:)?([^;]+).*", replacement = "\\3")) %>%
@@ -160,6 +173,7 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	
 } else {
 
+	clearGO(targetname)
 	background<-read_gene_list(backgroundfile)
 	allGenes<-unique(unlist(background$GID))
 	

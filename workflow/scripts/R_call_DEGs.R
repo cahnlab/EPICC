@@ -48,6 +48,10 @@ output_dir<-args[6]
 deg<-deg_settings_from_args(args, 7)
 cat(paste0("Calling DEGs with ", deg_describe(deg), "\n"))
 
+# Drawn from two DEGs on: those of an earlier run would stay without
+heatmap_pdf<-function(value) paste0(output_dir,"/combined/plots/Heatmap_RNAseq_",value,"__",analysisname,"__",refgenome,".pdf")
+unlink(heatmap_pdf(c("cpm","zscore")), expand=FALSE)
+
 # EdgeR analysis
 
 y<-DGEList(counts=filtered, group = samples)
@@ -150,14 +154,14 @@ if (length(keepDEG) >= 2) {
 	logcounts<-cpm(y, log=TRUE)
 	lcpm<-logcounts[keepDEG,]
 
-	pdf(paste0(output_dir,"/combined/plots/Heatmap_RNAseq_cpm__",analysisname,"__",refgenome,".pdf"),10,15)
+	pdf(heatmap_pdf("cpm"),10,15)
 	heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 			main=paste0("Differentially expressed genes in ",refgenome," from ",analysisname),
 			margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45,
 			lwid=c(1,5),lhei=c(0.5,5,0.1), key.title = "", key.xlab = "log(cpm)")
 	dev.off()
 
-	pdf(paste0(output_dir,"/combined/plots/Heatmap_RNAseq_zscore__",analysisname,"__",refgenome,".pdf"),10,15)
+	pdf(heatmap_pdf("zscore"),10,15)
 	heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 			main=paste0("Differentially expressed genes in ",refgenome," from ",analysisname),
 			margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45, scale="row",
