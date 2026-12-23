@@ -177,6 +177,7 @@ def _problem(tmp_path, target, background):
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
 @pytest.mark.parametrize("target, background, words", [
     ([], ["g1", "g2"], ["mine.txt", "has no gene"]),
+    (["g1"], [], ["The background all_genes.bed has no gene"]),
     (["AT1", "AT2", "AT3"], ["g1", "g2", "g3"],
      ["No gene of mine.txt", "AT1, AT2, ...", "all_genes.bed", "g1, g2, ...", "annotation"]),
     (["g1", "g2", "x"], ["g1", "g2"], ["Every gene of the background", "--background"]),

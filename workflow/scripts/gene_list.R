@@ -43,6 +43,9 @@ target_list_problem<-function(target, background, targetfile, backgroundfile) {
 	if ( length(target) == 0 ) {
 		return(paste0("The gene list ", targetfile, " has no gene."))
 	}
+	if ( length(background) == 0 ) {
+		return(paste0("The background ", backgroundfile, " has no gene."))
+	}
 	if ( length(known) == 0 ) {
 		return(paste0("No gene of ", targetfile, " (", paste(utils::head(target, 2), collapse = ", "),
 		              if (length(target) > 2) ", ...", ") is in the background, ", backgroundfile,

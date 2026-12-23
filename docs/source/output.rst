@@ -748,7 +748,7 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
    :alt: Heatmap__regions__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Heatmap of all genes, scaled to one length, for every data type of a run (ChIP-seq, RNA-seq, sRNA-seq by size and strand, and DNA methylation by context). Each column is a sample, each row a gene, sorted by the mean of the non-mC columns. Above each column, the profile of its mean; below, its colour scale. Open the image on its own to zoom in.
+   Heatmap of all genes, scaled to one length, for every data type of a run (ChIP-seq, RNA-seq, sRNA-seq by size, and DNA methylation by context; RNA-seq and sRNA-seq read on each gene's own strand). Each column is a sample, each row a gene, sorted by the mean of the non-mC columns. Above each column, the profile of its mean; below, its colour scale. Open the image on its own to zoom in.
 
 - Metaplots::
 
@@ -812,7 +812,7 @@ Performed with Gviz.
 
 - Browser shot over target regions::
 
-	results/combined/plots/Browser_<label>__all__<analysis_name>__<ref_genome>.pdf # Browser of all the samples at the target loci (as ``data/example_target_loci.bed``), one page per region
+	results/combined/plots/Browser_<label>__<env>__<analysis_name>__<ref_genome>.pdf # Browser of all the samples (with --env all) at the target loci (as ``data/example_target_loci.bed``), one page per region
 
 .. _fig-browser-plot:
 
@@ -823,7 +823,7 @@ Performed with Gviz.
    :align: center
    :width: 70%
 
-   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted (a SUVH1 peak and, inside it, a CHH DMR)
+   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted (the SUVH1 peak, where the gene gains CHH methylation in the mutant)
 
 
 (the actual output is in pdf format)
