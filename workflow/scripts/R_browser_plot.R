@@ -55,6 +55,14 @@ if ( nonempty(6) ) {
 	first<-seq_along(htstart) == 1
 	htcol<-ifelse(first, "#B7E2FD", "#fac0c7")
 	htcol2<-ifelse(first, "#F6FBFE", "#fffafa")
+	# Gviz draws the boxes in the order given, each fill over the ones before:
+	# the widest go first, so a box inside a larger one stays visible. Each
+	# keeps its colour, the first region of the file still blue.
+	drawn<-order(-htwidth, seq_along(htwidth))
+	htstart<-htstart[drawn]
+	htwidth<-htwidth[drawn]
+	htcol<-htcol[drawn]
+	htcol2<-htcol2[drawn]
 }
 
 # User BED files (browser_extra_tracks), each drawn as one annotation row
@@ -107,6 +115,8 @@ gene_layouts<-list(
 	dense=list(shape="box", collapseTranscripts=TRUE, showId=FALSE, stacking="dense")
 )
 
+TITLE_INCHES<-0.5
+
 make_gene_track<-function(layout) {
 	do.call(GeneRegionTrack, c(list(genes, name="Genes", col=geneline, fill=genefill, rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black"), layout))
 }
@@ -119,12 +129,21 @@ draw_browser<-function(genetrack) {
 		tracks<-c(list(axistrack, genetrack, tetrack), extratracks, tracklist)
 	}
 	# Extra annotation rows get half an inch each so they don't squeeze the
-	# data tracks.
-	pdf(pdfname, width = 12, height = tot + 0.5*length(extratracks))
+	# data tracks, and the title a strip of TITLE_INCHES above them: plotTracks'
+	# own main= takes the top tenth of the page whatever its height, a blank
+	# band of several inches over a tall browser.
+	pdf(pdfname, width = 12, height = tot + 0.5*length(extratracks) + TITLE_INCHES)
 	# Close the device whether or not plotTracks succeeds, so a failed attempt
 	# leaves no half-written page behind for the next layout to append to.
 	on.exit(dev.off())
-	plotTracks(tracks, sizes=tracksize, main=plotname, cex.main = 1)
+	grid::grid.newpage()
+	grid::pushViewport(grid::viewport(y = 1, height = grid::unit(TITLE_INCHES, "inches"), just = "top"))
+	grid::grid.text(plotname, gp = grid::gpar(fontface = 2))
+	grid::popViewport()
+	grid::pushViewport(grid::viewport(y = 0, height = grid::unit(1, "npc") - grid::unit(TITLE_INCHES, "inches"),
+	                                  just = "bottom"))
+	plotTracks(tracks, sizes=tracksize, add=TRUE)
+	grid::popViewport()
 }
 
 for ( layout_name in names(gene_layouts) ) {

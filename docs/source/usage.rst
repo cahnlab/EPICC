@@ -438,7 +438,7 @@ EPICC ships an example on the ColCEN genome, ``data/example_target_loci.bed``, w
 .. literalinclude:: ../../data/example_target_loci.bed
    :language: text
 
-The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
+The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Wider boxes are drawn first, so a box inside another one stays visible. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
 
 - ``--env`` picks the data types: ``all``, ``most`` (all but methylation), or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``.
 - The genome's TEs are drawn below the genes (``browser_TE_file: true``, the default); ``false`` leaves them out. ``--te-file PATH`` draws another TE file for this plot, and turns the TE track on.

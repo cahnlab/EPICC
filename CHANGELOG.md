@@ -109,6 +109,7 @@ Changes since 0.9.0.
 - UpSet plots of single replicates take each one's own peaks, single-end or paired-end.
 - UpSet plots share one style, use little memory, and are drawn per size class for small RNAs, however many sizes there are.
 - PCA is made from the coverage tracks, one point per replicate.
+- Browser pages start with a short title strip instead of a blank band, and a highlighted region inside a larger one stays visible.
 
 ### Command line
 

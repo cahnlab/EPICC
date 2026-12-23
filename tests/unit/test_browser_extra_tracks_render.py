@@ -110,3 +110,47 @@ plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
     seqname, n = (tmp_path / "probe.txt").read_text().split()
     assert seqname == chrom and int(n) == 2
     assert "differ" not in proc.stderr
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
+def test_highlights_widest_first_and_a_short_title_strip(tmp_path):
+    """Gviz draws highlight boxes in the order given, each fill over the ones
+    before: a box inside a larger one drawn after it was hidden. The widest go
+    first, each keeping its colour (the file's first region blue). The title
+    takes a strip of half an inch, not plotTracks' top tenth of the page."""
+    probe = tmp_path / "probe.R"
+    probe.write_text(f"""
+suppressMessages(library(rtracklayer))
+gr <- GenomicRanges::GRanges("Chr1", IRanges::IRanges(seq(1000, 9950, by = 50), width = 50), score = 1)
+GenomeInfoDb::seqlengths(gr) <- c(Chr1 = 20000)
+export.bw(gr, "{tmp_path}/s.bw")
+orig <- Gviz::plotTracks
+assignInNamespace("plotTracks", function(trackList, ...) {{
+  ht <- Filter(function(t) is(t, "HighlightTrack"), trackList)[[1]]
+  writeLines(c(paste(width(ranges(ht)), collapse = ","), paste(ht@dp@pars$col, collapse = ",")),
+             "{tmp_path}/probe.txt")
+  orig(trackList, ...)
+}}, ns = "Gviz")
+plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
+""")
+    rows = "".join(f"WT{i}\t{tmp_path}/s.bw\tblue\tblue\tblue\tblue\t0\t2\n" for i in range(4))
+    (tmp_path / "tracks.txt").write_text(
+        "Name\tPath\tBackcolor\tTrackcolor\tFillcolorplus\tFillcolorminus\tYmin\tYmax\n" + rows)
+    (tmp_path / "tes.bed").write_text("Chr1\t4000\t6000\tTE1\t0\t+\n")
+    (tmp_path / "hs.txt").write_text("5000\n3000\n")      # a small box, then a large one around it
+    (tmp_path / "hw.txt").write_text("200\n4000\n")
+    (tmp_path / "genes.gff").write_text("")
+    runner = tmp_path / "run.R"
+    runner.write_text(
+        f'source("{probe}")\n'
+        f'commandArgs <- function(trailingOnly = FALSE) c("{tmp_path}/tracks.txt", "{tmp_path}/genes.gff", '
+        f'"{tmp_path}/tes.bed", "t", "{tmp_path}/out.pdf", "{tmp_path}/hs.txt", "{tmp_path}/hw.txt")\n'
+        f'source("{SCRIPT}")\n')
+    proc = subprocess.run([RSCRIPT, str(runner)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    widths, colours = (tmp_path / "probe.txt").read_text().split()
+    assert widths == "4001,201"      # Gviz keeps one base more than the width given
+    assert colours == "#fac0c7,#B7E2FD"
+    pdf = (tmp_path / "out.pdf").read_bytes()
+    # 4 tracks + half an inch of title, in points
+    assert b"/MediaBox [0 0 864 324]" in pdf
