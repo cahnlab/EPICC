@@ -833,7 +833,7 @@ To keep a site profile outside the repository (the usual choice for conda-instal
    epicc init-profile slurm my-cluster    # SLURM
    epicc init-profile uge my-cluster      # UGE/SGE
 
-This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``. The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones your cluster needs (the SLURM account, if your cluster requires one), adjust per-rule resources if needed, and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing profile. A placeholder left in a commented line does nothing; ``epicc`` only stops, before submitting anything, if you uncomment a line without replacing its ``<your-...>`` value.
+This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``. In the SLURM template, the lines marked ``EDIT:`` are commented out: uncomment and fill in the ones your cluster needs (the SLURM account, if your cluster requires one). In the UGE template, they say what to change in the ``qsub`` command (see below). Adjust per-rule resources if needed, and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing profile. A placeholder left in a commented line does nothing; ``epicc`` only stops, before submitting anything, if you uncomment a line without replacing its ``<your-...>`` value.
 
 The shipped SLURM profile sets:
 
@@ -842,7 +842,14 @@ The shipped SLURM profile sets:
 - ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's requeue, so the plugin keeps tracking the job under its original ID. Without it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a failure and ``retries`` submits a second copy while SLURM's requeued one runs; the two overwrite each other's outputs. Do not use ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits on it indefinitely.
 - ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a rule that does not declare its own. Rules override it with their own ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if your cluster has tighter limits or longer jobs.
 
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
+The shipped UGE profile sends each job with one ``qsub`` command, ``cluster-generic-submit-cmd``. Two names in it depend on the cluster:
+
+- ``-pe threads``: the parallel environment that gives a job several slots on one machine. ``qconf -spl`` lists those of your cluster.
+- ``-l m_mem_free``: the memory request, called ``mem_free`` or ``h_vmem`` on some clusters. Grid Engine counts it once per slot, so the command divides the memory of the job by its number of threads.
+
+If your cluster needs a run time, add ``-l h_rt=$(( {resources.runtime} * 60 ))`` to the command. The log of each job is in ``hpclogs/<step>/``, in the EPICC folder (with an installed EPICC, in the folder you start the run from).
+
+Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
 
 Run ``epicc run`` from a login or development node, not from inside an ``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm`` deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and on clusters where that variable is the only route to ``slurm.conf`` every submitted job then fails with ``srun: fatal: Could not establish a configuration source``. If submitting from within a job is unavoidable, restore the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the profile. A second, independent cause is ``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF`` inside the job wherever the run was launched. 0.6.2 fixes it, and ``config/epicc-env.txt`` excludes 0.6.1. If ``conda list -n epicc jobstep`` shows 0.6.1, update the plugin:
 

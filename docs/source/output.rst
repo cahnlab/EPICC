@@ -95,7 +95,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/ChIP/reports/summary_ChIP_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/ChIP/reports/summary_ChIP_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -153,7 +153,7 @@ Performed with deeptools.
 
 - Plot for each biological replicate::
 
-	results/ChIP/plots/Fingerprint__final__<Sample_ID>.png
+	results/ChIP/plots/Fingerprint__final__<Sample_ID>__<ref_genome>.png
 
 .. _fig-fingerprint:
 
@@ -261,7 +261,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/RNA/reports/summary_RNA_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/RNA/reports/summary_RNA_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -281,7 +281,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Count data for each RNAseq sample::
 
-	results/RNA/DEG/counts__<Sample_ID>.tab
+	results/RNA/DEG/counts__<Sample_ID>__<ref_genome>.tab
 
 - Summary table for all RNAseq samples used for the analysis::
 	
@@ -429,7 +429,7 @@ Mapping statistics
 
 - Data for each sample::
 
-	results/sRNA/reports/sizes_stats__<Sample_ID>.txt
+	results/sRNA/reports/sizes_stats__<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 	
@@ -560,7 +560,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/mC/reports/summary_mC_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/mC/reports/summary_mC_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -580,10 +580,10 @@ Performed with Bismark
 
 - Methylation data for each sample::
 
-	results/mC/reports/final_report_<pe|se>__<Sample_ID>.html              # HTML summary from Bismark
-	results/mC/reports/<Read_layout>__<Sample_ID>.deduplicated.M-bias.txt        # M-bias statistics (Bismark)
-	results/mC/reports/<Read_layout>__<Sample_ID>.deduplicated_splitting_report.txt  # extraction statistics (Bismark)
-	results/mC/methylcall/<Sample_ID>.deduplicated.CX_report.txt.gz              # per-cytosine methylation values and coverage
+	results/mC/reports/final_report_<pe|se>__<Sample_ID>__<ref_genome>.html              # HTML summary from Bismark
+	results/mC/reports/<Read_layout>__<Sample_ID>__<ref_genome>.deduplicated.M-bias.txt        # M-bias statistics (Bismark)
+	results/mC/reports/<Read_layout>__<Sample_ID>__<ref_genome>.deduplicated_splitting_report.txt  # extraction statistics (Bismark)
+	results/mC/methylcall/<Sample_ID>__<ref_genome>.deduplicated.CX_report.txt.gz              # per-cytosine methylation values and coverage
 
 
 Differentially methylated regions analysis

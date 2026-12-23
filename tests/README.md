@@ -87,6 +87,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_epicc_version_guard.py` | The Snakemake version guard |
 | `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force; what the options file leaves out is the shipped value in `validate` and `register` |
 | `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile; an entry for an unknown rule |
+| `test_uge_profile.py` | The UGE/SGE profile's `qsub` command: a job is sent with its memory per slot, has its log folder, and runs |
 | `test_log_profiler.py` | The log profiler (`epicc perf`): every rule that does work has a phase, every phase a colour |
 | `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` |
 

@@ -555,7 +555,7 @@ def check_profile_placeholders(profile_arg):
     if not config_path.exists():
         return  # snakemake will report the missing-profile error itself
     active = "\n".join(
-        _strip_yaml_comment(line) for line in config_path.read_text().splitlines()
+        _strip_yaml_comment(line) for line in _read_text(config_path).splitlines()
     )
     placeholders = sorted(set(_PLACEHOLDER_RE.findall(active)))
     if not placeholders:
@@ -1195,6 +1195,25 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
 
 
+def _read_text(path):
+    """The text of a file the user edits; stops, naming it, when it isn't UTF-8."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        sys.exit(f"Error: {path} is not UTF-8 text. Save it in UTF-8.")
+
+
+def _read_yaml(path):
+    """What a YAML file the user edits holds, {} when nothing (comments only);
+    stops, naming it, when it can't be read."""
+    import yaml
+    try:
+        value = yaml.safe_load(_read_text(path))
+    except yaml.YAMLError as e:
+        sys.exit(f"Error: {path} is not valid YAML: {e}")
+    return {} if value is None else value
+
+
 def _profile_config_path(profile):
     """The config file Snakemake reads for ``--profile PROFILE``: PROFILE as a
     directory, else a profile name under $XDG_CONFIG_HOME/snakemake (default
@@ -1295,14 +1314,14 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
         return workflow_profile
     known = _workflow_rule_names(find_repo_root())
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
-    base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
+    base = _read_yaml(base_cfg) if base_cfg else {}
     _refuse_unknown_rules(base, base_cfg, known)
     if not profile:
         return workflow_profile
     user_cfg = _profile_config_path(profile)
     if user_cfg is None:
         return workflow_profile
-    user = yaml.safe_load(user_cfg.read_text()) or {}
+    user = _read_yaml(user_cfg)
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
     _refuse_unknown_rules(user, user_cfg, known)
@@ -1360,11 +1379,13 @@ def _prepare_options_file(args):
     When nested CLI overrides (e.g. --dmr-min-diff) are present, writes
     a temporary merged config that incorporates those overrides and returns
     its path. The temp file is registered for cleanup via atexit. When no
-    nested overrides are set, returns args.options unchanged.
+    nested overrides are set, returns args.options unchanged, unless it sets no
+    option (comments only): Snakemake refuses such a file, and takes `{}`.
     """
     nested = _collect_nested_overrides(args)
     if (not nested and not getattr(args, "te_file", None)
-            and not getattr(args, "jaspar_db", None)):
+            and not getattr(args, "jaspar_db", None)
+            and not (Path(args.options).is_file() and _read_yaml(args.options) == {})):
         return args.options
 
     try:
@@ -3774,10 +3795,7 @@ def _refuse_unknown_options(args, unknown_flags, extra_args):
         # as the command reads it, which runs from the repo in a clone
         options = (Path.cwd() if _is_installed_mode() else find_repo_root()) / args.options
         if options.is_file():
-            try:
-                config = yaml.safe_load(options.read_text()) or {}
-            except yaml.YAMLError as e:
-                sys.exit(f"Error: {options} is not valid YAML: {e}")
+            config = _read_yaml(options)
             if not isinstance(config, dict):
                 sys.exit(f"Error: {options} must hold `option: value` lines.")
             lines += checks.option_errors(config, f"in {options}", _shipped_option() or {})

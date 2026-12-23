@@ -1,8 +1,31 @@
 # profiles/uge/config.yaml
+#
+# Snakemake profile for UGE/SGE clusters (qsub). Adapt the lines marked "EDIT:"
+# to your cluster, here or in a copy made with `epicc init-profile uge NAME`.
+#
+# Per-rule memory, threads and run times come from profiles/default. Change them
+# for some rules with set-resources: / set-threads: entries in this file.
 executor: cluster-generic
-jobs: 16
+jobs: 16                # jobs in the queue at once
 use-conda: true
 conda-frontend: conda
 latency-wait: 60
 default-resources: []
-cluster-generic-submit-cmd: "qsub -V -cwd -pe threads {threads} -l m_mem_free={resources.mem_mb}M -l tmp_free={resources.tmp_mb}M -N smk_{rule}_{jobid} -o hpclogs/{rule}/smk_{jobid}.log -e hpclogs/{rule}/smk_{jobid}.log"
+
+# The command that sends a job. Snakemake fills in the names in braces.
+#   mkdir       Grid Engine doesn't create the folder of a job's log.
+#   -pe         EDIT: "threads" is the name of the parallel environment that keeps
+#               a job's slots on one machine (`qconf -spl` lists yours).
+#   -l          EDIT: "m_mem_free" is the memory request; it is "mem_free" or
+#               "h_vmem" on some clusters. Grid Engine counts it once per slot, so
+#               the job's memory is divided by its threads.
+#               If your cluster needs a run time, add
+#               -l h_rt=$(( {resources.runtime} * 60 ))
+cluster-generic-submit-cmd: >-
+  mkdir -p hpclogs/{rule} &&
+  qsub -V -cwd
+  -pe threads {threads}
+  -l m_mem_free=$(( ({resources.mem_mb} + {threads} - 1) / {threads} ))M
+  -N smk_{rule}_{jobid}
+  -o hpclogs/{rule}/smk_{jobid}.log
+  -e hpclogs/{rule}/smk_{jobid}.log

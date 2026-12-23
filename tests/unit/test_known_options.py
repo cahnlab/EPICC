@@ -408,6 +408,32 @@ def test_a_file_that_holds_no_options(tmp_path, text, message):
     assert proc.returncode == 1 and message in proc.stderr and str(options) in proc.stderr
 
 
+def test_files_not_in_utf8_are_named(tmp_path):
+    options, site = tmp_path / "o.yaml", tmp_path / "site"
+    site.mkdir()
+    for f in (options, site / "config.yaml"):
+        f.write_bytes("jobs: 1   # donn\xe9es\n".encode("latin-1"))
+    proc = run_epicc("validate", "--options", str(options))
+    assert (proc.returncode, proc.stderr) == (1, f"Error: {options} is not UTF-8 text. Save it in UTF-8.\n")
+    with pytest.raises(SystemExit, match=r"site/config\.yaml is not UTF-8 text"):
+        epicc._workflow_profile_with_user_rules(str(REPO / "profiles" / "default"), str(site))
+    with pytest.raises(SystemExit, match=r"site/config\.yaml is not UTF-8 text"):
+        epicc.check_profile_placeholders(str(site))
+
+
+@pytest.mark.parametrize("text", ["", "# analysis_name: x\n", "# caf\xe9\n---\n"])
+def test_a_file_that_sets_no_option_gives_the_shipped_values(tmp_path, monkeypatch, text):
+    """Snakemake refuses a configfile without keys, so it is given an empty mapping."""
+    monkeypatch.chdir(tmp_path)
+    options = tmp_path / "o.yaml"
+    options.write_text(text, encoding="utf-8")
+    args = epicc.build_parser().parse_args(["run", "--options", str(options), "--samples", "s.tsv"])
+    given = Path(epicc._prepare_options_file(args))
+    assert given != options and yaml.safe_load(given.read_text()) == {}
+    options.write_text("analysis_name: x\n")
+    assert epicc._prepare_options_file(args) == str(options)
+
+
 # --- rules of a profile -------------------------------------------------------
 
 def test_unknown_rules_of_a_profile_stop_the_run(tmp_path, monkeypatch):

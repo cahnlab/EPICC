@@ -98,7 +98,7 @@ EPICC comes with two profiles: ``profiles/slurm`` for SLURM clusters (``sbatch``
 
    epicc init-profile slurm mycluster
 
-This writes ``~/.config/snakemake/mycluster/config.yaml``. Edit it (in the SLURM profile, the lines marked ``EDIT:``), then run with ``--profile mycluster``. The name is optional and defaults to the type (``slurm`` or ``uge``). ``--force`` replaces a profile of the same name.
+This writes ``~/.config/snakemake/mycluster/config.yaml``. Edit it (look at the lines marked ``EDIT:``), then run with ``--profile mycluster``. The name is optional and defaults to the type (``slurm`` or ``uge``). ``--force`` replaces a profile of the same name.
 
 See :ref:`Resources and Profiles <ref-resources-profiles>` for how to set each step's memory, time and threads.
 

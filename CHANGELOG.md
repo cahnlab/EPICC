@@ -93,6 +93,7 @@ Changes since 0.9.0.
 - `epicc output --background` sets the background genes of a GO analysis.
 - `epicc output` takes every option of `epicc run` that changes how data is computed.
 - An unknown option, or a rule EPICC doesn't have in a cluster profile, stops the run; the message names it and says which file to edit.
+- An options file with nothing set gives the default values, and a file that isn't UTF-8 text is named.
 - An option left empty in the options file keeps its default value; a genome's setting left empty or set to `"<auto>"` is worked out by the pipeline.
 - `--te-file` and `--ref-genome` take the ColCEN genome that comes with EPICC without an entry of its own in your options file.
 - `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.
@@ -117,6 +118,7 @@ Changes since 0.9.0.
 ### Clusters, profiles and tests
 
 - Memory and time of a rule can be set in your own cluster profile.
+- The UGE/SGE profile sends jobs with the memory of each step, and keeps their logs.
 - Each job has its own temporary folder, on the project disk or on the node.
 - Jobs lost with a node are restarted by SLURM only.
 - Local runs keep within the memory of the machine.

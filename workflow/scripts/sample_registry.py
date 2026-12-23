@@ -502,7 +502,6 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     with open(path + ".lock", "w") as lock:
         fcntl.lockf(lock, fcntl.LOCK_EX)
         current = load_manifest(path)      # another run may have written since
-        before = dict(current["samples"])
         here = os.path.abspath(workdir or os.getcwd())
         old_prefix = current.get("uid_prefix_length")
         current["sources"].update(probes)

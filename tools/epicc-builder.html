@@ -3798,7 +3798,7 @@ function appendDmrOptions(body) {
     });
   }
   body.appendChild(buildToggleRow("Custom DMR calling script", "custom_script_dmrs",
-    "Using custom call_DMRs_custom.R script (more thorough, slower), whatever the DMR caller.",
+    "Using the workflow/scripts/R_call_DMRs_custom.R script (more thorough, slower), whatever the DMR caller.",
     "Standard DMR calling."));
   body.appendChild(buildOptionRow("dmr_caller", function(st) { return !custom(st); }));
   body.appendChild(buildToggleRow("Automatic methylation difference", "dmr_min_diff_auto",

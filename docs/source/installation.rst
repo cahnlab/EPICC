@@ -72,7 +72,7 @@ You can edit the shipped profile in place, in ``profiles/slurm/config.yaml``. To
 
 This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``; pass ``--profile my-cluster`` to ``epicc run`` and ``epicc validate`` to use it.
 
-In either file, look at the lines marked ``EDIT:``. They are commented out; uncomment and fill in the ones your cluster needs, such as the SLURM account (``slurm_account``) if your cluster requires one. You can also change the number of jobs submitted at once (``jobs:``, 16 by default) and the default wall time, and add per-rule resources or extra scheduler flags (a QoS, for example) under ``set-resources:``.
+In either file, look at the lines marked ``EDIT:``. In the SLURM profile they are commented out; uncomment and fill in the ones your cluster needs, such as the SLURM account (``slurm_account``) if your cluster requires one. In the UGE profile they explain the two parts of the ``qsub`` command whose names change from one cluster to another: the parallel environment and the memory request. You can also change the number of jobs submitted at once (``jobs:``, 16 by default) and the default wall time, and add per-rule resources or extra scheduler flags (a QoS, for example) under ``set-resources:``.
 
 Per-rule memory and run times are set in ``profiles/default/config.yaml`` and apply everywhere; settings in your cluster profile take precedence. See :ref:`Resources and Profiles <ref-resources-profiles>` for all options.
 

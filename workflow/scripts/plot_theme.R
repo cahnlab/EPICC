@@ -1,10 +1,10 @@
 # Shared plot theme for EPICC's R plots.
 #
 # Every plotting script sources this file and takes its look from one theme
-# object: fonts and sizes, line widths, facet strips, legend layout, the
-# categorical palette, heatmap colour scales per data type, and PDF panel
-# dimensions. Built-in themes are defined below; the options YAML picks one
-# (`plot_theme`) and may replace individual keys (`plot_theme_overrides`).
+# object: fonts and sizes, line widths, facet strips, legend layout, heatmap
+# colour scales per data type, and PDF panel dimensions. Built-in themes are
+# defined below; the options YAML picks one (`plot_theme`) and may replace
+# individual keys (`plot_theme_overrides`).
 # Snakemake hands the choice to a script as a small JSON file:
 #
 #   {"theme": "default", "overrides": {"base_size": 12,
@@ -23,12 +23,13 @@
 #
 # Override rules: a key the theme doesn't define is an error (a typo must not
 # be silently ignored), and a value must have the type of the default it
-# replaces. `heatmap_colors` is the one open map -- it may gain entries for
-# data types the defaults don't name, and for single marks (an IP_target such
-# as H3K9me2, RAMPAGE, sRNA_24nt), which win over their data type. A
-# `heatmap_colors` entry is either a list of at least two colours or one
+# replaces. `heatmap_colors` and `heatmap_interpolation` are open maps: they may
+# gain entries for data types the defaults don't name, and for single marks (an
+# IP_target such as H3K9me2, RAMPAGE, sRNA_24nt), which win over their data
+# type. A `heatmap_colors` entry is either a list of at least two colours or one
 # matplotlib colour-map name ("viridis", "RdBu_r"), looked up in
-# plot_colormaps.json beside this file.
+# plot_colormaps.json beside this file; a `heatmap_interpolation` entry is
+# bilinear or nearest.
 
 suppressPackageStartupMessages({
   library(ggplot2)

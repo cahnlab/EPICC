@@ -1,6 +1,7 @@
 # Snakemake
 .snakemake/
 logs/
+hpclogs/
 benchmarks/
 
 # Python
@@ -42,9 +43,6 @@ results_*/
 output/
 genomes/
 genomes_*/
-
-# Where modkit was once downloaded; never commit a third-party binary
-workflow/bin/
 
 # Test logs and data
 tests/integration/*.log
