@@ -156,7 +156,7 @@ def test_the_flags_of_epicc_set_known_options():
     source = (REPO / "epicc").read_text()
     top = source[source.index("def _collect_config_overrides("):source.index("def _collect_nested_overrides(")]
     flags = set(re.findall(r"""ov\.append\(f?["'](\w+)=""", top))
-    assert {"output_dir", "only_genome", "sample_registration"} <= flags
+    assert {"output_dir", "GO", "sample_registration"} <= flags
     assert not flags - set(KNOWN_OPTIONS)
     argv = ["output", "--plot-type", "heatmap", "--input-file", "a.bed", "--ref-genome", "G",
             "--dmr-min-diff", "CG=0.4", "--dmr-min-cytosines", "5", "--dmr-q-value", "0.01",
@@ -713,6 +713,51 @@ def test_windows_hold_whole_bins(shipped):
         "heatmaps.regions.middle must be a multiple of heatmaps.regions.bs (50), got 5010",
         "heatmaps.regions.middle must be a multiple of heatmaps.regions.bs_mc (100), got 5010",
         "heatmaps.tss.before and heatmaps.tss.after can't both be 0"]
+
+
+@pytest.mark.parametrize("kind,middle,ok", [
+    ("regions", "-m 3000", True), ("regions", "--regionBodyLength=3000 --unscaled5prime 100", True),
+    ("regions", "", True), ("regions", "foo", False), ("regions", 5000, False), ("regions", "5000", False),
+    ("regions", 0, False), ("regions", "-m 0", False),
+    ("tss", "", True), ("tss", "-m 5000", False)])
+def test_the_length_of_scaled_regions(shipped, kind, middle, ok):
+    errors = checked({"heatmaps": {kind: {"middle": middle}}}, shipped)[1]
+    assert errors == [] if ok else len(errors) == 1 and errors[0].startswith(f"heatmaps.{kind}.middle must be ")
+
+
+@pytest.mark.parametrize("text,named", [
+    ("genomes: {38: {fasta_file: a.fa}}", "genomes.38"), ("bt2_mapping_strategy: {2: {min_mapq: 3}}", "bt2_mapping_strategy.2"),
+    ("plot_order: {samples: {2024-10-01: [WT]}}", "plot_order.samples.2024-10-01"),
+    ("genomes: {'38': {fasta_file: a.fa}}", None)])
+def test_names_before_a_colon_are_text(shipped, text, named):
+    errors = option_errors(yaml.safe_load(text), "in o.yaml", shipped)
+    assert errors == ([f"Name read as a number, a date or a yes/no in o.yaml: {named}. Put it in quotes, "
+                       "and start a new run."] if named else [])
+
+
+@pytest.mark.parametrize("value,ok", [
+    ("a.bed", True), (["a.bed", "b.bed"], True), ([], False), (["a.bed", 5], False), ({"a": "a.bed"}, False)])
+def test_the_regions_of_a_heatmap(shipped, value, ok):
+    errors = checked({"heatmap_target_file": value}, shipped)[1]
+    assert errors == ([] if ok else [f"heatmap_target_file must be a BED file or a list of BED files, got {value!r}"])
+
+
+@pytest.mark.parametrize("option", ["quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2"])
+@pytest.mark.parametrize("assay", ["ChIP", "PBAT"])
+@pytest.mark.parametrize("value", [{"a": 1}, [20]])
+def test_a_trimming_setting_of_an_assay_is_one_value(shipped, option, assay, value):
+    assert checked({option: {assay: value}}, shipped)[1] == [
+        f"{option}.{assay} must be one value, got {value!r}"]
+
+
+@pytest.mark.parametrize("option", [
+    "analysis_name", "only_genome", "motif_ref_genome", "heatmap_target_file_label"])
+@pytest.mark.parametrize("value", ["2024.10", "2024_10", "yes", "2024-10-01"])
+def test_names_that_yaml_reads_as_something_else(shipped, option, value):
+    """Named, since the text of the options file is lost: 2024.10 is 2024.1."""
+    errors = checked(yaml.safe_load(f"{option}: {value}"), shipped)[1]
+    assert len(errors) == 1 and errors[0].startswith(f"{option} is a name") and "put it in quotes" in errors[0]
+    assert checked(yaml.safe_load(f"{option}: '{value}'"), shipped)[1] == []
 
 
 @pytest.mark.parametrize("config", [

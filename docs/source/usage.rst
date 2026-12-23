@@ -265,7 +265,7 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
 
 - ``--plot-type``: what to make, one of the types below.
 - ``--input-file``: your genes or regions, compressed (``.gz``) or not.
-- ``--plot-label``: a name for the outputs, without spaces or ``__`` (default: the input file's name, with ``_`` in place of what a name can't hold; see :ref:`the rules for names <ref-names>`).
+- ``--plot-label``: a name for the outputs, without spaces or ``__`` (default: the input file's name without its extension, ``.bed`` or ``.txt.gz`` for example, and with ``_`` in place of what a name can't hold; see :ref:`the rules for names <ref-names>`).
 - ``--ref-genome``: the genome of your genes or regions.
 - ``--dry-run``: show what would be made, without making it.
 

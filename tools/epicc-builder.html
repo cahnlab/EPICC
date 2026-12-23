@@ -1064,6 +1064,12 @@ function labelProblem(label) {
     ? "is the name of one of EPICC's own targets; choose another" : nameProblem(label);
 }
 
+// Why EPICC's commands can't take a folder, or "".
+function folderProblem(path) {
+  var bad = UNSAFE_PATH_RE.exec(path);
+  return bad ? "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without" : "";
+}
+
 // The names and folders of the options form the pipeline would refuse, one
 // "option value reason" line each. Blank = the pipeline's default.
 function nameErrors(state) {
@@ -1075,12 +1081,7 @@ function nameErrors(state) {
   }
   add("analysis_name", nameProblem);
   ["rnaseq", "motif", "srna", "heatmap", "browser"].forEach(function(k) { add(k + "_target_file_label", labelProblem); });
-  ["output_dir", "genome_dir"].forEach(function(k) {
-    add(k, function(v) {
-      var bad = UNSAFE_PATH_RE.exec(v);
-      return bad ? "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without" : "";
-    });
-  });
+  ["output_dir", "genome_dir"].forEach(function(k) { add(k, folderProblem); });
   if (state.GO) {
     for (var g in state.genomes || {}) {
       ["genus", "species"].forEach(function(k) {
@@ -1107,7 +1108,7 @@ const COLUMN_DESCRIPTIONS = {
   Read_files: "SRA accession (SRR12345678), local path, or URL (https:// or public s3://) of FASTQ files or of a BAM (dmC: modBAM or bedMethyl). PE: comma-separated R1,R2 pair; an accession or a BAM stands alone. Join several accessions or FASTQ inputs of one library with '+'.",
   Read_layout: "Sequencing layout: SE (single-end) or PE (paired-end).",
   IP_target: "What was immunoprecipitated. Required for ChIP and CUT&RUN/CUT&Tag assays (e.g. H3K9me2, Input, WCE, IgG). Must be blank for non-IP assays.",
-  Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). The referenced control **may** declare its own Control (*dual-role* case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
+  Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). The referenced control may declare its own Control (dual-role case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
   Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG with no Control of its own), and on all non-pulldown assays (ATAC's type is fixed; the rest have no peaks).",
   Comments: "Free-text notes for your own use — batch, library prep, sequencing run, anything. Optional, unconstrained, and completely ignored by the pipeline: it never affects analysis names or outputs. Tabs and newlines are stripped on export so the TSV stays intact."
 };
@@ -1218,6 +1219,30 @@ function sampleIdParts(rowData) {
   }
   return parsed.map(function(p) { return ["Levels", p.level]; })
     .concat(middle, [["Replicate_ID", rep]]);
+}
+
+// The samples (replicates of one another, on one genome) whose peaks are called
+// and that have both paired-end and single-end replicates, as
+// get_analysis_samples finds them: one list of {sid, layout, at (row)} each,
+// a sample found on several genomes being given once.
+function mixedLayoutGroups(rows) {
+  var groups = {}, given = {};
+  rows.forEach(function(row, at) {
+    var assay = (row.Assay || "").trim(), parts = sampleIdParts(row);
+    var called = IP_PEAK_ASSAYS.has(assay) ? (row.Control || "").trim() !== "" : assay === "ATAC";
+    if (row._commented || !parts || !called) return;
+    var levels = parts.filter(function(p) { return p[0] === "Levels"; }).map(function(p) { return p[1]; }).join("_");
+    parseGenomeList(row.Genome).forEach(function(genome) {
+      var key = [assay, (row.Peak_type || "").trim(), levels, (row.IP_target || "").trim(), genome].join("\u0000");
+      (groups[key] = groups[key] || []).push({ sid: deriveSampleId(row), layout: (row.Read_layout || "").trim(), at: at });
+    });
+  });
+  return Object.keys(groups).map(function(k) { return groups[k]; }).filter(function(members) {
+    var name = members.map(function(m) { return m.at; }).join(",");
+    if (given[name] || members.every(function(m) { return m.layout === members[0].layout; })) return false;
+    given[name] = true;
+    return true;
+  });
 }
 
 function deriveSampleId(rowData) {
@@ -2202,13 +2227,17 @@ function runValidation() {
         addIssue(cellIssues, errors, rowKey, factors.length ? factorField(factors[0]) : "Levels", "[X] Row #" + rowNum + " '" + sid +
           "': its Levels (" + levelValues.join(", ") + ") and those of row #" + sameLabel.row + " (" + sameLabel.values +
           ") give one name, '" + levelValues.join("_") + "', so the two samples would be merged; change a level");
-      var dupKey = sid + "\u0000" + genome;
-      if (sidRowNum[dupKey])
+      // One library may have a row per genome, so a repeat is one for a genome.
+      var sameSid = 0;
+      parseGenomeList(genome).forEach(function(g) {
+        var dupKey = sid + "\u0000" + g;
+        if (sidRowNum[dupKey]) sameSid = sameSid || sidRowNum[dupKey];
+        else sidRowNum[dupKey] = rowNum;
+      });
+      if (sameSid)
         addIssue(cellIssues, errors, rowKey, "Sample_ID", "[X] Row #" + rowNum + " '" + sid +
-          "': same Sample_ID as row #" + sidRowNum[dupKey] + " — the rows must differ in Levels, Assay, IP_target or Replicate_ID " +
+          "': same Sample_ID as row #" + sameSid + " — the rows must differ in Levels, Assay, IP_target or Replicate_ID " +
           "(several sequencing runs of one library belong in one row, Read_files joined with '+')");
-      else
-        sidRowNum[dupKey] = rowNum;
       sampleIds.add(sid);
     }
 
@@ -2381,8 +2410,8 @@ function runValidation() {
     }
   }
 
-  // Read_files: cross-row duplicate check
-  var seenInputs = {};  // path/accession -> Sample_ID
+  // Read_files: reads given for two samples (one sample may have a row per genome)
+  var seenInputs = Object.create(null);  // path/accession -> Sample_ID
   for (var i = 0; i < data.length; i++) {
     var readFiles = (data[i].Read_files || "").trim();
     var sid = (data[i].Sample_ID || "").trim();
@@ -2395,7 +2424,7 @@ function runValidation() {
       for (var fi = 0; fi < files.length; fi++) {
         var f = files[fi];
         if (!f) continue;
-        if (seenInputs[f]) {
+        if (f in seenInputs && seenInputs[f] !== sid) {
           addIssue(cellIssues, errors, rowKey, "Read_files",
             "[X] Row #" + rowNum + " '" + sid + "': Read_files entry '" + f + "' is also used by '" + seenInputs[f] + "'");
         } else {
@@ -2431,35 +2460,16 @@ function runValidation() {
     }
   }
 
-  // Mixed PE/SE within analysis groups
-  var analysisGroups = {};  // key -> [{sid, layout, rowKey, rowNum}]
-  for (var i = 0; i < data.length; i++) {
-    var sid = (data[i].Sample_ID || "").trim();
-    var assay = (data[i].Assay || "").trim();
-    var genome = (data[i].Genome || "").trim();
-    var layout = (data[i].Read_layout || "").trim();
-    var ipTarget = (data[i].IP_target || "").trim();
-    var levels = (data[i].Levels || "").trim();
-    if (!sid || !assay || !genome || data[i]._commented) continue;
-    // Skip control samples
-    if (IP_PEAK_ASSAYS.has(assay) && (!ipTarget || /^(WCE|Input|IgG)$/i.test(ipTarget))) continue;
-    var groupKey = [assay, levels, ipTarget, genome].join("||");
-    if (!analysisGroups[groupKey]) analysisGroups[groupKey] = [];
-    analysisGroups[groupKey].push({sid: sid, layout: layout, rowKey: rows[i] ? rows[i].getIndex() : i, rowNum: i + 1});
-  }
-  for (var gk in analysisGroups) {
-    var members = analysisGroups[gk];
-    var layouts = {};
-    for (var m = 0; m < members.length; m++) layouts[members[m].layout] = true;
-    if (Object.keys(layouts).length > 1) {
-      var sids = members.map(function(m) { return m.sid; }).join(", ");
-      for (var m = 0; m < members.length; m++) {
-        addIssue(cellIssues, warnings, members[m].rowKey, "Read_layout",
-          "[!] Mixed PE/SE replicates in analysis group (" + sids + "): merged peak calling will treat all reads as SE",
-          "warnings");
-      }
-    }
-  }
+  // Paired-end and single-end replicates of one sample whose peaks are called:
+  // a ChIP/CUT&RUN/CUT&Tag row with a Control, or ATAC, per genome.
+  mixedLayoutGroups(data).forEach(function(members) {
+    var sids = members.map(function(m) { return m.sid; }).join(", ");
+    members.forEach(function(m) {
+      addIssue(cellIssues, warnings, rows[m.at] ? rows[m.at].getIndex() : m.at, "Read_layout",
+        "[!] Mixed PE/SE replicates in analysis group (" + sids + "): merged peak calling will treat all reads as SE",
+        "warnings");
+    });
+  });
 
   // Commented rows: only flag an ID that would collide once uncommented.
   for (var i = 0; i < data.length; i++) {
@@ -3611,6 +3621,14 @@ trimmingAssays().forEach(function(a) {
   trimmingKeys().forEach(function(k) { configState[k + "_" + a] = ""; });
 });
 
+// The options as the form opens with them, which each import starts from.
+var CONFIG_DEFAULTS = JSON.stringify(configState);
+function resetConfigState() {
+  Object.keys(configState).forEach(function(k) { delete configState[k]; });
+  Object.assign(configState, JSON.parse(CONFIG_DEFAULTS));
+  definedGenomes = [];
+}
+
 // Seed the toolbar sample-filename field from configState now that configState
 // is defined, so the toolbar field and configState.sample_file never start out
 // of step (independent of the static HTML value). Must run AFTER the configState
@@ -3834,10 +3852,9 @@ function buildFold(title, fill) {
 function appendAssayTrimming(body, assay, env, envLabel, note) {
   body.appendChild(el("div", { className: "cfg-help",
     textContent: ("Trimming fields left blank are the same as " + envLabel + ". " + note).trim() }));
-  [["Quality threshold:", "quality_threshold", true], ["Min read length:", "min_read_length", true],
-   ["Trim front (bp):", "trim_front", true], ["Adapter 1:", "adapter1", false],
-   ["Adapter 2:", "adapter2", false]].forEach(function(r) {
-    body.appendChild(buildInheritRow(r[0], r[1] + "_" + assay, r[1] + "_" + env, r[2], envLabel));
+  [["Quality threshold:", "quality_threshold"], ["Min read length:", "min_read_length"],
+   ["Trim front (bp):", "trim_front"], ["Adapter 1:", "adapter1"], ["Adapter 2:", "adapter2"]].forEach(function(r) {
+    body.appendChild(buildInheritRow(r[0], r[1] + "_" + assay, r[1] + "_" + env, trimmingSpec(r[1]), envLabel));
   });
 }
 
@@ -3944,7 +3961,7 @@ function buildNumberRow(label, key, min, max) {
   var row = el("div", { className: "cfg-row" });
   row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
   var inp = el("input", {
-    type: "number", id: "cfg-" + key, min: String(min || 1), max: String(max || 100000),
+    type: "number", id: "cfg-" + key, min: String(min), max: String(max),
     value: String(configState[key] || 0),
     oninput: function() { configState[key] = parseFloat(this.value) || 0; }
   });
@@ -3987,16 +4004,19 @@ function buildToggleRow(label, key, msgOn, msgOff) {
 // A field that may be left blank to take another field's value (CUT&RUN /
 // CUT&Tag trimming falls back to ChIP-seq). The placeholder shows the value
 // it would take; the state holds the typed string, "" when blank.
-function buildInheritRow(label, key, fromKey, numeric, fromLabel) {
+function buildInheritRow(label, key, fromKey, spec, fromLabel) {
   var row = el("div", { className: "cfg-row" });
   row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
   var inp = el("input", {
-    type: numeric ? "number" : "text", id: "cfg-" + key,
+    type: spec ? "number" : "text", id: "cfg-" + key,
     value: configState[key] == null ? "" : String(configState[key]),
     oninput: function() { configState[key] = typedText(this); check(); }
   });
   var err = el("div", { className: "cfg-error" });
-  function check() { err.textContent = numeric ? trimmingNumberError(configState[key]) : ""; }
+  function check() {
+    var text = String(configState[key] == null ? "" : configState[key]).trim();
+    err.textContent = spec && text ? numberError(text, spec) : "";
+  }
   function refreshPlaceholder() {
     inp.placeholder = "same as " + (fromLabel || "ChIP-seq") + " (" + configState[fromKey] + ")";
   }
@@ -4931,7 +4951,7 @@ function buildConfigForm() {
   chipBody.appendChild(el("div", { className: "cfg-help",
     textContent: "Also used for CUT&RUN and CUT&Tag wherever their own fields below are left blank." }));
   chipBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_ChIP", 0, 40));
-  chipBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ChIP", 1, 500));
+  chipBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ChIP", 0, 500));
   chipBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_ChIP", 0, 100));
   chipBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_ChIP", "auto"));
   chipBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_ChIP", "auto"));
@@ -5006,7 +5026,7 @@ function buildConfigForm() {
   atacDet.appendChild(el("summary", { textContent: "\u2699\uFE0F ATAC-seq Advanced Options" }));
   var atacBody = el("div", { className: "cfg-details-body" });
   atacBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_ATAC", 0, 40));
-  atacBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ATAC", 1, 500));
+  atacBody.appendChild(buildNumberRow("Min read length:", "min_read_length_ATAC", 0, 500));
   atacBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_ATAC", 0, 100));
   atacBody.appendChild(buildTextRow("Adapter 1:", "adapter1_ATAC", "CTGTCTCTTATACACATCT"));
   atacBody.appendChild(buildTextRow("Adapter 2:", "adapter2_ATAC", "CTGTCTCTTATACACATCT"));
@@ -5030,7 +5050,7 @@ function buildConfigForm() {
   rnaDet.appendChild(el("summary", { textContent: "\u2699\uFE0F RNA-seq Advanced Options" }));
   var rnaBody = el("div", { className: "cfg-details-body" });
   rnaBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_RNA", 0, 40));
-  rnaBody.appendChild(buildNumberRow("Min read length:", "min_read_length_RNA", 1, 500));
+  rnaBody.appendChild(buildNumberRow("Min read length:", "min_read_length_RNA", 0, 500));
   rnaBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_RNA", 0, 100));
   rnaBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_RNA", "auto"));
   rnaBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_RNA", "auto"));
@@ -5068,7 +5088,7 @@ function buildConfigForm() {
   mcDet.appendChild(el("summary", { textContent: "\u2699\uFE0F mC (Methylation) Advanced Options" }));
   var mcBody = el("div", { className: "cfg-details-body" });
   mcBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_mC", 0, 40));
-  mcBody.appendChild(buildNumberRow("Min read length:", "min_read_length_mC", 1, 500));
+  mcBody.appendChild(buildNumberRow("Min read length:", "min_read_length_mC", 0, 500));
   mcBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_mC", 0, 100));
   mcBody.appendChild(buildTextRow("Adapter 1 (auto=auto-detect):", "adapter1_mC", "auto"));
   mcBody.appendChild(buildTextRow("Adapter 2 (auto=auto-detect):", "adapter2_mC", "auto"));
@@ -5113,7 +5133,7 @@ function buildConfigForm() {
   srnaDet.appendChild(el("summary", { textContent: "\u2699\uFE0F sRNA Advanced Options" }));
   var srnaBody = el("div", { className: "cfg-details-body" });
   srnaBody.appendChild(buildNumberRow("Quality threshold:", "quality_threshold_sRNA", 0, 40));
-  var srnaMinLenRow = buildNumberRow("Min read length:", "min_read_length_sRNA", 1, 500);
+  var srnaMinLenRow = buildNumberRow("Min read length:", "min_read_length_sRNA", 0, 500);
   srnaBody.appendChild(srnaMinLenRow);
   srnaBody.appendChild(buildNumberRow("Trim front (bp):", "trim_front_sRNA", 0, 100));
   srnaBody.appendChild(buildTextRow("Adapter 1:", "adapter1_sRNA", "TGGAATTCTCGGGTGCCAAGG"));
@@ -5205,9 +5225,9 @@ function buildConfigForm() {
   });
   srnaTestRow.appendChild(srnaTestSel);
   srnaBody.appendChild(srnaTestRow);
-  srnaBody.appendChild(buildInheritRow("FDR cutoff:", "srna_deg_fdr", "deg_fdr", true, "RNA-seq"));
-  srnaBody.appendChild(buildInheritRow("Min |log2 fold change|:", "srna_deg_min_log2fc", "deg_min_log2fc", true, "RNA-seq"));
-  srnaBody.appendChild(buildInheritRow("Volcano shrinkage (prior count):", "srna_deg_prior_count", "deg_prior_count", true, "RNA-seq"));
+  srnaBody.appendChild(buildInheritRow("FDR cutoff:", "srna_deg_fdr", "deg_fdr", degSpecs().fdr, "RNA-seq"));
+  srnaBody.appendChild(buildInheritRow("Min |log2 fold change|:", "srna_deg_min_log2fc", "deg_min_log2fc", degSpecs().min_log2fc, "RNA-seq"));
+  srnaBody.appendChild(buildInheritRow("Volcano shrinkage (prior count):", "srna_deg_prior_count", "deg_prior_count", degSpecs().prior_count, "RNA-seq"));
   srnaDet.appendChild(srnaBody);
   container.appendChild(srnaDet);
 
@@ -5497,19 +5517,118 @@ function trimmingAssays() {
   return ["CUT_RUN", "CUT_TAG", "RNAseq", "RAMPAGE", "WGBS", "WGBS_nd", "PBAT", "EMseq"];
 }
 
-function trimmingNumberError(v) {
-  return /^\d*$/.test(String(v == null ? "" : v).trim()) ? "" : "a whole number of 0 or more";
+// The bounds of a trimming setting, null for the adapters.
+function trimmingSpec(key) {
+  return /^adapter/.test(key) ? null : { whole: true, min: 0 };
 }
 
-// Why the assay entries (trimmingAssays) can't be exported, one line each.
+// Why the trimming fields can't be exported, one line each; an assay's
+// (trimmingAssays) may be blank.
 function trimmingErrors(state) {
   var lines = [];
-  ["quality_threshold", "min_read_length", "trim_front"].forEach(function(key) {
-    trimmingAssays().forEach(function(a) {
-      var e = trimmingNumberError(state[key + "_" + a]);
+  trimmingKeys().filter(trimmingSpec).forEach(function(key) {
+    ["ChIP", "RNA", "mC", "sRNA", "ATAC"].concat(trimmingAssays()).forEach(function(a) {
+      var text = String(state[key + "_" + a] == null ? "" : state[key + "_" + a]).trim();
+      if (text === "" && trimmingAssays().indexOf(a) >= 0) return;
+      var e = numberError(text, trimmingSpec(key));
       if (e) lines.push("Trimming, " + a + " (" + key + "." + a + "): " + e);
     });
   });
+  return lines;
+}
+
+// Why `text` is not a number that `spec` allows (whole; min and max belong to
+// the range, above and below don't; word is taken too), or "".
+function numberError(text, spec) {
+  if (spec.word && text.toLowerCase() === spec.word) return "";
+  var n = Number(text);
+  var ok = text !== "" && isFinite(n) && (!spec.whole || Math.floor(n) === n)
+    && (spec.min == null || n >= spec.min) && (spec.above == null || n > spec.above)
+    && (spec.max == null || n <= spec.max) && (spec.below == null || n < spec.below);
+  if (ok) return "";
+  return "a " + (spec.whole ? "whole " : "") + "number"
+    + (spec.above != null ? " above " + spec.above
+         + (spec.max != null ? ", up to " + spec.max : spec.below != null ? " and below " + spec.below : "")
+       : spec.min != null && spec.max != null ? " from " + spec.min + " to " + spec.max
+       : spec.min != null ? " of " + spec.min + " or more" : "") + (spec.word ? ", or " + spec.word : "");
+}
+
+// The values of deg_options and srna_deg_options (deg_options.py).
+function degSpecs() {
+  return { test: { values: ["qlf", "treat", "exact"] }, fdr: { above: 0, max: 1 },
+           min_log2fc: { min: 0 }, prior_count: { above: 0 } };
+}
+function degValueError(key, value) {
+  var spec = degSpecs()[key], text = String(value).trim();
+  if (!spec.values) return numberError(text, spec);
+  return spec.values.indexOf(text.toLowerCase()) >= 0 ? "" : "one of " + spec.values.join(", ");
+}
+
+// Why the differential expression fields can't be exported, one line each;
+// the sRNA ones may be blank.
+function degErrors(state) {
+  var lines = [];
+  ["deg_", "srna_deg_"].forEach(function(block) {
+    Object.keys(degSpecs()).forEach(function(k) {
+      var v = state[block + k];
+      if (block === "srna_deg_" && String(v == null ? "" : v).trim() === "") return;
+      var e = degValueError(k, v == null ? "" : v);
+      if (e) lines.push(block + "options." + k + ": " + e);
+    });
+  });
+  return lines;
+}
+
+// Whether an option's text goes into a tool's command as it is, split into
+// words but not unquoted (config_validation.find_quoted_params).
+function isToolText(path) {
+  return path.split(".").some(function(k) {
+    return /(^|_)(params|flags)(_|$)|^(map|process)_[ps]e$|^(param_bg|base|base_mc|middle|star_index)$/.test(k);
+  });
+}
+function toolTextError(path, text) {
+  if (isToolText(path) && /["']/.test(text)) return "no quotes in tool parameters";
+  return path === "shortstack_params" ? shortstackParamsError(text) : "";
+}
+
+// Why ShortStack's options would stop the pipeline (shortstack_settings), or "".
+function shortstackParamsError(text) {
+  var words = String(text).split(/\s+/).filter(function(w) { return w; }), stem = "--dicerm", sizes = [];
+  var flags = ["--dicermin", "--dicermax"], given = [21, 24];
+  for (var i = 0; i < flags.length; i++) {
+    for (var j = 0; j < words.length; j++) {
+      var eq = words[j].indexOf("="), name = eq < 0 ? words[j] : words[j].slice(0, eq);
+      if (name !== flags[i] && !(name.length > stem.length && flags[i].indexOf(name) === 0)) continue;
+      given[i] = eq < 0 ? words[j + 1] : words[j].slice(eq + 1);
+    }
+    if (!/^\d+$/.test(String(given[i])) || Number(given[i]) < 1) return flags[i] + " needs a whole number of 1 or more";
+    sizes.push(Number(given[i]));
+  }
+  return sizes[0] > sizes[1] ? "--dicermin (" + sizes[0] + ") is above --dicermax (" + sizes[1] + ")" : "";
+}
+
+// The tool parameters with a field of their own: path in the options file,
+// key in configState.
+function toolTextFields() {
+  return [["chip_tracks.params", "chip_tracks_params"], ["chip_callpeaks.params", "chip_callpeaks_params"],
+          ["cut_callpeaks.epic2_params", "cut_epic2_params"], ["cut_callpeaks.macs2_params_pe", "cut_macs2_params_pe"],
+          ["cut_callpeaks.macs2_params_se", "cut_macs2_params_se"], ["shortstack_params", "shortstack_params"]];
+}
+
+// The other fields' errors before an export, one line each.
+function otherErrors(state) {
+  var lines = [];
+  toolTextFields().forEach(function(f) {
+    var e = toolTextError(f[0], String(state[f[1]] == null ? "" : state[f[1]]));
+    if (e) lines.push(f[0] + ": " + e);
+  });
+  Object.keys(state.genomes || {}).forEach(function(g) {
+    var e = toolTextError("star_index", String(state.genomes[g].star_index || ""));
+    if (e) lines.push("genomes." + g + ".star_index: " + e);
+  });
+  if (!state.mc_context_CG && !state.mc_context_CHG && !state.mc_context_CHH) {
+    lines.push("methylation_contexts: at least one of CG, CHG and CHH");
+  }
   return lines;
 }
 
@@ -5760,7 +5879,7 @@ function fieldText(f, v) {
   if (v !== null && typeof v === "object") return null;
   if (f.type === "body") {
     var m = /^\s*-m\s+(\d+)\s*$/.exec(String(v));
-    return m ? m[1] : String(v);
+    return m ? m[1] : /^\s*\d+\s*$/.test(String(v)) ? null : String(v);   // "5000" alone is no option
   }
   return String(v);
 }
@@ -5810,21 +5929,12 @@ function fieldError(f, state, table) {
   }
   if (t === "") return "";
   if (f.type === "number") {
-    if (f.word && t.toLowerCase() === f.word) return "";
-    var n = Number(t);
-    var ok = !isNaN(n) && isFinite(n) && (!f.whole || /^-?\d+$/.test(t))
-      && (f.min == null || n >= f.min) && (f.above == null || n > f.above) && (f.max == null || n <= f.max)
-      && (f.below == null || n < f.below);
-    if (ok) return "";
-    return "a " + (f.whole ? "whole " : "") + "number"
-      + (f.above != null ? " above " + f.above + (f.max != null ? ", up to " + f.max : f.below != null ? " and below " + f.below : "")
-         : f.min != null && f.max != null ? " from " + f.min + " to " + f.max
-         : f.min != null ? " of " + f.min + " or more" : "") + (f.word ? ", or " + f.word : "");
+    return numberError(t, f);
   }
   if (f.type === "body") {
     // a length, or an imported option text such as "-m 3000 --unscaled5prime 100"
-    return /^[1-9]\d*$/.test(t) || /^(-m|--regionBodyLength)[\s=]+[1-9]\d*(\s|$)/.test(t) ? ""
-      : "a whole number above 0";
+    return /^[1-9]\d*$/.test(t) || /^(-m|--regionBodyLength)[\s=]+[1-9]\d*(\s+--unscaled[35]prime[\s=]+\d+)*$/.test(t)
+      ? "" : "a whole number above 0";
   }
   if (f.type === "color") return rColorHex(t, table) ? "" : "'" + t + "' is not a hex color or an R color name";
   if (f.type === "list") {
@@ -5839,10 +5949,7 @@ function fieldError(f, state, table) {
     if (wrong.length) return wrong.join(", ") + ": write TYPE=bilinear or TYPE=nearest";
     return "";
   }
-  // Tool parameters are split into words but not unquoted
-  // (config_validation.find_quoted_params refuses quotes in these keys).
-  if (/["']/.test(t) && /(^|\.)params$|_params\.|_flags$/.test(f.path)) return "no quotes in tool parameters";
-  return "";
+  return toolTextError(f.path, t);
 }
 
 // Every reason to refuse the export, one "label (path): reason" line each, with the
@@ -5913,7 +6020,7 @@ function optionFieldsToConfig(state, cfg) {
 // get their default.
 function optionFieldsFromConfig(cfg, state) {
   var bad = [];
-  var auto = getOption(cfg, ["dmr_thresholds", "min_diff"]);
+  var auto = getOption(cfg, ["dmr_thresholds", "min_diff"]), table = rColorTable();
   state.dmr_min_diff_auto = String(auto).toLowerCase() === "auto";
   optionFields().forEach(function(f) {
     var parts = f.path.split(".");
@@ -5933,7 +6040,10 @@ function optionFieldsFromConfig(cfg, state) {
     // An empty value would pass for a field left blank, which is the default.
     var empty = String(got).trim() === "" && f.dflt !== "" && f.dflt !== null && f.type !== "map"
       && (f.type !== "text" || f.blank || f.theme);
-    if (got === null || empty) bad.push(f.path + ": " + JSON.stringify(v));
+    var one = {};
+    one[f.path] = got;
+    var why = got === null || empty ? "" : fieldError(f, one, table);
+    if (got === null || empty || why) bad.push(f.path + ": " + JSON.stringify(v) + (why ? " (" + why + ")" : ""));
     else state[f.path] = got;
   });
   return bad;
@@ -6179,7 +6289,7 @@ function jasparChoice(value) {
 function flagFromConfig(v, dflt) {
   if (v === null || v === undefined) return dflt;
   if (typeof v === "boolean") return v;
-  var t = String(v).trim().toLowerCase();
+  var t = typeof v === "object" ? "" : String(v).trim().toLowerCase();
   if (["true", "yes", "on", "1"].indexOf(t) >= 0) return true;
   if (["false", "no", "off", "0"].indexOf(t) >= 0) return false;
   return dflt;
@@ -6458,9 +6568,6 @@ function unknownMessage(what, names) {
 // line each; none of it is imported.
 function refusedOptionsInConfig(cfg) {
   var lines = [];
-  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) === null) {
-    lines.push("rna_deduplicate: " + cfg.rna_deduplicate + " is not none, pe or all, which the pipeline refuses");
-  }
   if ("plot_ranges" in cfg) {
     lines.push("plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
       + "--profile-plot-range or --browser-plot-range");
@@ -7792,6 +7899,8 @@ function exportYAML() {
   var fieldErrs = nameErrors(configState)
     .concat(optionFieldErrors(configState))
     .concat(trimmingErrors(configState))
+    .concat(degErrors(configState))
+    .concat(otherErrors(configState))
     .concat(extraTracksErrors(configState.browser_extra_tracks, rColorTable()));
   if (fieldErrs.length) {
     alert("Fix these options before exporting:\n  " + messageLines(fieldErrs));
@@ -7816,6 +7925,7 @@ function menuWords() {
     "cut_callpeaks.seacr_norm": ["norm", "non"],
     "cut_callpeaks.seacr_threshold": ["stringent", "relaxed"],
     "pseudorep_control": ["matched", "halves", "full"],
+    "rna_tracks.RNAseq.file_order": ["rnaseq", "rampage"], "rna_tracks.RAMPAGE.file_order": ["rnaseq", "rampage"],
     "rna_tracks.RNAseq.strandedness": strands, "rna_tracks.RAMPAGE.strandedness": strands,
     "rna_tracks.RNAseq.multimap": multimap, "rna_tracks.RAMPAGE.multimap": multimap,
     "heatmaps_scales": ["type", "sample", "default", "shared"],
@@ -7859,6 +7969,133 @@ function readChoices(cfg) {
   return bad;
 }
 
+// The options that take a list or lines under them; every other one, those of
+// optionFields() apart, takes one value.
+function listOptions() {
+  return ["methylation_contexts", "structural_rna_classes.filter", "structural_rna_classes.keep",
+    "srna_heatmap_sizes", "plot_heatmaps", "plot_profiles", "plot_order.group_by", "plot_order.samples",
+    "plot_order.marks", "browser_colors", "browser_extra_tracks", "plot_theme_overrides.heatmap_colors",
+    "heatmap_target_file", "heatmap_target_labels", "genomes.*.conversion_control_chroms",
+    "dmr_thresholds.min_diff"];
+}
+
+// Why a value of an options file is refused by the pipeline
+// (config_validation.value_errors, and the options' own readers), or "".
+// `path` has "*" for the names the user gives (genomes.*.fasta_file). Checked
+// elsewhere: the switches and menus (readChoices), the options of
+// optionFields() and what takes several fields together (exportYAML).
+function refusedValue(path, v) {
+  var parts = path.split("."), name = parts[parts.length - 1], text = String(v).trim(), why = "";
+  var inQuotes = "a number, a date or a yes/no as YAML reads it; write the name in quotes";
+  function isText(x) { return typeof x === "string" && x.trim() !== ""; }
+  function twice(list) { return list.filter(function(x, i) { return list.indexOf(x) !== i; }); }
+
+  if (listOptions().indexOf(path) < 0 && typeof v === "object") return "one value is needed";
+  if (["analysis_name", "only_genome", "motif_ref_genome"].indexOf(path) >= 0 || /_target_file_label$/.test(path)) {
+    if (typeof v !== "string") return inQuotes;
+    return path === "analysis_name" ? nameProblem(text) : /_label$/.test(path) ? labelProblem(text) : "";
+  }
+  if (path === "output_dir") return folderProblem(text);
+  if (path === "rna_deduplicate") return rnaDedupFromConfig(v) === null ? "one of none, pe, all" : "";
+  if (/_pin_release$/.test(path)) return releasePinFromConfig(v) === null ? "true or false" : "";
+  if (trimmingKeys().indexOf(parts[0]) >= 0) return trimmingSpec(parts[0]) ? numberError(text, trimmingSpec(parts[0])) : "";
+  if (/^(srna_)?deg_options$/.test(parts[0])) return degValueError(name, v);
+  if (path === "srna_min_size" || path === "srna_max_size") return numberError(text, { whole: true, min: 1 });
+  if (path === "upset_n_intersections") return upsetIntersectionsError(v);
+  if (path === "genomes.*.genomesize") return text === "" || isNaN(genomeSizeValue(text)) ? "a number of bases" : "";
+  if (path === "genomes.*.jaspar_db") return jasparCustomError(text);
+  if (/^heatmaps\.(tss|tes)\.middle$/.test(path)) return text ? "always empty: there is no body to scale" : "";
+  if (path === "srna_heatmap_sizes") {
+    var sizes = srnaHeatmapSizes([].concat(v).map(function(x) { return x === "" ? "''" : x; }).join(","), 1, Infinity);
+    return isMapping(v) || sizes.bad.length ? "whole numbers are needed" : sizes.twice.length ? "a size given twice" : "";
+  }
+  if (path === "methylation_contexts") return Array.isArray(v) && !v.length ? "at least one of CG, CHG and CHH" : "";
+  if (parts[0] === "structural_rna_classes") {
+    if (!Array.isArray(v)) return "a list of Rfam classes is needed";
+    var classes = structuralRnaClasses().map(function(c) { return c[0]; });
+    var unknown = v.map(String).filter(function(c) { return classes.indexOf(c) < 0; });
+    return unknown.length ? "no Rfam class: " + unknown.join(", ") : "";
+  }
+  if (path === "genomes.*.conversion_control_chroms") {
+    var chroms = [].concat(v).filter(function(c) {
+      return !(isText(c) || typeof c === "number" && Math.floor(c) === c) || /[\s"']/.test(String(c));
+    });
+    return chroms.length ? "chromosome names, without space or quote, are needed" : "";
+  }
+  if (path === "heatmap_target_file") {
+    return isMapping(v) || Array.isArray(v) && !(v.length && v.every(isText)) ? "one BED file, or a list of them" : "";
+  }
+  if (path === "heatmap_target_labels") return [].concat(v).every(function(x) { return typeof x === "string"; }) ? "" : inQuotes;
+  if (path === "plot_order.group_by") return v === "mark" || v === "sample" ? "" : "one of mark, sample";
+  if (path === "plot_order.marks") {
+    if (v === "default" || v === "sheet") return "";
+    if (!Array.isArray(v) || !v.every(isText)) return "default, sheet or a list of marks (names in quotes if they look like numbers)";
+    return twice(v).length ? twice(v).join(", ") + " given twice" : "";
+  }
+  if (path === "plot_order.samples") {
+    if (v === "alphabetical" || v === "sheet") return "";
+    if (!isMapping(v)) return "alphabetical, sheet, or factors with their levels in order";
+    Object.keys(v).forEach(function(f) {
+      if (!Array.isArray(v[f]) || !v[f].every(isText)) why = f + ": a list of its levels is needed (in quotes if they look like numbers)";
+      else if (twice(v[f]).length) why = f + ": " + twice(v[f]).join(", ") + " given twice";
+    });
+    return why;
+  }
+  return isToolText(path) ? toolTextError(path, text) : "";
+}
+
+// Takes out of an imported file the values that the pipeline refuses, whose
+// fields then have their default, and returns them, one line each.
+function takeOutRefusedValues(cfg) {
+  var bad = [], own = optionFields().map(function(f) { return f.path; });
+  var covered = formOptionPaths(), keys = blockKeys();
+  function drop(node, k, shown, why) {
+    bad.push(shown + ": " + (typeof node[k] === "string" ? node[k] : JSON.stringify(node[k])) + " (" + why + ")");
+    delete node[k];
+  }
+  (function walk(node, at, shown) {
+    Object.keys(node).forEach(function(k) {
+      var path = at === "genomes" || at === "bt2_mapping_strategy" ? at + ".*" : at ? at + "." + k : k;
+      var v = node[k];
+      if (v === null || v === undefined || isDottedOption(at, k)) return;
+      if (isOptionBlock(at, path) || keys[path]) {
+        if (isMapping(v)) walk(v, path, shown + k + ".");   // else refusedOptionsInConfig names it
+        return;
+      }
+      var known = keys[at] ? keys[at].indexOf(k) >= 0 : covered.indexOf(path) >= 0 || isKnownWithoutField(path);
+      var why = known && own.indexOf(path) < 0 ? refusedValue(path, v) : "";
+      if (why) drop(node, k, shown + k, why);
+    });
+  })(cfg, "", "");
+  // The colors, checked as they are before an export
+  var table = rColorTable(), maps = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
+  Object.keys(maps).forEach(function(k) {
+    var one = {}, why;
+    one[k] = maps[k];
+    if (k === "default") {
+      why = browserPaletteKindError(maps[k]) || browserPaletteError(browserPaletteFromConfig(one), browserPalettes(), table);
+    } else {
+      var r = browserColorsToConfig(browserColorsFromConfig(one), table);
+      why = r.errors[k] || (r.map[k] ? "" : "a color is needed");
+    }
+    if (why) drop(maps, k, "browser_colors." + k, why);
+  });
+  var ramps = getOption(cfg, ["plot_theme_overrides", "heatmap_colors"]);
+  Object.keys(isMapping(ramps) ? ramps : {}).forEach(function(k) {
+    var one = {};
+    one[k] = ramps[k];
+    var r = heatmapColorsToConfig(ramps[k] === null ? {} : heatmapColorsFromConfig(one), heatmapColormapNames());
+    var why = isMapping(ramps[k]) ? "a color map or a list of colors is needed" : r.errors[k] || (r.map[k] ? "" : "a color map is needed");
+    if (why) drop(ramps, k, "plot_theme_overrides.heatmap_colors." + k, why);
+  });
+  return bad;
+}
+
+// Why browser_colors.default is no palette at all, or "".
+function browserPaletteKindError(v) {
+  return typeof v === "string" || Array.isArray(v) && v.length ? "" : "a palette's name or a list of colors is needed";
+}
+
 function handleYAMLImport(text) {
   var cfg;
   try {
@@ -7872,29 +8109,28 @@ function handleYAMLImport(text) {
     return;
   }
 
-  // values the pipeline refuses; the form keeps its own, and names them below
-  var badFlags = readChoices(cfg);
+  resetConfigState();
+  // values the pipeline refuses, named below; their fields keep the default
+  var refusedValues = readChoices(cfg).concat(takeOutRefusedValues(cfg));
 
   switchOptions().forEach(function(k) { if (cfg[k] != null) configState[k] = cfg[k]; });
 
   // Simple fields
   if (cfg.repo_folder != null) configState.repo_folder = cfg.repo_folder;
-  configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";
+  if (cfg.output_dir != null) configState.output_dir = String(cfg.output_dir);
   if (cfg.analysis_name != null) configState.analysis_name = cfg.analysis_name;
-  if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
-  if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) !== null) {
-    configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
-  }
+  syncSampleFilename(cfg.sample_file != null ? String(cfg.sample_file) : configState.sample_file);
+  if (cfg.rna_deduplicate != null) configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
   if (cfg.atac_aligner != null) configState.atac_aligner = cfg.atac_aligner;
   if (cfg.chip_mapping_strategy != null) configState.chip_mapping_strategy = cfg.chip_mapping_strategy;
   if (cfg.atac_mapping_strategy != null) configState.atac_mapping_strategy = cfg.atac_mapping_strategy;
   if (Array.isArray(cfg.methylation_contexts)) {
-    var mcSet = new Set(cfg.methylation_contexts.map(String));
-    configState.mc_context_CG  = mcSet.has("CG");
-    configState.mc_context_CHG = mcSet.has("CHG");
-    configState.mc_context_CHH = mcSet.has("CHH");
+    var contexts = ["CG", "CHG", "CHH"].filter(function(c) { return cfg.methylation_contexts.indexOf(c) >= 0; });
+    if (contexts.length) {
+      ["CG", "CHG", "CHH"].forEach(function(c) { configState["mc_context_" + c] = contexts.indexOf(c) >= 0; });
+    }
   }
   if (cfg.structural_rna_classes && typeof cfg.structural_rna_classes === "object") {
     var srcSr = cfg.structural_rna_classes;
@@ -7914,28 +8150,22 @@ function handleYAMLImport(text) {
   if ("plot_heatmaps" in cfg) configState.plot_heatmaps = matrixKindsFromConfig(cfg.plot_heatmaps);
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
   // a release pin is on unless the file turns it off
-  ["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {
-    var pin = releasePinFromConfig(cfg[k]);
-    if (pin === null) badFlags.push(k + ": " + cfg[k]);
-    else configState[k] = pin;
-  });
+  ["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) { configState[k] = releasePinFromConfig(cfg[k]); });
   if (cfg.upset_n_intersections != null) configState.upset_n_intersections = String(cfg.upset_n_intersections).trim();
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
   if (cfg.plot_order != null) Object.assign(configState, plotOrderFromConfig(cfg.plot_order));
   if (cfg.heatmaps_sort_options != null) configState.heatmaps_sort_options = cfg.heatmaps_sort_options;
   if (cfg.profiles_scale != null) configState.profiles_scale = cfg.profiles_scale;
   if (cfg.browser_scales != null) configState.browser_scales = cfg.browser_scales;
-  // browser_colors: exported only when set, so absent means none
   var bcIn = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
   configState.browser_colors = browserColorsFromConfig(bcIn);
   configState.browser_palette = browserPaletteFromConfig(bcIn);
   browserCustomPalette = Array.isArray(configState.browser_palette) ? configState.browser_palette : null;
   browserOverridesOpen = null;
-  // Exported only when set, so absent means none.
   var hcIn = getOption(cfg, ["plot_theme_overrides", "heatmap_colors"]);
   configState.heatmap_colors = heatmapColorsFromConfig(isMapping(hcIn) ? hcIn : {});
   configState.browser_extra_tracks = extraTracksFromConfig(cfg.browser_extra_tracks);
-  configState.only_genome = cfg.only_genome != null ? String(cfg.only_genome) : "";
+  if (cfg.only_genome != null) configState.only_genome = cfg.only_genome;
   var badValues = optionFieldsFromConfig(cfg, configState);
   configState.keep_dmc_inputs = flagFromConfig(cfg.keep_dmc_inputs, false);
   if (cfg.keep_dmc_inputs != null && flagFromConfig(cfg.keep_dmc_inputs, null) === null) {
@@ -7954,7 +8184,6 @@ function handleYAMLImport(text) {
   if (cfg.srna_target_file != null) configState.srna_target_file = cfg.srna_target_file;
   if (cfg.heatmap_target_file_label != null) configState.heatmap_target_file_label = cfg.heatmap_target_file_label;
   if (cfg.heatmap_target_file != null) configState.heatmap_target_file = targetFilesFromConfig(cfg.heatmap_target_file);
-  configState.heatmap_target_labels = "";   // likewise exported only when set
   if (cfg.heatmap_target_labels != null) {
     var commaLabels = targetLabelsWithCommas(cfg.heatmap_target_labels);
     if (commaLabels.length) {
@@ -8000,8 +8229,6 @@ function handleYAMLImport(text) {
   }
 
   // Import genome sections
-  configState.genomes = {};
-
   function importGenomeBlock(key, val) {
     if (definedGenomes.indexOf(key) < 0) definedGenomes.push(key);
     configState.genomes[key] = {
@@ -8015,8 +8242,8 @@ function handleYAMLImport(text) {
       te_file: val.te_file || "",
       structural_rna_fafile: val.structural_rna_fafile || "",
       star_index: val.star_index || "",
-      genomesize: String(val.genomesize || ""),
-      ncbi_taxid: val.ncbi_taxid ? String(val.ncbi_taxid) : "",
+      genomesize: val.genomesize == null ? "" : String(val.genomesize),
+      ncbi_taxid: val.ncbi_taxid == null ? "" : String(val.ncbi_taxid),
       conversion_controls: conversionControlsFromConfig(val.conversion_control_chroms),
       conversion_controls_imported: val.conversion_control_chroms == null ? null
         : [].concat(val.conversion_control_chroms)
@@ -8034,9 +8261,9 @@ function handleYAMLImport(text) {
 
   // Rebuild the form
   buildConfigForm();
-  if (badFlags.length) {
-    alert("The pipeline refuses the value of these options; the form keeps its own:\n  "
-      + messageLines(badFlags));
+  if (refusedValues.length) {
+    alert("The pipeline refuses the value of these options; the form has their default instead:\n  "
+      + messageLines(refusedValues));
   }
   if (badValues.length) {
     alert("The form can't take the value of these options; it uses their default instead:\n  "

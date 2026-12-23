@@ -44,8 +44,12 @@ class TestDeriveLabel:
     def test_no_extension(self):
         assert epicc.derive_label_from_filename("/data/notes") == "notes"
 
-    def test_relative(self):
-        assert epicc.derive_label_from_filename("foo.bar.baz") == "foo"
+    @pytest.mark.parametrize("name,label", [
+        ("2024.10.bed", "2024.10"), ("col-0.v2.bed.gz", "col-0.v2"), ("peaks.narrowPeak", "peaks"),
+        ("selected.bedPeak", "selected"), ("miRNAs.gff3.GZ", "miRNAs"), ("foo.bar.baz", "foo.bar.baz"),
+        (".bed", ".bed")])
+    def test_only_the_extensions_go(self, name, label):
+        assert epicc.derive_label_from_filename(name) == label
 
 
 # ---------------------------------------------------------------------------
@@ -228,14 +232,16 @@ def test_the_flags_reach_snakemake_once_each(tmp_path, monkeypatch):
     keys = [k for k, _ in pairs]
     assert len(keys) == len(set(keys)), "no option twice"
     given = dict(pairs)
-    assert {k: given[k] for k in ("output_dir", "analysis_name", "only_genome", "chip_aligner",
+    assert {k: given[k] for k in ("output_dir", "chip_aligner",
                                   "chip_mapping_strategy", "rna_deduplicate", "methylation_contexts",
                                   "dmr_caller", "pseudorep_control", "sample_registration")} == {
-        "output_dir": str(tmp_path / "out"), "analysis_name": "leaf", "only_genome": "Spombe",
+        "output_dir": str(tmp_path / "out"),
         "chip_aligner": "chromap", "chip_mapping_strategy": "all", "rna_deduplicate": "all",
         "methylation_contexts": "[CG]", "dmr_caller": "dmrcaller", "pseudorep_control": "full",
         "sample_registration": "off"}
-    # nested settings go through the merged options file
+    # names and nested settings go through the merged options file
+    assert [seen["options"][k] for k in ("analysis_name", "only_genome", "browser_target_file_label")] == [
+        "leaf", "Spombe", "loci"]
     assert seen["options"]["dmr_thresholds"]["q_value"] == 0.05
     assert seen["options"]["cut_callpeaks"]["broad_caller"] == "seacr"
     assert seen["options"]["chip_callpeaks"]["params"] == "--keep-dup all"

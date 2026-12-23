@@ -28,7 +28,8 @@ class TestFindQuotedParams:
         assert find_quoted_params(cfg) == [("shortstack_params", '--mmap "u"')]
 
     @pytest.mark.parametrize("key", [
-        "params", "chip_callpeaks_params", "chromap_extra_flags"])
+        "params", "chip_callpeaks_params", "chromap_extra_flags", "macs2_params_pe",
+        "map_pe", "process_se", "param_bg", "base_mc", "star_index"])
     def test_every_recognised_key_shape(self, key):
         assert find_quoted_params({key: "--x 'y'"}) == [(key, "--x 'y'")]
 

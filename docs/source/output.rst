@@ -255,7 +255,8 @@ Output tree
 	├── mapped/	# Mapped reads (BAM)
 	├── plots/	# Expression and GO analysis plots (optional)
 	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics (STAR, samtools)
-	└── tracks/	# Bigwigs: plus and minus strand CPM values for each replicate and merged replicates per sample
+	├── tracks/	# Bigwigs: plus and minus strand CPM values for each replicate and merged replicates per sample
+	└── TSS/	# Transcription start sites (RAMPAGE samples)
 
 
 Mapping metrics
@@ -298,9 +299,8 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
   Both tables give each gene's chromosome, start (0-based), end and strand, from its exons as featureCounts counted them. The DEG table is written for every pair, with only its header when the pair has no DEG.
 
-  Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
-  sample file ``Levels`` column (e.g. ``Col0__seedling`` for
-  ``genotype:Col0,tissue:seedling``).
+  Each ``<levels_label>`` is the values of the sample file's ``Levels`` column,
+  joined with ``_`` (e.g. ``Col0_seedling`` for ``genotype:Col0,tissue:seedling``).
 
 - Output summary tables of DEGs for all pairwise comparisons::
 
@@ -394,7 +394,7 @@ Performed with rrvgo and TopGO.
 	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
 	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
 
-If not enough terms are enriched, these plots might not be created.
+The tables are written only when at least one term is enriched (p-value of 0.01 or less), and the plots only when there are enough of them.
 
 - Example:
 
@@ -405,6 +405,24 @@ If not enough terms are enriched, these plots might not be created.
    Treemap of the enriched Gene Ontology term of the Biological Process class in unique Down-regulated genes of this sample 
 
 (the actual output is in pdf format)
+
+.. _ref-output-tss:
+
+Transcription start sites (RAMPAGE)
++++++++++++++++++++++++++++++++++++
+
+RAMPAGE reads start where transcription starts. Their peaks are the transcription start sites (TSS), called with MACS2 against an RNA-seq sample (see :ref:`the Control of a RAMPAGE sample <ref-rampage-control>`).
+
+- TSS of each replicate, and of each sample (its replicates merged), in MACS2's narrowPeak format::
+
+	results/RNA/TSS/TSS__final__<Sample_ID>__<ref_genome>_peaks.narrowPeak
+	results/RNA/TSS/TSS__merged__RAMPAGE__<levels_label>__<ref_genome>_peaks.narrowPeak
+
+- With two RAMPAGE samples or more, the table of the TSS of all samples, the same annotated by closest gene, and their UpSet plot (drawn as :ref:`the one of the peaks <fig-upset-peaks>`)::
+
+	results/combined/bedfiles/combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.bed
+	results/combined/bedfiles/annotated__combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.bed
+	results/combined/plots/Upset_combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.pdf
 
 
 small RNA-seq

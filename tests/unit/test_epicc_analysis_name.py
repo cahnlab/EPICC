@@ -1,7 +1,8 @@
 """Unit tests for `--analysis-name` on `epicc run` / `epicc validate`.
 
-analysis_name is a flat top-level key, so the flag reaches snakemake through
-the single --config block, and the matching --unlock call carries it too.
+The name reaches snakemake through the merged options file, where it stays text
+(--config would read 2024.10 as a number), and the matching --unlock call
+carries it too.
 """
 
 import importlib.util
@@ -11,6 +12,7 @@ from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
+import yaml
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _EPICC_SRC = _REPO_ROOT / "epicc"
@@ -44,23 +46,24 @@ def _parse(subcommand, files, *flags):
          "--cores", "1", *flags])
 
 
-def _config_values(cmd):
-    idx = cmd.index("--config")
-    return cmd[idx + 1:]
+def _name_given(cmd):
+    """The analysis name in the options file of a snakemake command."""
+    assert not any(word.startswith("analysis_name=") for word in cmd)
+    return yaml.safe_load(Path(cmd[cmd.index("--configfile") + 1]).read_text())["analysis_name"]
 
 
 @pytest.mark.parametrize("subcommand", ["run", "validate"])
-def test_override_reaches_config(subcommand, files):
-    args = _parse(subcommand, files, "--analysis-name", "myrun")
-    cmd = epicc.build_snakemake_cmd(args, [])
-    assert "analysis_name=myrun" in _config_values(cmd)
+@pytest.mark.parametrize("name", ["myrun", "2024.10", "01", "2024_10", "1e5", "yes"])
+def test_override_reaches_config(subcommand, files, name):
+    args = _parse(subcommand, files, "--analysis-name", name)
+    assert _name_given(epicc.build_snakemake_cmd(args, [])) == name
 
 
 def test_override_on_unlock_cmd(files):
     args = _parse("run", files, "--auto-unlock", "--analysis-name", "myrun")
     cmd = epicc.build_snakemake_cmd(args, [], unlock=True)
     assert "--unlock" in cmd
-    assert "analysis_name=myrun" in _config_values(cmd)
+    assert _name_given(cmd) == "myrun"
 
 
 def test_auto_unlock_passes_override(files, tmp_path, monkeypatch):
@@ -75,15 +78,14 @@ def test_auto_unlock_passes_override(files, tmp_path, monkeypatch):
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
     epicc.maybe_clear_stale_lock(args, [], tmp_path)
     assert "--unlock" in calls[0]
-    assert "analysis_name=myrun" in _config_values(calls[0])
+    assert _name_given(calls[0]) == "myrun"
 
 
 @pytest.mark.parametrize("subcommand", ["run", "validate"])
 def test_absent_when_not_given(subcommand, files):
     args = _parse(subcommand, files)
     assert args.analysis_name is None
-    cmd = epicc.build_snakemake_cmd(args, [])
-    assert not any(v.startswith("analysis_name=") for v in _config_values(cmd))
+    assert _name_given(epicc.build_snakemake_cmd(args, [])) == "fromyaml"
 
 
 @pytest.mark.parametrize("bad", [
@@ -120,4 +122,4 @@ def test_validate_summary_shows_override(files, tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert "Analysis name: myrun" in err
     assert "fromyaml" not in err
-    assert any("analysis_name=myrun" in c for c in calls[0])
+    assert _name_given(calls[0]) == "myrun"

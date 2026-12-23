@@ -1,6 +1,8 @@
-"""The two IDR rules (ChIPseq.smk). idr_analysis_replicates: idr_peaks__<sample>.bed
-holds the regions reproducible in every pair of replicates. select_idr_peaks:
-idr_peaks__<sample>.<type>Peak holds the last replicate's peaks that overlap one."""
+"""The rules that keep the reproducible peaks (ChIPseq.smk).
+idr_analysis_replicates: idr_peaks__<sample>.bed holds the regions reproducible
+in every pair of replicates. select_idr_peaks: idr_peaks__<sample>.<type>Peak
+holds the last replicate's peaks that overlap one. best_peaks_pseudoreps:
+selected_peaks__<sample>.bedPeak holds the peaks both pseudo-replicates have."""
 
 import os
 import re
@@ -85,3 +87,27 @@ def test_peaks_in_reproducible_regions(tmp_path, regions, kept):
     lines = out.read_text().splitlines()
     assert [ln.split("\t")[3] for ln in lines] == kept
     assert all(len(ln.split("\t")) == 10 for ln in lines), "the caller's columns are kept"
+
+
+@needs_bedtools
+def test_selected_peaks_are_in_both_halves(tmp_path):
+    rule = CHIP[CHIP.index("rule best_peaks_pseudoreps:"):CHIP.index("rule make_peak_stats:")]
+    shell = re.search(r'shell:\s+"""(.*?)"""', rule, re.S).group(1).replace("\\t", "\t").replace("\\n", "\n")
+    out = tmp_path / "out"
+    (out / "ChIP" / "peaks").mkdir(parents=True)
+    (out / "empty.txt").write_text("")
+    (tmp_path / "chrom.sizes").write_text("Chr1\t10000\n")
+    peaks = {"merged": [("both", 100, 300), ("first", 1000, 1200), ("second", 2000, 2200), ("none", 3000, 3200)],
+             "pseudo1": [("a", 120, 280), ("b", 1000, 1200)], "pseudo2": [("a", 90, 200), ("b", 2000, 2200)]}
+    for name, rows in peaks.items():
+        (tmp_path / name).write_text("".join(f"Chr1\t{s}\t{e}\t{n}\t50\t.\t5\t9\t8\t40\n" for n, s, e in rows))
+    best, stats = out / "best.bed", out / "stats.txt"
+    cmd = shell.format(
+        input=SimpleNamespace(chrom_sizes=tmp_path / "chrom.sizes",
+                              peakfiles=[*(tmp_path / n for n in peaks), out / "empty.txt"]),
+        params=SimpleNamespace(sname="S", env="ChIP", peaktype="narrow"), log=tmp_path / "log",
+        output=SimpleNamespace(bestpeaks=best, stats_pseudoreps=stats), config={"output_dir": out})
+    proc = subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert [line.split("\t")[3] for line in best.read_text().splitlines()] == ["both"]
+    assert stats.read_text() == "Merged=4\nPseudos=1\nIDR=0\nSelected=1\n"

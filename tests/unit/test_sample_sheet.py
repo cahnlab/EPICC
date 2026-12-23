@@ -33,6 +33,7 @@ from sample_sheet import (
     get_replicate_sample_ids,
     identify_control_samples,
     get_control_sample_id,
+    rampage_control_bams,
     get_analysis_samples,
     get_sample_field,
     add_derived_columns,
@@ -665,3 +666,50 @@ class TestPeakTypeSeparation:
         assert set(c["env"]) == {"ChIP"}
         ip = c[c["Sample_ID"] == "WT_ChIP_H3K9me2_rep1"].iloc[0]
         assert build_analysis_name(ip) == "ChIP_broad__WT__H3K9me2__G"
+
+
+class TestRampageControls:
+    """The RNA-seq BAMs a RAMPAGE sample's TSS are called against."""
+
+    @pytest.fixture
+    def sheet(self, tmp_path):
+        def make(*rampage, genomes="G"):
+            rows = ["Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl"]
+            srr = 0
+            for assay, levels, rep, control in (
+                    *(("RNAseq", t, r, "") for t in ("leaf", "root") for r in ("rep1", "rep2")),
+                    ("RNAseq", "ear", "rep1", ""), *(("RAMPAGE", *r) for r in rampage)):
+                srr += 1
+                genome = "G" if assay == "RNAseq" else genomes
+                rows.append(f"{assay}\t{genome}\ttissue:{levels}\t{rep}\tSRR{srr}\tPE\t\t{control}")
+            path = tmp_path / "samples.tsv"
+            path.write_text("\n".join(rows) + "\n")
+            return add_derived_columns(read_sample_sheet(str(path)))
+        return make
+
+    @pytest.mark.parametrize("name", ["leaf_RAMPAGE_rep1__G", "leaf_RAMPAGE_rep2__G", "RAMPAGE__leaf__G"])
+    def test_without_a_control_the_rnaseq_of_its_levels(self, sheet, name):
+        df = sheet(("leaf", "rep1", ""), ("leaf", "rep2", ""))
+        assert rampage_control_bams(name, df) == ["merged__RNAseq__leaf__G"]
+
+    def test_the_named_controls_whatever_their_levels(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "root_RNA_rep2"))
+        assert rampage_control_bams("leaf_RAMPAGE_rep1__G", df) == ["final__root_RNA_rep1__G"]
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["merged__RNAseq__root__G"]
+
+    def test_one_control_or_those_of_two_samples(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "root_RNA_rep1"))
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["final__root_RNA_rep1__G"]
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "ear_RNA_rep1"))
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["final__root_RNA_rep1__G", "final__ear_RNA_rep1__G"]
+
+    def test_none(self, sheet):
+        df = sheet(("stem", "rep1", ""), ("ear", "rep1", ""))
+        assert rampage_control_bams("RAMPAGE__stem__G", df) == []
+        assert rampage_control_bams("RAMPAGE__ear__G", df) == ["final__ear_RNA_rep1__G"]
+
+    def test_a_control_without_a_row_for_the_genome(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), genomes="G,H")
+        assert rampage_control_bams("leaf_RAMPAGE_rep1__G", df) == ["final__root_RNA_rep1__G"]
+        with pytest.raises(ValueError, match="root_RNA_rep1__H, has no RNA-seq row"):
+            rampage_control_bams("leaf_RAMPAGE_rep1__H", df)

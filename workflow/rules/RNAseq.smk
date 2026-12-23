@@ -49,34 +49,13 @@ def get_go_database(ref_genome):
     genus = go_setting(ref_genome, 'genus')
     return f"{GENOMES_DIR}/{ref_genome}/GO/org.{genus[0]}{species}.eg.db"
 
-def assign_rna_input(wildcards):
-    """Find the RNA control bam for a RAMPAGE sample.
-
-    Uses the Control column when available, otherwise falls back to
-    matching by the full factor-level combination among RNAseq samples.
-    """
-    sname = wildcards.sample_name
-    # Check if there is an explicit control in the Control column
-    ctrl = get_control_sample_id(sname, samples)
-    if ctrl:
-        return f"final__{ctrl}"
-    # Fallback: find matching RNAseq sample by the full factor-level combination
-    parsed = parse_sample_name(sname)
-    same_name = samples[
-        (samples['Assay'] == 'RNAseq') &
-        (samples['Genome'] == parsed['ref_genome']) &
-        (samples['levels_label'] == parsed['levels_label'])
-    ]
-    if len(same_name) == 1:
-        # final__ BAMs are post-alignment, so keyed on mapped_name.
-        return f"final__{same_name.iloc[0]['mapped_name']}"
-    elif len(same_name) >= 2:
-        # Multiple replicates: find the merged analysis_name for this group
-        for _, r in analysis_samples.iterrows():
-            if (r['Assay'] == 'RNAseq' and r['levels_label'] == parsed['levels_label'] and
-                r['Genome'] == parsed['ref_genome']):
-                return f"merged__{r['sample_name']}"
-    raise ValueError(f"\nSample '{sname}' does not have corresponding RNA control for calling TSS")
+def rampage_controls(sample_name):
+    """The BAM names (without .bam) of the RNA-seq a RAMPAGE sample is compared with."""
+    controls = rampage_control_bams(sample_name, samples)
+    if not controls:
+        raise ValueError(f"RAMPAGE sample '{sample_name}' has no RNA-seq sample to call its TSS against: "
+                         "name one in its Control column")
+    return controls
 
 def define_final_rna_output(ref_genome):
     analysis = config['full_analysis']
@@ -136,24 +115,17 @@ def define_final_rna_output(ref_genome):
     elif len(filtered_samples2['Sample'].drop_duplicates()) == 1:
         deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
 
-    filtered_samples3 = samples[(samples['Assay'] == 'RAMPAGE') & (samples['Genome'] == ref_genome)].copy()
-    filtered_samples3['Sample'] = filtered_samples3['levels_label']
-    valid_samples = set(filtered_samples2['Sample'])
-    for _, row in filtered_samples3.iterrows():
-        if row['Sample'] in valid_samples:
-            tss_files.append(f"{RESULTS_DIR}/RNA/TSS/TSS__final__{row['mapped_name']}_peaks.narrowPeak")
-
-    filtered_analysis_samples2 = analysis_samples[(analysis_samples['Assay'] == 'RAMPAGE') & (analysis_samples['Genome'] == ref_genome)].copy()
-    filtered_analysis_samples2['Sample'] = filtered_analysis_samples2['levels_label']
-    for _, row in filtered_analysis_samples2.iterrows():
-        if row['Sample'] in valid_samples:
-            tss_files.append(f"{RESULTS_DIR}/RNA/TSS/TSS__merged__{row['sample_name']}_peaks.narrowPeak")
 
     results = map_files + bigwig_files
 
     results += qc_files
 
     if analysis:
+        # TSS of the RAMPAGE samples with an RNA-seq sample to call them against
+        for file_type, table, name in [("final", samples, "mapped_name"), ("merged", analysis_samples, "sample_name")]:
+            rampage = table[(table['Assay'] == 'RAMPAGE') & (table['Genome'] == ref_genome)]
+            tss_files += [f"{RESULTS_DIR}/RNA/TSS/TSS__{file_type}__{m}_peaks.narrowPeak"
+                          for m in rampage[name] if rampage_control_bams(m, samples)]
         results += deg_files + tss_files
 
     return results
@@ -324,7 +296,8 @@ rule merging_rna_replicates:
             for sid in get_replicate_sample_ids(wildcards.sample_name, samples)
         ]
     output:
-        mergefile = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam", config.get('keep_merged_bams', False))
+        mergefile = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam", config.get('keep_merged_bams', False)),
+        mergebai = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam.bai", config.get('keep_merged_bams', False))
     params:
         sname = lambda wildcards: wildcards.sample_name
     log:
@@ -619,7 +592,7 @@ rule perform_GO_on_target_file:
 rule call_rampage_TSS:
     input:
         ipfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{wildcards.file_type}__{wildcards.sample_name}.bam",
-        inputfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{assign_rna_input(wildcards)}.bam",
+        inputfiles = lambda wildcards: [f"{RESULTS_DIR}/RNA/mapped/{bam}.bam" for bam in rampage_controls(wildcards.sample_name)],
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json"
     output:
         peakfile = f"{RESULTS_DIR}/RNA/TSS/TSS__{{file_type}}__{{sample_name}}_peaks.narrowPeak"
@@ -627,7 +600,7 @@ rule call_rampage_TSS:
         file_type = "final|merged"
     params:
         ipname = lambda wildcards: wildcards.sample_name,
-        inputname = lambda wildcards: assign_rna_input(wildcards),
+        inputname = lambda wildcards: ", ".join(rampage_controls(wildcards.sample_name)),
         filetype = lambda wildcards: wildcards.file_type,
         params = config["rampage_calltss"]['params'],
         genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
@@ -644,7 +617,7 @@ rule call_rampage_TSS:
         fi
         printf "\nCalling TSS (narrow peaks) for {params.ipname} (vs {params.inputname}) using macs2 version:\n"
         macs2 --version
-        macs2 callpeak -t {input.ipfile} -c {input.inputfile} -f BAM -g $gsize {params.params} -n TSS__{params.filetype}__{params.ipname} --outdir {config[output_dir]}/RNA/TSS/
+        macs2 callpeak -t {input.ipfile} -c {input.inputfiles} -f BAM -g $gsize {params.params} -n TSS__{params.filetype}__{params.ipname} --outdir {config[output_dir]}/RNA/TSS/
         }} 2>&1 | tee -a "{log}"
         """
 

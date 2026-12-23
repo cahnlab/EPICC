@@ -44,7 +44,10 @@ def heatmap_target_labels():
         value = [v.strip() for v in value.split(",") if v.strip()]
     if not isinstance(value, (list, tuple)):
         sys.exit(f"ERROR: heatmap_target_labels must be a list of labels, got {value!r}")
-    return [str(v) for v in value]
+    if any(not isinstance(v, str) for v in value):
+        sys.exit("ERROR: heatmap_target_labels: put the labels in quotes in the options file; YAML takes "
+                 f"some names as numbers or dates, got {value!r}")
+    return list(value)
 
 def define_combined_target_files(wildcards):
     """The BED file(s) of a matrix target, one per region group, in order."""
@@ -132,6 +135,12 @@ def get_matrix_inputs(wildcards):
     prefix = f"{RESULTS_DIR}/combined/matrix/matrix_{wildcards.matrix_param}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}__{wildcards.target_name}"
     return [f"{prefix}__{p}.gz" for p in target_matrix_passes(wildcards)]
 
+def rampage_samples_with_tss(ref_genome):
+    """The merged RAMPAGE samples of a genome that have an RNA-seq sample to
+    call their TSS against."""
+    rampage = analysis_samples[(analysis_samples['Assay'] == "RAMPAGE") & (analysis_samples['ref_genome'] == ref_genome)]
+    return rampage[[bool(rampage_control_bams(m, samples)) for m in rampage['sample_name']]].copy()
+
 def define_samples_for_upset(wildcards, string):
     # One entry per UpSet sample: its label components (build_plot_labels),
     # file and type. type is None for sRNA, whose plotted columns are the label
@@ -144,7 +153,7 @@ def define_samples_for_upset(wildcards, string):
     if globenv == "all_chip":
         filtered_analysis_samples = analysis_samples[ (analysis_samples['env'].isin(["ChIP","ATAC"])) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     elif globenv == "RAMPAGE":
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['sample_type'] == "RAMPAGE") & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = rampage_samples_with_tss(ref_genome)
     else:
         filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
@@ -172,6 +181,8 @@ def define_samples_for_upset(wildcards, string):
         elif globenv == "RAMPAGE":
             if allreps:
                 for sid in get_replicate_sample_ids(row['sample_name'], samples):
+                    if not rampage_control_bams(sid, samples):
+                        continue
                     file = f"{RESULTS_DIR}/RNA/TSS/TSS__final__{sid}_peaks.narrowPeak"
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
@@ -741,8 +752,7 @@ def define_final_combined_output(ref_genome):
     chip_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ChIP') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     atac_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     srna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    rampage_analysis_samples = analysis_samples[ (analysis_samples['data_type'] == 'RAMPAGE') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-        
+
     if len(all_analysis_samples) >=1:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Browser_full_chromosomes__all__{analysis_name}__{ref_genome}.pdf")
     
@@ -759,7 +769,7 @@ def define_final_combined_output(ref_genome):
     if len(atac_analysis_samples) >=2:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Upset_combined_peaks__ATAC__{analysis_name}__{ref_genome}.pdf")
     
-    if len(rampage_analysis_samples) >=2:
+    if len(rampage_samples_with_tss(ref_genome)) >=2:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Upset_combined_TSS__RAMPAGE__{analysis_name}__{ref_genome}.pdf")
 
     # One heatmap and one set of profiles per matrix kind and target, with

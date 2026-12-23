@@ -22,7 +22,13 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 import browser_extra_tracks  # noqa: E402
 import config_validation  # noqa: E402
+import deg_options  # noqa: E402
+import jaspar  # noqa: E402
+import plot_order  # noqa: E402
+import release_pin  # noqa: E402
+import rfam_classes  # noqa: E402
 import sample_registry  # noqa: E402
+from sample_sheet import trimming_setting  # noqa: E402
 
 BUILDER = REPO / "tools" / "epicc-builder.html"
 OPTIONS = REPO / "config" / "epicc-options.yaml"
@@ -211,6 +217,7 @@ def other_value(path, value):
         "rna_tracks.RNAseq.strandedness": "forward", "rna_tracks.RAMPAGE.strandedness": "unstranded",
         "rna_tracks.RNAseq.file_order": "rampage", "rna_tracks.RAMPAGE.file_order": "rnaseq",
         "rna_tracks.RNAseq.multimap": "unique", "rna_tracks.RAMPAGE.multimap": "unique", "browser_scales": "type",
+        "deg_options.test": "treat", "shortstack_params": "--mmap f --dicermin 20 --dicermax 24",
     }
     if name in special:
         return special[name]
@@ -238,7 +245,8 @@ class TestImportThenExport:
     }
 
     def cases(self, shipped):
-        wanted = [(p, other_value(p, v)) for p, v in leaves(shipped)]
+        # heatmaps.tss.middle and heatmaps.tes.middle take no value but the empty one
+        wanted = [(p, other_value(p, v)) for p, v in leaves(shipped) if p[-1] != "middle" or p[1] == "regions"]
         wanted += [(tuple(k.split(".")), v) for k, v in self.EXTRA.items()]
         seen = {".".join(p) for p, _ in wanted}
         for f in run_builder()["fields"]:
@@ -297,12 +305,8 @@ class TestImportThenExport:
             put(first, path, value)
         second = {"analysis_name": "second"}
         both, alone = [r["out"] for r in run_builder([{"imports": [first, second]}, second])["results"]]
-        paths = [f["path"] for f in run_builder()["fields"]] + list(NO_FIELD) + [
-            "output_dir", "only_genome", "browser_extra_tracks", "browser_colors",
-            "heatmap_target_labels", "plot_theme_overrides", "genomes",
-            "trim_front.RNAseq", "trim_front.PBAT", "adapter1.RAMPAGE"]
-        kept = [p for p in paths if get(both, p.split(".")) != get(alone, p.split("."))]
-        assert not kept
+        assert {".".join(p) for p, v in leaves(both) if get(alone, p) != v} == set()
+        assert both == alone
 
     def test_removed_genome_takes_its_kept_options_along(self, shipped):
         kept = {"genomes": {"Gone": {"alt_te_file": "x.bed"}}}
@@ -431,10 +435,11 @@ console.log(JSON.stringify(ctx.blockKeys()));
         cases = [{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": s}}} for s in sizes]
         for (text, want), res in zip(sizes.items(), run_builder(cases)["results"]):
             assert res["out"]["genomes"]["G"].get("genomesize") == want, text
-        # Refused by exportYAML: NaN, which JSON writes as null.
-        for text in ("130 Mb", "1,3e8", "12,34", "0", "-5", "hs"):
-            out = run_builder([{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": text}}}])
-            assert out["results"][0]["out"]["genomes"]["G"]["genomesize"] is None, text
+        wrong = [{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": s}}}
+                 for s in ("130 Mb", "1,3e8", "12,34", "0", "-5", "hs")]
+        for res in run_builder([{"each": wrong}])["results"][0]:
+            assert len(res["alerts"]) == 1 and "genomes.G.genomesize: " in res["alerts"][0]
+            assert res["exported"]["genomes"] == {"G": {"fasta_file": "a.fa"}}
         body = BUILDER.read_text().split("function exportYAML() {")[1].split("\n}\n")[0]
         assert "isNaN(genomeSizeValue(configState.genomes[g].genomesize))" in body
 
@@ -464,6 +469,98 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "uses their default instead" in res[5]["alerts"][0]
 
 
+def pipeline_errors(given, shipped):
+    """What the pipeline says of an options file when it starts."""
+    errors = config_validation.option_errors(copy.deepcopy(given), "in the file", shipped)
+    if errors:
+        return errors
+    config = config_validation.run_options(copy.deepcopy(given), shipped)
+    errors = ([f"quotes: {path}" for path, _ in config_validation.find_quoted_params(config)]
+              + config_validation.value_errors(config, shipped)
+              + rfam_classes.validate_structural_rna_classes(config))
+    if errors:
+        return errors
+    try:
+        for read in (config_validation.node_tmpdir, config_validation.plot_theme_spec,
+                     config_validation.browser_colors_spec, config_validation.rna_dedup_mode,
+                     config_validation.shortstack_settings, config_validation.motif_settings,
+                     config_validation.motif_switches, config_validation.force_bam_realign_switch,
+                     config_validation.pseudorep_control_mode, config_validation.upset_settings,
+                     config_validation.conversion_controls, plot_order.plot_order_spec,
+                     sample_registry.registration_settings, sample_registry.hash_setting):
+            read(config)
+        for key in ("plot_heatmaps", "plot_profiles"):
+            config_validation.plot_matrix_kinds(config, key)
+        for key in ("rfam_pin_release", "jaspar_pin_release"):
+            release_pin.pin_setting(config, key)
+        for kind in ("RNA", "sRNA"):
+            deg_options.deg_settings(config, kind)
+        jaspar.genome_settings(config, strict=True)
+        config_validation.srna_size_settings(config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
+    except (ValueError, sample_registry.RegistrationError) as e:
+        return [str(e)]
+    return []
+
+
+class TestRefusedValues:
+    """An import takes the values the pipeline takes, and names the others."""
+
+    VALUES = ["foo", -1, 0, 0.5, 1000000, [], ["x"], [1], {"a": 1}, True, "5", "a b", "", "--x 'y'"]
+    # the shipped file has no entry for these, or an empty one
+    MORE = ["srna_deg_options.test", "srna_deg_options.fdr", "srna_deg_options.min_log2fc",
+            "srna_deg_options.prior_count", "plot_order.samples", "plot_order.marks", "heatmap_target_labels",
+            "plot_theme_overrides.heatmap_colors.ChIP", "browser_colors.ChIP", "browser_colors.default",
+            "quality_threshold.PBAT", "adapter1.PBAT", "bt2_mapping_strategy.mine.map_pe", "output_dir",
+            "genome_dir", "sample_file", "only_genome"]
+
+    def test_every_option(self, shipped):
+        genome = config_validation.KNOWN_OPTIONS["genomes"][config_validation.ANY]
+        paths = [p for p, _ in leaves(shipped) if p[0] != "genomes"]
+        paths += [tuple(p.split(".")) for p in self.MORE] + [("genomes", "G", k) for k in genome]
+        cases, where = [], []
+        for path in dict.fromkeys(paths):
+            for value in self.VALUES:
+                cases.append({})
+                put(cases[-1], path, value)
+                where.append((".".join(path), value))
+        silent, wrong = [], []
+        for (path, value), given, res in zip(where, cases, run_builder([{"each": cases}])["results"][0]):
+            says = pipeline_errors(given, shipped)
+            if says and not res["alerts"] and res["exported"] is not None:
+                silent.append((path, value, says[0]))
+            if res["exported"] is not None and pipeline_errors(res["exported"], shipped):
+                wrong.append((path, value))
+        assert silent == []
+        assert wrong == []
+
+    def test_the_message(self):
+        given = {"quality_threshold": {"ChIP": "foo"}, "deg_options": {"test": "treet"}, "analysis_name": 2024.1,
+                 "methylation_contexts": [], "structural_rna_classes": {"keep": ["mirna"]},
+                 "plot_order": {"group_by": "samples"}, "pca_bs": 0}
+        res = run_builder([given])["results"][0]
+        refused, own = res["alerts"]
+        assert refused.split("\n  ")[1:] == [
+            "quality_threshold.ChIP: foo (a whole number of 0 or more)", "deg_options.test: treet (one of qlf, treat, exact)",
+            "analysis_name: 2024.1 (a number, a date or a yes/no as YAML reads it; write the name in quotes)",
+            "methylation_contexts: [] (at least one of CG, CHG and CHH)", "structural_rna_classes.keep: [\"mirna\"] "
+            "(no Rfam class: mirna)", "plot_order.group_by: samples (one of mark, sample)"]
+        assert own.split("\n  ")[1:] == ["pca_bs: 0 (a whole number of 1 or more)"]
+        assert res["out"] == run_builder([{}])["results"][0]["out"]
+
+    def test_shortstack_params(self):
+        """The builder reads the Dicer sizes as shortstack_settings does."""
+        texts = ["", "--mmap u", "--dicermin 20", "--dicermin=30", "--dicermi 22 --dicerma 21", "--dicermin x",
+                 "--dicermin 0", "--dicermax", "--dicermax=", "--dicermin 5 --dicermin 23", "--dicermax 20 --dicermin 20"]
+        cases = [{"shortstack_params": t} for t in texts]
+        for text, res in zip(texts, run_builder([{"each": cases}])["results"][0]):
+            try:
+                config_validation.shortstack_settings({"shortstack_params": text})
+                refused = False
+            except ValueError:
+                refused = True
+            assert bool(res["alerts"]) == refused, text
+
+
 class TestChecksBeforeExport:
     BAD = {
         "uid_prefix_length": ["5", "53", "8.5"], "atac_tracks.binsize": ["0", "x"],
@@ -480,7 +577,16 @@ class TestChecksBeforeExport:
         "plot_theme_overrides.strip_fill": ["gray999"], "plot_theme_overrides.dash_cycle": ["solid, wavy"],
         "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest"],
         "plot_theme_overrides.base_size": ["0"],
+        "quality_threshold_ChIP": [-1, 0.5, ""], "min_read_length_sRNA": ["x"],
+        "deg_fdr": [0, 2], "deg_min_log2fc": [-1], "srna_deg_fdr": ["1.5"], "srna_deg_test": ["t"],
+        "chip_tracks_params": ["--normalizeUsing 'CPM'"], "cut_macs2_params_pe": ['--keep-dup "all"'],
+        "shortstack_params": ["--dicermin 30"], "genomes": [{"G": {"star_index": "--x 'y'"}}],
     }
+
+    def test_no_methylation_context(self):
+        off = {f"mc_context_{c}": False for c in ("CG", "CHG", "CHH")}
+        res = run_builder([{"state": off}])["results"][0]
+        assert res["errors"] == ["methylation_contexts: at least one of CG, CHG and CHH"]
 
     def test_bad_values_are_refused(self):
         states = [{"state": {k: v}} for k, vals in self.BAD.items() for v in vals]
@@ -546,14 +652,13 @@ class TestChecksBeforeExport:
         menus = {**{f["path"]: f["values"] for f in tables["fields"] if f.get("values")}, **tables["menus"]}
         menus = {re.sub(r"^rna_tracks\.\w+", "rna_tracks.*", p):
                  {w if isinstance(w, str) else w[0] for w in v} for p, v in menus.items()}
-        del words["rna_tracks.*.file_order"]  # NO_FIELD
         assert {p: menus.get(p) for p in words} == {p: set(v) for p, v in words.items()}
         flags = {f["path"] for f in tables["fields"] if f["type"] == "flag"} | set(tables["switches"])
         assert set(config_validation.SWITCHES) - flags == {"keep_dmc_inputs"}  # test_imported_dmc_inputs_switch
 
     def test_imported_switches_and_menus(self, tables):
         """An unquoted no comes as text from js-yaml; a value the pipeline
-        refuses is named, and the form keeps its own."""
+        refuses is named, and the form has the default."""
         strategy = {"mine": {"map_pe": "", "map_se": "", "min_mapq": 0}}
         good, bad, own = run_builder([
             {k: "no" for k in tables["switches"]} | {"heatmaps_sort_options": False},
@@ -563,7 +668,7 @@ class TestChecksBeforeExport:
         assert good["alerts"] == []
         assert [k for k in tables["switches"] if good["out"].get(k)] == []
         assert good["out"]["heatmaps_sort_options"] == "no"
-        assert bad["alerts"] == ["The pipeline refuses the value of these options; the form keeps its own:\n"
+        assert bad["alerts"] == ["The pipeline refuses the value of these options; the form has their default instead:\n"
                                  "  GO: maybe\n  chip_aligner: Chromap\n  atac_mapping_strategy: mine\n"
                                  "  rna_tracks.RNAseq.strandedness: Reverse"]
         assert (bad["out"]["chip_aligner"], bad["out"]["rna_tracks"]["RNAseq"]["strandedness"]) == ("bowtie2", "reverse")

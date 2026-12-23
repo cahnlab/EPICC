@@ -23,7 +23,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 TIMESTAMP_RE = re.compile(r"^\[(.+?)\]$")
-RULE_START_RE = re.compile(r"^(?:localrule|rule) (\S+):$")
+RULE_START_RE = re.compile(r"^(?:local)?(?:rule|checkpoint) (\S+):$")
 JOBID_RE = re.compile(r"^\s+jobid:\s*(\d+)")
 WILDCARDS_RE = re.compile(r"^\s+wildcards:\s*(.+)")
 THREADS_RE = re.compile(r"^\s+threads:\s*(\d+)")

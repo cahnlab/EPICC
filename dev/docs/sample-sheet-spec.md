@@ -236,7 +236,7 @@ an edit changes its ID.
 | Rule | Detail |
 |------|--------|
 | Valid reference | Must match an existing (derived) Sample_ID in the sheet; close matches are suggested |
-| Allowed assays only | May only be specified for pulldown assays (`ChIP`, `CUT_RUN`, `CUT_TAG`) and `RAMPAGE` samples |
+| Allowed assays only | May only be specified for pulldown assays (`ChIP`, `CUT_RUN`, `CUT_TAG`) and `RAMPAGE` samples, whose control is an RNA-seq sample (blank: the RNA-seq replicates of the same Levels) |
 | Not itself | A sample may not list itself as its own Control |
 | Chain depth ≤ 2 | The referenced control **may** declare its own Control (the *dual-role* case below), but that one must not. Deeper chains are rejected; the bound also makes control cycles impossible |
 | Sharing allowed | Multiple IP samples may reference the same control (typical CUT&RUN convention: one IgG per batch) |

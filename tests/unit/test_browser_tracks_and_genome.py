@@ -201,7 +201,7 @@ class TestRunGenomeFlags:
 
     def test_ref_genome_sets_only_genome(self):
         args = types.SimpleNamespace(ref_genome="B73")
-        assert "only_genome=B73" in epicc._collect_config_overrides(args)
+        assert (("only_genome",), "B73") in epicc._collect_nested_overrides(args)
 
     def test_sheet_genomes_splits_and_skips_comments(self, tmp_path):
         sheet = _write_sheet(tmp_path, ["B73", "B73,W22"])
@@ -263,7 +263,7 @@ class TestRunGenomeFlags:
 
     def test_no_te_file_returns_options_unchanged(self, tmp_path):
         opts = _write_options(tmp_path, ["B73"])
-        args = types.SimpleNamespace(options=str(opts), te_file=None, ref_genome="B73", samples=None)
+        args = types.SimpleNamespace(options=str(opts), te_file=None, ref_genome=None, samples=None)
         assert epicc._prepare_options_file(args) == str(opts)
 
     def test_merged_config_on_shared_run_dir_not_system_tmp(self, tmp_path, monkeypatch):

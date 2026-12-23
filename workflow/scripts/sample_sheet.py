@@ -747,6 +747,40 @@ def analysis_control_group(analysis_name, df):
     return _named_controls_owner(analysis_name, set(named), df) + NAMED_CONTROLS_SUFFIX
 
 
+def rampage_control_bams(name, df):
+    """The RNA-seq BAMs the TSS of a RAMPAGE sample are called against, as
+    their file names (``final__<mapped_name>``, ``merged__<analysis name>``);
+    [] when it has none. ``name`` is a replicate's mapped name or an analysis
+    name.
+
+    A replicate's RNA-seq sample is the one its Control names or, without
+    a Control, every RNA-seq replicate of its Levels and genome. A merged
+    sample has those of its replicates. All the replicates of one RNA-seq
+    sample are given as its merged BAM. Raises ValueError when a Control has
+    no RNA-seq row for the genome.
+    """
+    names = get_replicate_sample_ids(name, df) or [name]
+    rnaseq = df[df["Assay"] == "RNAseq"]
+    found = []
+    for _, row in df[df["mapped_name"].isin(names)].iterrows():
+        control = get_control_sample_id(row["mapped_name"], df)
+        if control:
+            match = match_sample_rows(rnaseq, control)
+            if match.empty:
+                raise ValueError(
+                    f"The control of {row['mapped_name']}, {control}, has no RNA-seq row in the "
+                    f"sample sheet; map the control to every genome its samples are mapped to.")
+        else:
+            match = rnaseq[(rnaseq["Genome"] == row["Genome"])
+                           & (rnaseq["Levels"].map(levels_to_label) == levels_to_label(row["Levels"]))]
+        found += [m for m in match["mapped_name"] if m not in found]
+    if len(found) > 1:
+        group = build_analysis_name(match_sample_rows(rnaseq, found[0]).iloc[0])
+        if set(get_replicate_sample_ids(group, df)) == set(found):
+            return [f"merged__{group}"]
+    return [f"final__{m}" for m in found]
+
+
 def _named_controls_owner(analysis_name, named, df):
     """First, in name order, of the pulldown samples whose replicates name
     exactly the controls ``named`` (``analysis_name`` among them)."""

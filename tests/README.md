@@ -67,7 +67,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_s3_read_files.py` | Public `s3://` Read_files translated to HTTPS at `get_seq_id_and_path` |
 | `test_config_param_quotes.py` | Quoted tool-parameter strings refused at startup |
 | `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; options left empty and blocks without their lines; sheets saved by a spreadsheet program; the list of options kept in step with the options file and the code; option values checked at startup |
-| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, and what `Read_files` may hold for each assay, in the pipeline and in the builder alike |
+| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, what `Read_files` may hold for each assay, and which rows repeat or mix layouts, in the pipeline and in the builder alike |
 | `test_example_target_files.py` | The example target files of `data/` are valid for their options and right for ColCEN |
 
 ### `epicc` CLI
@@ -98,7 +98,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | File | What it tests |
 |------|---------------|
-| `test_builder_all_options.py` | Every option of `config/epicc-options.yaml` has a builder field with its default, or is listed as having none; import then export loses nothing |
+| `test_builder_all_options.py` | Every option of `config/epicc-options.yaml` has a builder field with its default, or is listed as having none; import then export loses nothing, and a value the pipeline refuses is named |
 | `test_builder_commented_rows.py` | `#` sample lines imported as commented rows and exported unchanged |
 | `test_builder_conversion_controls.py` | The conversion-control chromosome field, checked against `config_validation` |
 | `test_builder_genome_picker.py` | The multi-select Genome editor |
@@ -147,7 +147,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_min_mapq.py` | `min_mapq` of the mapping strategies |
-| `test_idr_peaks.py` | The two IDR rules: regions reproducible in every pair of replicates, after a stopped try too, and `select_idr_peaks`, the last replicate's peaks in them |
+| `test_idr_peaks.py` | The two IDR rules: regions reproducible in every pair of replicates, after a stopped try too, and `select_idr_peaks`, the last replicate's peaks in them; the selected peaks, found in both pseudo-replicates |
 | `test_convert_peaks.py` | SEACR / epic2 output converted to broadPeak / narrowPeak |
 | `test_diffpeaks.py` | MAnorm on paired-end and mixed pairs, and the differential-peak summary |
 | `test_pseudorep_control.py` | `pseudorep_control`, its flag, and `match_control_depth.sh` |
@@ -161,7 +161,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
-| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene |
+| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one |
 
 ### Small RNA
 
@@ -180,7 +180,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_bedmethyl_to_cx_report.py` | A dmC sample with no call in a listed context stops at conversion |
 | `test_mc_stats.py` | `mc_stats.awk` and the conversion-control chromosomes |
 | `test_merge_cx_reports.py` | `merge_cx_reports.sh`: side-by-side sum and its sort + bedtools fallback |
-| `test_dmr_scripts.py` | The DMR scripts on made-up methylation: replicates with other cytosines, chromosomes in other orders, a sweep with DMRs in one direction |
+| `test_dmr_scripts.py` | The DMR scripts on made-up methylation: replicates with other cytosines, joined or pooled, chromosomes in other orders, a sweep with DMRs in one direction |
 | `test_cache_mc_context.py` | `R_cache_mc_replicate_for_context.R` writes `readBismark`'s object byte for byte |
 | `test_bedgraph_to_bigwig.py` | `bedgraph_to_bigwig.sh`: block ordering, sort fallback, zero padding |
 
@@ -221,11 +221,12 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | Tool | Tests that skip without it |
 |------|----------------------------|
-| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py` |
-| `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
+| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py`, `test_aligned_input.py`, `test_atac_shift.py`, `test_pseudorep_control.py` |
+| `node` | `test_builder_*.py`, `test_plot_order_builder.py`, and parts of `test_names_and_files.py` and `test_aligned_input.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
 | deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py`; `alignmentSieve` also `test_atac_shift.py` |
-| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
+| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_atac_shift.py`, `test_browser_tracks_and_genome.py`, `test_idr_peaks.py`, `test_region_beds.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also `test_aligned_input.py`, `test_dmc_cache_rules.py` and the depletion tests of `test_srna_cache_rules.py` |
+| `curl` | the downloads of `test_aligned_input.py` |
 | `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_region_files.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
 | `seqkit` | `test_srna_cache_rules.py` (NEXTflex deduplication) |

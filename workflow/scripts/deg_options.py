@@ -16,6 +16,8 @@ by default both analyses use one test and one set of cutoffs.
                  (edgeR predFC; default 2). Tables keep the tested logFC.
 """
 
+import math
+
 DEG_TESTS = ("qlf", "treat", "exact")
 DEG_DEFAULTS = {"test": "qlf", "fdr": 0.05, "min_log2fc": 1.0, "prior_count": 2.0}
 
@@ -49,6 +51,8 @@ def _checked(settings, key):
             num = float(val)
         except (TypeError, ValueError):
             raise ValueError(f"{key}.{name} must be a number, got {val!r}") from None
+        if not math.isfinite(num):
+            raise ValueError(f"{key}.{name} must be a number, got {val!r}")
         if num < low or (num == low and not low_ok):
             raise ValueError(f"{key}.{name} must be {'>=' if low_ok else '>'} {low}, got {val!r}")
         if name == "fdr" and num > 1:

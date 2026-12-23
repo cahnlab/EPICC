@@ -4,6 +4,9 @@ suppressPackageStartupMessages({
   library(BiocParallel)
 })
 
+script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(script_dir, "dmr_common.R"))
+
 args <- commandArgs(trailingOnly = TRUE)
 threads         <- as.numeric(args[1])
 context         <- args[2]
@@ -43,30 +46,6 @@ if (workers > 1) {
 reps1 <- lapply(reps1_paths, readRDS)
 reps2 <- lapply(reps2_paths, readRDS)
 
-# joinReplicates needs the same cytosines in every replicate from the third
-# one on. Bismark's reports list them all, those of dmC samples only the
-# covered ones: the missing ones are added, with 0 reads. A cytosine is keyed
-# on one number, its chromosome's rank and its position (as in
-# R_call_DMRs_pair_metilene.R): a whole genome's worth of strings is too much.
-on_same_positions <- function(reps) {
-    chr_levels <- sort(unique(unlist(lapply(reps, seqlevels))))
-    key <- function(gr) match(as.character(seqnames(gr)), chr_levels) * 1e10 + start(gr)
-    keys <- lapply(reps, key)
-    same <- function(k) length(k) == length(keys[[1]]) && !anyNA(match(k, keys[[1]]))
-    if (all(vapply(keys, same, logical(1)))) return(reps)
-    every <- do.call(c, lapply(reps, function(gr) { seqlevels(gr) <- chr_levels; gr }))
-    every_keys <- unlist(keys)
-    first <- which(!duplicated(every_keys))
-    first <- first[order(every_keys[first])]
-    every <- every[first]
-    lapply(seq_along(reps), function(i) {
-        at <- match(every_keys[first], keys[[i]])
-        full <- every
-        full$readsM <- ifelse(is.na(at), 0L, reps[[i]]$readsM[at])
-        full$readsN <- ifelse(is.na(at), 0L, reps[[i]]$readsN[at])
-        full
-    })
-}
 cat(sprintf("R_call_DMRs_pair.R: n1=%d n2=%d context=%s threads=%d workers=%d backend=%s\n",
             n1, n2, context, threads, workers, class(bpparam())[1]))
 
@@ -119,11 +98,10 @@ if (use_replicates) {
 } else {
     warning(sprintf("Pair has insufficient replicates (n1=%d, n2=%d) for the betareg replicate model; falling back to pooled computeDMRs",
                     n1, n2))
-    pool1 <- if (length(reps1) > 1) Reduce(poolTwoMethylationDatasets, reps1) else reps1[[1]]
-    pool2 <- if (length(reps2) > 1) Reduce(poolTwoMethylationDatasets, reps2) else reps2[[1]]
+    pools <- pool_samples(list(reps1, reps2))
 
     base_args <- list(
-      pool1, pool2,
+      pools[[1]], pools[[2]],
       regions = chrs, context = context,
       method = method_pooled, binSize = bin_size, test = "score",
       pValueThreshold = q_value, minCytosinesCount = min_cytosines,

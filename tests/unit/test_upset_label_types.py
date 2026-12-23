@@ -43,7 +43,7 @@ ROWS = [
 
 def _load_define_samples_for_upset(allreps):
     text = SMK.read_text()
-    m = re.search(r"^def define_samples_for_upset\(.*?(?=^\S)", text, re.S | re.M)
+    m = re.search(r"^def rampage_samples_with_tss\(.*?^def define_samples_for_upset\(.*?(?=^\S)", text, re.S | re.M)
     assert m, "define_samples_for_upset not found"
 
     analysis_samples = pd.DataFrame(
@@ -62,6 +62,7 @@ def _load_define_samples_for_upset(allreps):
                   "n_intersections": 30},
         "analysis_samples": analysis_samples,
         "samples": None,
+        "rampage_control_bams": lambda name, df: ["merged__RNAseq__WT__Spombe"],
         "RESULTS_DIR": "results",
         "get_replicate_sample_ids": lambda name, df: reps[name],
         "parse_sample_name": lambda sid: {"replicate": sid.rsplit("_", 1)[1]},

@@ -68,8 +68,10 @@ def test_label_from_a_file_name(name, label):
 def test_name_options_are_checked(key):
     config = {key: "my run"}
     assert re.search(f"^{key} 'my run' contains unsafe characters", value_errors(config, {})[0])
-    config = {key: 2024}
-    assert value_errors(config, {}) == [] and config[key] == "2024"
+    # 2024.10, 01 and yes are not read as written: a name must be text
+    for value in (2024.1, 1, True):
+        assert re.search(f"^{key} is a name, but {value!r} was read .* put it in quotes", value_errors({key: value}, {})[0])
+    assert value_errors({key: "2024.10"}, {}) == []
 
 
 @pytest.mark.parametrize("key", FOLDERS)
@@ -216,7 +218,8 @@ def test_the_builder_agrees(tmp_path):
     text = BUILDER.read_text()
     code = "\n".join(re.search(rf"^const {c} = .*;$", text, re.M).group(0)
                      for c in ("UNSAFE_CHARS_RE", "UNSAFE_PATH_RE", "DOUBLE_UNDERSCORE_RE", "SRA_REGEX"))
-    for name in ("nameProblem", "goNameProblem", "labelProblem", "nameErrors", "readFileName", "readFileKind", "readFilesProblem"):
+    for name in ("nameProblem", "goNameProblem", "labelProblem", "folderProblem", "nameErrors", "readFileName",
+                 "readFileKind", "readFilesProblem"):
         code += "\n" + re.search(rf"^function {name}\([\s\S]*?^}}", text, re.M).group(0)
     names = [n for n in GOOD_NAMES + BAD_NAMES + OWN if "\t" not in n and "'" not in n and "\\" not in n]
     script = tmp_path / "run.js"
@@ -243,11 +246,74 @@ console.log(JSON.stringify({{
     assert got["blank"] == []
 
 
+def _both_say(tmp_path, capsys, rows):
+    """What the builder and the pipeline say of the same rows (dicts of the
+    sheet's columns): whether there are errors, and the samples whose
+    replicates mix layouts."""
+    columns = HEADER.rstrip("\n").split("\t")
+    path = sheet(tmp_path, *("\t".join(r.get(c, "") for c in columns) for r in rows))
+    df = read_sample_sheet(str(path))
+    try:
+        check_table(df, check_paths=False)
+        errors = False
+    except ValueError:
+        errors = True
+    capsys.readouterr()
+    get_analysis_samples(df)
+    mixed = {frozenset(m.split(", ")) for m in re.findall(r"replicates \(([^)]*)\)", capsys.readouterr().err)}
+    given = []
+    for r in rows:   # as the builder holds them: the ID derived, a column per factor
+        one = read_sample_sheet(str(sheet(tmp_path, "\t".join(r.get(c, "") for c in columns))))
+        factors = {"_factor_" + f: v for f, v in (p.split(":") for p in r["Levels"].split(","))}
+        given.append({**r, **factors, "Levels": "", "Sample_ID": one["Sample_ID"].iloc[0]})
+    proc = subprocess.run(["node", str(REPO / "tests" / "unit" / "js" / "all_options_run.js")], text=True, check=True,
+                          input=json.dumps({"builder": str(BUILDER), "cases": [{"sheet": given, "factors": ["genotype"]}]}),
+                          capture_output=True)
+    said = json.loads(proc.stdout)["results"][0]
+    found = {frozenset(m.split(", ")) for w in said["warnings"] for m in re.findall(r"group \(([^)]*)\)", w)}
+    return (bool(said["errors"]), found), (errors, mixed)
+
+
+def _row(assay, levels, rep, reads, layout="SE", genome="A", **more):
+    return dict(Assay=assay, Genome=genome, Levels=levels, Replicate_ID=rep, Read_files=reads, Read_layout=layout, **more)
+
+
+INPUT = _row("ChIP", "genotype:WT", "rep1", "SRR1", genome="A,B", IP_target="Input")
+K9 = dict(IP_target="H3K9me2", Control="WT_ChIP_Input_rep1", Peak_type="broad")
+SHEETS = {
+    "one library, a row per genome": ([_row("RNAseq", "genotype:WT", "rep1", "SRR1", genome=g) for g in "AB"], False, 0),
+    "a genome given twice for one library": (
+        [_row("RNAseq", "genotype:WT", "rep1", "SRR1", genome=g) for g in ("A", "A,B")], True, 0),
+    "reads of another sample": ([_row("RNAseq", "genotype:WT", r, "SRR1") for r in ("rep1", "rep2")], True, 0),
+    "two genotypes, two layouts": (
+        [_row("ATAC", "genotype:WT", "rep1", "SRR1"), _row("ATAC", "genotype:m", "rep1", "SRR2", "PE")], False, 0),
+    "two layouts, no peaks": (
+        [_row("RNAseq", "genotype:WT", "rep1", "SRR1"), _row("RNAseq", "genotype:WT", "rep2", "SRR2", "PE")], False, 0),
+    "two layouts of an ATAC sample": (
+        [_row("ATAC", "genotype:WT", "rep1", "SRR1"), _row("ATAC", "genotype:WT", "rep2", "SRR2", "PE")], False, 1),
+    "two layouts on one of two genomes": (
+        [INPUT, _row("ChIP", "genotype:WT", "rep1", "SRR2", genome="A,B", **K9),
+         _row("ChIP", "genotype:WT", "rep2", "SRR3", "PE", **K9)], False, 1),
+    "two layouts of a control": (
+        [_row("ChIP", "genotype:WT", "rep1", "SRR1", IP_target="Input"),
+         _row("ChIP", "genotype:WT", "rep2", "SRR2", "PE", IP_target="Input")], False, 0),
+}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+@pytest.mark.parametrize("name", SHEETS)
+def test_the_builder_reads_a_sheet_as_the_pipeline(tmp_path, capsys, name):
+    rows, errors, mixed = SHEETS[name]
+    builder, pipeline = _both_say(tmp_path, capsys, rows)
+    assert builder == pipeline
+    assert (pipeline[0], len(pipeline[1])) == (errors, mixed)
+
+
 # --- genome entries ---------------------------------------------------------------
 
 @pytest.mark.parametrize("key,value,why", [
     ("fasta_file", ["a.fa", "b.fa"], "must be one value"), ("genus", {"a": 1}, "must be one value"),
-    ("genomesize", "120 Mb", "must be a number above 0"), ("genomesize", 0, "must be a number above 0")])
+    ("genomesize", "120 Mb", "must be a whole number of 1 or more"), ("genomesize", 0, "must be a whole number")])
 def test_wrong_genome_settings(key, value, why):
     errors = value_errors({"genomes": {"G": {key: value}}}, {})
     assert len(errors) == 1 and errors[0].startswith(f"genomes.G.{key} {why}"), errors

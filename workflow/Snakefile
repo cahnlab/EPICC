@@ -74,7 +74,7 @@ from scripts.sample_sheet import (
     peak_callable_rows,
     match_sample_rows,
     get_analysis_samples,
-    get_sample_field, get_control_sample_id,
+    get_sample_field, get_control_sample_id, rampage_control_bams,
     add_derived_columns,
     build_plot_labels, check_unique_labels, legend_labels,
 )

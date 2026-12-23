@@ -57,6 +57,8 @@ class TestSettings:
         ({"fdr": 0}, "fdr must be >"),
         ({"fdr": 1.5}, "at most 1"),
         ({"fdr": "x"}, "must be a number"),
+        ({"fdr": float("nan")}, "must be a number"),
+        ({"prior_count": "inf"}, "must be a number"),
         ({"min_log2fc": -1}, "min_log2fc must be >="),
         ({"prior_count": 0}, "prior_count must be >"),
         ({"min_log2fc": True}, "must be a number"),

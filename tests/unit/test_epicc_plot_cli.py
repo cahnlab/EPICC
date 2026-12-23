@@ -111,7 +111,8 @@ class TestOutput:
         assert seen["config"]["heatmap_target_file"] == [str(a), str(b)]
         config_vals = seen["cmd"][seen["cmd"].index("--config") + 1:seen["cmd"].index("--")]
         assert not any(v.startswith("heatmap_target_file=") for v in config_vals)
-        assert "heatmap_target_file_label=up_down" in config_vals
+        assert seen["config"]["heatmap_target_file_label"] == "up_down"
+        assert seen["config"]["only_genome"] == "Spombe"
         assert "Heatmap__regions__ChIP__" in seen["cmd"][-1]
         assert seen["cmd"][-1].endswith("__Spombe__up_down.pdf")
 

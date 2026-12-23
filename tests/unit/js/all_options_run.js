@@ -2,10 +2,13 @@
 // test_builder_all_options.py asks for. Input (stdin): {"builder": path,
 // "cases": [case, ...]}, each case an options object to import, or
 // {"state": {...}} to set configState directly, {"imports": [...]} to import
-// several one after the other in one session, or {"sheet": [row, ...]} to check
-// a sample sheet. Output: one {"out": exported config, "alerts": [...],
-// "errors": [...]} per case ({"errors": [...]} for a sheet), plus the builder's
-// tables.
+// several one after the other in one session, {"each": [...]} to import and
+// export each of them, or {"sheet": [row, ...], "factors": [name, ...]} to
+// check a sample sheet, its Levels given whole or in a column per factor.
+// Output: one {"out": exported config, "alerts": [...], "errors": [...]} per
+// case ({"errors": [...], "warnings": [...]} for a sheet; for "each", a list of
+// {"alerts": those of the import, "refused": those of the export, "exported":
+// the file or null}), plus the builder's tables.
 //
 // The YAML library is replaced by JSON, whose text is valid YAML; reading and
 // writing YAML is js-yaml's business, not tested here.
@@ -57,11 +60,25 @@ const results = cases.map((c) => {
   const ctx = load();
   if (c.sheet) {
     ctx.given = JSON.stringify(c.sheet);
-    vm.runInContext("var sheetRows = JSON.parse(given), sheetErrors; "
+    ctx.names = JSON.stringify(c.factors || []);
+    vm.runInContext("var sheetRows = JSON.parse(given), sheetErrors, sheetWarnings; factors = JSON.parse(names); "
       + "table = { getData: () => sheetRows, getRows: () => sheetRows.map((r, i) => ({ getIndex: () => i })) }; "
-      + "updateCellStyles = () => {}; renderDiagnostics = (errors) => { sheetErrors = errors; }; "
+      + "updateCellStyles = () => {}; "
+      + "renderDiagnostics = (errors, warnings) => { sheetErrors = errors; sheetWarnings = warnings; }; "
       + "runValidation()", ctx);
-    return { errors: ask(ctx, "sheetErrors") };
+    return { errors: ask(ctx, "sheetErrors"), warnings: ask(ctx, "sheetWarnings") };
+  }
+  if (c.each) {
+    // The rows of the form are not drawn: only the values matter here.
+    vm.runInContext("var exported; downloadBlob = (text) => { exported = text; }; buildConfigForm = () => {};", ctx);
+    return c.each.map((cfg) => {
+      ctx.text = JSON.stringify(cfg);
+      ctx.alerts.length = 0;
+      vm.runInContext("exported = null; handleYAMLImport(text)", ctx);
+      const alerts = ctx.alerts.splice(0);
+      vm.runInContext("exportYAML()", ctx);
+      return { alerts, refused: ctx.alerts.splice(0), exported: JSON.parse(ctx.exported) };
+    });
   }
   if (c.state) {
     ctx.given = JSON.stringify(c.state);
@@ -78,7 +95,8 @@ const results = cases.map((c) => {
       + "configState.genomes[genome] = { fasta_file: 'new.fa' }", ctx);
   }
   return { out: ask(ctx, "configStateToYAML()"), alerts: ctx.alerts,
-           errors: ask(ctx, "optionFieldErrors(configState).concat(trimmingErrors(configState))") };
+           errors: ask(ctx, "[optionFieldErrors, trimmingErrors, degErrors, otherErrors]"
+                            + ".reduce((all, check) => all.concat(check(configState)), [])") };
 });
 const ctx = load();
 // The options that got a row when the form was built.

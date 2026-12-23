@@ -7,6 +7,9 @@
 library(dplyr)
 library(DMRcaller)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "dmr_common.R"))
+
 args = commandArgs(trailingOnly=TRUE)
 
 threads<-as.numeric(args[1])
@@ -35,8 +38,7 @@ for (kv in strsplit(min_diff_spec, ",")[[1]]) {
 
 chrs<-GRanges(seqnames = chromsizes$chr, ranges = IRanges(start = 1, end = chromsizes$length))
 
-methylationDatasample1pool<-readBismarkPool(list_sample1)
-methylationDatasample2pool<-readBismarkPool(list_sample2)
+pools<-pool_samples(list(lapply(list_sample1, readBismark), lapply(list_sample2, readBismark)))
 
 tot_file <- NULL
 for ( meth in c("noise_filter", "bins") ) {
@@ -46,7 +48,7 @@ for ( meth in c("noise_filter", "bins") ) {
 		summary_combo <- NULL
 		for ( ctx in contexts ) {
 
-			DMRs<-computeDMRs(methylationDatasample1pool, methylationDatasample2pool, regions=chrs, context=ctx, method=meth, binSize=bs, test="score", pValueThreshold=q_value, minCytosinesCount=min_cytosines, minProportionDifference=min_diff[[ctx]], minGap=min_gap, minSize=min_size, minReadsPerCytosine=min_reads, cores=threads)
+			DMRs<-computeDMRs(pools[[1]], pools[[2]], regions=chrs, context=ctx, method=meth, binSize=bs, test="score", pValueThreshold=q_value, minCytosinesCount=min_cytosines, minProportionDifference=min_diff[[ctx]], minGap=min_gap, minSize=min_size, minReadsPerCytosine=min_reads, cores=threads)
 
 			n_type<-c(hyper=0L, hypo=0L)
 			if ( length(DMRs) > 0 ) {

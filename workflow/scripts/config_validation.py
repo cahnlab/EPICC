@@ -8,12 +8,16 @@ import math
 import re
 
 
+# The keys whose text goes into a tool's command as it is, with all below them.
+_TOOL_OPTIONS = re.compile(r"(^|_)(params|flags)(_|$)|^(map|process)_[ps]e$"
+                           r"|^(param_bg|base|base_mc|middle|star_index)$")
+
+
 def _walk(node, path, in_flags, problems):
     if isinstance(node, dict):
         for key, val in node.items():
             here = f"{path}.{key}" if path else str(key)
-            flags = in_flags or key == "params" or str(key).endswith(
-                ("_params", "_flags"))
+            flags = in_flags or bool(_TOOL_OPTIONS.search(str(key)))
             _walk(val, here, flags, problems)
     elif in_flags and isinstance(node, str) and ('"' in node or "'" in node):
         problems.append((path, node))
@@ -207,11 +211,29 @@ def bare_blocks(config, shipped, known=KNOWN_OPTIONS, _path=()):
     return out
 
 
+def _names_not_text(config, _path=()):
+    """The names before a colon that YAML reads as something else than text (a
+    genome `38:`), each as its full path."""
+    out = []
+    for key, value in config.items():
+        path = (*_path, str(key))
+        if not isinstance(key, str):
+            out.append(".".join(path))
+        if isinstance(value, dict):
+            out += _names_not_text(value, path)
+    return out
+
+
 def option_errors(config, where, shipped, unknown=()):
     """The messages that stop a run on the options `config` holds, one per kind
-    of error: unknown options (`unknown`: others given at the same place), and
-    blocks without their lines. `shipped` is the options file EPICC ships."""
+    of error: unknown options (`unknown`: others given at the same place),
+    names that are not text, and blocks without their lines. `shipped` is the
+    options file EPICC ships."""
     lines = []
+    if names := _names_not_text(config):
+        lines.append(f"Name{'s' if len(names) > 1 else ''} read as a number, a date or a yes/no {where}: "
+                     f"{', '.join(names)}. Put {'them' if len(names) > 1 else 'it'} in quotes, and start a new run.")
+        return lines
     if names := [*unknown, *unknown_options(config)]:
         lines.append(unknown_options_error(names, where))
     if names := bare_blocks(config, shipped):
@@ -758,6 +780,13 @@ def motif_settings(config):
                 f"motif_params.{key} must be a whole number of 0 or more"
                 + (", or null for no cap" if key == "streme_nmotifs" else "")
                 + f"; got {value!r}")
+    for key in ("min_width", "max_width"):
+        if not 3 <= settings[key] <= 30:
+            raise ValueError(f"motif_params.{key} must be from 3 to 30, as meme-chip takes; got {settings[key]!r}")
+    if settings["min_region_size"] < settings["min_width"]:
+        raise ValueError("motif_params.min_region_size is below min_width "
+                         f"({settings['min_region_size']} < {settings['min_width']}), and MEME fails on "
+                         "regions shorter than that")
     if settings["min_width"] > settings["max_width"]:
         raise ValueError("motif_params.min_width is larger than max_width "
                          f"({settings['min_width']} > {settings['max_width']})")
@@ -983,8 +1012,9 @@ SWITCHES = tuple(
     "nextflex_v3_deduplication shortstack_dn_mirna plot_allreps stranded_heatmaps "
     "browser_TE_file fixed_mc_scales".split())
 
-# Names, and folders, that end up in file names.
+# Names, and folders, that end up in file names, and the genomes to pick.
 LABELS = tuple(f"{kind}_target_file_label" for kind in ("rnaseq", "motif", "srna", "heatmap", "browser"))
+GENOME_NAMES = ("only_genome", "motif_ref_genome")
 FOLDERS = ("output_dir", "genome_dir")
 
 # One of a few words, or one of the names under another option.
@@ -1012,7 +1042,7 @@ CHOICES = {
 _FROM_0, _FROM_1 = {"whole": True, "min": 0}, {"whole": True, "min": 1}
 _SHARE, _PERCENT = {"min": 0, "max": 1}, {"above": 0, "max": 100}
 NUMBERS = {
-    "genomes.*.genomesize": {"above": 0},
+    "genomes.*.genomesize": _FROM_1,
     "quality_threshold.*": _FROM_0, "min_read_length.*": _FROM_0, "trim_front.*": _FROM_0,
     "fingerprint_samples": {**_FROM_1, "word": "auto"},
     "chip_tracks.binsize": {**_FROM_1, "max": 1000000},
@@ -1103,20 +1133,32 @@ def value_errors(config, shipped):
     value back in `config` as the workflow reads it: `--config GO=false` reaches
     it as the text "false", which Python takes as true."""
     errors, listed = [], set()
-    genome_values = (f"genomes.{ANY}.{k}" for k in KNOWN_OPTIONS["genomes"][ANY] if k != "conversion_control_chroms")
-    for path in (*_single_values(shipped), *genome_values):
+    others = [f"genomes.{ANY}.{k}" for k in KNOWN_OPTIONS["genomes"][ANY] if k != "conversion_control_chroms"]
+    others += [f"{k}.{ANY}" for k in KNOWN_OPTIONS if KNOWN_OPTIONS[k] is _TRIMMED]
+    others += ["sample_file", "repo_folder", "only_genome"]
+    for path in dict.fromkeys((*_single_values(shipped), *others)):
         for block, key, at in _places(config, path):
-            if isinstance(block[key], (list, dict)) and at not in _ALSO_LISTS:
+            if isinstance(block[key], (list, dict)) and at not in _ALSO_LISTS and at not in listed:
                 listed.add(at)
                 errors.append(f"{at} must be one value, got {block[key]!r}")
+
+    regions = config.get("heatmap_target_file")
+    if isinstance(regions, dict) or (isinstance(regions, list)
+                                     and not (regions and all(isinstance(f, str) for f in regions))):
+        errors.append(f"heatmap_target_file must be a BED file or a list of BED files, got {regions!r}")
 
     def given(path):
         return [(block, key, at) for block, key, at in _places(config, path)
                 if block[key] is not None and at not in listed]
 
-    for path in ("analysis_name", *LABELS):
+    for path in ("analysis_name", *LABELS, *GENOME_NAMES):
         for block, key, at in given(path):
-            block[key] = str(block[key])
+            if not isinstance(block[key], str):
+                errors.append(f"{at} is a name, but {block[key]!r} was read from it: YAML takes some names as "
+                              "numbers or dates; put it in quotes in the options file")
+                continue
+            if path in GENOME_NAMES:
+                continue
             problem = (label_problem if path in LABELS else name_problem)(block[key])
             if problem:
                 errors.append(f"{at} {block[key]!r} {problem}")
@@ -1145,7 +1187,7 @@ def value_errors(config, shipped):
                 errors.append(f"{at} must be one of {', '.join(map(str, allowed))}, got {value!r}")
     for path, spec in NUMBERS.items():
         for block, key, at in given(path):
-            if isinstance(block[key], dict):   # one value per context, below
+            if isinstance(block[key], dict) and f"{path}.*" in NUMBERS:   # one value per context, below
                 continue
             number = _number(block[key], spec)
             if number is None:
@@ -1160,11 +1202,17 @@ def value_errors(config, shipped):
 
 
 def _window_errors(config):
-    """computeMatrix takes windows that hold a whole number of bins, and a
-    window on one side at least of a TSS or TES."""
+    """computeMatrix takes windows that hold a whole number of bins, a body
+    for scaled regions only, and a window on one side at least of a TSS or
+    TES."""
     errors = []
     for kind, matrix in (config.get("heatmaps") or {}).items():
-        body = re.search(r"(?:-m|--regionBodyLength)[\s=]+(\d+)", str(matrix.get("middle") or ""))
+        middle = str("" if matrix.get("middle") is None else matrix["middle"]).strip()
+        body = re.fullmatch(r"(?:-m|--regionBodyLength)[\s=]+([1-9]\d*)(?:\s+--unscaled[35]prime[\s=]+\d+)*", middle)
+        if middle and (kind != "regions" or not body):
+            errors.append(f"heatmaps.{kind}.middle must be "
+                          + ('"-m <bp>", the length the regions are scaled to' if kind == "regions" else "empty")
+                          + f", got {middle!r}")
         windows = {"before": matrix.get("before"), "middle": int(body.group(1)) if body else None,
                    "after": matrix.get("after")}
         for name, length in windows.items():

@@ -90,7 +90,7 @@ class TestBuilderSource:
         assert '"Peak calling: CUT&RUN and CUT&Tag"' in html
 
     def test_cut_trimming_fields_fall_back_to_chip(self, html):
-        assert ('buildInheritRow(r[0], r[1] + "_" + assay, r[1] + "_" + env, r[2], envLabel)'
+        assert ('buildInheritRow(r[0], r[1] + "_" + assay, r[1] + "_" + env, trimmingSpec(r[1]), envLabel)'
                 in html)
         assert 'appendAssayTrimming(chipBody, a[0], "ChIP", "ChIP-seq", a[2]);' in html
         m = re.search(r"function trimmingKeys\(\) \{\n  return (\[.*?\]);", html)
@@ -177,7 +177,7 @@ class TestBuilderWording:
         assert 'buildTextRow("Results folder:", "output_dir", "results"' in html
         assert 'if (configState.output_dir && configState.output_dir.trim() !== "")' in html
         assert "cfg.output_dir = configState.output_dir.trim();" in html
-        assert 'configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";' in html
+        assert 'if (cfg.output_dir != null) configState.output_dir = String(cfg.output_dir);' in html
 
     def test_jaspar_links_its_downloads(self, html):
         assert 'href: "https://jaspar.elixir.no/downloads/"' in html
@@ -317,7 +317,7 @@ class TestBuilderDeg:
         for key in ("deg_test", "deg_fdr", "deg_min_log2fc", "deg_prior_count"):
             assert f'"{key}"' in html
         for key in ("srna_deg_fdr", "srna_deg_min_log2fc", "srna_deg_prior_count"):
-            assert f'"{key}", "{key[5:]}", true, "RNA-seq"' in html
+            assert f'"{key}", "{key[5:]}", degSpecs().{key[9:]}, "RNA-seq"' in html
         assert '["", "same as RNA-seq"]' in html
         assert "cfg.deg_options = deg.deg_options;" in html
         assert "degFromConfig(cfg, configState);" in html

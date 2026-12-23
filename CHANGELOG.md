@@ -20,6 +20,7 @@ Changes since 0.9.0.
 - A `dmC` row given an SRA run or a FASTQ file stops the run at the start.
 - Two different samples whose levels give one name (`WT_a` + `b`, `WT` + `a_b`) stop the run instead of being merged.
 - Names take letters, digits, `.`, `-` and `_` only, and can't start with `-`.
+- The Control of a RAMPAGE sample can be an RNA-seq sample with other levels.
 
 ### Reads and per-sample cache
 
@@ -43,6 +44,7 @@ Changes since 0.9.0.
 - ATAC-seq peaks are centred on the open sites (`--shift -75`), and its adapters are the ones found in the reads.
 - Single-end ATAC-seq samples give peaks and tracks.
 - The coverage tracks of ChIP replicates are normalised for sequencing depth, and so is their PCA.
+- The selected peaks of a merged sample are those found in both pseudo-replicates.
 - Motifs are looked for around the middle of peaks that have no summit.
 - An IDR job stopped and tried again lists each region once.
 - `chip_fingerprint_plots: false` makes no fingerprint plot.
@@ -55,7 +57,7 @@ Changes since 0.9.0.
 - Gene RPKM values are normalised by library size.
 - MDS plots are pages of one file.
 - GO results are named after the analysis and the genome.
-- GO enrichment uses every GO term of a gene.
+- GO enrichment uses every GO term of a gene, and GO tables are written only when a term is enriched.
 - GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA
@@ -78,7 +80,7 @@ Changes since 0.9.0.
 - Merging replicates and making tracks are much faster on large genomes.
 - A modBAM that is unaligned, or aligned to another genome or version of it, is aligned again.
 - A bedMethyl file is checked for the columns EPICC needs, whatever chromosomes come first.
-- DMRcaller works on long-read samples with replicates.
+- DMRcaller works on long-read samples with replicates, and keeps the cytosines that one of them lacks.
 - The automatic DMR threshold (`min_diff: auto`) is right whatever the order of the chromosomes.
 - `combine_mods: false` gives 5mC alone, and modkit is installed with the other tools.
 
@@ -117,10 +119,14 @@ Changes since 0.9.0.
 - Example target files for `epicc output` come with EPICC.
 - Target files can be compressed and hold comments, and names with spaces are kept whole.
 - A genome, analysis or label name that can't be part of a file name stops the run at the start.
+- Names that look like numbers (`2024.10`) are kept as written; in the options file, put them in quotes.
+- `epicc perf` counts every job.
 
 ### Builder
 
 - Every option has a field, and an imported file is exported with all its options; names EPICC doesn't know are dropped and listed.
+- An imported value that EPICC doesn't take is listed, and an import starts from the default settings.
+- One library can have a row per genome, and the mixed-layout warning is given for the replicates of a sample only.
 - Clearer texts for beginners, with required and optional sections.
 - Rows can be commented out or duplicated as a block, with undo and redo buttons.
 - The sheet can be copied as a command to paste on a cluster.

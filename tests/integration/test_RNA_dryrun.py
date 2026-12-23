@@ -15,6 +15,9 @@ Test samples (from test_samples_RNA.tsv):
     WT_RAMPAGE_rep2   RAMPAGE  PE   genotype:WT   (Control: WT_RNA_rep2)
 """
 
+import os
+import re
+
 import pytest
 from pathlib import Path
 
@@ -258,6 +261,29 @@ class TestRAMPAGEWorkflow:
         assert result.returncode == 0, f"TSS dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         assert "macs2" in output, "RAMPAGE TSS calling should use macs2"
+
+    def test_controls_of_other_levels(self, snakemake_available, repo_root, test_options, tmp_path):
+        """The Control column names the RNA-seq sample, whatever its Levels; a
+        sample without any is left out of the TSS calls and their UpSet plot."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        sheet = (repo_root / "tests/integration/data/test_samples_RNA.tsv").read_text()
+        rows = [line.split("\t") for line in sheet.splitlines()]
+        rampage = [r for r in rows if r[0] == "RAMPAGE"]
+        for r in rampage:
+            r[7] = r[7].replace("WT_RNA", "mutant_RNA")
+        rows += [["RAMPAGE", "test_genome", f"genotype:{g}", "rep1", f"SRR{i}", "PE", "", c, ""]
+                 for i, (g, c) in enumerate([("other", "WT_RNA_rep1"), ("alone", "")], 1)]
+        path = tmp_path / "samples.tsv"
+        path.write_text("\n".join("\t".join(r) for r in rows) + "\n")
+        result = run_snakemake_dryrun(
+            repo_root, test_options, f"{_OUTPUT_DIR}/combined/plots/Upset_combined_TSS__RAMPAGE__test_RNA__test_genome.pdf",
+            ["--printshellcmds", "--config", f"sample_file={path}"])
+        assert result.returncode == 0, result.stdout + result.stderr
+        calls = {m[1]: m[0] for m in re.findall(r"callpeak -t \S+ -c (.*?) -f BAM.*?-n TSS__merged__(\S+)", result.stdout)}
+        calls = {name: [os.path.basename(f) for f in files.split()] for name, files in calls.items()}
+        assert calls == {"RAMPAGE__WT__test_genome": ["merged__RNAseq__mutant__test_genome.bam"],
+                         "RAMPAGE__other__test_genome": ["final__WT_RNA_rep1__test_genome.bam"]}
 
 
 # ===========================================================================

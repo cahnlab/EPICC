@@ -134,7 +134,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **IP_target**: Required for ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``, including control rows. The antibody target (e.g. ``H3K9me2``, ``TB1``) for IP samples, or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples. Leave blank for other assays.
 
-- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling, and on ``RAMPAGE`` rows for TSS calling. Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling. On a ``RAMPAGE`` row, it names an RNA-seq sample (see :ref:`RAMPAGE <ref-rampage-control>` below). Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
 
 - **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is fixed narrow type). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
 
@@ -225,12 +225,14 @@ RNA-seq
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
 
+.. _ref-rampage-control:
+
 RAMPAGE
 ^^^^^^^^
 
 - **Assay**: ``RAMPAGE``
 - **IP_target**: Leave blank.
-- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the corresponding RNAseq sample (used for normalization and TSS calling).
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the RNA-seq sample that the transcription start sites (TSS) are called against, whatever its ``Levels``. Left blank, all the RNA-seq replicates with the same ``Levels`` are used. Without any, no TSS is called for the sample, which still gets its tracks.
 
 small RNA-seq
 ^^^^^^^^^^^^^^
@@ -290,7 +292,7 @@ You can edit the file in a spreadsheet program: save it as tab-delimited text, i
 
 .. _ref-names:
 
-**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``, nor start with ``-`` (write ``minusP`` rather than ``-P``). The ``analysis_name`` and the labels of target files, in the options file, follow the same rules.
+**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``, nor start with ``-`` (write ``minusP`` rather than ``-P``). The ``analysis_name`` and the labels of target files, in the options file, follow the same rules. There, put a name that looks like a number or a date in quotes (``analysis_name: "2024.10"``): without them, YAML would read 2024.1, and EPICC stops to say so. The same goes for the name of a genome (``"38":``). On the command line and in the sample file, no quotes are needed.
 
 A message about the sample file gives the number of the row, counted from the first sample: the header, the lines that start with ``#`` and the empty lines are not counted.
 
@@ -408,7 +410,7 @@ Main output options
 
 - ``te_analysis`` (default ``false``): when ``true``, EPICC also draws heatmaps and metaplots over the transposable elements of the ``te_file`` annotation, in addition to the plots over genes. With small RNA samples, it also runs ShortStack on the transposable elements and compares the samples there (differential clusters). The TE analysis is made even when ``full_analysis`` is ``false``. Every genome of the run needs a ``te_file`` (or ``--te-file``): a genome without one stops the run at startup. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. On the command line: ``--te-analysis`` / ``--no-te-analysis``.
 
-- ``GO`` (default ``false``): runs the Gene Ontology analysis on the differentially expressed genes. It is off by default because it needs two files that you prepare for each genome, ``gaf_file`` and ``gene_info_file`` (see :ref:`Reference genome files <ref-reference-genomes>`). EPICC then builds the GO database itself. :ref:`Gene Ontology analysis <ref-help-go-analysis>` explains how to make the two files. They are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN). The Maize B73 (v5) annotation file in ``data/`` is in the standard GAF layout, and must be converted first (Step 1 of that page). On the command line: ``--go`` / ``--no-go``.
+- ``GO`` (default ``false``): runs the Gene Ontology analysis on the differentially expressed genes. It is off by default because it needs two files that you prepare for each genome, ``gaf_file`` and ``gene_info_file`` (see :ref:`Reference genome files <ref-reference-genomes>`). EPICC then builds the GO database itself. :ref:`Gene Ontology analysis <ref-help-go-analysis>` explains how to make the two files. They are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN). On the command line: ``--go`` / ``--no-go``.
 
 - ``plot_allreps``: When ``true``, all individual replicates are shown on heatmaps, metaplots, and browser shots. When ``false`` (default), each sample is represented by its merged replicates track.
 
@@ -886,7 +888,7 @@ In-line customization
 
 .. _ref-named-overrides:
 
-Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that override the options file: ``--chip-aligner``, ``--atac-aligner``, ``--chip-mapping-strategy``, ``--atac-mapping-strategy``, ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``, ``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``, ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``, ``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``, ``--cut-narrow-caller``, ``--pseudorep-control``, ``--force-bam-realign``, ``--rfam-pin-release``, ``--analysis-name``, ``--ref-genome``, ``--te-file``, ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*`` equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``, ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary merged options file, so sibling keys not given on the command line keep the values from the options file.
+Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that override the options file: ``--chip-aligner``, ``--atac-aligner``, ``--chip-mapping-strategy``, ``--atac-mapping-strategy``, ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``, ``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``, ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``, ``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``, ``--cut-narrow-caller``, ``--pseudorep-control``, ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*`` equivalents, ``--heatmaps``, ``--profiles``, ``--heatmap-colors``, ``--browser-colors``, ``--heatmaps-scales``, ``--[no-]heatmap-profile``, ``--plot-group-by``, ``--sample-order``, ``--mark-order``, ``--jaspar-db``, ``--[no-]jaspar-pin-release``, ``--[no-]rfam-pin-release``, ``--[no-]force-bam-realign``, ``--registration``, ``--[no-]hash-local-inputs``, ``--keep-intermediates``, ``--use-node-tmpdir``, ``--analysis-name``, ``--ref-genome``, ``--te-file``, ``--samples``, ``--output-dir`` and ``--genome-dir``. :ref:`Running the pipeline <ref-running-pipeline>` says what each one takes. A flag for a setting inside a block (``dmr_thresholds``, ``deg_options``, ``cut_callpeaks``, ``plot_order``, ``browser_colors``, a genome's entry, ...) changes that setting alone: the others of the block keep the values of the options file.
 
 Any other configuration option can be overridden by passing it after ``--`` to ``epicc run``, using Snakemake's ``--config`` flag:
 

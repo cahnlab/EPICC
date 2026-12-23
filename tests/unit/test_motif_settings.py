@@ -43,7 +43,10 @@ def test_unknown_key_is_an_error():
     ({"meme_nmotifs": None}, "meme_nmotifs must be a whole number"),
     ({"meme_nmotifs": "three"}, "meme_nmotifs must be a whole number"),
     ({"meme_nmotifs": True}, "meme_nmotifs must be a whole number"),
-    ({"min_width": 25}, "min_width is larger than max_width"),
+    ({"min_width": 25, "min_region_size": 25}, "min_width is larger than max_width"),
+    ({"min_width": 2}, "min_width must be from 3 to 30"),
+    ({"max_width": 31}, "max_width must be from 3 to 30"),
+    ({"min_region_size": 5}, "min_region_size is below min_width"),
 ])
 def test_bad_values(params, msg):
     with pytest.raises(ValueError, match=msg):

@@ -26,3 +26,14 @@ def test_every_rule_has_a_phase():
 
 def test_phases_have_a_colour():
     assert set(profiler.PHASE_MAP.values()) | {"Other"} == set(profiler.PHASE_PALETTE)
+
+
+def test_checkpoints_are_jobs(tmp_path):
+    log = tmp_path / "x.snakemake.log"
+    kinds = ("rule", "localrule", "checkpoint", "localcheckpoint")
+    log.write_text("".join(
+        f"[Tue Dec 22 23:03:0{i} 2026]\n{kind} job{i}:\n    output: x\n    jobid: {i}\n    wildcards: sample=s{i}\n"
+        for i, kind in enumerate(kinds)) + "[Tue Dec 22 23:04:00 2026]\n"
+        + "".join(f"Finished jobid: {i} (Rule: job{i})\n" for i in range(4)))
+    jobs = profiler.parse_log(log)
+    assert [(j["rule"], j["wildcards"]) for j in jobs] == [(f"job{i}", f"sample=s{i}") for i in range(4)]

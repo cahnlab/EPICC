@@ -20,8 +20,6 @@ from scripts.sample_sheet import (
     PEAK_TYPE_ASSAYS, VALID_PEAK_TYPES, _strip_version_suffix, sample_id_parts,
 )
 
-# Characters that are unsafe for filesystem use in Sample_ID, and so in every
-# field it is derived from (level values, IP_target, Replicate_ID).
 _SRA_REGEX = re.compile(r'^[SDE]RR\d+$')
 
 

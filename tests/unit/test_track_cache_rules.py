@@ -91,7 +91,8 @@ def _track_mc(tmp_path, cx, sizes, contexts):
     ns = dict(input=SimpleNamespace(cx=cx, chrom_sizes=sizes),
               output=[wdir / f"{f}.bw" for f in MC_FILES],
               params=SimpleNamespace(contexts=contexts, label="s7k2m9qhx (epicc cache status names its samples)"),
-              log=wdir / "logs" / "tracks.log", BG2BW=BG2BW, MC_TRACK_FILES_SH=" ".join(MC_FILES))
+              config={"output_dir": "out"}, log=wdir / "logs" / "tracks.log", BG2BW=BG2BW,
+              MC_TRACK_FILES_SH=" ".join(MC_FILES))
     return wdir, _run(_shell(TRACKS, "track_mc").format(**ns), tmp_path)
 
 
@@ -126,6 +127,7 @@ def test_mc_tracks_stop_on_a_report_with_no_coverage(tmp_path):
     wdir, res = _track_mc(tmp_path, cx, _sizes(tmp_path), "CG CHG CHH")
     assert res.returncode != 0
     assert "s7k2m9qhx (epicc cache status names its samples) has no covered cytosine" in res.stdout
+    assert "Check out/mC/reports for this sample" in res.stdout
     assert not list(wdir.glob("*.bw"))
 
 

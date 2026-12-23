@@ -348,9 +348,6 @@ test("unknown options are named by their full path", () => {
 test("values the pipeline refuses are named on import, not imported", () => {
   const f = H("refusedOptionsInConfig");
   assert.deepStrictEqual(plain(f({ rna_deduplicate: "pe", genomes: { ColCEN: { fasta_file: "a.fa" } } })), []);
-  assert.deepStrictEqual(plain(f({ rna_deduplicate: "se" })), [
-    "rna_deduplicate: se is not none, pe or all, which the pipeline refuses",
-  ]);
   assert.deepStrictEqual(plain(f({ plot_ranges: { heatmap: { mCG: "0:80" } } })), [
     "plot_ranges: refused in an options file; use epicc output --heatmap-plot-range, "
       + "--profile-plot-range or --browser-plot-range",

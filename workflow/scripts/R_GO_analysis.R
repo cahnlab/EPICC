@@ -58,10 +58,11 @@ getGO<-function(genelist, target, ont, name) {
 				annot = annFUN.gene2GO, 
 				gene2GO = gene2GO)
 	resultFisher<-runTest(GOdata, algorithm = "weight01", statistic = "fisher")
-	resultFisherSummary <- summary(attributes(resultFisher)$score <= 0.01)
-	nSigTerms<-0
-	if (length(resultFisherSummary) == 3) {
-		nSigTerms<-as.integer(resultFisherSummary[[3]])
+	nSigTerms<-sum(attributes(resultFisher)$score <= 0.01)
+	# GenTable gives a row even when it is asked for none
+	if (nSigTerms == 0) {
+		print(paste0("No enriched ", ont, " term for ", name))
+		return(invisible(NULL))
 	}
 	summary<-GenTable(GOdata, classicFisher = resultFisher, orderBy = "classicFisher", ranksOf = "classicFisher", topNodes = nSigTerms, numChar=1000)
 	tab<-summary %>%
@@ -79,9 +80,7 @@ getGO<-function(genelist, target, ont, name) {
 		merge(target, by="GID") %>%
 		arrange(GO) %>%
 		unique()
-	if (nrow(tab2) > 1) {
-		write.table(tab2,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GOs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
-	}
+	write.table(tab2,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GOs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	if (nrow(tab3) > 0) {
 		write.table(tab3,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GIDs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	}	

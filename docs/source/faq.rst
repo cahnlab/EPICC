@@ -21,7 +21,7 @@ More details about how to use :ref:`the builder <ref-epicc-builder>` or how to f
 What are factors and levels, and how do they decide which samples are compared?
 -------------------------------------------------------------------------------
 
-Factors are the variables of your experimental design, such as genotype, tissue, treatment, or time-point. Levels are their values, such as WT and mut, leaf and root, DMSO and Ethanol, or 0, 5 and 10 days. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf,treatment:DMSO,time point:0d``). In the builder, each factor is a column, and you only type the level. Factor names can contain all characters except ``:``, ``,``, ``=`` and ``__``; Levels names cannot contain these characters, `` ``(spaces) nor leading or trailing ``_``. 
+Factors are the variables of your experimental design, such as genotype, tissue, treatment, or time-point. Levels are their values, such as WT and mut, leaf and root, DMSO and Ethanol, or 0, 5 and 10 days. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf,treatment:DMSO,time point:0d``). In the builder, each factor is a column, and you only type the level. Levels become part of file names: use letters, digits, ``.``, ``-`` and ``_`` only, without spaces (see :ref:`the rules for names <ref-names>`). Factor names are freer, but can't contain ``:``, ``,`` or ``=``.
 
 Samples with the same levels and different ``Replicate_ID`` values are replicates of one another. Pairwise analyses, such as differential expression or differentially methylated regions, compare every combination of levels. With 2 genotypes and 2 tissues, that makes 6 pairs.
 
@@ -120,8 +120,10 @@ My compute nodes have no internet access. What can I do?
 Prepare from a node that has internet access, then run without it:
 
 1. Register the samples: ``epicc register --samples my_samples.tsv``.
-2. Build the conda environments: ``epicc validate --build-envs``.
+2. Build the conda environments: ``epicc validate --build-envs --samples my_samples.tsv``.
 3. Run with ``epicc run --samples my_samples.tsv --registration offline``.
+
+Add ``--options my_options.yaml`` to the three commands if you have an options file.
 
 Jobs still download what they need from the internet: SRA runs and URLs in ``Read_files``, genome files given as URLs, and reference data such as Rfam, JASPAR and the NCBI taxonomy. Without network on the nodes, download these first and give local paths.
 
@@ -159,7 +161,7 @@ EPICC checks the values of the options before it starts. The message names each 
    ERROR: chip_aligner must be one of bowtie2, chromap, got 'Chromap'
    ERROR: dmr_thresholds.q_value must be a number above 0 and below 1, got '0,01'
 
-Correct these values in your options file, or on the command line if you gave them there. Words are written exactly as in the message, lower case included, and decimal numbers with a point (``0.01``). The :ref:`Full list of options <ref-full-options>` explains each option.
+Correct these values in your options file, or on the command line if you gave them there. Words are written exactly as in the message, lower case included, and decimal numbers with a point (``0.01``). A name that looks like a number or a date needs quotes in the options file (``analysis_name: "2024.10"``). The :ref:`Full list of options <ref-full-options>` explains each option.
 
 .. _faq-download-failed:
 

@@ -196,8 +196,6 @@ class TestOutputConfigMerge:
         cmd = self._run_output(tmp_path, monkeypatch, extra)
         assert _config_count(cmd) == 1
         vals = _config_values(cmd)
-        assert "browser_target_file_label=Fig2e" in vals
-        assert "only_genome=Spombe" in vals
         assert any(v.startswith("browser_target_file=") for v in vals)
         assert "browser_scales=type" in vals
         # other passthrough flags kept; the target is last, after --
@@ -208,7 +206,7 @@ class TestOutputConfigMerge:
     def test_no_passthrough(self, tmp_path, monkeypatch):
         cmd = self._run_output(tmp_path, monkeypatch, [])
         assert _config_count(cmd) == 1
-        assert "browser_target_file_label=Fig2e" in _config_values(cmd)
+        assert any(v.startswith("browser_target_file=") for v in _config_values(cmd))
 
 
 def test_split_passthrough_config():

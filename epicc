@@ -790,15 +790,15 @@ def _collect_config_overrides(args):
     """--config key=value pairs of the epicc flags (excluding sample_file).
 
     Covers only top-level config keys that Snakemake can receive directly via
-    --config. Used by run, validate, output and render_graph.
+    --config; never a name, which it would turn into a number when it looks
+    like one (_collect_nested_overrides). Used by run, validate, output and
+    render_graph.
     """
     ov = []
     if getattr(args, "output_dir", None):
         ov.append(f"output_dir={args.output_dir}")
     if getattr(args, "genome_dir", None):
         ov.append(f"genome_dir={args.genome_dir}")
-    if getattr(args, "analysis_name", None):
-        ov.append(f"analysis_name={args.analysis_name}")
     if getattr(args, "keep_intermediates", None):
         ov.append(f"keep_intermediates={args.keep_intermediates}")
     if getattr(args, "use_node_tmpdir", False):
@@ -828,9 +828,6 @@ def _collect_config_overrides(args):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
     if getattr(args, "dmr_caller", None):
         ov.append(f"dmr_caller={args.dmr_caller}")
-    # Restrict the run to one reference genome of a multi-genome sheet
-    if getattr(args, "ref_genome", None):
-        ov.append(f"only_genome={args.ref_genome}")
     if getattr(args, "heatmaps_scales", None):
         ov.append(f"heatmaps_scales={args.heatmaps_scales}")
     if getattr(args, "registration", None):
@@ -845,10 +842,21 @@ def _collect_nested_overrides(args):
 
     Returns a list of (path, value) tuples, the path a dotted string or a
     tuple of keys, for settings inside nested YAML blocks (e.g.
-    dmr_thresholds.min_diff.CG) or whose value is a list. They go through the
-    merged options file (_prepare_options_file), not --config.
+    dmr_thresholds.min_diff.CG), whose value is a list, or that are names,
+    which --config turns into numbers when they look like one (2024.10 ->
+    2024.1). They go through the merged options file (_prepare_options_file),
+    not --config.
     """
     nested = []
+
+    if getattr(args, "analysis_name", None):
+        nested.append((("analysis_name",), args.analysis_name))
+    # Restrict the run to one reference genome of a multi-genome sheet
+    if getattr(args, "ref_genome", None):
+        nested.append((("only_genome",), args.ref_genome))
+    # epicc output: the target's label, and the genome of a motif search
+    for key, value in (getattr(args, "target_names", None) or {}).items():
+        nested.append(((key,), value))
 
     # DMR thresholds
     dmr_min_diff = getattr(args, "dmr_min_diff", None)
@@ -1450,7 +1458,7 @@ def _split_passthrough_config(extra_args):
     Snakemake keeps only the LAST --config block (issue #31), so a user's
     `-- --config key=value` emitted as a second block would silently drop
     every override epicc put in its own (sample_file, output_dir, and for
-    `epicc output` the target file, its label and only_genome -- #121). The
+    `epicc output` the target file -- #121). The
     callers merge these entries into their single block instead.
     """
     config_entries, rest = [], []
@@ -1874,9 +1882,9 @@ def cmd_validate(args, extra_args):
     with open(_prepare_options_file(args)) as f:
         given = yaml.safe_load(f) or {}
     config = _load_workflow_module("config_validation").run_options(given, _shipped_option() or {})
-    # --analysis-name reaches snakemake through --config, not the merged file.
-    if getattr(args, "analysis_name", None):
-        config["analysis_name"] = args.analysis_name
+    # Wrong values are named before any of them is used below.
+    if errors := _load_workflow_module("config_validation").value_errors(config, _shipped_option() or {}):
+        sys.exit("\n".join(f"Error: {line}" for line in errors))
 
     # Basic config checks
     sample_file = args.samples or config.get("sample_file")
@@ -2161,17 +2169,15 @@ VALID_OUTPUT_MATRICES = ("regions", "tss", "tes")
 
 
 def derive_label_from_filename(path):
-    """Strip extension(s) from a basename to use as a default plot label
-    (cmd_output turns what a label can't hold into "_").
+    """The name of a file without the extensions of a target file, to use as
+    a default plot label (cmd_output turns what a label can't hold into "_").
 
-    "/data/target_genes.txt" → "target_genes"
-    "/data/regions.bed.gz"   → "regions"
+    "/data/target_genes.txt"   → "target_genes"
+    "/data/2024.10.bed.gz"     → "2024.10"
     """
     name = Path(path).name
-    while True:
-        stem, ext = os.path.splitext(name)
-        if not ext:
-            break
+    extensions = re.compile(r"(?<=.)\.(gz|txt|tsv|csv|list|bed\d*|gff3?|gtf|(narrow|broad|bed)peak)$", re.I)
+    while (stem := extensions.sub("", name)) != name:
         name = stem
     return name or "target"
 
@@ -2357,17 +2363,12 @@ def cmd_output(args, extra_args):
     )
 
     # --- Build snakemake config overrides for the target's input wiring
-    sources = {
-        "input_file": args.input_file,
-        "label": label,
-        "ref_genome": ref_genome or "",
-    }
+    names = {"label": label, "ref_genome": ref_genome or ""}
+    args.target_names = {key: names[source] for key, source in spec["inputs"] if source in names}
     config_overrides = []
-    for cfg_key, source in spec["inputs"]:
-        # Several target files go through the merged options file as a list.
-        if source == "input_file" and len(input_files) > 1:
-            continue
-        config_overrides.append(f"{cfg_key}={sources[source]}")
+    # Several target files go through the merged options file as a list.
+    if len(input_files) == 1:
+        config_overrides += [f"{key}={args.input_file}" for key, source in spec["inputs"] if source == "input_file"]
     if getattr(args, "background", None):
         config_overrides.append(f"rnaseq_background_file={args.background}")
     if getattr(args, "te_file", None) and args.plot_type == "browser":
