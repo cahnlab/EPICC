@@ -161,9 +161,9 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | File | What it tests |
 |------|---------------|
 | `test_deg_counts_naming.py` | Per-replicate count tables addressed by `mapped_name` |
-| `test_deg_inputs.py` | `count_rna`'s `counts.tab` (stub featureCounts) and `deg_inputs.py` |
+| `test_deg_inputs.py` | `count_rna`'s `counts.tab` (stub featureCounts) and `deg_inputs.py`, the files of an earlier comparison it removes included |
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
-| `test_names_read_by_r.py` | Names that look like numbers, logicals or missing values stay text in the R scripts; one colour per sample; the sRNA DEG log |
+| `test_names_read_by_r.py` | Names that look like numbers, logicals or missing values stay text in the R scripts, and numbers go by number in the statistics plots; one colour per sample; the sRNA DEG log |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
 | `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run |
@@ -234,7 +234,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 |------|----------------------------|
 | `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py`, `test_aligned_input.py`, `test_atac_shift.py`, `test_pseudorep_control.py` |
 | `node` | `test_builder_*.py`, `test_plot_order_builder.py`, and parts of `test_names_and_files.py` and `test_aligned_input.py` |
-| `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
+| `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests, and `test_names_read_by_r.py` |
 | deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`, `multiBigwigSummary`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_region_files.py`, `test_rule_commands.py`, `test_track_cache_rules.py`; `alignmentSieve` also `test_atac_shift.py` |
 | `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_atac_shift.py`, `test_browser_tracks_and_genome.py`, `test_idr_peaks.py`, `test_region_beds.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also `test_aligned_input.py`, `test_dmc_cache_rules.py`, `test_region_files.py` and the depletion tests of `test_srna_cache_rules.py` |
 | `curl` | the downloads of `test_aligned_input.py` and `test_region_files.py` |
@@ -258,7 +258,7 @@ with `data/mock_inputs/`) or the pombe sheet, and reads back the planned jobs. T
 | `test_ChIP_dryrun.py` | ChIP broad PE and narrow SE: controls, merging, IDR, differential peaks, caller arguments |
 | `test_CUT_dryrun.py` | CUT&RUN / CUT&Tag broad and narrow: default callers (epic2, SEACR) and the MACS2 override |
 | `test_ATAC_dryrun.py` | ATAC PE: Tn5 shift, peak calling, merging, differential peaks |
-| `test_RNA_dryrun.py` | RNA-seq and RAMPAGE: alignment, stranded tracks, DEGs, TSS calling; no comparison, RNA or sRNA, without a replicate |
+| `test_RNA_dryrun.py` | RNA-seq and RAMPAGE: alignment, stranded tracks, DEGs, TSS calling; no comparison, RNA or sRNA, without a replicate, and none left of an earlier run |
 | `test_sRNA_dryrun.py` | sRNA SE: structural RNA depletion, ShortStack, size classes |
 | `test_mC_dryrun.py` | WGBS, WGBS_nd, PBAT, EMseq, dmC modBAM and bedMethyl |
 | `test_jaspar_dryrun.py` | One JASPAR database per genome, group downloads shared |

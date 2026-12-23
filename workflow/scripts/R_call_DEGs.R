@@ -106,8 +106,6 @@ bcv_pdf<-paste0(output_dir,"/combined/plots/BCV_RNAseq_",analysisname,"_",refgen
 summary_txt<-paste0(output_dir,"/RNA/DEG/summary_DEG_stats__",analysisname,"__",refgenome,".txt")
 
 if (!deg_comparable(samples, "genes")) {
-  deg_clear(c(bcv_pdf, summary_txt), paste0(output_dir,"/RNA/",c("DEG","DEG","plots")),
-            paste0(c("DEG_","FC_","Volcano__"),analysisname,"__",refgenome,"__"))
   uniqueDEGs<-data.frame(GID=character(), Sample=character(), DEG=character())
   write.table(uniqueDEGs,unique_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
   save_expression(y, uniqueDEGs)

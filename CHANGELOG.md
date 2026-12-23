@@ -66,7 +66,7 @@ Changes since 0.9.0.
 - Every sample has its own colour in the MDS plots and DEG heatmaps, past 74 samples too.
 - GO results are named after the analysis and the genome.
 - GO enrichment uses every GO term of a gene, and GO tables are written only when a term is enriched.
-- A new run that finds no DEG or GO term leaves no table or heatmap of the run before it.
+- A new run that finds no DEG or GO term, or has no replicates left, leaves no table or plot of the run before it.
 - GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA

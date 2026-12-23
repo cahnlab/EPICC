@@ -15,6 +15,7 @@ the coordinates of the FC/DEG tables and the length of RPKM.
 """
 
 import csv
+from pathlib import Path
 
 import pandas as pd
 
@@ -50,6 +51,40 @@ def comparable(rows):
     replicate of at least one."""
     libraries = rows["levels_label"].value_counts()
     return len(libraries) >= 2 and int(libraries.max()) >= 2
+
+
+def clear_comparison(output_dir, analysis, genome, target=None):
+    """Remove what an earlier comparison left, of the genes of ``genome``, or of
+    the sRNA clusters on ``target``: it would read as this run's when its
+    samples are not ``comparable``, as no job then writes these files anew.
+    Names are taken as text, not as patterns, up to the ``__`` or extension
+    after the genome or target, so the files of another genome (G_v2) stay.
+    """
+    out = Path(output_dir)
+    name, short = f"{analysis}__{genome}", f"{analysis}_{genome}"
+    if target is None:
+        kind, plots = "RNAseq", "RNA/plots"
+        files = [f"RNA/DEG/unique_DEGs__{name}.txt", f"RNA/DEG/summary_DEG_stats__{name}.txt",
+                 f"RNA/DEG/ReadyToPlot__{name}.RData", f"{plots}/plot_expression__{name}__unique_DEGs.pdf",
+                 f"RNA/GO/TopGO__{name}__unique_DEGs.done", f"RNA/chkpts/calling_DEGs__{name}.done"]
+        starts = [f"RNA/DEG/DEG_{name}__", f"RNA/DEG/FC_{name}__",
+                  *(f"{folder}/topGO__{name}__{way}_in_" for folder in ("RNA/GO", plots) for way in ("UP", "DOWN"))]
+    else:
+        name, short = f"{name}__on_{target}", f"{short}__on_{target}"
+        kind, plots = "sRNA", "sRNA/plots"
+        clusters = f"sRNA/clusters/{name}"
+        files = [f"{clusters}/unique_DEGs.txt", f"{clusters}/samples_for_edgeR.txt", f"{clusters}/counts_for_edgeR.txt",
+                 f"sRNA/reports/summary_DEG_stats__{name}.txt",
+                 f"sRNA/chkpts/calling_differential_sRNA_clusters__{name}.done"]
+        starts = [f"{clusters}/DEG_", f"{clusters}/FC_"]
+    files += [f"combined/plots/{plot}_{kind}_{short}.pdf" for plot in ("MDS", "BCV")]
+    files += [f"combined/plots/Heatmap_{kind}_{value}__{name}.pdf" for value in ("cpm", "zscore")]
+    for file in files:
+        (out / file).unlink(missing_ok=True)
+    for start in map(out.joinpath, [*starts, f"{plots}/Volcano__{name}__"]):
+        if start.parent.is_dir():
+            for file in [f for f in start.parent.iterdir() if f.name.startswith(start.name)]:
+                file.unlink()
 
 
 def read_counts_tab(path):

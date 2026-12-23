@@ -1,4 +1,4 @@
-from scripts.deg_inputs import comparable, edger_samples, rna_tables
+from scripts.deg_inputs import clear_comparison, comparable, edger_samples, rna_tables
 
 _NO_REPLICATES = set()
 
@@ -432,6 +432,10 @@ rule prep_files_for_DEGs:
         # Grouped by the full factor-level combination (see
         # define_final_rna_output).
         filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
+        # Every run with other libraries comes here, a full one that then
+        # calls no DEG included.
+        if not comparable(filtered_samples):
+            clear_comparison(RESULTS_DIR, wildcards.analysis_name, wildcards.ref_genome)
         rna_samples, mapped = edger_samples(filtered_samples)
         # mapped_name, not Sample_ID: the per-replicate counts are a
         # post-alignment product, so they carry the genome.

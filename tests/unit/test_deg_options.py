@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from deg_inputs import comparable  # noqa: E402
+from deg_inputs import clear_comparison, comparable  # noqa: E402
 from deg_options import DEG_DEFAULTS, deg_args, deg_settings  # noqa: E402
 
 
@@ -461,6 +461,8 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
         assert len(deg_lines) == 1 and len(summary_lines) == 1
         assert not any(path.exists() for path in optional)
     assert not any(path.exists() and path.read_bytes() == b"old" for path in optional)
+    clear_comparison(out, "an", "G", "tgt")    # knows every file the script writes
+    assert [p for p in out.rglob("*") if p.is_file()] == []
 
 
 @needs_deg_r
@@ -494,29 +496,18 @@ def test_rna_deg_table_and_summary_always_written(tmp_path, differential, wt):
         assert len(deg) > 2 and all(path.read_bytes().startswith(b"%PDF") for path in heatmaps)
     else:
         assert len(deg) == 1 and len(summary) == 1 and not any(path.exists() for path in heatmaps)
-
-
-def _earlier(out, *names):
-    """Files of an earlier comparison, and the same of another genome or
-    target, `{}` standing for what tells them apart. Returns the latter."""
-    others = {n.format(o) for n in names if "{}" in n for o in ("_v2", "2__x")}
-    for name in [*(n.format("") for n in names), *others]:
-        (out / name).parent.mkdir(parents=True, exist_ok=True)
-        (out / name).write_text("old")
-    return others
+    clear_comparison(out, "an", "G")    # knows every file the script writes
+    assert [p for p in out.rglob("*") if p.is_file()] == []
 
 
 @needs_deg_r
 @pytest.mark.parametrize("samples", [("WT", "mut", "mut2"), ("WT", "mut")])
 def test_rna_without_replicates(tmp_path, samples):
-    """No gene is compared, nothing of an earlier comparison stays, and the
-    expression of a list of genes can still be plotted."""
+    """No gene is compared, and the expression of a list of genes can still
+    be plotted."""
     out = tmp_path / "results"
     for folder in ("RNA/DEG", "RNA/plots", "combined/plots"):
         (out / folder).mkdir(parents=True)
-    others = _earlier(out, "RNA/DEG/DEG_an__G{}__WT_vs_mut.txt", "RNA/DEG/FC_an__G{}__WT_vs_old.txt",
-                      "RNA/DEG/summary_DEG_stats__an__G{}.txt", "RNA/plots/Volcano__an__G{}__WT_vs_mut.pdf",
-                      "combined/plots/BCV_RNAseq_an_G{}.pdf")
     counts, table, genes, wanted = (tmp_path / n for n in ("counts.txt", "samples.txt", "genes.txt", "list.txt"))
     counts.write_text("GID\t" + "\t".join(f"{s}__rep1" for s in samples) + "\n" + "".join(
         f"g{i}\t" + "\t".join(str(50 + 7 * i + 90 * j) for j in range(len(samples))) + "\n" for i in range(50)))
@@ -534,8 +525,8 @@ def test_rna_without_replicates(tmp_path, samples):
         said += proc.stdout
     assert said.count("WARNING: no sample has a replicate") == 1
     made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    assert made == others | {"RNA/DEG/unique_DEGs__an__G.txt", "RNA/DEG/ReadyToPlot__an__G.RData",
-                             "combined/plots/MDS_RNAseq_an_G.pdf", "RNA/plots/plot_expression__an__G__list.pdf"}
+    assert made == {"RNA/DEG/unique_DEGs__an__G.txt", "RNA/DEG/ReadyToPlot__an__G.RData",
+                    "combined/plots/MDS_RNAseq_an_G.pdf", "RNA/plots/plot_expression__an__G__list.pdf"}
     assert (out / "RNA/DEG/unique_DEGs__an__G.txt").read_text() == "GID\tSample\tDEG\n"
 
 
@@ -543,10 +534,6 @@ def test_rna_without_replicates(tmp_path, samples):
 def test_srna_without_replicates(tmp_path):
     out = tmp_path / "results"
     (out / "combined" / "plots").mkdir(parents=True)
-    others = _earlier(out, "sRNA/clusters/an__G__on_tgt{}/DEG_WT_vs_mut.txt", "sRNA/clusters/an__G__on_tgt{}/FC_WT_vs_mut.txt",
-                      "sRNA/reports/summary_DEG_stats__an__G__on_tgt{}.txt",
-                      "sRNA/plots/Volcano__an__G__on_tgt{}__WT_vs_mut.pdf", "combined/plots/BCV_sRNA_an_G__on_tgt{}.pdf")
-    _earlier(out, "sRNA/clusters/an__G__on_tgt/Counts.txt")     # ShortStack's
     counts, table, regions = (tmp_path / n for n in ("counts.txt", "samples.txt", "regions.txt"))
     counts.write_text("Name\tWT__rep1\tmut__rep1\n" + "".join(f"r{i}\t{50 + i}\t{90 - i}\n" for i in range(9)))
     table.write_text("Replicate\tSample\tColor\nWT__rep1\tWT\t1\nmut__rep1\tmut\t2\n")
@@ -556,4 +543,4 @@ def test_srna_without_replicates(tmp_path):
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "WARNING: no sample has a replicate" in proc.stdout and "no differential clusters" in proc.stdout
     made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
-    assert made == others | {"sRNA/clusters/an__G__on_tgt/Counts.txt", "combined/plots/MDS_sRNA_an_G__on_tgt.pdf"}
+    assert made == {"combined/plots/MDS_sRNA_an_G__on_tgt.pdf"}

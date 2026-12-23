@@ -1,5 +1,6 @@
 import csv
-from scripts.deg_inputs import edger_samples, srna_counts
+import shutil
+from scripts.deg_inputs import clear_comparison, comparable, edger_samples, srna_counts
 
 def return_log_smallrna(sample_name, step, size):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
@@ -520,7 +521,9 @@ rule analyze_all_srna_samples_on_target_file:
 
 rule collect_srna_target_results:
     # The analysis's copy of the shared ShortStack run: its edgeR inputs and
-    # outputs live beside it, under the analysis name.
+    # outputs live beside it, under the analysis name. Those of an earlier
+    # comparison go when the samples are no longer compared: every run with
+    # other libraries comes here, a full one that then runs no edgeR included.
     input:
         count_file = lambda wildcards: f"{shortstack_dir(wildcards.ref_genome, wildcards.target_name)}/Counts.txt"
     output:
@@ -532,17 +535,15 @@ rule collect_srna_target_results:
         shortstack_dir = lambda wildcards, input: os.path.dirname(input.count_file)
     log:
         temp(return_log_smallrna("{ref_genome}", "{analysis_name}_collect", "{target_name}"))
-    shell:
-        """
-        {{
-        cp "{input.count_file}" "{output.count_file}"
-        if [[ -e "{params.shortstack_dir}/Results.txt" ]]; then
-            cp "{params.shortstack_dir}/Results.txt" "{output.results_file}"
-        else
-            touch "{output.results_file}"
-        fi
-        }} 2>&1 | tee -a "{log}"
-        """
+    run:
+        shutil.copyfile(input.count_file, output.count_file)
+        results = Path(params.shortstack_dir, "Results.txt")
+        if results.exists():
+            shutil.copyfile(results, output.results_file)
+        else:
+            Path(output.results_file).touch()
+        if not comparable(samples[(samples['env'] == 'sRNA') & (samples['Genome'] == wildcards.ref_genome)]):
+            clear_comparison(RESULTS_DIR, wildcards.analysis_name, wildcards.ref_genome, wildcards.target_name)
 
 rule prep_files_for_differential_srna_clusters:
     input: 

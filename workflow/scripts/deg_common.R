@@ -126,19 +126,6 @@ deg_comparable <- function(samples, what) {
   FALSE
 }
 
-# Remove the tables and plots of an earlier comparison, which would read as
-# this run's when its samples are not compared: `files`, and in each of the
-# `folders` those whose name begins with its text of `starts`, no pattern. A
-# text that names an analysis ends in the '__' after the genome or target, so
-# those of another genome (G_v2) or analysis stay.
-deg_clear <- function(files, folders, starts) {
-  made <- Map(function(folder, start) {
-    found <- list.files(folder)
-    file.path(folder, found[startsWith(found, start)])
-  }, folders, starts)
-  unlink(c(files, unlist(made)), expand = FALSE)
-}
-
 # Dispersions (and the QL fit) for every pair at once, for samples that are
 # deg_comparable. `y` is a normalised DGEList whose group is `samples`.
 deg_prepare <- function(y, samples, s) {

@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 from deg_inputs import (  # noqa: E402
-    COUNTS_TAB_COLUMNS, edger_samples, read_counts_tab, rna_tables, srna_counts,
+    COUNTS_TAB_COLUMNS, clear_comparison, edger_samples, read_counts_tab, rna_tables, srna_counts,
 )
 
 TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
@@ -187,6 +187,42 @@ def test_srna_counts_missing_column(tmp_path):
     samples, mapped = edger_samples(_rows(("WT", "rep1"), ("WT", "rep2")))
     with pytest.raises(ValueError, match="no column for: WT_RNA_rep2__G"):
         srna_counts(f, samples, mapped)
+
+
+RNA_COMPARED = [
+    "RNA/DEG/DEG_an__{G}__WT_vs_mut.txt", "RNA/DEG/FC_an__{G}__WT_vs_mut.txt", "RNA/DEG/unique_DEGs__an__{G}.txt",
+    "RNA/DEG/summary_DEG_stats__an__{G}.txt", "RNA/DEG/ReadyToPlot__an__{G}.RData",
+    "RNA/chkpts/calling_DEGs__an__{G}.done", "RNA/plots/Volcano__an__{G}__WT_vs_mut.pdf",
+    "RNA/plots/plot_expression__an__{G}__unique_DEGs.pdf", "RNA/GO/TopGO__an__{G}__unique_DEGs.done",
+    "RNA/GO/topGO__an__{G}__UP_in_mut__BP_GOs.txt", "RNA/GO/topGO__an__{G}__DOWN_in_WT__MF_GIDs.txt",
+    "RNA/plots/topGO__an__{G}__UP_in_mut__BP_treemap.pdf", "combined/plots/MDS_RNAseq_an_{G}.pdf",
+    "combined/plots/BCV_RNAseq_an_{G}.pdf", "combined/plots/Heatmap_RNAseq_cpm__an__{G}.pdf",
+    "combined/plots/Heatmap_RNAseq_zscore__an__{G}.pdf"]
+SRNA_COMPARED = [f"sRNA/clusters/an__{{G}}__on_tgt/{f}.txt" for f in (
+    "DEG_WT_vs_mut", "FC_WT_vs_mut", "unique_DEGs", "samples_for_edgeR", "counts_for_edgeR")] + [
+    "sRNA/reports/summary_DEG_stats__an__{G}__on_tgt.txt", "sRNA/plots/Volcano__an__{G}__on_tgt__WT_vs_mut.pdf",
+    "sRNA/chkpts/calling_differential_sRNA_clusters__an__{G}__on_tgt.done", "combined/plots/MDS_sRNA_an_{G}__on_tgt.pdf",
+    "combined/plots/BCV_sRNA_an_{G}__on_tgt.pdf", "combined/plots/Heatmap_sRNA_cpm__an__{G}__on_tgt.pdf",
+    "combined/plots/Heatmap_sRNA_zscore__an__{G}__on_tgt.pdf"]
+
+
+@pytest.mark.parametrize("target,compared,kept", [
+    (None, RNA_COMPARED, ["RNA/DEG/genes_rpkm__an__G.txt", "RNA/DEG/counts__WT_RNA_rep1__G.tab",
+                          "RNA/GO/topGO__an__G__mygenes__BP_GOs.txt", "RNA/GO/TopGO__an__G__mygenes.done",
+                          "RNA/plots/plot_expression__an__G__mygenes.pdf"]),
+    ("tgt", SRNA_COMPARED, ["sRNA/clusters/an__G__on_tgt/Counts.txt", "sRNA/clusters/an__G__on_tgt/Results.txt"])])
+def test_clear_comparison(tmp_path, target, compared, kept):
+    """Every file of the comparison goes; those of the genome G_v2, of another
+    target or analysis and of the user's own lists stay."""
+    clear_comparison(tmp_path, "an", "G", target)    # nothing there: no error
+    others = {f.format(G="G_v2") for f in compared} | {f.format(G="G").replace("an_", "an2_", 1) for f in compared}
+    if target:
+        others |= {f.format(G="G").replace("on_tgt", "on_tgt2") for f in compared}
+    for name in others | {f.format(G="G") for f in compared} | set(kept):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("old")
+    clear_comparison(str(tmp_path), "an", "G", target)
+    assert {str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()} == others | set(kept)
 
 
 def test_read_counts_tab_keeps_ids_as_text(tmp_path):

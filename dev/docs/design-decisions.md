@@ -760,7 +760,7 @@ So STAR cannot mark single-end reads. Real data then ruled out `samtools markdup
 
 ### Samples without replicates are not compared (#195)
 
-**Decision**: When no sample has a replicate, the differential analysis of genes and of sRNA clusters is skipped with a warning, and the run finishes. A full run asks for no DEG, none of their plots and no GO of them. `epicc output` on a list of genes or loci gives what needs no comparison: the expression plots, the counts. There is no option to call DEGs anyway.
+**Decision**: When no sample has a replicate, the differential analysis of genes and of sRNA clusters is skipped with a warning, and the run finishes. A full run asks for no DEG, none of their plots and no GO of them. `epicc output` on a list of genes or loci gives what needs no comparison: the expression plots, the counts. The files of an earlier comparison under the same analysis name are removed, where the counts are gathered: no later step runs in a full run. There is no option to call DEGs anyway.
 
 **Rationale**: edgeR learns the dispersion from replicates, and every test stops without. A failed job in the middle of a run looks like a fault of the pipeline, when the design is what lacks something, and the tracks, counts and expression table are right without it.
 

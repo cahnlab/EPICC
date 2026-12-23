@@ -282,7 +282,7 @@ Mapping metrics
 Differential Expression analysis
 ++++++++++++++++++++++++++++++++
 
-Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`). When no sample has a replicate, samples can't be compared: only the counts and the ``genes_rpkm`` table below are made.
+Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`). When no sample has a replicate, samples can't be compared: only the counts and the ``genes_rpkm`` table below are made, and the results of an earlier comparison under the same analysis name are removed.
 
 - Count data for each RNAseq sample::
 
@@ -511,7 +511,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
-  When no sample has a replicate, only the counts are made. As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
+  When no sample has a replicate, only the counts are made, and the results of an earlier comparison are removed. As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
 
 - For each differential analysis (e.g. on new clusters), output similar to that of the RNAseq DEGs is generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters``. It includes::
 	

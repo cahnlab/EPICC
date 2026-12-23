@@ -38,7 +38,27 @@ def _run(rscript, tmp_path, code):
     return proc.stdout.splitlines()
 
 
-@pytest.mark.skipif(R_PLOTS is None, reason="no Rscript with dplyr, tidyr and ggplot2")
+def _source(script, *args):
+    """R lines that run a script of the pipeline, its functions kept."""
+    given = ", ".join(f'"{a}"' for a in args)
+    return f"""
+commandArgs <- function(trailingOnly = FALSE) if (trailingOnly) c({given}) else "--file={SCRIPTS}/{script}"
+source("{SCRIPTS}/{script}")
+"""
+
+
+# cowplot, which lays the two mapping plots out, is stood in for
+NO_COWPLOT = """
+library <- function(package, ...) if (deparse(substitute(package)) != "cowplot")
+  base::library(package = deparse(substitute(package)), character.only = TRUE)
+ggdraw <- function() ggplot()
+draw_label <- function(...) NULL
+plot_grid <- function(title, plot1, plot2, ...) plot2
+"""
+needs_plots = pytest.mark.skipif(R_PLOTS is None, reason="no Rscript with dplyr, tidyr and ggplot2")
+
+
+@needs_plots
 @each_kind
 def test_peak_stats(tmp_path, names):
     """One group of bars per sample, named as in the sheet."""
@@ -47,9 +67,7 @@ def test_peak_stats(tmp_path, names):
         "Group\tLevels\tMark\tReference_genome\tPeaks_in_Rep1\tPeaks_in_Rep2\tPeaks_in_merged\t"
         "Peaks_in_pseudo_reps\tPeaks_in_idr\tSelected_peaks\n"
         + "".join(f"{n}\t{n}\tT\tg\t{i}\t0\t10\t8\tNA\t7 (70%)\n" for i, n in enumerate(names, 1)))
-    out = _run(R_PLOTS, tmp_path, f"""
-commandArgs <- function(...) c("{table}", "an", "{tmp_path}/p.pdf", "ChIP")
-source("{SCRIPTS}/R_peak_stats.R")
+    out = _run(R_PLOTS, tmp_path, _source("R_peak_stats.R", table, "an", tmp_path / "p.pdf", "ChIP") + f"""
 d <- as.data.frame(plot.peak.stats("{table}", "an")$data)
 rep1 <- d[d$Peak_type == "Rep1", ]
 cat(paste("ROW", rep1$Label, rep1$Group, rep1$Number, sep = "|"), sep = "\\n")
@@ -59,30 +77,48 @@ cat("IDR", sum(is.na(d$Number[d$Peak_type == "IDR"])), "Selected", unique(d$Numb
     assert f"IDR {len(names)} Selected 7 " in out
 
 
-@pytest.mark.skipif(R_PLOTS is None, reason="no Rscript with dplyr, tidyr and ggplot2")
+@needs_plots
 @each_kind
 def test_mapping_stats(tmp_path, names):
     """One bar per replicate, named as in the sheet, and none for a sample
-    without statistics. cowplot, which lays the two plots out, is stood in for."""
+    without statistics."""
     table = tmp_path / "map.txt"
     rows = [f"{n}\t{n}\tNA\t1.10\tg\t{1000 + i}\t900 (90%)\t800 (80%)\t700 (70%)\treads\n" for i, n in enumerate(names)]
     rows.append(f"{names[0]}\t{names[0]}\tNA\t2\tg\tNA\tNA\tNA\tNA\treads\n")
     table.write_text("Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
                      "All_mapped_reads\tUniquely_mapped_reads\tInput\n" + "".join(rows))
-    out = _run(R_PLOTS, tmp_path, f"""
-commandArgs <- function(...) c("{table}", "an", "{tmp_path}/p.pdf")
-library <- function(package, ...) if (deparse(substitute(package)) != "cowplot")
-  base::library(package = deparse(substitute(package)), character.only = TRUE)
-ggdraw <- function() ggplot()
-draw_label <- function(...) NULL
-plot_grid <- function(title, plot1, plot2, ...) plot2
-source("{SCRIPTS}/R_mapping_stats.R")
+    out = _run(R_PLOTS, tmp_path, NO_COWPLOT + _source("R_mapping_stats.R", table, "an", tmp_path / "p.pdf") + f"""
 d <- as.data.frame(plot.mapping.stats("{table}", "an")$data)
 u <- d[d$Read_type == "Uniquely mapped", ]
 cat(paste("ROW", u$Label, u$Total_reads, u$Count, sep = "|"), sep = "\\n")
 """)
     assert {r for r in out if r.startswith("ROW")} == {
         f"ROW|{n} NA 1.10|{1000 + i}|700" for i, n in enumerate(names)}
+
+
+@needs_plots
+@pytest.mark.parametrize("levels,drawn", [
+    (["0", "10", "20", "5"], ["0", "5", "10", "20"]), (["0.25", "0.5", "01"], ["0.25", "0.5", "01"]),
+    (["x10", "x2", "5"], ["5", "x10", "x2"]), (["1", "10", "NA"], ["1", "10", "NA"])])
+def test_numbers_are_drawn_in_their_order(tmp_path, levels, drawn):
+    """Time points and replicates go by number, in both statistics plots."""
+    mapping, peaks = tmp_path / "map.txt", tmp_path / "peaks.txt"
+    mapping.write_text("Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
+                       "All_mapped_reads\tUniquely_mapped_reads\tInput\n" + "".join(
+                           f"{n}\t{n}\tRNAseq\t{r}\tg\t1000\t900 (90%)\t800 (80%)\t700 (70%)\treads\n"
+                           for n in levels for r in (1, 10, 2)))
+    peaks.write_text("Group\tLevels\tMark\tReference_genome\tPeaks_in_Rep1\tPeaks_in_Rep2\tPeaks_in_merged\t"
+                     "Peaks_in_pseudo_reps\tPeaks_in_idr\tSelected_peaks\n"
+                     + "".join(f"{n}\t{n}\tT\tg\t5\t6\t10\t8\t3\t7 (70%)\n" for n in levels))
+    out = _run(R_PLOTS, tmp_path, NO_COWPLOT + _source("R_mapping_stats.R", mapping, "an", tmp_path / "m.pdf") + f"""
+d <- plot.mapping.stats("{mapping}", "an")$data
+cat("MAP", levels(d$Group), "\\n")
+cat("BARS", gsub(" RNAseq ", "_", levels(d$Label)), "\\n")
+""" + _source("R_peak_stats.R", peaks, "an", tmp_path / "p.pdf", "ChIP") + f"""
+cat("PEAKS", levels(plot.peak.stats("{peaks}", "an")$data$Group), "\\n")
+""")
+    said = {line.split()[0]: line.split()[1:] for line in out if line.split()[:1] in (["MAP"], ["BARS"], ["PEAKS"])}
+    assert said == {"MAP": drawn, "PEAKS": drawn, "BARS": [f"{n}_{r}" for n in drawn for r in (1, 2, 10)]}
 
 
 GENES = [["001", "01", "1", "1e3"], ['a"b', "x", '"c', "NA"]]

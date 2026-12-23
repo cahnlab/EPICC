@@ -93,5 +93,5 @@ class TestShortStackCountsColumns:
         # selects ShortStack's columns by it (behaviour: test_deg_inputs.py)
         assert "edger_samples(filtered_samples)" in srna_prep_rule
         assert "srna_counts(input.count_file, sRNA_samples, mapped)" in srna_prep_rule
-        assert "Sample_ID']" not in srna_prep_rule.split("run:", 1)[1], \
+        assert not re.search(r"""['"]Sample_ID['"]|\.Sample_ID\b""", srna_prep_rule.split("run:", 1)[1]), \
             "Sample_ID lacks the genome suffix ShortStack's columns carry"

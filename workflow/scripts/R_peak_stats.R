@@ -5,6 +5,9 @@ library(tidyr)
 library(ggplot2)
 library(RColorBrewer)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "name_order.R"))
+
 args = commandArgs(trailingOnly=TRUE)
 
 summary_stats<-args[1]
@@ -20,9 +23,9 @@ plot.peak.stats<-function(stattable, name) {
     rename(Rep1=Peaks_in_Rep1,Rep2=Peaks_in_Rep2,Merged=Peaks_in_merged,Pseudoreps=Peaks_in_pseudo_reps,IDR=Peaks_in_idr) %>%
     select(-temp1) %>%
     mutate(across(c(Rep1,Rep2,Merged,Pseudoreps,IDR,Selected), as.numeric))
-  table$Group<-as.factor(table$Group)
-  table$Levels<-as.factor(table$Levels)
-  table$Mark<-as.factor(table$Mark)
+  table$Group<-name_factor(table$Group)
+  table$Levels<-name_factor(table$Levels)
+  table$Mark<-name_factor(table$Mark)
   table$Label<-as.factor(table$Label)
   table<-gather(table, key="Peak_type",value="Number",Rep1,Rep2,Merged,Pseudoreps,IDR,Selected)
   table$Peak_type<-factor(table$Peak_type, levels=c("Rep1","Rep2","Merged","Pseudoreps","IDR","Selected"))

@@ -64,11 +64,7 @@ deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",
 bcv_pdf<-paste0(output_dir,"/combined/plots/BCV_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf")
 summary_txt<-paste0(output_dir,"/sRNA/reports/summary_DEG_stats__",analysisname,"__",refgenome,"__on_",targetname,".txt")
 
-if (!deg_comparable(samples, "clusters")) {
-  deg_clear(c(bcv_pdf, summary_txt), c(cluster_dir, cluster_dir, paste0(output_dir,"/sRNA/plots")),
-            c("DEG_","FC_",paste0("Volcano__",analysisname,"__",refgenome,"__on_",targetname,"__")))
-  quit(save="no")
-}
+if (!deg_comparable(samples, "clusters")) quit(save="no")
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
 

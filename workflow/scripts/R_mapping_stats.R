@@ -6,6 +6,9 @@ library(ggplot2)
 library(cowplot)
 library(RColorBrewer)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "name_order.R"))
+
 args = commandArgs(trailingOnly=TRUE)
 
 summary_stats<-args[1]
@@ -25,10 +28,10 @@ plot.mapping.stats<-function(stattable, name) {
     separate(Uniquely_mapped_reads, into=c("unique","temp3"), sep=" ") %>%
     select(-Reference_genome, -temp1, -temp2, -temp3)
   
-  table$Group<-as.factor(table$Group)
-  table$Levels<-as.factor(table$Levels)
-  table$Sample<-as.factor(table$Sample)
-  table$Rep<-as.factor(table$Rep)
+  table$Group<-name_factor(table$Group)
+  table$Levels<-name_factor(table$Levels)
+  table$Sample<-name_factor(table$Sample)
+  table$Rep<-name_factor(table$Rep)
   table$filt<-as.numeric(table$filt)
   table$all<-as.numeric(table$all)
   table$unique<-as.numeric(table$unique)
