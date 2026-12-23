@@ -127,8 +127,13 @@ gene_layouts<-list(
 
 TITLE_INCHES<-0.5
 
+# The intron lines carry chevrons pointing along the gene's strand (Gviz's
+# "feathers", drawn with shape "smallArrow"). Gviz's defaults made them hard to
+# see: 3 px long, every 20 px, in dark grey on a hairline. They are drawn in
+# the genes' line colour, 5 px long every 30 px, on a line of width 1.
 make_gene_track<-function(layout) {
-	do.call(GeneRegionTrack, c(list(genes, name="Genes", col=geneline, fill=genefill, rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black"), layout))
+	do.call(GeneRegionTrack, c(list(genes, name="Genes", col=geneline, fill=genefill, col.line=geneline, rotation.title=0, cex.title=0.5,
+	                                lwd=1, arrowFeatherWidth=5, arrowFeatherDistance=30, fontsize=12, fontcolor.title="black"), layout))
 }
 
 draw_browser<-function(genetrack) {

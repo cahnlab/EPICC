@@ -8,6 +8,7 @@ chr1 while the plot showed Chr1, and were drawn empty.
 """
 
 import importlib.util
+import re
 import os
 import shutil
 import subprocess
@@ -202,3 +203,16 @@ def test_rule_writes_density_on_whole_chromosomes_only():
     assert 'if [[ "{params.target_name}" != "full_chromosomes" ]]; then\n            touch {output.genes_density} {output.tes_density}' in prep
     plot = rules[rules.index("rule make_single_loci_browser_plot:"):rules.index("rule merge_region_browser_plots:")]
     assert '{params.annotation_colours} "{input.genes_density}" "{input.tes_density}"' in plot
+
+
+def test_intron_chevrons_show_the_strand():
+    """The gene models keep shape "smallArrow", whose intron lines carry
+    chevrons along the strand, drawn larger than Gviz's defaults and in the
+    genes' line colour."""
+    text = SCRIPT.read_text()
+    for layout in ("full", "collapsed"):
+        assert re.search(rf'\t{layout}=list\(shape="smallArrow"', text), layout
+    fn = text[text.index("make_gene_track<-function"):]
+    fn = fn[:fn.index("\n}\n")]
+    for setting in ("col.line=geneline", "lwd=1", "arrowFeatherWidth=5", "arrowFeatherDistance=30"):
+        assert setting in fn, setting
