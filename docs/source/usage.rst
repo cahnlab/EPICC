@@ -386,7 +386,7 @@ Given a BED file, plots the average signal of each sample over the regions. It t
 It makes three PDF files (:ref:`examples <fig-metaplot>`):
 
 - ``Profile__``: one panel per sample, with a line per group of regions, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), at most 6 per row.
-- ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other.
+- ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other, with a line per sample, named once in the legend.
 - ``Profile_permark__``: one panel per mark (with ``--env all``, every mark, each methylation context included), with a line per sample and groups of regions told apart by dash pattern.
 
 A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).

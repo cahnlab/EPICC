@@ -682,3 +682,37 @@ class TestRanges:
         r = parse_ranges(out)
         lo, hi = r["genes(5)"][0]
         assert lo <= 0 and hi >= r["WT__H3K9me2"][0][1] > 0.001
+
+
+@needs_r
+@pytest.mark.parametrize("reps", [False, True])
+def test_per_mark_profile_names_each_sample_once(tmp_path, reps):
+    """Profile_pergroup__ of all/mC has one mark per panel: the legend names
+    each sample once by colour (colour_label), whatever its assay, and a dash
+    legend only for lines of one panel sharing a colour. It coloured by
+    series before, so one sample read WT_ChIP, WT and WT_WGBS."""
+    keys = ["WT__H3K9me2", "ddm1__H3K9me2", "WT__mCG", "ddm1__mCG"]
+    series = ["WT_ChIP", "ddm1_ChIP", "WT_WGBS", "ddm1_WGBS"]
+    if reps:
+        keys, series = keys + ["WT2__mCG"], series + ["WT_WGBS_rep2"]
+    path, cols = tmp_path / "m.gz", tmp_path / "cols.tsv"
+    build(path, keys, [("genes", 4)])
+    colour = {"WT": "#1f77b4", "ddm1": "#ff7f0e", "WT2": "#1f77b4"}
+    rows = []
+    for k, s in zip(keys, series):
+        sample, mark = k.split("__")
+        label = "WT" if sample == "WT2" else sample
+        dash = f"{mark}_rep2" if sample == "WT2" else f"{mark}_rep1"
+        rows.append("\t".join([k, s, colour[sample], mark, s, mark, mark, label, dash]))
+    cols.write_text("\n".join(rows) + "\n")
+    out = run_r_ok(f'''
+        m <- read_matrix("{path}")
+        dsp <- read_display_table("{cols}")
+        lim <- profile_limits(m, profile_data(m, "mean"), "type")
+        p <- plot_profile_by_context(m, dsp, epicc_theme(), lim)$plot
+        b <- ggplot_build(p)
+        cat(b$plot$scales$get_scales("colour")$get_limits(), "\\n")
+        cat(!is.null(p$scales$get_scales("linetype")), "\\n")''')
+    colours, has_dash = out.strip().splitlines()[:2]
+    assert colours.split() == ["WT", "ddm1"]
+    assert has_dash.strip() == ("TRUE" if reps else "FALSE")
