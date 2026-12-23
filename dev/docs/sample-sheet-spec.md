@@ -54,6 +54,7 @@ not which library it is.
 | Derivable | Levels, Replicate_ID, a valid Assay and (pulldown assays) IP_target must be set |
 | Unique | No two rows may derive the same Sample_ID for the same Genome. Distinct libraries differ in Replicate_ID (or IP_target); several sequencing runs of one library go in one row, Read_files joined with `+` |
 | Safe parts | Each level value, IP_target and Replicate_ID hold only letters, digits, `.`, `-` and `_`, must not contain `__`, must not start or end with `_` (that would join into `__`, the reserved delimiter), nor start with `-` (tools would read an option) |
+| One name per level combination | Rows whose different level values join into one name (`WT_a` and `b`, `WT` and `a_b`) are an error, whatever their assay: samples are merged and coloured by that name |
 
 ### Assay
 
@@ -118,6 +119,7 @@ sheet row, remains globally unique, and does not encode the genome.
 | Each entry must exist | Every listed genome needs an entry under `genomes:` in the options file |
 | Safe name | A genome name follows the rules of the parts of a Sample_ID (above); `__` delimits it in post-alignment filenames |
 | No duplicates | `A,A` is rejected (`explode_genomes`) |
+| One row or several | A sample may have a row per genome instead of one row listing them; these rows must have the same Read_files (the order of `+`-joined runs aside) and the same Read_layout, since the reads are downloaded and trimmed once |
 | Empties tolerated | `A,,B` parses as two references; the builder flags the stray comma as a warning, not an error |
 
 Read download, trimming and raw/trim QC happen **once per sample** and are
@@ -207,6 +209,7 @@ upstream. All components of a merge must be the same type.
 | PE comma pair required | PE layout with a single FASTQ, or more than two, per component is an error |
 | SE single path required | SE layout with multiple comma-separated paths is an error |
 | No cross-row duplicates | The same file path or SRA accession must not appear in more than one sample's Read_files |
+| Each input once | The same file path or SRA accession must not appear twice in one row, as a repeated run or as both mates |
 | Local paths must exist | Each local-path entry must resolve to an existing file on disk before the run starts. SRA accessions, HTTP(S) URLs and `s3://` URIs are checked by sample registration (`sample_registration: on`). |
 | S3 URIs well-formed | An `s3://` entry must name both a bucket and a key (`s3://bucket/key`). Public (authentication-free) objects only — credentials and request signing are not supported. |
 
@@ -238,6 +241,7 @@ an edit changes its ID.
 | Valid reference | Must match an existing (derived) Sample_ID in the sheet; close matches are suggested |
 | Allowed assays only | May only be specified for pulldown assays (`ChIP`, `CUT_RUN`, `CUT_TAG`) and `RAMPAGE` samples, whose control is an RNA-seq sample (blank: the RNA-seq replicates of the same Levels) |
 | Not itself | A sample may not list itself as its own Control |
+| Same genomes | The control must be mapped to every genome of the samples naming it |
 | Chain depth ≤ 2 | The referenced control **may** declare its own Control (the *dual-role* case below), but that one must not. Deeper chains are rejected; the bound also makes control cycles impossible |
 | Sharing allowed | Multiple IP samples may reference the same control (typical CUT&RUN convention: one IgG per batch) |
 | Optional | Blank/absent is valid (sample has no associated control) |
@@ -293,7 +297,10 @@ URLs with fragments intact in `Read_files`).
 |-------|----------|--------|
 | Read_layout vs Read_files (PE with single path) | Error | PE layout but a component of Read_files has one FASTQ, or more than two |
 | Read_layout vs Read_files (SE with multiple paths) | Error | SE layout but Read_files has multiple comma-separated paths |
-| Duplicate Read_files entries | Error | Same file path or SRA accession used by more than one Sample_ID |
+| Duplicate Read_files entries | Error | Same file path or SRA accession used by more than one Sample_ID, or twice in one row |
+| Read_files and Read_layout of one sample | Error | Rows of one Sample_ID on several genomes give other reads or another layout |
+| Control vs Genome | Error | The Control has no row for one of the genomes of the sample |
+| Levels giving one name | Error | Two rows with different level values that join into the same name |
 
 ## Derived Names
 

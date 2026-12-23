@@ -15,8 +15,9 @@
 # Two rows must not derive the same name: distinct libraries differ in
 # Replicate_ID (or IP_target); several runs of one library go in one row,
 # their Read_files joined with '+'. Level values, IP_target, Replicate_ID and
-# Genome become part of file names, so no whitespace, '/', '__' or
-# leading/trailing '_'.
+# Genome become part of file names, so they hold only letters, digits, '.', '-'
+# and '_', with no '__', no '_' at either end and no '-' at the start.
+# Leave a cell that doesn't apply empty (not NA or None).
 #   Assay        ChIP | CUT_RUN | CUT_TAG | ATAC | RNAseq | RAMPAGE |
 #                sRNA | WGBS | WGBS_nd | PBAT | EMseq | dmC
 #   Genome       Reference genome name (must match `genomes:` key in the

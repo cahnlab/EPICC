@@ -460,7 +460,7 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
 
 @needs_deg_r
 @pytest.mark.parametrize("differential", [False, True])
-def test_rna_deg_table_and_summary_written_without_degs(tmp_path, differential):
+def test_rna_deg_table_and_summary_always_written(tmp_path, differential):
     libs, rows = _synthetic_counts(differential)
     counts = tmp_path / "counts.txt"
     counts.write_text("GID\t" + "\t".join(r for _, r in libs) + "\n"

@@ -485,10 +485,10 @@ def read_sample_sheet(filepath):
     header, rows = sheet_cells(filepath)
     keep = [i for i, name in enumerate(header) if name or any(row[i] for row in rows)]
     names = [header[i] for i in keep]
-    # read_csv only turns the empty cells into NaN here.
+    # read_csv only turns the empty cells into NaN here; NA or None is a text.
     df = pd.read_csv(io.StringIO("".join("\t".join(row) + "\n" for row in rows)), sep="\t",
                      header=None, names=range(len(header)), index_col=False, dtype=str,
-                     quoting=csv.QUOTE_NONE)[keep]
+                     quoting=csv.QUOTE_NONE, keep_default_na=False, na_values=[""])[keep]
     df.columns = names
     unknown = list(dict.fromkeys(name or f"no. {i + 1} (without a name)"
                                  for i, name in zip(keep, names) if name not in SHEET_COLNAMES))

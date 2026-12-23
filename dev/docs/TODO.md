@@ -107,7 +107,7 @@ To look for novel splicing changes that occurred within the mC reader mutants, t
 
 #### Explicitly handle repeats vs coding gene annotations?
 
-* [ ] **Defer for later consideration** Do we currently have a way to specify whether one or the other or both should be used in the analysis? Answer: Currently, analysis over gene is always on and there is a `te_analysis` toggle in the config to also do TE. Analysis over genes can be turned off with `full_analysis` toggle, but no TE analysis performed either in this case. Do we want to change this behavior into `full_analysis`=gene+TE (if TE file given), `gene_analysis_only`, `te_analysis_only` (if TE file given) and `no_analysis` options?
+* [ ] **Defer for later consideration** Do we currently have a way to specify whether one or the other or both should be used in the analysis? Answer: Analysis over genes is part of `full_analysis`, and the `te_analysis` toggle adds the TE plots and the sRNA analysis on TEs, with `full_analysis: false` too, so that pair of settings gives a TE-only analysis. Do we want to change this behavior into `full_analysis`=gene+TE (if TE file given), `gene_analysis_only`, `te_analysis_only` (if TE file given) and `no_analysis` options?
 
 ### Plotting
 

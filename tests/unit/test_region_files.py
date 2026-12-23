@@ -139,7 +139,7 @@ def test_browser_values_of_each_region(tmp_path, name):
         assert Path(out.tes).read_text() == ("chr1\t500\t600\tCopia 1\t0\t*\n" if chrom == "chr1" else "")
 
 
-@pytest.mark.skipif(shutil.which("bedtools") is None, reason="bedtools not on PATH")
+@pytest.mark.skipif(any(shutil.which(t) is None for t in ("curl", "pigz")), reason="needs curl and pigz")
 def test_gtf_from_a_url(tmp_path):
     served = tmp_path / "srv"
     served.mkdir()
@@ -166,6 +166,7 @@ def test_gtf_from_a_url(tmp_path):
         server.shutdown()
 
 
+@pytest.mark.skipif(shutil.which("bedtools") is None, reason="bedtools not on PATH")
 @pytest.mark.parametrize("name,text,want", [
     ("r.bed", "# mine\nchrom\tstart\tend\tname\nchr1\t100\t200\tmy gene\nchr1\t100\t900\tB\n",
      ["my gene\t100\t200", "B\t300\t700"]),

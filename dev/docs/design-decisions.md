@@ -395,13 +395,13 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 ### GFF3-to-BED conversion for TE annotations
 
+**Status**: superseded in part. `workflow/scripts/region_beds.py` makes the TE BED from either format, and the gene BEDs ("One script makes the gene and TE BED files").
+
 **Decision**: The `check_te_file` rule accepts `.gff3(.gz)` and `.gff(.gz)` files in addition to `.bed(.gz)`. GFF3 input is automatically converted to BED6 format using awk, extracting the `ID=` attribute from column 9 as the name (column 4). The existing BED uniqueness validation runs on the output regardless of input format.
 
 **Rationale**: The Col-CEN reference genome distributes TE annotations in EDTA GFF3 format (`t2t-col.20201227.fasta.mod.EDTA.TEanno.gff3.gz`). Requiring users to pre-convert GFF3 to BED is an unnecessary manual step. Since EDTA GFF3 uses `ID=TE_homo_NNN` (already unique), the conversion is deterministic and lossless for the fields the pipeline uses (coordinates, name, strand).
 
 **Alternatives considered**: (1) Requiring BED format only and documenting the conversion command. Rejected because it creates a manual step that blocks self-contained test cases. (2) Using `bedtools` or `gffread` for conversion. Rejected because awk is simpler, has no additional dependencies, and handles the specific GFF3→BED6 mapping needed here.
-
-**Status**: superseded in part. `workflow/scripts/region_beds.py` makes the TE BED from either format, and the gene BEDs ("One script makes the gene and TE BED files").
 
 ### One JASPAR database per genome, downloaded by taxonomic group
 

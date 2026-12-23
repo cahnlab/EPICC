@@ -103,7 +103,7 @@ You can also prepare your sample file manually, without using EPICC builder. Pre
 
    Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
-The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Spaces before or after a value are ignored.
+The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Leave such a cell empty: ``NA`` or ``None`` is read as a name. Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Spaces before or after a value are ignored.
 
 - **Assay**: The experimental method only. Must be one of: ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
 

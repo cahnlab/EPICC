@@ -360,6 +360,20 @@ def test_the_builder_says_what_the_pipeline_says(tmp_path, capsys, name):
     assert builder[0] == pipeline[0]
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+@pytest.mark.parametrize("text", ["NA", "None", "null"])
+def test_na_is_a_text_not_an_empty_cell(tmp_path, capsys, text):
+    # a name like any other
+    named = [_row("RNAseq", f"genotype:{text}", text, "SRR1"),
+             _row("ChIP", f"genotype:{text}", "rep1", "SRR2", IP_target=text)]
+    assert _both_say(tmp_path, capsys, named) == (([], set()), ([], set()))
+    # and wrong where the cell must be empty
+    row = _row("ATAC", "genotype:WT", "rep1", "SRR1", IP_target=text, Control=text, Peak_type=text)
+    builder, pipeline = _both_say(tmp_path, capsys, [row])
+    for errors in (builder[0], pipeline[0]):
+        assert all(any(c in e for e in errors) for c in ("IP_target", "Control", "Peak_type")), errors
+
+
 # --- genome entries ---------------------------------------------------------------
 
 @pytest.mark.parametrize("key,value,why", [

@@ -55,7 +55,6 @@ AUTO = "auto"
 BASE_URL = "https://jaspar.elixir.no/download/data/{release}/CORE/"
 RELEASES_API = "https://jaspar.elixir.no/api/v1/releases/?format=json"
 
-
 # Downloaded file names, as rule wildcards match them.
 GROUP_FILE_RE = r"JASPAR\d{4}_CORE_(?:[a-z]+_)?non-redundant_pfms_meme\.txt"
 URL_FILE_RE = r"url_[0-9a-f]{10}__[A-Za-z0-9._-]+"

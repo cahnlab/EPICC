@@ -354,7 +354,6 @@ class TestValidateModBAM:
         assert "Timeout while reading BAM file" in message
 
 
-
 class TestValidationMain:
     """Tests for the main() function and CLI behavior."""
 
