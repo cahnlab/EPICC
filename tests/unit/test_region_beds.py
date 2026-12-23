@@ -86,6 +86,16 @@ def test_protein_coding_genes(tmp_path, name):
     assert ("gives no gene a coding sequence (CDS)" in proc.stdout) == by_type
 
 
+def test_coding_genes_on_sequences_the_genome_lacks(tmp_path):
+    """The annotation has a CDS: the genome's own genes, none with one, are not
+    taken for protein-coding by their type."""
+    away = _gff(("gene", "ID=a"), ("mRNA", "ID=a.1;Parent=a"), ("CDS", "Parent=a.1")).replace("Chr1", "ChrZ")
+    proc, coding, every = genes(tmp_path, _gff(("gene", "ID=b"), ("ncRNA", "ID=b.1;Parent=b")) + away)
+    assert proc.returncode == 0, proc.stderr
+    assert coding.read_text() == "" and len(every.read_text().splitlines()) == 1
+    assert "coding sequence (CDS)" not in proc.stdout and "1 genes are left out" in proc.stdout
+
+
 def test_genes_the_genome_does_not_have_are_left_out(tmp_path):
     proc, _, every = genes(tmp_path, GFF + "ChrZ\tx\tgene\t1\t9\t.\t+\t.\tID=z1\nPt\tx\tgene\t1\t9\t.\t+\t.\tID=p1\n")
     assert proc.returncode == 0

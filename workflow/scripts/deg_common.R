@@ -31,9 +31,9 @@ deg_sample_colors <- function(index) {
 # with points, then with replicate labels, then dimensions 2 and 3 the same
 # two ways. Dimension 3 needs at least four libraries; with three, only the
 # first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
-# columns of data"), so two libraries get one page saying so. It needs three features
-# too, which a short region file may not have; `what` names one ("gene",
-# "region"). Returns the number of pages.
+# columns of data"), so two libraries get one page saying so. It needs three
+# features too, which a short region file may not have; `what` names one
+# ("gene", "region"). Returns the number of pages.
 deg_mds_pages <- function(y, file, col, labels, what) {
   pdf(file, 10, 8)
   on.exit(dev.off())
@@ -126,9 +126,21 @@ deg_comparable <- function(samples, what) {
   FALSE
 }
 
+# Remove the tables and plots of an earlier comparison, which would read as
+# this run's when its samples are not compared: `files`, and in each of the
+# `folders` those whose name begins with its text of `starts`, no pattern. A
+# text that names an analysis ends in the '__' after the genome or target, so
+# those of another genome (G_v2) or analysis stay.
+deg_clear <- function(files, folders, starts) {
+  made <- Map(function(folder, start) {
+    found <- list.files(folder)
+    file.path(folder, found[startsWith(found, start)])
+  }, folders, starts)
+  unlink(c(files, unlist(made)), expand = FALSE)
+}
+
 # Dispersions (and the QL fit) for every pair at once, for samples that are
-# deg_comparable. `y` is a normalised
-# DGEList whose group is `samples`.
+# deg_comparable. `y` is a normalised DGEList whose group is `samples`.
 deg_prepare <- function(y, samples, s) {
   design <- model.matrix(~ 0 + samples)
   colnames(design) <- levels(samples)

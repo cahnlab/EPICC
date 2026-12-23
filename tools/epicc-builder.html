@@ -1069,7 +1069,8 @@ function goNameProblem(name) {
 }
 
 // The same for the label of a target file, which can't be the name of one of
-// the pipeline's own targets either (label_problem).
+// the pipeline's own targets either (label_problem). geneList: the file is a list
+// of genes, whose label can't start as the GO files of the unique DEGs do.
 function labelProblem(label, geneList) {
   if (geneList && /^(UP|DOWN)_in_/.test(label)) {
     return "starts with UP_in_ or DOWN_in_, as EPICC names the GO files of its own DEGs; choose another";

@@ -430,7 +430,7 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 **Decision**: `<G>__protein_coding_genes.bed` holds the genes with a CDS line under them, whatever their type, pseudogenes aside. An annotation that gives no gene a CDS falls back on the types `gene` and `protein_coding_gene`, with a warning.
 
-**Rationale**: Annotations don't agree on what `gene` means. Some keep it for protein-coding genes (Ensembl, beside `ncRNA_gene`), some write `protein_coding_gene`, which gave an empty file, and some use it for every gene: PomBase has 12,685 of them, 5,165 with a CDS. Every one of them writes CDS lines. On ColCEN the rule finds 27,476 genes, the number its gene table calls `protein_coding_gene`. All the parents of a CDS are followed, since TAIR10 gives it two, the transcript and a protein that isn't always in the file.
+**Rationale**: Annotations don't agree on what `gene` means. Some keep it for protein-coding genes (Ensembl, beside `ncRNA_gene`), some write `protein_coding_gene` and have no `gene` at all, and some use it for every gene: PomBase has 12,685 of them, 5,165 with a CDS. Every one of them writes CDS lines. On ColCEN the rule finds 27,476 genes, the number its gene table calls `protein_coding_gene`. All the parents of a CDS are followed, since TAIR10 gives it two, the transcript and a protein that isn't always in the file.
 
 **Alternatives considered**: (1) The two types only: PomBase, GENCODE and RefSeq would keep their non-coding genes. (2) A biotype attribute (`biotype`, `gene_type`, `locus_type`, `Note`): a name and a vocabulary per provider, and none in PomBase.
 

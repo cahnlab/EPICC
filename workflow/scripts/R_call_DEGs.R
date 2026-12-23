@@ -102,7 +102,12 @@ y<-calcNormFactors(y)
 
 deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,".pdf"), color_samples, reps, "gene")
 
+bcv_pdf<-paste0(output_dir,"/combined/plots/BCV_RNAseq_",analysisname,"_",refgenome,".pdf")
+summary_txt<-paste0(output_dir,"/RNA/DEG/summary_DEG_stats__",analysisname,"__",refgenome,".txt")
+
 if (!deg_comparable(samples, "genes")) {
+  deg_clear(c(bcv_pdf, summary_txt), paste0(output_dir,"/RNA/",c("DEG","DEG","plots")),
+            paste0(c("DEG_","FC_","Volcano__"),analysisname,"__",refgenome,"__"))
   uniqueDEGs<-data.frame(GID=character(), Sample=character(), DEG=character())
   write.table(uniqueDEGs,unique_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
   save_expression(y, uniqueDEGs)
@@ -111,7 +116,7 @@ if (!deg_comparable(samples, "genes")) {
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
 
-pdf(paste0(output_dir,"/combined/plots/BCV_RNAseq_",analysisname,"_",refgenome,".pdf"),10,8)
+pdf(bcv_pdf,10,8)
 plotBCV(y)
 dev.off()
 
@@ -193,7 +198,7 @@ for (sample1 in genotypes) {
 	stat_table<-rbind(stat_table, nunique)
 }
 
-write.table(stat_table,paste0(output_dir,"/RNA/DEG/summary_DEG_stats__",analysisname,"__",refgenome,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
+write.table(stat_table,summary_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 
 #### To create heatmaps over all DEGs (by count per million and z-score)
 

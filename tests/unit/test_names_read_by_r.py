@@ -127,6 +127,7 @@ suppressMessages(library(dplyr))
 args <- rep("{table}", 8); filename <- backgroundfile <- "{table}"; godir <- "{tmp_path}"; dbname <- "db"
 file.path <- function(...) "{table}"
 {_call(script, start)}
+stopifnot(!anyNA({ids}))   # a missing ID would be printed as the text NA
 cat(paste0("ID:", {ids}), sep = "\\n")
 """)
     assert [r[3:] for r in out if r.startswith("ID:")] == names
