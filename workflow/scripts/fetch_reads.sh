@@ -38,8 +38,13 @@ is_bam() {  # is_bam PATH: a BAM by its name (a URL's ?query and #fragment and S
     [[ "$name" == *.bam || "$name" =~ \.bam\.[0-9]+$ ]]
 }
 
-gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly
-    if [[ "$1" == *.gz ]]; then cat "$1" >> "$2"; else pigz -p "$threads" -c "$1" >> "$2"; fi
+gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly; a file without gzip's first bytes is
+    # compressed, from stdin, as pigz skips a file whose name already ends in .gz
+    if [[ "$(head -c 2 "$1" | od -An -tx1 | tr -d ' \n')" == 1f8b ]]; then
+        cat "$1" >> "$2"
+    else
+        pigz -p "$threads" -c < "$1" >> "$2"
+    fi
 }
 
 if [[ "$fastq_path" == "SRA" ]]; then
@@ -133,9 +138,12 @@ elif [[ "$seq_id" == "URL" ]]; then
         p1+=("$out1.part$n")
         n=$((n + 1))
     done
-    cat "${p1[@]}" > "$out1"
-    rm -f "${p1[@]}"
-    if [[ "$layout" == PE ]]; then cat "${p2[@]}" > "$out2"; rm -f "${p2[@]}"; fi
+    : > "$out1"
+    for part in "${p1[@]}"; do gz_append "$part" "$out1"; rm -f "$part"; done
+    if [[ "$layout" == PE ]]; then
+        : > "$out2"
+        for part in "${p2[@]}"; do gz_append "$part" "$out2"; rm -f "$part"; done
+    fi
     printf "URL download complete for %s %s\n" "$layout" "$label"
 elif [[ "$seq_id" == "EXPLICIT" ]]; then
     printf "Copying explicit %s fastq(s) for %s\n  %s\n" "$layout" "$label" "$fastq_path"

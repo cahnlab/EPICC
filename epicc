@@ -719,34 +719,14 @@ def _with_local_memory(profile, extra_args):
     return tokens[:i] + [flag] + values + [f"mem_mb={mem}"] + tokens[j:]
 
 
-# Mirrors _UNSAFE_CHARS in workflow/scripts/samplefile_validation.py (which
-# can't be imported here: it pulls in pandas through scripts.sample_sheet).
-# tests/unit/test_epicc_analysis_name.py keeps the two patterns identical.
-_ANALYSIS_NAME_UNSAFE = r'[/\\\s\'\";&|<>$`!{}()\[\]?*~#]'
-
-
 def _analysis_name(value):
-    """Argument type for --analysis-name.
-
-    The name becomes a field of '__'-delimited output paths
-    (Heatmap__{matrix}__{env}__{analysis_name}__{ref_genome}__...), so it is
-    held to the rules for a Sample_ID part: no filesystem-unsafe character or
-    whitespace, no '__', and no leading or trailing '_'.
-    """
-    bad = sorted(set(re.findall(_ANALYSIS_NAME_UNSAFE, value)))
+    """Argument type for --analysis-name, held to the rules for a name that
+    becomes a field of output file names (config_validation.name_problem)."""
     if not value:
         raise argparse.ArgumentTypeError("must not be empty")
-    if bad:
-        shown = ", ".join(repr(c) for c in bad)
-        raise argparse.ArgumentTypeError(
-            f"{value!r} contains unsafe characters ({shown}); it becomes part "
-            f"of output file names"
-        )
-    if "__" in value or value.startswith("_") or value.endswith("_"):
-        raise argparse.ArgumentTypeError(
-            f"{value!r} must not contain '__' or start/end with '_' ('__' "
-            f"separates the fields of output file names)"
-        )
+    problem = _load_workflow_module("config_validation").name_problem(value)
+    if problem:
+        raise argparse.ArgumentTypeError(f"{value!r} {problem}")
     return value
 
 
@@ -2181,7 +2161,8 @@ VALID_OUTPUT_MATRICES = ("regions", "tss", "tes")
 
 
 def derive_label_from_filename(path):
-    """Strip extension(s) from a basename to use as a default plot label.
+    """Strip extension(s) from a basename to use as a default plot label
+    (cmd_output turns what a label can't hold into "_").
 
     "/data/target_genes.txt" → "target_genes"
     "/data/regions.bed.gz"   → "regions"
@@ -2217,6 +2198,7 @@ def validate_output_input(input_path, fmt, track_lines=False):
 
     # Open .gz transparently
     import gzip
+    import zlib
     opener = gzip.open if str(p).endswith(".gz") else open
     try:
         with opener(p, "rt") as fh:
@@ -2230,8 +2212,8 @@ def validate_output_input(input_path, fmt, track_lines=False):
                     continue
                 first = line
                 break
-    except OSError as e:
-        sys.exit(f"Error: cannot read --input-file: {e}")
+    except (OSError, EOFError, UnicodeDecodeError, zlib.error) as e:
+        sys.exit(f"Error: cannot read {input_path} as text: {e}")
 
     if first is None:
         sys.exit(f"Error: --input-file has no data rows: {input_path}")
@@ -2297,13 +2279,12 @@ def cmd_output(args, extra_args):
         default_label = "_".join(target_regions.group_label(p) for p in input_files)
     else:
         default_label = derive_label_from_filename(input_files[0])
-    label = args.plot_label or default_label
-    # Strip any path components and disallow path separators
-    if "/" in label or "\\" in label or label.startswith("-"):
-        sys.exit(
-            f"Error: --plot-label must be a plain identifier (no path "
-            f"separators, no leading dash): got '{label}'"
-        )
+    names = _load_workflow_module("config_validation")
+    label = args.plot_label or names.label_from(default_label)
+    problem = names.label_problem(label)
+    if problem:
+        sys.exit(f"Error: --plot-label {label!r} {problem}" if args.plot_label else
+                 f"Error: the label {label!r}, from the input file's name, {problem} with --plot-label")
 
     if target_regions is not None:
         # The region groups' names, as the pipeline gives them

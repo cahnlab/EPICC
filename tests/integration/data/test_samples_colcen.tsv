@@ -48,9 +48,7 @@ sRNA	ColCEN	genotype:Col0,tissue:inflorescence	rep1	SRR8792539	SE
 # ChIP	ColCEN	genotype:Col0,tissue:seedling	repA	SRR27821929	SE	Input		narrow
 # ChIP	ColCEN	genotype:Col0,tissue:seedling	repA	SRR27821930	SE	SUVH3	Col0_seedling_ChIP_Input_repA	narrow
 #
-# Trimmed 2026-05-29 to cut redundant code-path coverage (see git log):
-#   ddm1rdr12 CenH3 + rdr126ddm1hp5 H3K9me2 (dup ChIP paths), 3 dmC groups (dup modkit
-#   path), rdr6 EMseq + tarp1tarp2 PBAT (dup assay paths), nrpd1 ATAC.
+# Samples that go through the same steps as those above:
 # ChIP	ColCEN	genotype:ddm1rdr12,tissue:leaf	rep1	SRR28453418	PE	CenH3	ddm1rdr12_leaf_ChIP_Input_rep1	broad
 # ChIP	ColCEN	genotype:ddm1rdr12,tissue:leaf	rep2	SRR28453420	PE	CenH3	ddm1rdr12_leaf_ChIP_Input_rep2	broad
 # ChIP	ColCEN	genotype:ddm1rdr12,tissue:leaf	rep1	SRR28453419	PE	Input		broad

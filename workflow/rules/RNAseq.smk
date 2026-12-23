@@ -30,9 +30,23 @@ def define_rnaseq_background_file(wildcards):
     else:
         return f"{RESULTS_DIR}/combined/bedfiles/{wildcards.ref_genome}__all_genes.bed"
 
+def go_setting(ref_genome, field):
+    """A setting of the genome's entry that the GO analysis needs. Checked here
+    too: check_genome_config looks at them only with GO on, and `epicc output
+    --plot-type go` runs without."""
+    entry = config["genomes"][ref_genome]
+    missing = [f for f in ("genus", "species", "gaf_file", "gene_info_file") if not entry.get(f)]
+    if missing:
+        sys.exit(f"Error: a GO analysis on {ref_genome} needs {', '.join(missing)}: add "
+                 f"{'it' if len(missing) == 1 else 'them'} under genomes: {ref_genome}: in the options file.")
+    problem = name_problem(str(entry[field])) if field in ("genus", "species") else None
+    if problem:
+        sys.exit(f"Error: genomes.{ref_genome}.{field} {entry[field]!r} {problem}")
+    return entry[field]
+
 def get_go_database(ref_genome):
-    species=config["genomes"][ref_genome]['species']
-    genus=config["genomes"][ref_genome]['genus']
+    species = go_setting(ref_genome, 'species')
+    genus = go_setting(ref_genome, 'genus')
     return f"{GENOMES_DIR}/{ref_genome}/GO/org.{genus[0]}{species}.eg.db"
 
 def assign_rna_input(wildcards):
@@ -526,10 +540,10 @@ rule create_GO_database:
     params:
         script = os.path.join(REPO_FOLDER,"workflow","scripts","R_build_GO_database.R"),
         ref_genome = lambda wildcards: wildcards.ref_genome,
-        species = lambda wildcards: config["genomes"][wildcards.ref_genome]['species'],
-        genus = lambda wildcards: config["genomes"][wildcards.ref_genome]['genus'],
-        gaffile = lambda wildcards: resolve_repo_data(config["genomes"][wildcards.ref_genome]['gaf_file']),
-        geneinfofile = lambda wildcards: resolve_repo_data(config["genomes"][wildcards.ref_genome]['gene_info_file'])
+        species = lambda wildcards: go_setting(wildcards.ref_genome, 'species'),
+        genus = lambda wildcards: go_setting(wildcards.ref_genome, 'genus'),
+        gaffile = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gaf_file')),
+        geneinfofile = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gene_info_file'))
     log:
         temp(return_log_rna("{ref_genome}", "build_GO", "{dbname}"))
     conda: CONDA_ENV_RNA

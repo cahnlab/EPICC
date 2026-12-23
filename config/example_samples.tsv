@@ -14,8 +14,9 @@
 # where {assay} is ATAC, RNA, RAMPAGE, sRNA, WGBS, WGBS_nd, PBAT, EMseq or dmC.
 # Two rows must not derive the same name: distinct libraries differ in
 # Replicate_ID (or IP_target); several runs of one library go in one row,
-# their Read_files joined with '+'. Level values, IP_target and Replicate_ID
-# become part of file names, so no whitespace, '/', '__' or leading/trailing '_'.
+# their Read_files joined with '+'. Level values, IP_target, Replicate_ID and
+# Genome become part of file names, so no whitespace, '/', '__' or
+# leading/trailing '_'.
 #   Assay        ChIP | CUT_RUN | CUT_TAG | ATAC | RNAseq | RAMPAGE |
 #                sRNA | WGBS | WGBS_nd | PBAT | EMseq | dmC
 #   Genome       Reference genome name (must match `genomes:` key in the

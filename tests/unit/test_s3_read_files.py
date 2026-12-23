@@ -25,7 +25,7 @@ from sample_sheet import (  # noqa: E402
 )
 from scripts.samplefile_validation import (  # noqa: E402
     _is_local_path,
-    _merge_component_kind,
+    _file_kind,
     check_table,
 )
 
@@ -154,8 +154,8 @@ class TestS3Validation:
         ("s3://b/k/m.bed.gz", "bedmethyl"),
         ("s3://b/k/m.bedmethyl.gz", "bedmethyl"),
     ])
-    def test_merge_component_kind(self, value, kind):
-        assert _merge_component_kind(value) == kind
+    def test_file_kind(self, value, kind):
+        assert _file_kind(value) == kind
 
     @staticmethod
     def _row(sample_id, read_files, layout="SE"):

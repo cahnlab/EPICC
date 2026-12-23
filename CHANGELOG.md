@@ -16,6 +16,8 @@ Changes since 0.9.0.
 - Sheets saved by a spreadsheet program are read right, by the pipeline and by the builder: quoted cells, empty lines and extra tabs.
 - Optional `Comments` column for free notes.
 - `Read_files` takes public `s3://` files.
+- Error messages give the row's number in the sheet, and spaces around a value are ignored.
+- A `dmC` row given an SRA run or a FASTQ file stops the run at the start.
 
 ### Reads and per-sample cache
 
@@ -100,6 +102,8 @@ Changes since 0.9.0.
 - `--te-file` and `--ref-genome` take the ColCEN genome that comes with EPICC without an entry of its own in your options file.
 - `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.
 - Example target files for `epicc output` come with EPICC.
+- Target files can be compressed and hold comments, and names with spaces are kept whole.
+- A genome, analysis or label name that can't be part of a file name stops the run at the start.
 
 ### Builder
 
@@ -115,6 +119,7 @@ Changes since 0.9.0.
 - The JASPAR motifs are downloaded for each genome's group of species (`jaspar_db`), with a fixed release by default.
 - Motif analysis is faster, and a new motif database reruns only the comparison.
 - Another transposon file can be used for one run without replacing the first one's results.
+- GO works with a genome folder given as a full path.
 - GO files can be given as URLs, and genome files can end in `.fna`.
 
 ### Clusters, profiles and tests

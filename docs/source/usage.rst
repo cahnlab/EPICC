@@ -264,8 +264,8 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
    epicc output --plot-type TYPE --input-file FILE --plot-label LABEL --ref-genome GENOME [options]
 
 - ``--plot-type``: what to make, one of the types below.
-- ``--input-file``: your genes or regions.
-- ``--plot-label``: a name for the outputs (default: the input file's name).
+- ``--input-file``: your genes or regions, compressed (``.gz``) or not.
+- ``--plot-label``: a name for the outputs, without spaces or ``__`` (default: the input file's name, with ``_`` in place of what a name can't hold; see :ref:`the rules for names <ref-names>`).
 - ``--ref-genome``: the genome of your genes or regions.
 - ``--dry-run``: show what would be made, without making it.
 

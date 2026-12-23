@@ -404,14 +404,13 @@ def get_seq_id_and_path(read_files_str, read_layout):
         # SRA: seq_id is the comma-joined accessions, path is "SRA"
         return ",".join(parts), "SRA"
     else:
-        first_file = parts[0].split(",")[0]  # first mate for PE
+        first_file = parts[0].split(",")[0].strip()  # first mate for PE
         # Strip query params for extension checks on remote inputs (URLs and
         # s3:// URIs alike — an S3 key can carry a query string too), then drop
         # any SRA version suffix so the real extension is visible.
         check_name = _url_basename(first_file) if _is_remote(first_file) else first_file
         check_name = _strip_version_suffix(check_name)
-        # BAM and bedMethyl names in any case, as the BAM route
-        # (aligned_input.is_bam) and the dmC route (dmc_input_kind) read them
+        # The extension in any case, as aligned_input.is_bam reads it
         lower = check_name.lower()
         if lower.endswith(".bam"):
             # BAM input (local path or URL): path IS the file/URL
@@ -425,15 +424,10 @@ def get_seq_id_and_path(read_files_str, read_layout):
                     seq_id = base[:-len(suffix)]
                     break
             return seq_id, _resolve_remote(first_file)
-        elif any(check_name.endswith(ext) for ext in _FASTQ_EXTENSIONS):
+        elif lower.endswith(_FASTQ_EXTENSIONS):
             # Carry ALL '+'-components so the download rules can merge them
             # (each component is one SE file or a comma-separated R1,R2 pair).
-            if _is_remote(first_file):
-                # FASTQ URL(s): use "URL" sentinel so download rules can dispatch
-                return "URL", _resolve_remote_parts(parts)
-            else:
-                # Explicit FASTQ path(s): pass through the full Read_files string
-                return "EXPLICIT", "+".join(parts)
+            return ("URL" if _is_remote(first_file) else "EXPLICIT"), _resolve_remote_parts(parts)
         else:
             raise ValueError(
                 f"Unrecognized Read_files format: '{read_files_str}'. "
@@ -455,7 +449,7 @@ _QUOTED_CELL = re.compile(r'(^|\t)"((?:[^"\t]|"")*)"(?=\t|$)', re.MULTILINE)
 
 def sheet_cells(filepath):
     """A sample sheet as (column names, rows), every row a list of texts as long
-    as the names.
+    as the names, without the spaces around them.
 
     Lines whose first non-blank character is '#' are comments; a '#' within a
     cell (a URL fragment, a path) is kept. Lines without content are skipped.
@@ -475,8 +469,8 @@ def sheet_cells(filepath):
     if not rows:
         raise ValueError(f"No header line in {filepath}: every line is blank or starts with '#'.")
     width = max(map(len, rows))
-    header, *rows = [row + [""] * (width - len(row)) for row in rows]
-    return [name.strip() for name in header], rows
+    header, *rows = [[cell.strip() for cell in row] + [""] * (width - len(row)) for row in rows]
+    return header, rows
 
 
 def read_sample_sheet(filepath):
@@ -489,7 +483,7 @@ def read_sample_sheet(filepath):
     Returns a DataFrame sorted by [Genome, Assay, Levels, Sample_ID].
     """
     header, rows = sheet_cells(filepath)
-    keep = [i for i, name in enumerate(header) if name or any(row[i].strip() for row in rows)]
+    keep = [i for i, name in enumerate(header) if name or any(row[i] for row in rows)]
     names = [header[i] for i in keep]
     # read_csv only turns the empty cells into NaN here.
     df = pd.read_csv(io.StringIO("".join("\t".join(row) + "\n" for row in rows)), sep="\t",
@@ -937,8 +931,9 @@ def get_analysis_samples(df):
 
     Deduplicated by analysis key (one row per unique analysis group).
     When an analysis group has mixed PE/SE replicates, the analysis-level
-    Read_layout is forced to SE and a warning is printed (PE reads are
-    treated as SE for merged peak calling to avoid MACS2 errors).
+    Read_layout is forced to SE, and a warning is printed for the assays
+    whose peaks are called (PE reads are treated as SE for merged peak calling
+    to avoid MACS2 errors).
     """
     import sys
 
@@ -974,6 +969,8 @@ def get_analysis_samples(df):
         for key, name, sids in mixed_groups:
             mask = deduped["_analysis_key"] == key
             deduped.loc[mask, "Read_layout"] = "SE"
+            if ASSAY_TO_ENV.get(key[0]) not in ("ChIP", "ATAC"):
+                continue
             sid_list = ", ".join(sids)
             print(
                 f"WARNING: Analysis group '{name}' has mixed PE/SE "

@@ -319,7 +319,7 @@ class TestTargetRegions:
              "srna_target_file_label=mine"])
         said = result.stdout + result.stderr
         assert result.returncode == 0, said
-        assert f"--locifile {loci} " in said
+        assert f'loci="{loci}"' in said
         call = next(ln for ln in said.splitlines() if "R_call_srna_DEGs.R" in ln)
         assert f'"mine" "{out}/clusters/test_sRNA__test_genome__on_mine/Results.txt"' in call
 

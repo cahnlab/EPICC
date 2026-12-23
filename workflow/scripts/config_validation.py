@@ -380,31 +380,37 @@ def plot_theme_spec(config):
         raise ValueError(
             "plot_theme_overrides must be a mapping of theme keys to values, "
             f"got {type(overrides).__name__}")
-    overrides = {k: v for k, v in overrides.items() if v is not None}
-    for key, value in overrides.items():
-        _check_theme_value(key, value)
+    overrides = {k: _theme_value(k, v) for k, v in overrides.items() if v is not None}
     _check_type_maps(overrides)
     return json.dumps({"theme": name, "overrides": overrides}, sort_keys=True)
 
 
-def _check_theme_value(key, value):
+def _theme_value(key, value):
+    """The value of a theme key, checked. A number or a switch is read from text
+    too, as `--config` hands them over."""
     at, kind = f"plot_theme_overrides.{key}", THEME_KEYS.get(key)
     if kind is None:
         raise ValueError(f"{at} is not a theme key; the keys are {', '.join(THEME_KEYS)}")
     if isinstance(kind, tuple):
         if value not in kind:
             raise ValueError(f"{at} must be one of {', '.join(kind)}, got {value!r}")
-        return
+        return value
+    if kind == "switch":
+        return _flag({at: value}, at, None)
+    if kind == "number":
+        number = _number(value, {})
+        if number is None:
+            raise ValueError(f"{at} must be a number, got {value!r}")
+        return number
     texts = value if isinstance(value, list) and value else [value]
-    ok = {"number": isinstance(value, (int, float)) and not isinstance(value, bool),
-          "switch": isinstance(value, bool),
-          "text": isinstance(value, str),
+    ok = {"text": isinstance(value, str),
           "texts": all(isinstance(v, str) for v in texts),
           "map": isinstance(value, dict)}[kind]
     if not ok:
-        want = {"number": "a number", "switch": "true or false", "text": "a text",
-                "texts": "a list of texts", "map": "a mapping of data types or marks to values"}
+        want = {"text": "a text", "texts": "a list of texts",
+                "map": "a mapping of data types or marks to values"}
         raise ValueError(f"{at} must be {want[kind]}, got {value!r}")
+    return value
 
 
 def unmatched_theme_entries(config, marks):
@@ -457,11 +463,9 @@ def plot_ranges_spec(config):
             if not isinstance(key, str) or not key:
                 raise ValueError(f"plot_ranges.{kind} keys must be data types or marks, got {key!r}")
             if (not isinstance(rng, (list, tuple)) or len(rng) != 2
-                    or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in rng)):
+                    or any(_number(v, {}) is None for v in rng)):
                 raise ValueError(f"{at} must be [min, max], two numbers, got {rng!r}")
             lo, hi = float(rng[0]), float(rng[1])
-            if not (math.isfinite(lo) and math.isfinite(hi)):
-                raise ValueError(f"{at}: min and max must be finite numbers, got {rng!r}")
             if not lo < hi:
                 raise ValueError(f"{at}: min ({rng[0]}) must be below max ({rng[1]})")
             out[kind][key] = (lo, hi)
@@ -889,6 +893,43 @@ def _flag(config, key, default):
     raise ValueError(f"{key} must be true or false; got {value!r}")
 
 
+# --- names that end up in file names -------------------------------------------
+
+# Characters that the file names and shell commands made from a name can't take.
+UNSAFE_NAME_CHARS = r'[/\\\s\'\";&|<>$`!{}()\[\]?*~#]'
+
+# What the pipeline calls its own gene lists and region sets, in the place of
+# a target file's label.
+_OWN_TARGETS = re.compile(r"all_genes|protein_coding_genes|unique_DEGs|new_clusters|full_chromosomes"
+                          r"|all_TEs(_.*)?|combined_(peaks|clusters|TSS)")
+
+
+def name_problem(name):
+    """Why `name` can't be a field of the output file names, which '__'
+    separates (Heatmap__{matrix}__{env}__{analysis_name}__...), or None."""
+    bad = sorted(set(re.findall(UNSAFE_NAME_CHARS, name)))
+    if bad:
+        return (f"contains unsafe characters ({', '.join(map(repr, bad))}); it becomes part of "
+                "file names, so use letters, digits, '.', '-' and '_'")
+    if "__" in name or name.startswith("_") or name.endswith("_"):
+        return ("must not contain '__' or start/end with '_' ('__' separates the fields of "
+                "output file names)")
+    return "must not start with '-'" if name.startswith("-") else None
+
+
+def label_problem(label):
+    """name_problem for a target file's label, which can't be the name of one
+    of the pipeline's own targets either: its files would be taken instead."""
+    if _OWN_TARGETS.fullmatch(label):
+        return "is the name of one of EPICC's own targets; choose another"
+    return name_problem(label)
+
+
+def label_from(name):
+    """`name` with whatever a label can't hold turned into '_'."""
+    return re.sub(f"({UNSAFE_NAME_CHARS}|_)+", "_", name).lstrip("_-").rstrip("_") or "target"
+
+
 # --- values checked at the start ---------------------------------------------
 # Dotted paths, `*` standing for any key. The options that are not here have a
 # reader of their own, which checks them.
@@ -902,6 +943,10 @@ SWITCHES = tuple(
     "nextflex_v3_deduplication shortstack_dn_mirna plot_allreps stranded_heatmaps "
     "browser_TE_file fixed_mc_scales".split())
 
+# Names, and folders, that end up in file names.
+LABELS = tuple(f"{kind}_target_file_label" for kind in ("rnaseq", "motif", "srna", "heatmap", "browser"))
+FOLDERS = ("output_dir", "genome_dir")
+
 # One of a few words, or one of the names under another option.
 CHOICES = {
     "keep_intermediates": ("none", "standard", "custom", "all"),
@@ -913,6 +958,7 @@ CHOICES = {
     "cut_callpeaks.seacr_threshold": ("stringent", "relaxed"),
     "atac_callpeaks.peaktype": ("narrow", "broad"),
     "dmr_caller": ("metilene", "dmrcaller"),
+    "rna_tracks.*.file_order": ("rnaseq", "rampage"),
     "rna_tracks.*.strandedness": ("reverse", "forward", "unstranded"),
     "rna_tracks.*.multimap": ("multiple", "unique"),
     "heatmaps_scales": ("type", "sample", "default", "shared"),
@@ -926,6 +972,7 @@ CHOICES = {
 _FROM_0, _FROM_1 = {"whole": True, "min": 0}, {"whole": True, "min": 1}
 _SHARE, _PERCENT = {"min": 0, "max": 1}, {"above": 0, "max": 100}
 NUMBERS = {
+    "genomes.*.genomesize": {"above": 0},
     "quality_threshold.*": _FROM_0, "min_read_length.*": _FROM_0, "trim_front.*": _FROM_0,
     "fingerprint_samples": {**_FROM_1, "word": "auto"},
     "chip_tracks.binsize": {**_FROM_1, "max": 1000000},
@@ -1010,12 +1057,14 @@ def _single_values(shipped, _at=()):
 
 
 def value_errors(config, shipped):
-    """What is wrong with the values of SWITCHES, CHOICES and NUMBERS, and with
-    a list where an option takes one value: one message per option, [] when all
-    is well. Puts each value back in `config` as the workflow reads it: `--config
-    GO=false` reaches it as the text "false", which Python takes as true."""
+    """What is wrong with the names and folders that end up in file names, with
+    the values of SWITCHES, CHOICES and NUMBERS, and with a list where an option
+    takes one value: one message per option, [] when all is well. Puts each
+    value back in `config` as the workflow reads it: `--config GO=false` reaches
+    it as the text "false", which Python takes as true."""
     errors, listed = [], set()
-    for path in _single_values(shipped):
+    genome_values = (f"genomes.{ANY}.{k}" for k in KNOWN_OPTIONS["genomes"][ANY] if k != "conversion_control_chroms")
+    for path in (*_single_values(shipped), *genome_values):
         for block, key, at in _places(config, path):
             if isinstance(block[key], (list, dict)) and at not in _ALSO_LISTS:
                 listed.add(at)
@@ -1025,6 +1074,19 @@ def value_errors(config, shipped):
         return [(block, key, at) for block, key, at in _places(config, path)
                 if block[key] is not None and at not in listed]
 
+    for path in ("analysis_name", *LABELS):
+        for block, key, at in given(path):
+            block[key] = str(block[key])
+            problem = (label_problem if path in LABELS else name_problem)(block[key])
+            if problem:
+                errors.append(f"{at} {block[key]!r} {problem}")
+    for path in FOLDERS:
+        for block, key, at in given(path):
+            block[key] = str(block[key])
+            bad = sorted(set(re.findall(UNSAFE_NAME_CHARS, block[key])) - {"/"})
+            if bad:
+                errors.append(f"{at} {block[key]!r} contains {', '.join(map(repr, bad))}, which EPICC's "
+                              "commands can't take; choose a folder without")
     for path in SWITCHES:
         for block, key, at in given(path):
             try:

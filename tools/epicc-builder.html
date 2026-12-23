@@ -1029,6 +1029,50 @@ function assayPeaktype(peakType) {
 
 const UNSAFE_CHARS_RE = /[/\\\s'";&|<>$`!{}()\[\]?*~#]/;
 const DOUBLE_UNDERSCORE_RE = /__/;
+
+// What is wrong with a cell that takes one of a few words.
+function notOneOf(column, value, allowed) {
+  return column + (value ? " must be one of " : " is empty; it must be one of ") + allowed.join(", ")
+    + (value ? ", got '" + value + "'" : "");
+}
+
+// Why a name can't be a field of the output file names, or "" (name_problem of
+// config_validation.py).
+function nameProblem(name) {
+  var bad = (name.match(new RegExp(UNSAFE_CHARS_RE.source, "g")) || [])
+    .filter(function(c, i, all) { return all.indexOf(c) === i; }).sort();
+  if (bad.length) return "contains unsafe characters (" + bad.map(function(c) { return "'" + c + "'"; }).join(", ")
+    + "); it becomes part of file names, so use letters, digits, '.', '-' and '_'";
+  if (DOUBLE_UNDERSCORE_RE.test(name) || /^_|_$/.test(name)) return "must not contain '__' or start/end with '_' ('__' separates the fields of output file names)";
+  return name.charAt(0) === "-" ? "must not start with '-'" : "";
+}
+
+// The same for the label of a target file, which can't be the name of one of
+// the pipeline's own targets either (label_problem).
+function labelProblem(label) {
+  return /^(all_genes|protein_coding_genes|unique_DEGs|new_clusters|full_chromosomes|all_TEs(_.*)?|combined_(peaks|clusters|TSS))$/.test(label)
+    ? "is the name of one of EPICC's own targets; choose another" : nameProblem(label);
+}
+
+// The names and folders of the options form the pipeline would refuse, one
+// "option value reason" line each. Blank = the pipeline's default.
+function nameErrors(state) {
+  var lines = [];
+  function add(path, problem) {
+    var value = String(state[path] == null ? "" : state[path]).trim();
+    var why = value === "" ? "" : problem(value);
+    if (why) lines.push(path + " '" + value + "' " + why);
+  }
+  add("analysis_name", nameProblem);
+  ["rnaseq", "motif", "srna", "heatmap", "browser"].forEach(function(k) { add(k + "_target_file_label", labelProblem); });
+  ["output_dir", "genome_dir"].forEach(function(k) {
+    add(k, function(v) {
+      var bad = UNSAFE_CHARS_RE.exec(v.replace(/\//g, ""));
+      return bad ? "contains '" + bad[0] + "', which EPICC's commands can't take; choose a folder without" : "";
+    });
+  });
+  return lines;
+}
 const SRA_REGEX = /^[SDE]RR\d+$/;
 
 // Factor column field prefix — internal only, never serialized
@@ -1620,6 +1664,11 @@ function addGenomeFromInput() {
     input.value = "";
     return;
   }
+  var why = name.includes(",") ? "must not contain a comma" : nameProblem(name);
+  if (why) {
+    alert("Genome name '" + name + "' " + why + ".");
+    return;
+  }
   definedGenomes.push(name);
   input.value = "";
   buildGenomesTab();
@@ -2026,7 +2075,43 @@ function removeRow(row) {
 // ?query and #fragment, nor the version SRA adds to a BAM (reads.bam.1).
 function readFileName(path) {
   var name = /^(https?|s3):\/\//.test(path) ? path.split(/[?#]/)[0] : path;
-  return name.toLowerCase().replace(/\.bam\.\d+$/, ".bam");
+  return name.toLowerCase().replace(/(\.bam|\.bed\.gz|\.bedmethyl\.gz|\.fastq|\.fq|\.fastq\.gz|\.fq\.gz)\.\d+$/, "$1");
+}
+
+// "sra", "fastq", "bam", "sam", "bedmethyl" or "other", from a file's name
+// (_file_kind of samplefile_validation.py).
+function readFileKind(name) {
+  var b = readFileName(name);
+  if (SRA_REGEX.test(name)) return "sra";
+  if (b.endsWith(".bam")) return "bam";
+  if (b.endsWith(".sam")) return "sam";
+  if (b.endsWith(".bed.gz") || b.endsWith(".bedmethyl.gz")) return "bedmethyl";
+  return /\.(fastq|fq)(\.gz)?$/.test(b) ? "fastq" : "other";
+}
+
+// What is wrong with one Read_files entry (a run, a file or a pair of files),
+// as samplefile_validation.check_table says, or "".
+function readFilesProblem(entry, assay, layout) {
+  var kinds = entry.split(",").map(function(f) { return readFileKind(f.trim()); });
+  var s3 = entry.split(",").map(function(f) { return f.trim(); })
+    .filter(function(f) { return /^s3:/i.test(f) && !/^s3:\/\/[^\/]+\/./i.test(f); });
+  if (s3.length) return "malformed S3 URI '" + s3[0] + "' \u2014 expected 's3://bucket/key'";
+  var dmc = assay === "dmC", takes = dmc ? ["bam", "bedmethyl"] : ["sra", "fastq", "bam"];
+  if (kinds.indexOf("sam") >= 0) return "SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)";
+  if (kinds.some(function(k) { return takes.indexOf(k) < 0; }))
+    return "Read_files '" + entry + "' must be " + (dmc
+      ? "a BAM with modified bases (.bam) or a bedMethyl file (.bed.gz, .bedmethyl.gz)"
+      : "an SRA run, FASTQ files (.fastq.gz, .fq.gz, .fastq, .fq) or a BAM (.bam)");
+  if (kinds.some(function(k) { return k !== kinds[0]; })) return "Read_files '" + entry + "' mixes files of different types";
+  var n = kinds.length;
+  if (kinds[0] === "sra") return n > 1 ? "Read_files '" + entry + "': join the SRA runs of one library with '+', not ','" : "";
+  if (kinds[0] === "fastq" && layout === "PE" && n === 1)
+    return "Read_layout is PE but Read_files has only one path (expected comma-separated pair)";
+  if (kinds[0] === "fastq" && layout === "PE" && n > 2)
+    return "Read_layout is PE but Read_files '" + entry + "' has " + n + " comma-separated paths (expected R1,R2)";
+  if (n > 1 && (layout === "SE" || dmc))
+    return (dmc ? "dmC takes a single file but" : "Read_layout is SE but") + " Read_files has multiple comma-separated paths";
+  return "";
 }
 
 function runValidation() {
@@ -2104,7 +2189,7 @@ function runValidation() {
 
     // Assay
     if (!VALID_ASSAYS_SET.has(assay))
-      addIssue(cellIssues, errors, rowKey, "Assay", "[X] Row #" + rowNum + " '" + sid + "': Assay '" + assay + "' not in [" + VALID_ASSAYS.join(", ") + "]");
+      addIssue(cellIssues, errors, rowKey, "Assay", "[X] Row #" + rowNum + " '" + sid + "': " + notOneOf("Assay", assay, VALID_ASSAYS));
 
     // Genome
     if (!genome) {
@@ -2122,10 +2207,8 @@ function runValidation() {
           // this as a likely typo rather than an error — staying consistent
           // with what the pipeline actually accepts.
           addIssue(cellIssues, warnings, rowKey, "Genome", "[!] Row #" + rowNum + " '" + sid + "': stray comma in Genome '" + genome + "' — the empty entry is ignored", "warnings");
-        } else if (DOUBLE_UNDERSCORE_RE.test(gTok)) {
-          // '__' delimits the genome in post-alignment filenames, so a genome
-          // name containing it would make those paths ambiguous.
-          addIssue(cellIssues, errors, rowKey, "Genome", "[X] Row #" + rowNum + " '" + sid + "': genome '" + gTok + "' must not contain '__'");
+        } else if (nameProblem(gTok)) {
+          addIssue(cellIssues, errors, rowKey, "Genome", "[X] Row #" + rowNum + " '" + sid + "': genome '" + gTok + "' " + nameProblem(gTok));
         } else if (gSeen[gTok]) {
           addIssue(cellIssues, errors, rowKey, "Genome", "[X] Row #" + rowNum + " '" + sid + "': genome '" + gTok + "' is listed twice");
         }
@@ -2176,7 +2259,7 @@ function runValidation() {
 
     // Read_layout
     if (readLayout !== "SE" && readLayout !== "PE")
-      addIssue(cellIssues, errors, rowKey, "Read_layout", "[X] Row #" + rowNum + " '" + sid + "': Read_layout must be 'SE' or 'PE', got '" + readLayout + "'");
+      addIssue(cellIssues, errors, rowKey, "Read_layout", "[X] Row #" + rowNum + " '" + sid + "': " + notOneOf("Read_layout", readLayout, ["SE", "PE"]));
 
     // Read_files
     if (!readFiles) {
@@ -2187,16 +2270,7 @@ function runValidation() {
         // '+'-merge concatenates after download: OK for SRA and FASTQ; BAM
         // (needs samtools merge) and bedMethyl (counts must be summed) are
         // not, and mixing component types is rejected.
-        var kindOf = function(c) {
-          var f = c.split(",")[0].trim();
-          var b = readFileName(f);
-          if (SRA_REGEX.test(f)) return "sra";
-          if (b.endsWith(".bam")) return "bam";
-          if (b.endsWith(".bed.gz") || b.endsWith(".bedmethyl.gz")) return "bedmethyl";
-          if (/\.(fastq|fq)(\.gz)?$/.test(b)) return "fastq";
-          return "other";
-        };
-        var kinds = components.map(kindOf);
+        var kinds = components.map(function(c) { return readFileKind(c.split(",")[0].trim()); });
         var uniqKinds = kinds.filter(function(v, ix) { return kinds.indexOf(v) === ix; });
         var bad = uniqKinds.filter(function(k) { return k === "bam" || k === "bedmethyl" || k === "other"; });
         if (uniqKinds.length > 1)
@@ -2205,26 +2279,8 @@ function runValidation() {
           addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': '+'-merge is not supported for " + bad[0] + " inputs (only SRA accessions and FASTQ files); merge upstream instead");
       }
       for (var ci = 0; ci < components.length; ci++) {
-        var files = components[ci].split(",").map(function(s) { return s.trim(); });
-        var first = files[0];
-        // Alignments come as BAM only (any assay; dmC's modBAM), as
-        // samplefile_validation.check_table says
-        if (files.some(function(f) { return readFileName(f).endsWith(".sam"); })) {
-          addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)");
-          continue;
-        }
-        if (SRA_REGEX.test(first)) {
-          for (var fi = 0; fi < files.length; fi++) {
-            if (!SRA_REGEX.test(files[fi]))
-              addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': mixed SRA/path in Read_files component");
-          }
-        } else {
-          var isBam = readFileName(first).endsWith(".bam");
-          if (readLayout === "PE" && files.length === 1 && !isBam)
-            addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': Read_layout is PE but Read_files has only one path (expected comma-separated pair)");
-          if (readLayout === "SE" && files.length > 1)
-            addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': Read_layout is SE but Read_files has multiple comma-separated paths");
-        }
+        var why = readFilesProblem(components[ci], assay, readLayout);
+        if (why) addIssue(cellIssues, errors, rowKey, "Read_files", "[X] Row #" + rowNum + " '" + sid + "': " + why);
       }
     }
 
@@ -7708,7 +7764,8 @@ function exportYAML() {
     alert("Fix the heatmap region labels (Target Files for epicc output) before exporting: " + labelErr);
     return;
   }
-  var fieldErrs = optionFieldErrors(configState)
+  var fieldErrs = nameErrors(configState)
+    .concat(optionFieldErrors(configState))
     .concat(trimmingErrors(configState))
     .concat(extraTracksErrors(configState.browser_extra_tracks, rColorTable()));
   if (fieldErrs.length) {

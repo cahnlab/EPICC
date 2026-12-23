@@ -4,9 +4,7 @@ analysis_name is a flat top-level key, so the flag reaches snakemake through
 the single --config block, and the matching --unlock call carries it too.
 """
 
-import ast
 import importlib.util
-import re
 import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
@@ -104,16 +102,6 @@ def test_invalid_name_rejected(subcommand, bad, capsys):
 def test_valid_names_accepted(good):
     parse = epicc.build_parser().parse_args
     assert parse(["run", "--analysis-name", good]).analysis_name == good
-
-
-def test_unsafe_pattern_matches_sample_sheet_validation():
-    # The CLI copies the sample-sheet unsafe-char set rather than importing it
-    # (samplefile_validation pulls in pandas); keep the two identical.
-    src = (_REPO_ROOT / "workflow" / "scripts"
-           / "samplefile_validation.py").read_text()
-    m = re.search(r"_UNSAFE_CHARS = re\.compile\((r'.*')\)\n", src)
-    assert m, "_UNSAFE_CHARS definition not found"
-    assert ast.literal_eval(m.group(1)) == epicc._ANALYSIS_NAME_UNSAFE
 
 
 def test_validate_summary_shows_override(files, tmp_path, monkeypatch, capsys):

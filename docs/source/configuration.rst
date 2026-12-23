@@ -103,11 +103,11 @@ You can also prepare your sample file manually, without using EPICC builder. Pre
 
    Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
-The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Trailing whitespace on any field is stripped.
+The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Spaces before or after a value are ignored.
 
 - **Assay**: The experimental method only. Must be one of: ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
 
-- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file and must not contain ``__``. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
+- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file, and follow :ref:`the rules for names <ref-names>`. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
 - **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
@@ -116,12 +116,15 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 - **Read_files**: Path to input data. Accepts:
 
   - SRA accession (downloaded automatically): ``SRR27821931``
+  - FASTQ files end in ``.fastq.gz``, ``.fq.gz``, ``.fastq`` or ``.fq``, BAM files in ``.bam`` and bedMethyl files in ``.bed.gz`` or ``.bedmethyl.gz``, in small letters or capitals.
   - Multiple inputs merged with ``+``: ``SRR27821931+SRR27821932``, or ``a.fq.gz+b.fq.gz``. ``+``-merge works for SRA accessions and FASTQ files (local or URL) and all components must be of the same type. For PE FASTQs, keep each pair together: ``a_R1.fq.gz,a_R2.fq.gz+b_R1.fq.gz,b_R2.fq.gz``. BAM and bedMethyl inputs cannot be merged this way; merge them upstream.
   - Local FASTQ path (SE): ``/archive/fastq/sample.fq.gz``
   - Local FASTQ paths (PE, comma-separated R1,R2): ``/archive/fastq/sample_R1.fq.gz,/archive/fastq/sample_R2.fq.gz``
   - HTTP(S) URL to a FASTQ, BAM, or bedMethyl file
   - Public S3 URI: ``s3://bucket/key/sample.bam``. Only public (authentication-free) objects are supported: there is no request signing and no credentials. Requester-Pays buckets (including SRA's Original-Format ``s3://sra-pub-src-*`` buckets) do not work; use the plain SRA accession instead.
   - Local BAM path: a modBAM for ``dmC``, or a BAM for any other assay, aligned or not (see :ref:`BAM inputs <ref-bam-inputs>`). SAM files are not accepted; convert them with ``samtools view -b -o sample.bam sample.sam``.
+
+  A ``dmC`` row takes a modBAM or a bedMethyl file, never an SRA run or a FASTQ file; every other assay takes SRA runs, FASTQ files or a BAM.
 
   Local paths must exist before the run starts, and the same file or accession must not appear in more than one sample.
 
@@ -285,7 +288,13 @@ A column EPICC does not know stops the run, with a message naming it. A column w
 
 You can edit the file in a spreadsheet program: save it as tab-delimited text, in UTF-8. The quotes such programs put around some cells, and the empty lines they leave under the table, are ignored.
 
-Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
+.. _ref-names:
+
+**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``. The ``analysis_name`` and the labels of target files, in the options file, follow the same rules.
+
+A message about the sample file gives the number of the row, counted from the first sample: the header, the lines that start with ``#`` and the empty lines are not counted.
+
+Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
 .. _ref-multi-genome:
 
@@ -322,7 +331,7 @@ Repository folder
 Analysis name
 ^^^^^^^^^^^^^
 
-``analysis_name`` labels combined output files (e.g. matrices, plots, reports).
+``analysis_name`` labels combined output files (e.g. matrices, plots, reports). It follows :ref:`the rules for names <ref-names>`: no space, no ``__``.
 
 Sample file path
 ^^^^^^^^^^^^^^^^
@@ -338,6 +347,8 @@ Output folders
 
 ``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended not to change it, and to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
 
+The path of either folder must not hold spaces, quotes or characters such as ``(``, ``&`` or ``*``: the tools EPICC runs can't take them.
+
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^
 
@@ -348,7 +359,7 @@ Full documentation is available in ``config/epicc-options.yaml`` (all options ar
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name follows :ref:`the rules for names <ref-names>`.
 
 .. code-block:: yaml
 
@@ -680,6 +691,8 @@ Target files
 ^^^^^^^^^^^^
 
 Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them, from the file and label you give on the command line (``--input-file`` and ``--plot-label``, see :doc:`usage`). These replace the target files and labels below, so leave those as they are. A normal run (``epicc run``) uses none of them. Of the options below, ``epicc output`` reads only ``rnaseq_background_file``, when ``--background`` is not given. The files must exist before you start the command.
+
+They can be compressed (``.gz``), and hold comments (lines starting with ``#``) and empty lines. A label follows :ref:`the rules for names <ref-names>`, and can't be a name EPICC gives its own targets (``all_genes``, ``all_TEs``, ``combined_peaks``, ...).
 
 By default these options name small example files on the ColCEN genome, in the ``data/`` folder of EPICC. Use them as models for your own: ``example_target_genes.txt`` (a list of genes), ``example_target_genes.bed`` (the same genes as regions), ``example_target_loci.bed`` (regions for browser shots) and ``example_miRNAs.gff3`` (regions for the sRNA cluster analysis). The :ref:`epicc output <ref-additional-output>` section of the Usage page shows what each holds.
 

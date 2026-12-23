@@ -15,6 +15,7 @@ The rule shells run here with a stub ShortStack (alignment needs bowtie and a
 genome); the read count runs on a real BAM where samtools is on PATH.
 """
 
+import gzip
 import os
 import re
 import shlex
@@ -170,4 +171,31 @@ def test_joint_de_novo_run_passes_the_mincov():
     assert '--mincov "$mincov"' in de_novo
     # a loci file means no de novo search, so no cutoff
     assert "--mincov" not in loci.split("fi", 1)[0]
-    assert "$TMPDIR" not in body
+    assert "$TMPDIR" not in de_novo
+
+
+@pytest.mark.parametrize("name", ["loci.gff3", "loci.gff3.gz", "my loci.bed.gz"])
+def test_joint_run_reads_a_gzipped_loci_file(tmp_path, name):
+    """ShortStack reads plain files, and their format from the end of the name."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    stub = bindir / "ShortStack"
+    stub.write_text("""#!/usr/bin/env bash
+[[ "$1" == --version ]] && exit 0
+while [[ $# -gt 0 ]]; do case "$1" in --locifile) loci="$2";; --outdir) out="$2";; esac; shift; done
+mkdir "$out"; printf "%s\n" "${loci##*/}" | cat - "$loci" > "$out/Counts.txt"
+""")
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    loci = tmp_path / name
+    (gzip.open if name.endswith(".gz") else open)(loci, "wt").write("Chr1\t1\t20\n")
+    (tmp_path / "scratch").mkdir()
+    out = tmp_path / "out"
+    body = _render(_shell("analyze_all_srna_samples_on_target_file", SMALLRNA), {
+        "params.outdir": str(out), "params.target_name": "mine", "params.ref_genome": "G",
+        "params.libraries": "a b", "params.dicer_min": "21", "params.dicer_max": "24",
+        "input.bamfiles": "a.bam b.bam", "input.fasta": "g.fa", "input.target_file": str(loci),
+        "output.count_file": str(out / "Counts.txt"), "threads": "1", "log": str(tmp_path / "log")})
+    env = dict(os.environ, PATH=f"{bindir}:{os.environ['PATH']}", TMPDIR=str(tmp_path / "scratch"))
+    proc = subprocess.run(["bash", "-c", "set -euo pipefail\n" + body], capture_output=True, text=True, env=env)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (out / "Counts.txt").read_text() == name.removesuffix(".gz") + "\nChr1\t1\t20\n"

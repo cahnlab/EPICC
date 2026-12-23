@@ -13,6 +13,7 @@ from scripts.config_validation import (
     option_errors,
     fill_empty,
     value_errors,
+    name_problem,
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
@@ -44,7 +45,8 @@ from scripts.sort_memory import align_sort_plan, sort_note
 from scripts.plot_order import plot_order_spec, plot_order_warnings
 from scripts.deg_options import deg_settings, deg_args
 from scripts.samplefile_validation import (
-    check_table, check_genome_config, check_extra_output_files, resolve_data_path,
+    browser_region_lines, check_table, check_genome_config, check_extra_output_files,
+    resolve_data_path,
 )
 from scripts.te_files import (
     ALT_TE_KEY, te_suffixes, te_source, te_bed_path, te_target_name,
@@ -384,16 +386,16 @@ else:
     try:
         samples = restrict_to_genome(read_sample_sheet(config["sample_file"]),
                                      config.get("only_genome") or "")
+        check_table(samples)
+        check_genome_config(samples, config, repo_folder=REPO_FOLDER)
+        check_extra_output_files(config, repo_folder=REPO_FOLDER)
     except ValueError as e:
         sys.exit(f"Error: {e}")
-    check_table(samples)
     # A BAM row names one file (aligned_input.py), before anything is
     # registered or probed
     _aligned_errors = sheet_errors(samples.to_dict("records"), DIRECT_ASSAYS)
     if _aligned_errors:
         sys.exit("Error: " + "\nError: ".join(dict.fromkeys(_aligned_errors)))
-    check_genome_config(samples, config, repo_folder=REPO_FOLDER)
-    check_extra_output_files(config, repo_folder=REPO_FOLDER)
 
     # The combined Assay token and the columns the rules key on
     samples = add_derived_columns(samples)

@@ -10,6 +10,7 @@ conversion when the same file was written another way.
 """
 
 import ast
+import gzip
 import re
 import shutil
 import subprocess
@@ -114,6 +115,24 @@ def _run_prepare(tmp_path, sam_text, chroms):
                          text=True, env={"PATH": f"{Path(SAMTOOLS).parent}:{Path(sys.executable).parent}:/usr/bin:/bin",
                                          "TMPDIR": str(tmp_path)})
     return res, out
+
+
+@pytest.mark.skipif(any(shutil.which(t) is None for t in ("pigz", "file")), reason="pigz or file not on PATH")
+@pytest.mark.parametrize("gzipped", [True, False])
+def test_import_bedmethyl_compresses_a_plain_file(tmp_path, gzipped):
+    """The fetched input is named .gz whatever it holds."""
+    row = "chr1\t10\t11\tm\t5\t+\t10\t11\t255,0,0\t5\t80.00\t4\t1\t0\t0\t0\t0\t0\n"
+    source = tmp_path / "input.bedmethyl.gz"
+    (gzip.open if gzipped else open)(source, "wt").write(row)
+    (tmp_path / "chrom.sizes").write_text("chr1\t1000\n")
+    out = tmp_path / "pileup.bedmethyl.gz"
+    cmd = _shell("import_bedmethyl").format(
+        input=SimpleNamespace(bedmethyl=source, chrom_sizes=tmp_path / "chrom.sizes"), output=out, threads=1,
+        log=tmp_path / "log", DMC_PLACE=_dmc_place(), DMC_VALIDATE=REPO / "workflow" / "scripts" / "validate_dmc_input.py")
+    res = subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout + res.stderr
+    with gzip.open(out, "rt") as fh:
+        assert fh.read() == row
 
 
 def _sam(chroms, sort_order, reads):

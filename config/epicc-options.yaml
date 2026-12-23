@@ -8,7 +8,8 @@
 # one folder between runs so each genome is prepared once. Same as `epicc run --genome-dir DIR`.
 #genome_dir: "genomes"
 
-# Name of the run
+# Name of the run, part of the names of combined outputs: letters, digits, '.',
+# '-' and '_', without '__' (the labels of the target files below as well)
 analysis_name: "epicc"
 
 # Path to the sample metadata file (required).

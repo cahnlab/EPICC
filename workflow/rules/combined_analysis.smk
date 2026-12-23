@@ -634,29 +634,24 @@ def replicate_colours(ref_genome, types):
 def natural_key(text):
     return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(text))]
 
-def define_individual_browser_plots(wildcards):
-    ref_genome = wildcards.ref_genome
-    analysis_name = wildcards.analysis_name    
-    env = wildcards.env
-    target_name = wildcards.target_name
-    target_file = define_combined_target_file(wildcards)
-    
-    checkpoints.is_stranded.get(bedfile=target_file)
-    
-    with open(target_file) as f:
-        first_line = f.readline().strip().split("\t")
-    try:
-        header = "no" if (int(first_line[1]) >=0 and int(first_line[2]) >=0) else "yes"
-    except (ValueError, IndexError):
-        header = "yes"
+def define_browser_target_file(wildcards):
+    """The regions of a browser plot. The browser's own file comes first: the
+    heatmap's may have the same label."""
+    if wildcards.target_name == config['browser_target_file_label']:
+        return config['browser_target_file']
+    return define_combined_target_file(wildcards)
 
-    regions = pd.read_csv(target_file, sep="\t", header=0 if header=="yes" else None)
-    
-    files = []
-    starter = 2 if header == "yes" else 1
-    for row_number, _ in enumerate(regions.itertuples(index=False),start=starter):
-        files.append(f"{RESULTS_DIR}/combined/plots/single_browser__{target_name}__line{row_number}__{env}__{analysis_name}__{ref_genome}.pdf")    
-    return files
+def define_individual_browser_plots(wildcards):
+    target_file = define_browser_target_file(wildcards)
+    if target_file != config['browser_target_file']:
+        # waits for a file the run makes
+        checkpoints.is_stranded.get(bedfile=target_file)
+    try:
+        lines = browser_region_lines(target_file)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    return [f"{RESULTS_DIR}/combined/plots/single_browser__{wildcards.target_name}__line{number}"
+            f"__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}.pdf" for number in lines]
 
 # User BED files drawn as extra annotation rows on every browser plot
 # (browser_extra_tracks; validated at startup by check_extra_output_files).
@@ -1424,14 +1419,14 @@ rule prep_chromosomes_for_browser:
     shell:
         """
         {{
-        awk -v OFS="\t" -v c={params.chromosome_bs} 'NR <= 50 {{if ($2/c > 1) b=c; else b=int($2/500); print $1,"1",$2,$1,b}}' {input.chrom_sizes} > {output.bedfile}
+        awk -v OFS="\t" -v c={params.chromosome_bs} 'NR <= 50 {{if ($2/c > 1) b=c; else b=int($2/500); if (b < 1) b=1; print $1,"1",$2,$1,b}}' {input.chrom_sizes} > {output.bedfile}
         }} 2>&1 | tee -a "{log}" 
         """
         
 rule prep_browser_on_region:
     input:
         bigwigs = lambda wildcards: define_key_for_plots(wildcards, "bigwigs"),
-        target_file = lambda wildcards: define_combined_target_file(wildcards),
+        target_file = lambda wildcards: define_browser_target_file(wildcards),
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{wildcards.ref_genome}/chrom.sizes",
         gff = lambda wildcards: f"{GENOMES_DIR}/{wildcards.ref_genome}/{wildcards.ref_genome}.gff",
         all_genes = lambda wildcards: f"{RESULTS_DIR}/combined/bedfiles/{wildcards.ref_genome}__all_genes.bed",
@@ -1473,21 +1468,20 @@ rule prep_browser_on_region:
         """
         {{
         printf "Extracting values for {params.regionID}\n"
-        tmpregion="{params.regionID}"
-        line_nb=$(echo "${{tmpregion}}" | sed 's/line//')
-        chr=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $1}}')
-        start=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $2}}')
-        end=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $3}}')
-        printf "${{chr}}\t${{start}}\t${{end}}\n" > {output.templocus}
+        line_nb=$(echo "{params.regionID}" | sed 's/line//')
+        # a column of the region's line (the file may be gzipped)
+        field() {{
+            zcat -f "{input.target_file}" | awk -F"\t" -v r="${{line_nb}}" -v f="$1" 'NR==r {{sub(/\r$/, ""); print $f}}'
+        }}
+        chr=$(field 1)
+        start=$(field 2)
+        end=$(field 3)
+        printf "%s\t%s\t%s\n" "${{chr}}" "${{start}}" "${{end}}" > {output.templocus}
         region="${{chr}}:${{start}}:${{end}}"
-
-        regionID=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $4}}')
-        printf "${{regionID}}\n" > {output.name}
-        
-        binsize=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $5}}')
-        
-        htstart=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $6}}')
-        htwidth=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $7}}')
+        printf "%s\n" "$(field 4)" > {output.name}
+        binsize=$(field 5)
+        htstart=$(field 6)
+        htwidth=$(field 7)
         if [[ ${{htstart}} != "" ]]; then
             printf "${{htstart}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htstart}"
             printf "${{htwidth}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htwidth}"
@@ -1503,7 +1497,7 @@ rule prep_browser_on_region:
             touch {output.genes}
         elif [[ -s "{output.tempgenes}" ]]; then
             printf "Getting gene track\n"
-            bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
+            bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
         else
             printf "No genes in this region\n"
             touch {output.genes}
@@ -1511,7 +1505,7 @@ rule prep_browser_on_region:
         ### TEs in the region, from the genome's TE BED file.
         if [[ -n "{input.TE_file}" && -s "{input.TE_file}" && "{params.target_name}" != "full_chromosomes" ]]; then
             printf "Getting TE track\n"
-            bedtools intersect -a {input.TE_file} -b {output.templocus} | awk -v OFS="\t" '{{if ($6!="+" && $6!="-") $6="*"; print $0}}' > {output.tes}
+            bedtools intersect -a {input.TE_file} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($6!="+" && $6!="-") $6="*"; print $0}}' > {output.tes}
         else
             printf "No TE file to be included in browser\n"
             touch {output.tes}

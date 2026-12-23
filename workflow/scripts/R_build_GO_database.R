@@ -5,8 +5,8 @@ library(dplyr)
 
 args = commandArgs(trailingOnly=TRUE)
 
-gaf<-read.delim(args[1], header=FALSE)
-genes<-read.delim(args[2], header=TRUE) %>%
+gaf<-read.delim(args[1], header=FALSE, quote="")
+genes<-read.delim(args[2], header=TRUE, quote="") %>%
  rowwise() %>%
  mutate(desc=ifelse(Description=="protein_coding",Type,Description),
         typ=ifelse(Description=="protein_coding",Description,Type)) %>%

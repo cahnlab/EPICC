@@ -43,16 +43,29 @@ def test_background_names_are_whole(tmp_path):
     assert run_r(tmp_path, code) == names
 
 
+GENE_LIST = REPO / "workflow" / "scripts" / "gene_list.R"
+
+
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
 @pytest.mark.parametrize("text", [
     "AT5G66750\nAT3G03300\n", "AT5G66750\tDDM1\nAT3G03300\tDCL2\n",
     '"GID"\t"x"\n"1"\t"AT5G66750"\t"a"\n"2"\t"AT3G03300"\t"b"\n',
     '"GID"\n"AT5G66750"\n"AT3G03300"\n', "\nGID\nAT5G66750\nAT3G03300\n", "\nAT5G66750\n\nAT3G03300\n",
-    "GID\nAT5G66750\nAT3G03300\n", "GID\tSample\tDEG\nAT5G66750\tWT\tUP\nAT3G03300\tmut\tDOWN\n"])
+    "GID\nAT5G66750\nAT3G03300\n", "GID\tSample\tDEG\nAT5G66750\tWT\tUP\nAT3G03300\tmut\tDOWN\n",
+    "# my genes\nAT5G66750\r\nAT3G03300\r\n", "GID\nAT5G66750\tDDM1\nAT3G03300\tDCL2\n",
+    'AT5G66750\t3-prime "x\nAT3G03300\ty\n', "AT5G66750\t\nAT3G03300\t\n"])
 def test_gene_lists_with_and_without_a_header(tmp_path, text):
     """Quoted or not (write.table quotes, and numbers the rows), empty lines or
-    none."""
+    none, comments, labels with a lone quote or empty."""
     genes = tmp_path / "genes.txt"
     genes.write_text(text)
-    reader = re.search(r"read_genes<-function.*?\n}\n", SCRIPT.read_text(), re.S).group(0)
-    assert run_r(tmp_path, f'{reader}cat(read_genes("{genes}")$GID)') == ["AT5G66750", "AT3G03300"]
+    assert run_r(tmp_path, f'source("{GENE_LIST}"); cat(read_gene_list("{genes}")$GID)') == ["AT5G66750", "AT3G03300"]
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
+def test_a_label_far_down_is_no_gene(tmp_path):
+    genes = tmp_path / "genes.txt"
+    genes.write_text("".join(f"g{i}\n" for i in range(9)) + 'g9\tthe "last" one\n')
+    out = run_r(tmp_path, f'source("{GENE_LIST}"); g<-read_gene_list("{genes}"); '
+                          'cat(g$GID, nrow(g), gsub(" ", "_", g[10,2]), sum(g[,2] == ""))')
+    assert out == [f"g{i}" for i in range(10)] + ["10", 'the_"last"_one', "9"]

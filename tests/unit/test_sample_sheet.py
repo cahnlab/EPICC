@@ -488,7 +488,7 @@ class TestCombinedAssayTokensRejectedOnInput:
     ])
     def test_combined_assay_is_a_validation_error(self, tmp_path, assay):
         df = self._sheet(tmp_path, assay, "")
-        with pytest.raises(ValueError, match="not in"):
+        with pytest.raises(ValueError, match=f"Assay must be one of .*, got '{assay}'"):
             check_table(df, check_paths=False)
 
     def test_separated_form_passes(self, tmp_path):

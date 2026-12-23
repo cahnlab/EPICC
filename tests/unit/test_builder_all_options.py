@@ -209,6 +209,7 @@ def other_value(path, value):
         "cut_callpeaks.broad_caller": "macs2", "cut_callpeaks.narrow_caller": "macs2",
         "cut_callpeaks.seacr_norm": "non", "cut_callpeaks.seacr_threshold": "relaxed",
         "rna_tracks.RNAseq.strandedness": "forward", "rna_tracks.RAMPAGE.strandedness": "unstranded",
+        "rna_tracks.RNAseq.file_order": "rampage", "rna_tracks.RAMPAGE.file_order": "rnaseq",
         "rna_tracks.RNAseq.multimap": "unique", "rna_tracks.RAMPAGE.multimap": "unique", "browser_scales": "type",
     }
     if name in special:
@@ -545,6 +546,7 @@ class TestChecksBeforeExport:
         menus = {**{f["path"]: f["values"] for f in tables["fields"] if f.get("values")}, **tables["menus"]}
         menus = {re.sub(r"^rna_tracks\.\w+", "rna_tracks.*", p):
                  {w if isinstance(w, str) else w[0] for w in v} for p, v in menus.items()}
+        del words["rna_tracks.*.file_order"]  # NO_FIELD
         assert {p: menus.get(p) for p in words} == {p: set(v) for p, v in words.items()}
         flags = {f["path"] for f in tables["fields"] if f["type"] == "flag"} | set(tables["switches"])
         assert set(config_validation.SWITCHES) - flags == {"keep_dmc_inputs"}  # test_imported_dmc_inputs_switch

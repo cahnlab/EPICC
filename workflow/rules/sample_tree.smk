@@ -769,7 +769,7 @@ rule import_bedmethyl:
             src="{input.bedmethyl}" dst="{output}"
             {DMC_PLACE}
         else
-            pigz -p {threads} -c "{input.bedmethyl}" > "{output}"
+            pigz -p {threads} -c < "{input.bedmethyl}" > "{output}"
         fi
         }} 2>&1 | tee -a "{log}"
         """

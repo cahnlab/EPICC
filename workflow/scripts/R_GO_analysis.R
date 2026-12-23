@@ -10,6 +10,9 @@ library(stringr)
 
 args = commandArgs(trailingOnly=TRUE)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "gene_list.R"))
+
 dbname<-args[1]
 analysisname<-args[2]
 refgenome<-args[3]
@@ -19,7 +22,7 @@ targetname<-args[6]
 output_dir<-args[7]
 genome_dir<-args[8]
 
-godir <- normalizePath(paste0("./",genome_dir,"/",refgenome,"/GO"), mustWork=FALSE)
+godir <- normalizePath(file.path(genome_dir, refgenome, "GO"), mustWork=FALSE)
 # Prepend the per-genome GO directory to .libPaths() so requireNamespace,
 # library, and rrvgo's orgdb-driven calls below all resolve dbname against
 # this genome's installed package -- not whichever same-named package
@@ -31,7 +34,7 @@ if (!requireNamespace(dbname, quietly = TRUE)) {
 	            ". Run epicc with GO: true so the create_GO_database rule builds it first."))
 }
 library(dbname, character.only = TRUE)
-info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE)
+info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE, quote="")
 
 fGO<-info[,c(1,6,10)]
 colnames(fGO)<-c("GID","GO","EVIDENCE")
@@ -39,15 +42,6 @@ geneid2GO<-unique(fGO[,c(1,2)])
 rn1<-paste(geneid2GO[,1], sep="")
 gene2GO<-geneid2GO[,-1]
 names(gene2GO)<-rn1
-
-# A gene list: IDs in the first column, under a GID header or none.
-read_genes<-function(path) {
-	first<-read.delim(path, header = FALSE, nrows = 1, colClasses = "character")[1,1]
-	header<-identical(first, "GID")
-	genes<-read.delim(path, header = header)
-	names(genes)[1]<-"GID"
-	genes
-}
 
 # Every GO output carries the analysis name and reference genome, like the
 # other analysis-level RNA outputs (plot_expression__<analysis>__<genome>__...).
@@ -114,7 +108,7 @@ getGO<-function(genelist, target, ont, name) {
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID")
-	target<-read_genes(targetfile)
+	target<-read_gene_list(targetfile)
 
 	genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
 	keep.exprs<-rowSums(cpm(genecount)>1)>=2
@@ -150,7 +144,7 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 				select(-Name, -Value)
 	allGenes<-unique(unlist(ref_genes$GID))
 	
-	target<-read_genes(targetfile)
+	target<-read_gene_list(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes
@@ -167,10 +161,10 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	
 } else {
 
-	background<-read_genes(backgroundfile)
+	background<-read_gene_list(backgroundfile)
 	allGenes<-unique(unlist(background$GID))
 	
-	target<-read_genes(targetfile)
+	target<-read_gene_list(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes

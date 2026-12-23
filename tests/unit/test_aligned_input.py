@@ -135,7 +135,8 @@ BAM_NAMES = ["/d/x.bam", "/d/x.BAM", "https://h/x.Bam?sig=1", "https://h/x.bam#v
 
 def test_every_reader_of_a_bam_name_agrees(tmp_path):
     """The sheet check, the dmC route, the fetch script and the builder take the
-    same names for a BAM as is_bam: a paired-end row may then name one file."""
+    same names for a BAM as is_bam: a paired-end row may then name one file (one
+    FASTQ is no pair, and a name of no known type is refused)."""
     from scripts.samplefile_validation import check_table
     from scripts.sample_sheet import read_sample_sheet, s3_uri_to_https
     want = {f: ai.is_bam(f) for f in BAM_NAMES}
@@ -147,7 +148,7 @@ def test_every_reader_of_a_bam_name_agrees(tmp_path):
         try:
             check_table(read_sample_sheet(str(sheet)), check_paths=False)
         except ValueError as e:
-            return "has only one path" in str(e)
+            return "has only one path" in str(e) or f"Read_files '{name}' must be" in str(e)
         return False
     assert {f: not refused(f) for f in BAM_NAMES} == want
 
@@ -172,7 +173,8 @@ def test_the_builder_reads_bam_names_as_the_pipeline_does():
                                             "cases": [{"sheet": rows}]}), capture_output=True)
     assert proc.returncode == 0, proc.stderr
     errors = json.loads(proc.stdout)["results"][0]["errors"]
-    refused = {int(re.match(r"\[X\] Row #(\d+) ", e).group(1)) - 1 for e in errors if "has only one path" in e}
+    refused = {int(re.match(r"\[X\] Row #(\d+) ", e).group(1)) - 1 for e in errors
+               if "has only one path" in e or "' must be an SRA run" in e}
     assert {f: i not in refused for i, f in enumerate(BAM_NAMES)} == {f: ai.is_bam(f) for f in BAM_NAMES}
 
 
@@ -485,14 +487,6 @@ def test_builder_force_bam_realign():
     assert "cfg.force_bam_realign = configState.force_bam_realign;" in builder
     switches = builder[builder.index("function switchOptions()"):]
     assert '"force_bam_realign"' in switches[:switches.index("\n}\n")]
-
-
-def test_builder_refuses_sam_as_the_pipeline_does():
-    builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)" in builder
-    src = (REPO / "workflow" / "scripts" / "samplefile_validation.py").read_text()
-    assert ("SAM files are not accepted; convert \"\n                    f\"to BAM "
-            "(samtools view -b -o file.bam file.sam)") in src
 
 
 # --- the record check reads from samtools itself ------------------------------
@@ -929,6 +923,34 @@ def test_fetch_downloads_a_bam_url_and_reads_its_header(tmp_path):
             ai.read_remote_header(f"http://127.0.0.1:{srv.port}/corrupt.bam")
     finally:
         srv.stop()
+
+
+@need_fetch
+@pytest.mark.skipif(shutil.which("curl") is None, reason="curl not on PATH")
+@pytest.mark.parametrize("remote", [False, True])
+def test_fetch_compresses_plain_fastq_files(tmp_path, remote):
+    """A FASTQ is compressed or not whatever its name says, as a file and as a
+    URL; the inputs of a '+'-merge follow one another."""
+    served = tmp_path / "srv"
+    served.mkdir()
+    record = "@{}\nACGT\n+\nIIII\n"
+    (served / "a.fastq").write_text(record.format("a"))
+    (served / "b.fastq.gz").write_text(record.format("b"))
+    with gzip.open(served / "c.fastq.gz", "wt") as fh:
+        fh.write(record.format("c"))
+    srv = _Server(served)
+    try:
+        where = f"http://127.0.0.1:{srv.port}" if remote else str(served)
+        out = tmp_path / "raw__R0.fastq.gz"
+        path = f"{Path(shutil.which('curl')).parent}:{Path(PIGZ).parent}:/usr/bin:/bin"
+        res = subprocess.run(["bash", str(FETCH), "SE", "URL" if remote else "EXPLICIT",
+                              "+".join(f"{where}/{f}" for f in ("a.fastq", "b.fastq.gz", "c.fastq.gz")),
+                              "1", str(tmp_path / "scratch"), "unused", "S", str(out)],
+                             capture_output=True, text=True, env={"PATH": path}, cwd=tmp_path)
+    finally:
+        srv.stop()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert _fastq(out)[0::4] == ["@a", "@b", "@c"]
 
 
 # --- the plots mark a pre-aligned sample ---------------------------------------

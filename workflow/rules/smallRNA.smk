@@ -501,7 +501,13 @@ rule analyze_all_srna_samples_on_target_file:
         else
             printf "\nAnalyzing all sRNA samples on {params.ref_genome} limited to {params.target_name} with Shortstack version:\n"
             ShortStack --version
-            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.dicer_min} --dicermax {params.dicer_max} --locifile {input.target_file} --outdir "{params.outdir}"
+            # ShortStack reads the format of the loci file from its name
+            loci="{input.target_file}"
+            if [[ "$loci" == *.gz ]]; then
+                loci="$TMPDIR/$(basename "$loci" .gz)"
+                gzip -dc "{input.target_file}" > "$loci"
+            fi
+            ShortStack --bamfile {input.bamfiles} --genomefile {input.fasta} --threads {threads} --dicermin {params.dicer_min} --dicermax {params.dicer_max} --locifile "$loci" --outdir "{params.outdir}"
         fi
         if [[ ! -e {output.count_file} ]]; then
             touch {output.count_file}

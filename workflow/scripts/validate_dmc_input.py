@@ -183,12 +183,11 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         except Exception as e:
             return False, f"Error reading chrom.sizes: {str(e)}"
 
-    # Open file (handle gzip)
+    # Open file, gzipped or not whatever its name says
     try:
-        if str(bedmethyl_path).endswith('.gz'):
-            fh = gzip.open(bedmethyl_path, 'rt')
-        else:
-            fh = open(bedmethyl_path, 'r')
+        with open(bedmethyl_path, 'rb') as f:
+            gzipped = f.read(2) == b"\x1f\x8b"
+        fh = gzip.open(bedmethyl_path, 'rt') if gzipped else open(bedmethyl_path, 'r')
     except Exception as e:
         return False, f"Error opening file: {str(e)}"
 

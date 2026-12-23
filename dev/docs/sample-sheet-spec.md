@@ -116,7 +116,7 @@ sheet row, remains globally unique, and does not encode the genome.
 |------|--------|
 | Required | Must be non-empty |
 | Each entry must exist | Every listed genome needs an entry under `genomes:` in the options file |
-| No `__` | A genome name must not contain `__`; it delimits the genome in post-alignment filenames |
+| Safe name | A genome name follows the rules of the parts of a Sample_ID (above), and must not start with `-`; `__` delimits it in post-alignment filenames |
 | No duplicates | `A,A` is rejected (`explode_genomes`) |
 | Empties tolerated | `A,,B` parses as two references; the builder flags the stray comma as a warning, not an error |
 
@@ -196,13 +196,15 @@ upstream. All components of a merge must be the same type.
 |------|--------|
 | Required | Must be non-empty |
 | SRA regex | SRA accessions must match `^[SDE]RR\d+$` |
-| No mixing | Within a single `+`-separated component, all entries must be the same type (all SRA or all paths) |
+| Known type | Told by the name, in any case: `.fastq.gz`, `.fq.gz`, `.fastq`, `.fq`; `.bam`; `.bed.gz`, `.bedmethyl.gz` (bedMethyl). SAM and anything else is an error |
+| Type for the assay | `dmC` takes a modBAM or a bedMethyl; every other assay SRA accessions, FASTQ files or a BAM |
+| No mixing | Within a single `+`-separated component, all entries must be the same type; SRA accessions are joined with `+`, never `,` |
 | Mergeable types | A multi-component `+`-merge must be all the same type and either all SRA accessions or all FASTQ files; BAM/bedMethyl/mixed `+`-merges are rejected (merge those upstream) |
 | PE comma pair | For PE local FASTQs, each component should have a comma-separated R1,R2 pair |
 
 | Rule | Detail |
 |------|--------|
-| PE comma pair required | PE layout with a single non-BAM path per component is an error |
+| PE comma pair required | PE layout with a single FASTQ, or more than two, per component is an error |
 | SE single path required | SE layout with multiple comma-separated paths is an error |
 | No cross-row duplicates | The same file path or SRA accession must not appear in more than one sample's Read_files |
 | Local paths must exist | Each local-path entry must resolve to an existing file on disk before the run starts. SRA accessions, HTTP(S) URLs and `s3://` URIs are checked by sample registration (`sample_registration: on`). |
@@ -289,7 +291,7 @@ URLs with fragments intact in `Read_files`).
 
 | Check | Severity | Detail |
 |-------|----------|--------|
-| Read_layout vs Read_files (PE with single path) | Error | PE layout but Read_files has only one non-BAM path per component |
+| Read_layout vs Read_files (PE with single path) | Error | PE layout but a component of Read_files has one FASTQ, or more than two |
 | Read_layout vs Read_files (SE with multiple paths) | Error | SE layout but Read_files has multiple comma-separated paths |
 | Duplicate Read_files entries | Error | Same file path or SRA accession used by more than one Sample_ID |
 

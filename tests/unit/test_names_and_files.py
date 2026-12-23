@@ -1,0 +1,252 @@
+"""Names that end up in file names, and the files and rows of a sample sheet:
+what stops a run at its start, in the pipeline and in the builder alike.
+
+A genome, the analysis name and the labels of the target files become fields of
+the output file names and words of shell commands (config_validation.name_problem,
+label_problem); a results or genome folder is a word of them too. dmC starts
+from a modBAM or a bedMethyl, every other assay from reads or a BAM."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "workflow"))
+
+from scripts.config_validation import (  # noqa: E402
+    FOLDERS, LABELS, label_from, label_problem, name_problem, plot_theme_spec, value_errors,
+)
+from scripts.sample_sheet import (  # noqa: E402
+    get_analysis_samples, get_seq_id_and_path, read_sample_sheet, sheet_cells,
+)
+from scripts.samplefile_validation import check_genome_config, check_table  # noqa: E402
+
+BUILDER = REPO / "tools" / "epicc-builder.html"
+HEADER = "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl\tPeak_type\n"
+
+GOOD_NAMES = ["epicc", "Run-2", "a_b", "v1.2", "GRCh38.p14", "WT_vs_mut", "2024"]
+BAD_NAMES = ["my run", "a/b", "a\\b", "my__run", "_lead", "trail_", "x;y", "x$y", "x*y", "x#y",
+             "a(b)", "tab\there", "'q'", "-x", "~x", "a|b"]
+OWN = ["all_genes", "protein_coding_genes", "unique_DEGs", "new_clusters", "full_chromosomes",
+       "all_TEs", "all_TEs_mine", "combined_peaks", "combined_TSS"]
+
+
+# --- names -------------------------------------------------------------------
+
+@pytest.mark.parametrize("name", GOOD_NAMES)
+def test_good_names(name):
+    assert name_problem(name) is None and label_problem(name) is None
+
+
+@pytest.mark.parametrize("name", BAD_NAMES)
+def test_bad_names(name):
+    assert name_problem(name) and label_problem(name)
+
+
+@pytest.mark.parametrize("name", OWN)
+def test_a_label_is_none_of_the_pipelines_own_targets(name):
+    assert name_problem(name) is None
+    assert "own targets" in label_problem(name)
+
+
+@pytest.mark.parametrize("name,label", [
+    ("my regions", "my_regions"), ("a__b", "a_b"), ("_x (2)", "x_2"), ("plain", "plain"),
+    ("- -", "target"), ("up & down", "up_down")])
+def test_label_from_a_file_name(name, label):
+    assert label_from(name) == label
+    assert label_problem(label) is None
+
+
+@pytest.mark.parametrize("key", ["analysis_name", *LABELS])
+def test_name_options_are_checked(key):
+    config = {key: "my run"}
+    assert re.search(f"^{key} 'my run' contains unsafe characters", value_errors(config, {})[0])
+    config = {key: 2024}
+    assert value_errors(config, {}) == [] and config[key] == "2024"
+
+
+@pytest.mark.parametrize("key", FOLDERS)
+@pytest.mark.parametrize("folder,ok", [
+    ("results", True), ("/data/my-run_1.0/results", True), ("../out", True),
+    ("/data/my run", False), ("a(b)", False), ("~/results", False)])
+def test_folders_are_checked(key, folder, ok):
+    errors = value_errors({key: folder}, {})
+    assert (errors == []) == ok, errors
+
+
+# --- sample sheet --------------------------------------------------------------
+
+def sheet(tmp_path, *rows, comment=""):
+    path = tmp_path / "samples.tsv"
+    path.write_text(comment + HEADER + "".join(r + "\n" for r in rows))
+    return path
+
+
+def sheet_errors_of_files(tmp_path, assay, files):
+    """The reasons check_table gives for Read_files, the row's name taken off."""
+    try:
+        check_table(read_sample_sheet(sheet(tmp_path, f"{assay}\tG\tgenotype:WT\trep1\t{files}\tSE\t\t\t")), check_paths=False)
+    except ValueError as e:
+        return "; ".join(line.split("': ", 1)[1] for line in str(e).splitlines()[1:])
+    return ""
+
+
+def errors_of(path):
+    with pytest.raises(ValueError) as e:
+        check_table(read_sample_sheet(path), check_paths=False)
+    return str(e.value).splitlines()[1:]
+
+
+RNA = "RNAseq\t{g}\tgenotype:{l}\trep1\t{f}\t{p}\t\t\t"
+
+
+@pytest.mark.parametrize("genome", ["Col CEN", "Col(CEN)", "Col__CEN", "_CEN", "-CEN"])
+def test_genome_names_are_checked(tmp_path, genome):
+    found = errors_of(sheet(tmp_path, RNA.format(g=genome, l="WT", f="SRR1", p="SE")))
+    assert len(found) == 1 and f"Genome '{genome}'" in found[0]
+
+
+def test_rows_are_numbered_as_in_the_sheet(tmp_path):
+    """read_sample_sheet sorts the rows, and repeats one with two genomes: its
+    error is given once."""
+    path = sheet(tmp_path, "\tG\tgenotype:WT\trep1\tSRR1\tSE\t\t\t",
+                 RNA.format(g="G2,G1", l="b", f="SRR2", p="pe"), RNA.format(g="G", l="a", f="SRR3", p="SE"),
+                 RNA.format(g="G", l="c", f="SRR4", p=""), comment="# a comment\n\n")
+    found = errors_of(path)
+    assert [re.search(r"Row #(\d)", line).group(1) for line in found] == ["1", "1", "2", "4"]
+    assert "Read_layout must be one of SE, PE, got 'pe'" in found[2]
+    assert "Read_layout is empty; it must be one of SE, PE" in found[3]
+    assert "Assay is empty" in found[1]
+    assert not any("nan" in line for line in found)
+
+
+def test_spaces_around_cells_are_dropped(tmp_path):
+    plain = sheet(tmp_path, RNA.format(g="G", l="WT", f="SRR1", p="PE"))
+    want = read_sample_sheet(plain)
+    text = plain.read_text().splitlines()
+    padded = tmp_path / "padded.tsv"
+    padded.write_text("\n".join("\t".join(f" {c}  " for c in line.split("\t")) for line in text) + "\n")
+    got = read_sample_sheet(padded)
+    assert got.equals(want)
+    assert sheet_cells(padded) == sheet_cells(plain)
+
+
+ALL_FILES = {
+    "SRR1": ("sra", True, False), "a.fastq.gz": ("fastq", True, False), "a.FQ": ("fastq", True, False),
+    "https://x.org/a.fq.gz?b=1": ("fastq", True, False), "a.fastq.gz.1": ("fastq", True, False),
+    "a.bam": ("bam", True, True), "https://x.org/a.BAM.1": ("bam", True, True),
+    "a.bed.gz": ("bedmethyl", False, True), "s3://b/a.bedmethyl.gz": ("bedmethyl", False, True),
+    "a.sam": ("sam", False, False), "a.bed": ("other", False, False), "a.txt": ("other", False, False),
+    "SRR1,SRR2": ("sra", False, False), "a.fq.gz,b.fq.gz": ("fastq", False, False), "a.bam,b.bam": ("bam", False, False),
+    "a.fq.gz,b.bam": ("fastq", False, False), "s3://b": ("other", False, False), "s3://b/": ("other", False, False),
+}
+
+
+@pytest.mark.parametrize("files", ALL_FILES)
+@pytest.mark.parametrize("assay", ["RNAseq", "dmC"])
+def test_what_an_assay_starts_from(tmp_path, files, assay):
+    ok = ALL_FILES[files][2 if assay == "dmC" else 1]
+    path = sheet(tmp_path, f"{assay}\tG\tgenotype:WT\trep1\t{files}\tSE\t\t\t")
+    if not ok:
+        assert len(errors_of(path)) == 1
+        return
+    check_table(read_sample_sheet(path), check_paths=False)
+    get_seq_id_and_path(files, "SE")     # and the download step knows it
+
+
+@pytest.mark.parametrize("files,ok", [
+    ("a.fq.gz,b.fq.gz", True), ("a.fq.gz, b.fq.gz", True), ("SRR1", True), ("a.bam", True),
+    ("a.fq.gz", False), ("a.fq.gz,b.fq.gz,c.fq.gz", False), ("SRR1,SRR2", False), ("a.fq.gz,SRR1", False)])
+def test_paired_files(tmp_path, files, ok):
+    path = sheet(tmp_path, RNA.format(g="G", l="WT", f=files, p="PE"))
+    if ok:
+        check_table(read_sample_sheet(path), check_paths=False)
+        assert " " not in get_seq_id_and_path(files, "PE")[1]
+    else:
+        assert len(errors_of(path)) == 1
+
+
+@pytest.mark.parametrize("assay,ip,control,warned", [
+    ("RNAseq", "", "", False), ("WGBS", "", "", False), ("ATAC", "", "", True)])
+def test_mixed_layout_warning_is_for_peak_calls(tmp_path, capsys, assay, ip, control, warned):
+    rows = [f"{assay}\tG\tgenotype:WT\trep{i}\tSRR{i}\t{p}\t\t\t" for i, p in ((1, "SE"), (2, "PE"))]
+    found = get_analysis_samples(read_sample_sheet(sheet(tmp_path, *rows)))
+    assert list(found["Read_layout"]) == ["SE"]
+    assert ("mixed PE/SE" in capsys.readouterr().err) == warned
+
+
+# --- theme values from --config, which hands them over as text -------------------
+
+def test_theme_numbers_and_switches_are_read_from_text():
+    given = {"plot_theme_overrides": {"base_size": "14", "grid_minor": "false", "line_width": "0.5"}}
+    assert json.loads(plot_theme_spec(given))["overrides"] == {"base_size": 14, "grid_minor": False, "line_width": 0.5}
+
+
+@pytest.mark.parametrize("key,value", [("base_size", "big"), ("grid_minor", "maybe"), ("base_size", True)])
+def test_wrong_theme_values_are_still_refused(key, value):
+    with pytest.raises(ValueError, match=f"plot_theme_overrides.{key} must be"):
+        plot_theme_spec({"plot_theme_overrides": {key: value}})
+
+
+# --- the builder says the same ---------------------------------------------------
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")
+def test_the_builder_agrees(tmp_path):
+    text = BUILDER.read_text()
+    code = "\n".join(re.search(rf"^const {c} = .*;$", text, re.M).group(0)
+                     for c in ("UNSAFE_CHARS_RE", "DOUBLE_UNDERSCORE_RE", "SRA_REGEX"))
+    for name in ("nameProblem", "labelProblem", "nameErrors", "readFileName", "readFileKind", "readFilesProblem"):
+        code += "\n" + re.search(rf"^function {name}\([\s\S]*?^}}", text, re.M).group(0)
+    names = [n for n in GOOD_NAMES + BAD_NAMES + OWN if "\t" not in n and "'" not in n and "\\" not in n]
+    script = tmp_path / "run.js"
+    script.write_text(code + f"""
+const names = {json.dumps(names)}, files = {json.dumps(list(ALL_FILES))};
+console.log(JSON.stringify({{
+  name: names.map(nameProblem), label: names.map(labelProblem),
+  kind: files.map(f => readFileKind(f.split(",")[0])),
+  rna: files.map(f => readFilesProblem(f, "RNAseq", "SE")), dmc: files.map(f => readFilesProblem(f, "dmC", "SE")),
+  form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c"}}),
+  blank: nameErrors({{analysis_name: "", output_dir: "", heatmap_target_file_label: "ok"}})}}));""")
+    proc = subprocess.run(["node", str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    got = json.loads(proc.stdout)
+    assert got["name"] == [name_problem(n) or "" for n in names]
+    assert got["label"] == [label_problem(n) or "" for n in names]
+    assert got["kind"] == [v[0] for v in ALL_FILES.values()]
+    assert got["rna"] == [sheet_errors_of_files(tmp_path, "RNAseq", f) for f in ALL_FILES]
+    assert got["dmc"] == [sheet_errors_of_files(tmp_path, "dmC", f) for f in ALL_FILES]
+    assert [line.split(" ")[0] for line in got["form"]] == ["analysis_name", "srna_target_file_label", "output_dir"]
+    assert got["blank"] == []
+
+
+# --- genome entries ---------------------------------------------------------------
+
+@pytest.mark.parametrize("key,value,why", [
+    ("fasta_file", ["a.fa", "b.fa"], "must be one value"), ("genus", {"a": 1}, "must be one value"),
+    ("genomesize", "120 Mb", "must be a number above 0"), ("genomesize", 0, "must be a number above 0")])
+def test_wrong_genome_settings(key, value, why):
+    errors = value_errors({"genomes": {"G": {key: value}}}, {})
+    assert len(errors) == 1 and errors[0].startswith(f"genomes.G.{key} {why}"), errors
+
+
+def test_genome_settings_are_read_from_text():
+    entry = {"genomesize": "1.3e8", "conversion_control_chroms": ["Pt"], "ncbi_taxid": "3702"}
+    config = {"genomes": {"G": entry}}
+    assert value_errors(config, {}) == []
+    assert entry == {"genomesize": 130000000, "conversion_control_chroms": ["Pt"], "ncbi_taxid": "3702"}
+
+
+@pytest.mark.parametrize("species,ok", [("thaliana", True), ("sativa Japonica", False)])
+def test_the_names_of_a_go_database(tmp_path, species, ok):
+    df = read_sample_sheet(sheet(tmp_path, RNA.format(g="G", l="WT", f="SRR1", p="SE")))
+    config = {"GO": True, "genomes": {"G": {"fasta_file": "f", "gff_file": "g", "genus": "Oryza", "species": species,
+                                            "gaf_file": "a", "gene_info_file": "i"}}}
+    if ok:
+        return check_genome_config(df, config, check_paths=False)
+    with pytest.raises(ValueError, match="species 'sativa Japonica' contains unsafe characters"):
+        check_genome_config(df, config, check_paths=False)

@@ -239,3 +239,50 @@ def test_the_flags_reach_snakemake_once_each(tmp_path, monkeypatch):
     assert seen["options"]["dmr_thresholds"]["q_value"] == 0.05
     assert seen["options"]["cut_callpeaks"]["broad_caller"] == "seacr"
     assert seen["options"]["chip_callpeaks"]["params"] == "--keep-dup all"
+
+
+# ---------------------------------------------------------------------------
+# The label of a target, and an input file that isn't text
+# ---------------------------------------------------------------------------
+
+class TestLabelAndInput:
+    def _run(self, tmp_path, monkeypatch, name, *extra, content=b"I\t10000\t20000\tlocus1\t50\n"):
+        target = tmp_path / name
+        target.write_bytes(content)
+        data = _REPO_ROOT / "tests" / "integration" / "data"
+        args = epicc.build_parser().parse_args([
+            "output", "--plot-type", "browser", "--input-file", str(target), "--ref-genome", "Spombe",
+            "--env", "all", "--samples", str(data / "test_samples_pombe.tsv"),
+            "--options", str(data / "test_options_pombe.yaml"), "--cores", "1", *extra])
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        monkeypatch.setattr(epicc.subprocess, "run", lambda cmd, *a, **k: calls.append(cmd) or Done())
+        monkeypatch.chdir(tmp_path)
+        assert epicc.cmd_output(args, []) == 0
+        return calls[-1][-1].rsplit("/", 1)[-1].split("__")[0]
+
+    @pytest.mark.parametrize("name,label", [
+        ("loci.bed", "loci"), ("my loci (2).bed", "my_loci_2"), ("a__b.bed", "a_b"), ("_x.bed", "x")])
+    def test_default_label_fits_in_a_file_name(self, tmp_path, monkeypatch, name, label):
+        assert self._run(tmp_path, monkeypatch, name) == f"Browser_{label}"
+
+    @pytest.mark.parametrize("label", ["my loci", "a/b", "a__b", "-x", "all_genes"])
+    def test_a_label_that_does_not_fit_is_refused(self, tmp_path, monkeypatch, label):
+        with pytest.raises(SystemExit) as e:
+            self._run(tmp_path, monkeypatch, "loci.bed", f"--plot-label={label}")
+        assert str(e.value).startswith(f"Error: --plot-label {label!r} ")
+
+    def test_a_file_named_as_an_epicc_target_needs_a_label(self, tmp_path, monkeypatch):
+        with pytest.raises(SystemExit, match="'all_genes', from the input file's name.*with --plot-label"):
+            self._run(tmp_path, monkeypatch, "all_genes.bed")
+        assert self._run(tmp_path, monkeypatch, "all_genes.bed", "--plot-label", "mine") == "Browser_mine"
+
+    @pytest.mark.parametrize("name,content", [
+        ("regions.xlsx", b"PK\x03\x04\xff\xfe\x00"), ("r.bed.gz", b"not gzip"), ("cut.bed.gz", b"\x1f\x8b\x08\x00")])
+    def test_a_file_that_is_no_text_is_named(self, tmp_path, monkeypatch, name, content):
+        with pytest.raises(SystemExit) as e:
+            self._run(tmp_path, monkeypatch, name, content=content)
+        assert str(e.value).startswith(f"Error: cannot read {tmp_path / name} as text: ")

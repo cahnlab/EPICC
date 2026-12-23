@@ -67,6 +67,7 @@ One line per file, grouped by area. Each file's docstring says more.
 | `test_s3_read_files.py` | Public `s3://` Read_files translated to HTTPS at `get_seq_id_and_path` |
 | `test_config_param_quotes.py` | Quoted tool-parameter strings refused at startup |
 | `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; options left empty and blocks without their lines; sheets saved by a spreadsheet program; the list of options kept in step with the options file and the code; option values checked at startup |
+| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, and what `Read_files` may hold for each assay, in the pipeline and in the builder alike |
 | `test_example_target_files.py` | The example target files of `data/` are valid for their options and right for ColCEN |
 
 ### `epicc` CLI
@@ -136,6 +137,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_te_files.py` | `te_files.py`: an alternative TE annotation never shares files with `te_file` |
 | `test_motif_settings.py` | `motif_params` and the `motifs` / `motifs_allreps` switches |
 | `test_motif_target_file.py` | `define_chipseq_target_file`: a motif input known only by the names the pipeline gives |
+| `test_region_files.py` | Region files with comments, blank lines, a header, names with spaces or gzipped: the lines a browser is asked for, and the browser and motif shells that read them |
 
 ### ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq
 
@@ -219,8 +221,8 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
 | deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
-| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
-| `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
+| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
+| `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_region_files.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
 | `seqkit` | `test_srna_cache_rules.py` (NEXTflex deduplication) |
 | a conda env with MAnorm under `.snakemake/conda/` | `test_diffpeaks.py::test_manorm_counts_paired_reads_only_with_pe` |
@@ -266,6 +268,7 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 | File | What it validates |
 |------|-------------------|
 | `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off; an option left empty has its shipped value, a genome's setting left empty or `<auto>` is worked out by the jobs; a sheet without samples stops the run |
+| `test_odd_inputs.py` | `epicc` on sheets with stray spaces or errors, browser regions after comments, and GO on a genome without its settings: planned right, or stopped with the message alone |
 
 ### Shell
 
