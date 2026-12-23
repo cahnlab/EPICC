@@ -385,9 +385,9 @@ else:
     # only_genome (epicc run --ref-genome) narrows a multi-genome sheet to one
     # reference before validation, so genomes left out need no config entry.
     try:
-        samples = restrict_to_genome(read_sample_sheet(config["sample_file"]),
-                                     config.get("only_genome") or "")
-        check_table(samples)
+        _sheet = read_sample_sheet(config["sample_file"])
+        samples = restrict_to_genome(_sheet, config.get("only_genome") or "")
+        check_table(samples, sheet=_sheet)
         check_genome_config(samples, config, repo_folder=REPO_FOLDER)
         check_extra_output_files(config, repo_folder=REPO_FOLDER)
     except ValueError as e:

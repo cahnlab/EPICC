@@ -583,9 +583,11 @@ rule call_all_differential_srna_clusters:
     conda: CONDA_ENV_SRNA
     shell:
         """
+        {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
         Rscript "{params.script}" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
         touch {output.touch}
+        }} 2>&1 | tee -a "{log}"
         """
 
 rule all_srna:

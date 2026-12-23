@@ -13,7 +13,9 @@ analysisname<-args[2]
 outputfile<-args[3]
 
 plot.mapping.stats<-function(stattable, name) {
-	  table<-read.delim(stattable, header = TRUE, sep="\t")
+  # The names are text: 01, 1.10, T and NA stay as the sample sheet has them
+  table<-read.delim(stattable, header = TRUE, sep="\t", colClasses="character", na.strings=character(0)) %>%
+    mutate(Total_reads=as.numeric(Total_reads))
   # Input (prepping_mapping_stats): a BAM used as it is is marked with "*"
   prealigned<-any(table$Input == "pre-aligned BAM", na.rm = TRUE)
   table<-table %>%

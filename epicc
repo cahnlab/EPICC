@@ -1183,6 +1183,12 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
 
 
+def _refuse_folder(path, what):
+    """Stop, naming it, when a folder is given for a file."""
+    if path and Path(path).is_dir():
+        sys.exit(f"Error: {what} {path} is a folder, not a file.")
+
+
 def _read_text(path):
     """The text of a file the user edits; stops, naming it, when it isn't UTF-8."""
     try:
@@ -1704,6 +1710,7 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     # Merging into a single block avoids that.
     config_overrides = []
     if args.samples:
+        _refuse_folder(args.samples, "Sample file")
         if not Path(args.samples).exists():
             sys.exit(f"Error: Sample file not found: {args.samples}")
         config_overrides.append(f"sample_file={args.samples}")
@@ -2402,6 +2409,7 @@ def cmd_output(args, extra_args):
     else:
         cmd += ["--use-conda", "--conda-frontend", "conda", "--cores", str(cores)]
     if args.samples:
+        _refuse_folder(args.samples, "Sample file")
         if not Path(args.samples).exists():
             sys.exit(f"Error: Sample file not found: {args.samples}")
         config_overrides.append(f"sample_file={args.samples}")
@@ -3812,6 +3820,7 @@ def _refuse_unknown_options(args, unknown_flags, extra_args):
     if yaml and getattr(args, "options", None):
         # as the command reads it, which runs from the repo in a clone
         options = (Path.cwd() if _is_installed_mode() else find_repo_root()) / args.options
+        _refuse_folder(options, "Options file")
         if options.is_file():
             config = _read_yaml(options)
             if not isinstance(config, dict):

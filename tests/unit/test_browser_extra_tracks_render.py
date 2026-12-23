@@ -66,11 +66,12 @@ RSCRIPT = _rscript_with_gviz()
 
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
 @pytest.mark.parametrize("chrom,track,extra", [
-    ("Chr1", "WT", "My peaks"), ("scaffold_1", "WT", "My peaks"), ("Chr1", "NA", "NA")])
+    ("Chr1", "WT", "My peaks"), ("scaffold_1", "WT", "My peaks"), ("Chr1", "NA", "NA"),
+    ("Chr1", "01", "01"), ("Chr1", "T", "T")])
 def test_extra_track_features_reach_the_plot(tmp_path, chrom, track, extra):
     """Plot a locus with one extra BED track and check, from the Gviz track
     list the script draws, that its features are on the plotted chromosome.
-    A track may be named NA."""
+    A track may be named NA, 01 or T."""
     probe = tmp_path / "probe.R"
     probe.write_text(f"""
 suppressMessages(library(rtracklayer))

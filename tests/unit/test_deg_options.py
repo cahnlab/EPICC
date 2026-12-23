@@ -300,7 +300,7 @@ for (n in c(6, 3, 2)) {
   counts <- matrix(rnbinom(500 * n, mu = 50, size = 5), ncol = n)
   y <- calcNormFactors(DGEList(counts, group = grp))
   cat(n, deg_mds_pages(y, file.path(args[2], paste0("mds_", n, ".pdf")),
-                       c("red", "blue")[as.integer(grp)], paste0("rep", seq_len(n))), "\n")
+                       c("red", "blue")[as.integer(grp)], paste0("rep", seq_len(n)), "gene"), "\n")
 }
 """
 
@@ -341,24 +341,26 @@ kept <- deg_filter(counts, "regions")
 cat("kept", rownames(kept), "\n")
 for (n in seq_len(nrow(kept))) {
   y <- calcNormFactors(DGEList(kept[seq_len(n), , drop = FALSE], group = factor(c("WT", "WT", "mut", "mut"))))
-  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept)), "\n")
+  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept), args[4]), "\n")
 }
 """
 
 
 @needs_edger
+@pytest.mark.parametrize("feature", ["gene", "region"])
 @pytest.mark.parametrize("what,said", [
     ("few regions", None), ("empty library", "mut1"), ("nothing left", "none of the 4 regions")])
-def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said):
+def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said, feature):
     script = tmp_path / "few.R"
     script.write_text(R_FEW)
-    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what], capture_output=True, text=True)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what, feature],
+                          capture_output=True, text=True)
     if said:
         assert proc.returncode != 0 and said in proc.stderr, proc.stderr
         return
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "kept a b \n" in proc.stdout and proc.stdout.count("pages 1 ") == 2
-    assert "No MDS plot" in proc.stdout
+    assert f"No MDS plot: 1 {feature} (" in proc.stdout and f"No MDS plot: 2 {feature}s (" in proc.stdout
 
 
 def test_rules_declare_one_mds_pdf():

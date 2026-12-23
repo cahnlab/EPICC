@@ -454,8 +454,12 @@ def sheet_cells(filepath):
     Lines whose first non-blank character is '#' are comments; a '#' within a
     cell (a URL fragment, a path) is kept. Lines without content are skipped.
     Rows longer than the header give it nameless columns. Raises ValueError on
-    a file that is not UTF-8 text or has no header.
+    a file that isn't there, is a folder, is not UTF-8 text or has no header.
     """
+    if os.path.isdir(filepath):
+        raise ValueError(f"Sample file {filepath} is a folder, not a file.")
+    if not os.path.exists(filepath):
+        raise ValueError(f"Sample file not found: {filepath}")
     try:
         with open(filepath, encoding="utf-8-sig") as fh:
             text = fh.read()
@@ -580,7 +584,8 @@ def restrict_to_genome(df, genome):
 
     Runs on the exploded sheet, so a multi-genome row (``B73,W22``) keeps its
     ``B73`` copy and drops the rest. Controls are per-genome rows too, so every
-    kept pulldown still finds its control. An empty ``genome`` keeps all rows.
+    kept pulldown still finds its control, or check_table, given the whole
+    sheet, says it is on other genomes. An empty ``genome`` keeps all rows.
 
     Raises ValueError when no row is mapped to ``genome``: a typo there would
     otherwise yield an empty sheet and a run that silently does nothing.

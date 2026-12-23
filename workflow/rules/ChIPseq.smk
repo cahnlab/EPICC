@@ -944,6 +944,9 @@ rule calling_peaks_pe:
         fi
         outdir="{config[output_dir]}/{params.env}/peaks"
         prefix="peaks_pe__{params.file_type}__{params.sample_name}"
+        # MACS2 writes these beside its peaks: none of an earlier run stays when
+        # another caller makes the peaks
+        rm -f "$outdir/${{prefix}}_"{{peaks.xls,summits.bed,peaks.gappedPeak,model.r,treat_pileup.bdg,control_lambda.bdg,cutoff_analysis.txt}}
         printf "\\nCalling {params.peaktype} peaks (caller={params.caller}) for paired-end {params.sample_name} (vs {params.inputname})\\n"
         case "{params.caller}" in
         macs2)
@@ -1034,6 +1037,9 @@ rule calling_peaks_se:
         fi
         outdir="{config[output_dir]}/{params.env}/peaks"
         prefix="peaks_se__{params.file_type}__{params.sample_name}"
+        # MACS2 writes these beside its peaks: none of an earlier run stays when
+        # another caller makes the peaks
+        rm -f "$outdir/${{prefix}}_"{{peaks.xls,summits.bed,peaks.gappedPeak,model.r,treat_pileup.bdg,control_lambda.bdg,cutoff_analysis.txt}}
         printf "\\nCalling {params.peaktype} peaks (caller={params.caller}) for single-end {params.sample_name} (vs {params.inputname})\\n"
         case "{params.caller}" in
         macs2)

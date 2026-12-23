@@ -13,16 +13,17 @@ outputfile<-args[3]
 env<-args[4]
 
 plot.peak.stats<-function(stattable, name) {
-  table<-read.delim(stattable, header = TRUE, sep="\t") %>%
+  # The names are text: 01, 1.10, T and NA stay as the sample sheet has them
+  table<-read.delim(stattable, header = TRUE, sep="\t", colClasses="character", na.strings=character(0)) %>%
     mutate(Label=paste(Levels,Mark)) %>%
     separate(Selected_peaks, into=c("Selected","temp1"), sep=" ") %>%
     rename(Rep1=Peaks_in_Rep1,Rep2=Peaks_in_Rep2,Merged=Peaks_in_merged,Pseudoreps=Peaks_in_pseudo_reps,IDR=Peaks_in_idr) %>%
-    select(-temp1)
+    select(-temp1) %>%
+    mutate(across(c(Rep1,Rep2,Merged,Pseudoreps,IDR,Selected), as.numeric))
   table$Group<-as.factor(table$Group)
   table$Levels<-as.factor(table$Levels)
   table$Mark<-as.factor(table$Mark)
   table$Label<-as.factor(table$Label)
-  table$Selected<-as.numeric(table$Selected)
   table<-gather(table, key="Peak_type",value="Number",Rep1,Rep2,Merged,Pseudoreps,IDR,Selected)
   table$Peak_type<-factor(table$Peak_type, levels=c("Rep1","Rep2","Merged","Pseudoreps","IDR","Selected"))
   table<-arrange(table, desc(Group), desc(Levels), desc(Mark))

@@ -13,7 +13,19 @@
 suppressPackageStartupMessages({
   library(edgeR)
   library(ggplot2)
+  library(RColorBrewer)
 })
+
+# One colour per sample, `index` numbering the samples from 1 (Color of the
+# samples table): ColorBrewer's qualitative palettes, then, past their last
+# colour, the hues of a colour wheel.
+deg_sample_colors <- function(index) {
+  p <- brewer.pal.info[brewer.pal.info$category == "qual", ]
+  colors <- unique(unlist(mapply(brewer.pal, p$maxcolors, rownames(p))))
+  more <- max(index) - length(colors)
+  if (more > 0) colors <- c(colors, hsv((seq_len(more) - 1) / more, 0.85, 0.7))
+  colors[index]
+}
 
 # MDS plot of a normalised DGEList, as pages of one PDF: dimensions 1 and 2
 # with points, then with replicate labels, then dimensions 2 and 3 the same
@@ -21,12 +33,13 @@ suppressPackageStartupMessages({
 # first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
 # columns of data"), so two libraries get one page saying so (deg_prepare
 # then stops: no test can run without a replicate). It needs three features
-# too, which a short region file may not have. Returns the number of pages.
-deg_mds_pages <- function(y, file, col, labels) {
+# too, which a short region file may not have; `what` names one ("gene",
+# "region"). Returns the number of pages.
+deg_mds_pages <- function(y, file, col, labels, what) {
   pdf(file, 10, 8)
   on.exit(dev.off())
   few <- c(if (ncol(y) < 3) paste(ncol(y), if (ncol(y) == 1) "library" else "libraries"),
-           if (nrow(y) < 3) paste(nrow(y), if (nrow(y) == 1) "region" else "regions"))
+           if (nrow(y) < 3) paste0(nrow(y), " ", what, if (nrow(y) != 1) "s"))
   if (length(few) > 0) {
     msg <- paste0("No MDS plot: ", paste(few, collapse = " and "), " (an MDS plot needs at least 3)")
     cat(msg, "\n")

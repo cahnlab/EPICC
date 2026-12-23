@@ -24,6 +24,7 @@ Test samples (from test_samples_ChIP.tsv):
 """
 
 import re
+import shutil
 
 import pytest
 from pathlib import Path
@@ -353,6 +354,7 @@ class TestErrorHandling:
         assert result.returncode != 0, "Should fail for non-existent sample"
 
 
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not on PATH")
 class TestMotifs:
     """meme-chip gets motif_params.meme_nmotifs (default 3, MEME-ChIP's own)
     and, only when set, motif_params.streme_nmotifs; by default STREME runs to

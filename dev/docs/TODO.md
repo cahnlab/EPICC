@@ -47,7 +47,7 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 #### RNA-seq DEGs without replicates
 
-* [ ] **Defer** A design with no replicates (one library per group) stops every edgeR test in `deg_prepare` (`deg_common.R`). Add a `deg_options` key for a fixed dispersion (edgeR's BCV guess) so such designs can run, their results flagged as exploratory.
+* [ ] **Defer** (#195) A design with no replicates (one library per group) stops every edgeR test in `deg_prepare` (`deg_common.R`). Add a `deg_options` key for a fixed dispersion (edgeR's BCV guess) so such designs can run, their results flagged as exploratory.
 
 #### (Differential) splicing analysis for RNAseq
 

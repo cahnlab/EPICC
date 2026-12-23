@@ -5,15 +5,15 @@ library(edgeR)
 library(dplyr)
 library(tidyr)
 library(gplots)
-library(RColorBrewer)
 
 args = commandArgs(trailingOnly=TRUE)
 
 script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
 source(file.path(script_dir, "deg_common.R"))
 
-# na.strings: a gene ID such as NA is an ID, not a missing value
-genecount<-read.delim(args[1], header = TRUE, row.names = "GID", check.names = FALSE, na.strings = character(0))
+# A gene ID is text as it is written: NA, 007 or one with a quote in it
+genecount<-read.delim(args[1], header = TRUE, row.names = "GID", check.names = FALSE, quote = "",
+                      colClasses = c(GID = "character"), na.strings = character(0))
 genecount<-genecount[!grepl("^N_", rownames(genecount)), , drop = FALSE]
 
 targets<-deg_read_targets(args[2])
@@ -25,11 +25,7 @@ samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
 genotypes<-unique(samples)
 
-targets$Color<-as.numeric(targets$Color)
-
-qual_col_pals<-brewer.pal.info[brewer.pal.info$category == 'qual',]
-colors<-unlist(mapply(brewer.pal, qual_col_pals$maxcolors, rownames(qual_col_pals))) #limited to 74 different samples. Could change this to include more if needed.
-color_samples<-colors[targets$Color]
+color_samples<-deg_sample_colors(targets$Color)
 
 analysisname<-args[3]
 
@@ -37,7 +33,7 @@ refgenome<-args[4]
 
 # The genes featureCounts counted (prep_files_for_DEGs): GID Chr Start Stop
 # Strand Length, so every counted gene has its coordinates.
-ref_genes<-read.delim(args[5], header = TRUE, check.names = FALSE,
+ref_genes<-read.delim(args[5], header = TRUE, check.names = FALSE, quote = "",
                       colClasses = c(GID = "character", Chr = "character", Strand = "character"),
                       na.strings = character(0)) %>%
   select(GID, Chr, Start, Stop, Strand)
@@ -57,7 +53,7 @@ unlink(heatmap_pdf(c("cpm","zscore")), expand=FALSE)
 y<-DGEList(counts=filtered, group = samples)
 y<-calcNormFactors(y)
 
-deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,".pdf"), color_samples, reps)
+deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_RNAseq_",analysisname,"_",refgenome,".pdf"), color_samples, reps, "gene")
 
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
