@@ -76,12 +76,26 @@ def test_a_switch_turned_off_on_the_command_line_is_off(tmp_path):
 @pytest.mark.parametrize("entry, message", [
     ("heatmaps_scales=types", "heatmaps_scales must be one of type, sample, default, shared, got 'types'"),
     ("plot_theme=dark", "plot_theme"),
+    ("chip_mapping_strategy=Repeat",
+     "chip_mapping_strategy must be one of default, repeat, repeatall, all, custom, got 'Repeat'"),
+    ("dmr_thresholds={q_value: '0,01'}", "dmr_thresholds.q_value must be a number above 0 and below 1, got '0,01'"),
 ])
 def test_values_are_checked_before_any_job_is_planned(tmp_path, entry, message):
     proc = plan(tmp_path, OPTIONS, entry)
     said = proc.stdout + proc.stderr
     assert proc.returncode != 0 and message in said
     assert "Traceback" not in said and "Job stats" not in said
+
+
+def test_every_wrong_value_is_named_at_once(tmp_path):
+    config = yaml.safe_load(OPTIONS.read_text())
+    config.update(chip_aligner="Chromap", keep_intermediates=["none"], pca_bs="ten")
+    options = tmp_path / "mine.yaml"
+    options.write_text(yaml.safe_dump(config))
+    said = [line for line in plan(tmp_path, options).stderr.splitlines() if line.startswith("ERROR")]
+    assert said == ["ERROR: keep_intermediates must be one value, got ['none']",
+                    "ERROR: chip_aligner must be one of bowtie2, chromap, got 'Chromap'",
+                    "ERROR: pca_bs must be a whole number of 1 or more, got 'ten'"]
 
 
 def test_options_left_empty_and_blocks_without_their_lines(tmp_path):

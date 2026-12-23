@@ -483,7 +483,8 @@ def test_builder_force_bam_realign():
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
     assert 'buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign"' in builder
     assert "cfg.force_bam_realign = configState.force_bam_realign;" in builder
-    assert '"motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach' in builder
+    switches = builder[builder.index("function switchOptions()"):]
+    assert '"force_bam_realign"' in switches[:switches.index("\n}\n")]
 
 
 def test_builder_refuses_sam_as_the_pipeline_does():

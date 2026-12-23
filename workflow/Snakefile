@@ -12,8 +12,7 @@ from snakemake.common.configfile import load_configfile
 from scripts.config_validation import (
     option_errors,
     fill_empty,
-    switches,
-    plot_choices,
+    value_errors,
     find_quoted_params,
     format_quoted_params_error,
     plot_theme_spec,
@@ -176,11 +175,14 @@ _quoted_params = find_quoted_params(config)
 if _quoted_params:
     sys.exit(format_quoted_params_error(_quoted_params))
 
-# On/off options as booleans, however they are written, then the heatmaps and
-# profiles of a full run, by matrix kind (plot_heatmaps, plot_profiles; [] =
-# none).
+# On/off options, those that take one of a few words, and numbers: checked, and
+# read the same however they are written.
+if _errors := value_errors(config, _SHIPPED_OPTIONS):
+    sys.exit("\n".join(f"ERROR: {line}" for line in _errors))
+
+# The heatmaps and profiles of a full run, by matrix kind (plot_heatmaps,
+# plot_profiles; [] = none).
 try:
-    config.update(switches(config))
     PLOT_HEATMAPS = plot_matrix_kinds(config, "plot_heatmaps")
     PLOT_PROFILES = plot_matrix_kinds(config, "plot_profiles")
 except ValueError as e:
@@ -190,7 +192,6 @@ except ValueError as e:
 # Plot rules take it as a param, so changing it reruns plots only.
 try:
     PLOT_THEME_JSON = plot_theme_spec(config)
-    config.update(plot_choices(config))
     # Axis ranges per kind of plot and data type or mark (epicc output
     # --heatmap-plot-range, --profile-plot-range, --browser-plot-range), joined
     # onto the plot rules' display tables only.
@@ -275,14 +276,11 @@ TIER_DEFAULTS = {
     'all':      {'keep_trimmed_fastqs': True,  'keep_final_bams': True,  'keep_merged_bams': True,  'keep_shifted_bams': True,  'keep_cx_reports': True,  'keep_dmc_intermediates': True, 'keep_dmc_inputs': True},
 }
 
-_tier = config.get('keep_intermediates', 'standard')
-if _tier == 'custom':
+if config['keep_intermediates'] == 'custom':
     for _key, _val in TIER_DEFAULTS['standard'].items():
         config.setdefault(_key, _val)
-elif _tier in TIER_DEFAULTS:
-    config.update(TIER_DEFAULTS[_tier])
 else:
-    raise ValueError(f"Invalid keep_intermediates tier: '{_tier}'. Use: none, standard, custom, all")
+    config.update(TIER_DEFAULTS[config['keep_intermediates']])
 
 def maybe_temp(path, keep=False):
     """Conditionally wrap a path with temp(). Used for configurable intermediate retention."""
@@ -550,7 +548,7 @@ if workflow.is_main_process and not analysis_samples.empty:
     # contexts too), genes and TEs the annotation tracks.
     _envs = set(analysis_samples["env"])
     _browser_marks = (_theme_marks | ({"ATAC"} if "ATAC" in _envs else set())
-                      | ({f"m{c}" for c in config.get("methylation_contexts") or ("CG", "CHG", "CHH")}
+                      | ({f"m{c}" for c in config["methylation_contexts"]}
                          if "mC" in _envs else set()))
     # Their data types, as browser_entry names them.
     _browser_types = (({"ChIP"} if "ChIP" in _envs else set())
@@ -948,7 +946,7 @@ def _dmc_settings(row):
                     "preset": (dmc.get("alignment") or {}).get("preset", "lr:hqae")}
         out["p"] = {"step": "pileup", "tool": "modkit", "version": MODKIT_VERSION,
                     "genome": genome, "fasta": fasta, "filter_threshold": 0.75,
-                    "combine_mods": bool((dmc.get("pileup") or {}).get("combine_mods", True))}
+                    "combine_mods": dmc["pileup"]["combine_mods"]}
     else:
         out["i"] = {"step": "import", "tool": "bedmethyl", "genome": genome, "fasta": fasta}
     out["c"] = {"step": "cx", "tool": "bedmethyl_to_cx_report", "genome": genome,

@@ -5,6 +5,7 @@ Kept separate from samplefile_validation.py, which validates sample sheets.
 
 import copy
 import math
+import re
 
 
 def _walk(node, path, in_flags, problems):
@@ -404,24 +405,6 @@ def _check_theme_value(key, value):
         want = {"number": "a number", "switch": "true or false", "text": "a text",
                 "texts": "a list of texts", "map": "a mapping of data types or marks to values"}
         raise ValueError(f"{at} must be {want[kind]}, got {value!r}")
-
-
-# Settings the plot scripts take as one of a few words.
-PLOT_CHOICES = {"heatmaps_scales": ("type", "sample", "default", "shared"),
-                "heatmaps_sort_options": ("mean", "median", "no"),
-                "profiles_scale": ("mean", "median")}
-
-
-def plot_choices(config):
-    """The PLOT_CHOICES settings, checked: {option: value}. An unquoted `no`
-    is a boolean in YAML, so heatmaps_sort_options takes false as `no`."""
-    out = {}
-    for key, allowed in PLOT_CHOICES.items():
-        value = "no" if key == "heatmaps_sort_options" and config[key] is False else config[key]
-        if value not in allowed:
-            raise ValueError(f"{key} must be one of {', '.join(allowed)}, got {value!r}")
-        out[key] = value
-    return out
 
 
 def unmatched_theme_entries(config, marks):
@@ -906,21 +889,190 @@ def _flag(config, key, default):
     raise ValueError(f"{key} must be true or false; got {value!r}")
 
 
-# The on/off options the workflow reads straight from the config. The others
-# have a reader of their own (motif_switches, upset_settings, node_tmpdir,
-# force_bam_realign_switch, the release pins, sample_registry.hash_setting).
+# --- values checked at the start ---------------------------------------------
+# Dotted paths, `*` standing for any key. The options that are not here have a
+# reader of their own, which checks them.
+
+# On or off. (The others: motif_switches, upset_settings, node_tmpdir,
+# force_bam_realign_switch, the release pins, sample_registry.hash_setting.)
 SWITCHES = tuple(
     "full_analysis te_analysis GO trimmed_fastqs keep_trimmed_fastqs keep_final_bams "
     "keep_merged_bams keep_shifted_bams keep_cx_reports keep_dmc_intermediates "
-    "keep_dmc_inputs chip_fingerprint_plots custom_script_dmrs nextflex_v3_deduplication "
-    "shortstack_dn_mirna plot_allreps stranded_heatmaps browser_TE_file fixed_mc_scales".split())
+    "keep_dmc_inputs chip_fingerprint_plots custom_script_dmrs dmc_methylation.pileup.combine_mods "
+    "nextflex_v3_deduplication shortstack_dn_mirna plot_allreps stranded_heatmaps "
+    "browser_TE_file fixed_mc_scales".split())
+
+# One of a few words, or one of the names under another option.
+CHOICES = {
+    "keep_intermediates": ("none", "standard", "custom", "all"),
+    "chip_aligner": ("bowtie2", "chromap"), "atac_aligner": ("bowtie2", "chromap"),
+    "chip_mapping_strategy": "bt2_mapping_strategy", "atac_mapping_strategy": "bt2_mapping_strategy",
+    "cut_callpeaks.broad_caller": ("epic2", "seacr", "macs2"),
+    "cut_callpeaks.narrow_caller": ("seacr", "macs2"),
+    "cut_callpeaks.seacr_norm": ("norm", "non"),
+    "cut_callpeaks.seacr_threshold": ("stringent", "relaxed"),
+    "atac_callpeaks.peaktype": ("narrow", "broad"),
+    "dmr_caller": ("metilene", "dmrcaller"),
+    "rna_tracks.*.strandedness": ("reverse", "forward", "unstranded"),
+    "rna_tracks.*.multimap": ("multiple", "unique"),
+    "heatmaps_scales": ("type", "sample", "default", "shared"),
+    "heatmaps_sort_options": ("mean", "median", "no"),
+    "profiles_scale": ("mean", "median"),
+    "browser_scales": ("sample", "type"),
+}
+
+# A number: whether it is a whole one, its bounds (min and max belong to the
+# range, above and below don't), and a word taken in its place.
+_FROM_0, _FROM_1 = {"whole": True, "min": 0}, {"whole": True, "min": 1}
+_SHARE, _PERCENT = {"min": 0, "max": 1}, {"above": 0, "max": 100}
+NUMBERS = {
+    "quality_threshold.*": _FROM_0, "min_read_length.*": _FROM_0, "trim_front.*": _FROM_0,
+    "fingerprint_samples": {**_FROM_1, "word": "auto"},
+    "chip_tracks.binsize": {**_FROM_1, "max": 1000000},
+    "atac_tracks.binsize": {**_FROM_1, "max": 1000000},
+    "pca_bs": _FROM_1, "pca_step": _FROM_0,
+    "dmr_thresholds.min_diff": {**_SHARE, "word": "auto"}, "dmr_thresholds.min_diff.*": _SHARE,
+    "dmr_thresholds.sigma_n": {"above": 0},
+    "dmr_thresholds.min_cytosines": _FROM_1,
+    "dmr_thresholds.q_value": {"above": 0, "below": 1},
+    "dmr_thresholds.min_size": _FROM_0,
+    "dmr_thresholds.bin_size": _FROM_1,
+    "dmr_thresholds.min_gap": _FROM_0,
+    "dmr_thresholds.min_reads": _FROM_0,
+    "dmr_thresholds.maxdist": _FROM_1,
+    "dmr_thresholds.valley": _SHARE, "dmr_thresholds.valley.*": _SHARE,
+    "dmr_thresholds.maxseg": {"whole": True, "min": -1},
+    "dmr_thresholds.maxseg.*": {"whole": True, "min": -1},
+    "infernal_threshold": {"above": 0, "word": "ga"},
+    "heatmaps.*.bs": _FROM_1, "heatmaps.*.bs_mc": _FROM_1,
+    "heatmaps.*.before": _FROM_0, "heatmaps.*.after": _FROM_0,
+    "heat_mcg": _PERCENT, "heat_mchg": _PERCENT, "heat_mchh": _PERCENT,
+    "chromosome_bs": _FROM_1,
+    "fixed_mcg": _PERCENT, "fixed_mchg": _PERCENT, "fixed_mchh": _PERCENT,
+}
+
+# The options of one shipped value that also take a list, or lines under them.
+_ALSO_LISTS = ("heatmap_target_file", "plot_order.samples", "plot_order.marks")
 
 
-def switches(config):
-    """The SWITCHES the config sets, as booleans: {option: value}. Snakemake
-    hands `--config GO=false` over as the text "false", which Python takes as
-    true; so is a quoted "false" in the options file."""
-    return {key: _flag(config, key, False) for key in SWITCHES if key in config}
+def _places(node, path, _at=()):
+    """(block, key, full path) of every value `node` has at a dotted path."""
+    key, _, below = path.partition(".")
+    for k in list(node) if key == ANY else [key] if key in node else []:
+        at = (*_at, str(k))
+        if not below:
+            yield node, k, ".".join(at)
+        elif isinstance(node[k], dict):
+            yield from _places(node[k], below, at)
+
+
+def _number(value, spec):
+    """`value` as a number that `spec` allows, its word, or None. Text is read
+    too: `--config` hands numbers over as text, and YAML reads 1e-5 as one."""
+    text = str(value).strip()
+    if text.lower() == spec.get("word"):
+        return text.lower()
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    whole = number.is_integer()
+    if (isinstance(value, bool) or not math.isfinite(number) or (spec.get("whole") and not whole)
+            or number < spec.get("min", number) or number > spec.get("max", number)
+            or number <= spec.get("above", -math.inf) or number >= spec.get("below", math.inf)):
+        return None
+    if isinstance(value, float) and not spec.get("whole"):
+        return value
+    return int(number) if whole else number
+
+
+def _number_wanted(spec):
+    """What `spec` allows, in words."""
+    text = "a whole number" if spec.get("whole") else "a number"
+    if "above" in spec:
+        text += f" above {spec['above']}"
+        text += f", up to {spec['max']}" if "max" in spec else f" and below {spec['below']}" if "below" in spec else ""
+    elif "max" in spec:
+        text += f" from {spec['min']} to {spec['max']}"
+    else:
+        text += f" of {spec['min']} or more"
+    return text + (f", or {spec['word']}" if "word" in spec else "")
+
+
+def _single_values(shipped, _at=()):
+    """The full paths of the shipped options that hold one value."""
+    for key, value in shipped.items():
+        if isinstance(value, dict):
+            if key != "genomes":
+                yield from _single_values(value, (*_at, key))
+        elif value is not None and not isinstance(value, list):
+            yield ".".join((*_at, key))
+
+
+def value_errors(config, shipped):
+    """What is wrong with the values of SWITCHES, CHOICES and NUMBERS, and with
+    a list where an option takes one value: one message per option, [] when all
+    is well. Puts each value back in `config` as the workflow reads it: `--config
+    GO=false` reaches it as the text "false", which Python takes as true."""
+    errors, listed = [], set()
+    for path in _single_values(shipped):
+        for block, key, at in _places(config, path):
+            if isinstance(block[key], (list, dict)) and at not in _ALSO_LISTS:
+                listed.add(at)
+                errors.append(f"{at} must be one value, got {block[key]!r}")
+
+    def given(path):
+        return [(block, key, at) for block, key, at in _places(config, path)
+                if block[key] is not None and at not in listed]
+
+    for path in SWITCHES:
+        for block, key, at in given(path):
+            try:
+                block[key] = _flag({at: block[key]}, at, False)
+            except ValueError as e:
+                errors.append(str(e))
+    for path, allowed in CHOICES.items():
+        if isinstance(allowed, str):
+            allowed = tuple(config.get(allowed) or ())
+        for block, key, at in given(path):
+            # an unquoted no is a boolean in YAML
+            value = "no" if block[key] is False and "no" in allowed else block[key]
+            if value in allowed:
+                block[key] = value
+            else:
+                errors.append(f"{at} must be one of {', '.join(map(str, allowed))}, got {value!r}")
+    for path, spec in NUMBERS.items():
+        for block, key, at in given(path):
+            if isinstance(block[key], dict):   # one value per context, below
+                continue
+            number = _number(block[key], spec)
+            if number is None:
+                errors.append(f"{at} must be {_number_wanted(spec)}, got {block[key]!r}")
+            else:
+                block[key] = number
+    contexts = config.get("methylation_contexts")
+    if contexts is not None and (not isinstance(contexts, list) or not contexts
+                                 or any(c not in ("CG", "CHG", "CHH") for c in contexts)):
+        errors.append(f"methylation_contexts must be a list of CG, CHG and CHH, or of some of them, got {contexts!r}")
+    return errors or _window_errors(config)
+
+
+def _window_errors(config):
+    """computeMatrix takes windows that hold a whole number of bins, and a
+    window on one side at least of a TSS or TES."""
+    errors = []
+    for kind, matrix in (config.get("heatmaps") or {}).items():
+        body = re.search(r"(?:-m|--regionBodyLength)[\s=]+(\d+)", str(matrix.get("middle") or ""))
+        windows = {"before": matrix.get("before"), "middle": int(body.group(1)) if body else None,
+                   "after": matrix.get("after")}
+        for name, length in windows.items():
+            for size in ("bs", "bs_mc"):
+                if length is not None and matrix.get(size) and length % matrix[size]:
+                    errors.append(f"heatmaps.{kind}.{name} must be a multiple of heatmaps.{kind}.{size} "
+                                  f"({matrix[size]}), got {length}")
+        if kind != "regions" and windows["before"] == windows["after"] == 0:
+            errors.append(f"heatmaps.{kind}.before and heatmaps.{kind}.after can't both be 0")
+    return errors
 
 
 def force_bam_realign_switch(config):

@@ -94,6 +94,8 @@ Changes since 0.9.0.
 - `epicc output` takes every option of `epicc run` that changes how data is computed.
 - An unknown option, or a rule EPICC doesn't have in a cluster profile, stops the run; the message names it and says which file to edit.
 - An options file with nothing set gives the default values, and a file that isn't UTF-8 text is named.
+- A value an option doesn't take (a misspelt word, `0,01` for a number) stops the run at the start; every such option is named, with what it takes.
+- An installed EPICC finds its default options file.
 - An option left empty in the options file keeps its default value; a genome's setting left empty or set to `"<auto>"` is worked out by the pipeline.
 - `--te-file` and `--ref-genome` take the ColCEN genome that comes with EPICC without an entry of its own in your options file.
 - `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.

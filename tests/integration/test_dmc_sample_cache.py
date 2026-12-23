@@ -140,11 +140,15 @@ def test_contexts_rerun_only_the_conversion(tmp_path, sheets):
     assert '"CG" "' in cg   # the conversion keeps only CG
 
 
-def test_combine_mods_reruns_pileup_not_alignment(tmp_path, sheets):
+@pytest.mark.parametrize("given", ["options file", "command line"])
+def test_combine_mods_reruns_pileup_not_alignment(tmp_path, sheets, given):
+    """Off in either place: a value under another option comes as text from --config."""
     fake_cache(tmp_path, plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM)))
     extra = tmp_path / "extra.yaml"
     extra.write_text("dmc_methylation:\n  pileup:\n    combine_mods: false\n")
-    out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM), configfiles=(str(extra),))
+    how = ({"configfiles": (str(extra),)} if given == "options file"
+           else {"config": ("dmc_methylation={pileup: {combine_mods: false}}",)})
+    out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM), **how)
     assert jobs(out) == {"pileup_modbam", "convert_dmc_cx", "dispatch_dmc"}, out
     assert "--combine-mods" not in out
 

@@ -309,7 +309,8 @@ See `tests/integration/data/hg38_chr21_design.md` for the complete design ration
 **Data preparation** (one-time, requires SLURM and data prep tools — see `dev/docs/README.md`, "Environment setup"):
 
 ```bash
-# 1. Download full hg38 reference (~3 GB) and extract chr21
+# 1. Download the full hg38 reference (~3 GB), extract chr21, and download
+#    the known human miRNAs
 bash tests/integration/data/hg38_chr21/prepare_reference.sh
 
 # 2. Subset SRA data to chr21 (submits ~36 SLURM jobs)

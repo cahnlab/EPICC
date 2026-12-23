@@ -421,7 +421,7 @@ class TestChipCallerArgs:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(
             repo_root, test_options, None,
-            ["--printshellcmds", "--config", "cut_callpeaks={'seacr_norm':'CANARY'}"])
+            ["--printshellcmds", "--config", "cut_callpeaks={'epic2_params':'CANARY'}"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         out = result.stdout + result.stderr
         args = re.findall(r'macs_params="([^"]*)"', out)

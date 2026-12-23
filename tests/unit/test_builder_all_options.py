@@ -194,8 +194,8 @@ def other_value(path, value):
         "keep_intermediates": "custom", "rna_deduplicate": "all", "chip_aligner": "chromap",
         "atac_aligner": "chromap", "chip_mapping_strategy": "custom", "atac_mapping_strategy": "custom",
         "dmr_caller": "dmrcaller", "sample_registration": "offline", "pseudorep_control": "full",
-        "atac_callpeaks.peaktype": "broad", "plot_theme": "presentation", "fingerprint_samples": "100000",
-        "infernal_threshold": "0.001", "methylation_contexts": ["CG"], "plot_heatmaps": ["tss"],
+        "atac_callpeaks.peaktype": "broad", "plot_theme": "presentation", "fingerprint_samples": 100000,
+        "infernal_threshold": 0.001, "methylation_contexts": ["CG"], "plot_heatmaps": ["tss"],
         "plot_profiles": ["tes"], "srna_heatmap_sizes": [21, 22],
         "structural_rna_classes.filter": ["rRNA"], "structural_rna_classes.keep": ["miRNA"],
         "plot_order.group_by": "sample", "plot_order.samples": "sheet", "plot_order.marks": "sheet",
@@ -206,6 +206,10 @@ def other_value(path, value):
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
         "heatmaps_scales": "sample", "heatmaps_sort_options": "median", "profiles_scale": "median",
+        "cut_callpeaks.broad_caller": "macs2", "cut_callpeaks.narrow_caller": "macs2",
+        "cut_callpeaks.seacr_norm": "non", "cut_callpeaks.seacr_threshold": "relaxed",
+        "rna_tracks.RNAseq.strandedness": "forward", "rna_tracks.RAMPAGE.strandedness": "unstranded",
+        "rna_tracks.RNAseq.multimap": "unique", "rna_tracks.RAMPAGE.multimap": "unique", "browser_scales": "type",
     }
     if name in special:
         return special[name]
@@ -524,6 +528,45 @@ class TestChecksBeforeExport:
         assert [r["out"]["keep_dmc_inputs"] for r in res] == [True, False, True, False, False, False, False]
         assert ["keep_dmc_inputs" in "".join(r["alerts"]) for r in res] == [False] * 5 + [True, False]
 
+    def test_the_pipeline_checks_the_same_values(self, tables):
+        """A field takes the numbers and words the pipeline takes."""
+        bounds = ("whole", "min", "max", "above", "below", "word")
+        compared = 0
+        for f in tables["fields"]:
+            path = re.sub(r"^(heatmaps|rna_tracks)\.\w+", r"\1.*", re.sub(r"\.(CG|CHG|CHH)$", ".*", f["path"]))
+            if path in config_validation.NUMBERS:
+                spec = config_validation.NUMBERS[path]
+                assert {k: f[k] for k in bounds if f.get(k) is not None} == {k: spec[k] for k in bounds if k in spec}, path
+                compared += 1
+        # the trimming fields and one value for the three contexts have checks of their own
+        assert compared == len([f for f in tables["fields"] if f["type"] == "number" and f["path"].split(".")[0] in {
+            p.split(".")[0] for p in config_validation.NUMBERS}])
+        words = {p: v for p, v in config_validation.CHOICES.items() if not isinstance(v, str)}
+        menus = {**{f["path"]: f["values"] for f in tables["fields"] if f.get("values")}, **tables["menus"]}
+        menus = {re.sub(r"^rna_tracks\.\w+", "rna_tracks.*", p):
+                 {w if isinstance(w, str) else w[0] for w in v} for p, v in menus.items()}
+        assert {p: menus.get(p) for p in words} == {p: set(v) for p, v in words.items()}
+        flags = {f["path"] for f in tables["fields"] if f["type"] == "flag"} | set(tables["switches"])
+        assert set(config_validation.SWITCHES) - flags == {"keep_dmc_inputs"}  # test_imported_dmc_inputs_switch
+
+    def test_imported_switches_and_menus(self, tables):
+        """An unquoted no comes as text from js-yaml; a value the pipeline
+        refuses is named, and the form keeps its own."""
+        strategy = {"mine": {"map_pe": "", "map_se": "", "min_mapq": 0}}
+        good, bad, own = run_builder([
+            {k: "no" for k in tables["switches"]} | {"heatmaps_sort_options": False},
+            {"GO": "maybe", "chip_aligner": "Chromap", "atac_mapping_strategy": "mine",
+             "rna_tracks": {"RNAseq": {"strandedness": "Reverse"}}},
+            {"bt2_mapping_strategy": strategy, "atac_mapping_strategy": "mine"}])["results"]
+        assert good["alerts"] == []
+        assert [k for k in tables["switches"] if good["out"].get(k)] == []
+        assert good["out"]["heatmaps_sort_options"] == "no"
+        assert bad["alerts"] == ["The pipeline refuses the value of these options; the form keeps its own:\n"
+                                 "  GO: maybe\n  chip_aligner: Chromap\n  atac_mapping_strategy: mine\n"
+                                 "  rna_tracks.RNAseq.strandedness: Reverse"]
+        assert (bad["out"]["chip_aligner"], bad["out"]["rna_tracks"]["RNAseq"]["strandedness"]) == ("bowtie2", "reverse")
+        assert own["out"]["atac_mapping_strategy"] == "mine"
+
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
         cfg = copy.deepcopy(shipped)
@@ -536,7 +579,7 @@ class TestChecksBeforeExport:
         assert config_validation.unknown_options(out) == []
         config_validation.motif_settings(out)
         config_validation.plot_theme_spec(out)
-        config_validation.plot_choices(out)
+        assert config_validation.value_errors(config_validation.run_options(out, shipped), shipped) == []
         sample_registry.registration_settings(out)
         sample_registry.hash_setting(out)
         tracks = browser_extra_tracks.normalize_extra_tracks(out["browser_extra_tracks"])

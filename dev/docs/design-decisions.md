@@ -261,6 +261,14 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) A table of old names with their replacements, as before: it grows with every change, says nothing about typos, and is backward compatibility before there is anything to be compatible with. (2) A "did you mean" suggestion: a wrong guess is worse than none, and the documentation lists the names. (3) A warning: it scrolls past in a cluster log, and the run it lets through is not the one asked for. (4) A JSON schema (`snakemake.utils.validate`): it reports one error at a time, and needs the same table. (5) Refusing map keys that match no data type or mark of the run: an options file is shared between sample sheets, so those keep their warning. (6) Refusing an empty option: commenting out the lines of a block is how people go back to the defaults.
 
+### Option values are checked at startup, from three tables (#194)
+
+**Decision**: `config_validation.value_errors` checks the on/off options (`SWITCHES`), those that take one of a few words (`CHOICES`) and the numbers with their bounds (`NUMBERS`), before anything reads them, and stops the run with one line per wrong value. It writes each value back as the workflow reads it: `false` for the text "false", a number for a number written as text. Options with a syntax of their own (sRNA sizes, `deg_options`, `motif_params`, ...) keep their reader, which checks them. Tests compare the tables with the shipped options file and with the builder's fields, menus and switches.
+
+**Rationale**: a wrong value showed late or never. A misspelt `chip_aligner` ran Bowtie2, `q_value: 0,01` (a text in YAML) became NA in R and kept a row of NA per candidate DMR, and a bad bin size failed a job hours into the run. Snakemake also hands a value under another option over as text when it comes from `--config`, so `combine_mods: false` counted as true.
+
+**Alternatives considered**: (1) Checks where each value is used: they come after the alignments, and each rule needs its own. (2) Taking a word in any case, or a decimal comma: it guesses, and the value then differs from the file the user keeps. (3) A JSON schema: one error at a time, and it doesn't turn texts into values.
+
 ---
 
 ## Conda Environment Strategy

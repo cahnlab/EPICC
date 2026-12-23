@@ -73,7 +73,7 @@ It depends on where the path is written.
 
 - **On the command line** (``--options``, ``--samples``, ``--output-dir``, ``--genome-dir``, ``--te-file``, ``--extra-tracks``, and the ``--input-file`` and ``--background`` of ``epicc output``): from the folder you type the command in.
 - **Inside the options file** (``sample_file``, ``output_dir``, ``genome_dir``, the genome ``*_file`` fields, the target files) **and inside the sample file** (local paths in ``Read_files``): from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
-- **Defaults** (``config/epicc-options.yaml``, ``results``, ``genomes``): from the EPICC folder in a clone.
+- **Defaults** (``config/epicc-options.yaml``, ``results``, ``genomes``): from the EPICC folder in a clone. With conda, ``results`` and ``genomes`` are made in the folder you start ``epicc`` from, and the default options file is the one that comes with EPICC, unless that folder has a ``config/epicc-options.yaml``.
 - **Profiles**: ``--profile`` is passed on as given, since it can be a profile name; in a clone, a relative profile folder such as ``profiles/slurm`` is read from the EPICC folder.
 
 When in doubt, use absolute paths.
@@ -146,6 +146,20 @@ A name with dots shows where the option is: ``genomes.ColCEN.te_fil`` is the lin
 The same goes for a step name in a profile (``Unknown rule ... in <profile>``), often a typo or a step of another version of EPICC, and for a column of the sample file (``Unknown column ... in <sample file>``). A column without a name and with nothing in it is ignored. ``no. 11 (without a name)`` is the 11th column: some row has a cell beyond the last named column, often a note or a tab too many.
 
 The :ref:`EPICC builder <ref-epicc-builder>` does not stop: it drops the options and columns it does not know when it imports a file, and names them.
+
+.. _faq-refused-value:
+
+EPICC says that an option ``must be`` something and stops. What should I do?
+----------------------------------------------------------------------------
+
+EPICC checks the values of the options before it starts. The message names each option with a value it does not take, what it takes, and what it got:
+
+.. code-block:: text
+
+   ERROR: chip_aligner must be one of bowtie2, chromap, got 'Chromap'
+   ERROR: dmr_thresholds.q_value must be a number above 0 and below 1, got '0,01'
+
+Correct these values in your options file, or on the command line if you gave them there. Words are written exactly as in the message, lower case included, and decimal numbers with a point (``0.01``). The :ref:`Full list of options <ref-full-options>` explains each option.
 
 .. _faq-download-failed:
 

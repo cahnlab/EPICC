@@ -97,7 +97,7 @@ class TestBuilderSource:
         assert sorted(eval(m.group(1))) == sorted(TRIMMING_KEYS)
 
     def test_fingerprint_samples_is_explained(self, html):
-        row = re.search(r'buildTextRow\("Fingerprint samples.*?\)\);', html, re.S).group(0)
+        row = re.search(r'add\("fingerprint_samples".*?\)\);', html, re.S).group(0)
         assert "500-bp genomic bins" in row and "half of the genome's bins" in row
 
     def test_cut_callpeaks_fields_round_trip(self, html):
@@ -191,7 +191,7 @@ class TestBuilderWording:
         assert 'releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);' in html
         assert '["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {' in html
         form = html[html.index("function buildConfigForm()"):]
-        assert form.index('"infernal_threshold"') < form.index('"rfam_pin_release"') \
+        assert form.index('buildOptionRow("infernal_threshold")') < form.index('"rfam_pin_release"') \
             < form.index('"shortstack_params"')
 
     def test_jaspar_is_per_genome_with_a_pin_toggle(self, html):
@@ -349,15 +349,9 @@ def test_builder_script_parses(tmp_path):
     assert proc.returncode == 0, proc.stderr
 
 
-def test_upset_options_wiring():
-    """Import reads the UpSet switches as the pipeline does (_flag), and
-    export refuses an intersection count the pipeline would."""
+def test_export_checks_the_upset_intersections():
+    """Export refuses an intersection count the pipeline would."""
     html = BUILDER.read_text()
-    imp = html[html.index("function handleYAMLImport"):]
-    imp = imp[:imp.index("\n}\n")]
-    assert ('["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",\n'
-            '   "motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"]') in imp
-    assert "configState[k] = flagFromConfig(cfg[k], configState[k]);" in imp
     exp = html[html.index("function exportYAML"):]
     exp = exp[:exp.index("\n}\n")]
     assert exp.index("upsetIntersectionsError(configState.upset_n_intersections)") < exp.index("configStateToYAML()")

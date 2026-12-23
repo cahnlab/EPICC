@@ -23,7 +23,9 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 from config_validation import (  # noqa: E402
     ANY,
+    CHOICES,
     KNOWN_OPTIONS,
+    NUMBERS,
     PLOT_THEMES,
     SWITCHES,
     THEME_KEYS,
@@ -32,11 +34,10 @@ from config_validation import (  # noqa: E402
     fill_empty,
     run_options,
     option_errors,
-    plot_choices,
     plot_theme_spec,
-    switches,
     unknown_options,
     unknown_options_error,
+    value_errors,
 )
 from sample_sheet import SHEET_COLNAMES, read_sample_sheet  # noqa: E402
 
@@ -434,6 +435,24 @@ def test_a_file_that_sets_no_option_gives_the_shipped_values(tmp_path, monkeypat
     assert epicc._prepare_options_file(args) == str(options)
 
 
+def test_an_installed_copy_takes_the_options_file_it_comes_with(tmp_path, monkeypatch):
+    """Without --options, from a folder without a config/epicc-options.yaml."""
+    monkeypatch.chdir(tmp_path)
+
+    def options(*argv, installed=True):
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: installed)
+        args = epicc.build_parser().parse_args([*argv, "--samples", "s.tsv"])
+        epicc._find_default_options(args)
+        return args.options
+    for command in ("run", "validate", "register"):
+        assert options(command) == str(OPTIONS)
+    assert options("run", "--options", "mine.yaml") == str(tmp_path / "mine.yaml")
+    assert options("run", installed=False) == epicc.DEFAULT_OPTIONS
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "epicc-options.yaml").write_text("analysis_name: here\n")
+    assert options("run") == epicc.DEFAULT_OPTIONS
+
+
 # --- rules of a profile -------------------------------------------------------
 
 def test_unknown_rules_of_a_profile_stop_the_run(tmp_path, monkeypatch):
@@ -561,26 +580,139 @@ def test_a_column_given_twice_stops_the_run(tmp_path):
 
 # --- values checked at the start ----------------------------------------------
 
+def checked(options, shipped):
+    """The options of a run with these in its file, and what is said of them."""
+    config = run_options(options, shipped)
+    return config, value_errors(config, shipped)
+
+
+def test_the_shipped_values_pass_as_they_are(shipped):
+    config, errors = checked({}, shipped)
+    assert errors == [] and config == shipped
+
+
+@pytest.mark.parametrize("path", sorted((REPO / "tests" / "integration" / "data").glob("*.yaml")),
+                         ids=lambda p: p.name)
+def test_the_test_options_hold_values_epicc_takes(path, shipped):
+    assert checked(yaml.safe_load(path.read_text()), shipped)[1] == []
+
+
+def test_every_switch_and_number_is_checked(shipped):
+    """In SWITCHES or NUMBERS, or by a reader of its own."""
+    def leaves(node, at=()):
+        for key, value in node.items():
+            here = (*at, key)
+            yield from leaves(value, here) if isinstance(value, dict) else [(here, value)]
+
+    def listed(path, names):
+        return any(len(path) == len(n.split(".")) and all(b in (a, ANY) for a, b in zip(path, n.split(".")))
+                   for n in names)
+    own_switches = ("force_bam_realign use_node_tmpdir hash_local_inputs upset_allreps srna_upset_allreps "
+                    "srna_upset_require_all_reps rfam_pin_release motifs motifs_allreps jaspar_pin_release").split()
+    own_numbers = ("uid_prefix_length bt2_mapping_strategy.*.min_mapq upset_n_intersections deg_options.* "
+                   "srna_min_size srna_max_size motif_params.*").split()
+    found = list(leaves(shipped))
+    assert not [p for p, v in found if isinstance(v, bool) and not listed(p, (*SWITCHES, *own_switches))]
+    assert not [p for p, v in found if isinstance(v, (int, float)) and not isinstance(v, bool)
+                and not listed(p, (*NUMBERS, *own_numbers))]
+    for path in (*SWITCHES, *CHOICES, *NUMBERS):
+        assert unknown_options(nested(path.replace(ANY, "ChIP" if "." in path and path.split(".")[0] in (
+            "quality_threshold", "min_read_length", "trim_front") else "CG" if "dmr" in path else
+            "tss" if "heatmaps" in path else "RNAseq").split("."))) == [], path
+
+
 def test_switches_are_read_as_true_or_false(shipped):
-    """`--config GO=false` reaches the workflow as the text "false"."""
+    """`--config GO=false` reaches the workflow as the text "false", and so does
+    a value under another option."""
     for text, value in (("false", False), ("no", False), ("0", False), ("true", True), ("Yes", True), (True, True)):
-        assert switches({"GO": text, "analysis_name": "false"}) == {"GO": value}
-    with pytest.raises(ValueError, match="GO must be true or false; got 'maybe'"):
-        switches({"GO": "maybe"})
-    # every on/off option is read this way, here or by a reader of its own
-    own = {"force_bam_realign", "use_node_tmpdir", "hash_local_inputs", "upset_allreps", "srna_upset_allreps",
-           "srna_upset_require_all_reps", "rfam_pin_release", "motifs", "motifs_allreps", "jaspar_pin_release"}
-    assert {k for k, v in shipped.items() if isinstance(v, bool)} == set(SWITCHES) | own
+        config, errors = checked({"GO": text, "analysis_name": "false",
+                                  "dmc_methylation": {"pileup": {"combine_mods": text}}}, shipped)
+        assert errors == [] and config["analysis_name"] == "false"
+        assert config["GO"] is value and config["dmc_methylation"]["pileup"]["combine_mods"] is value
+    assert checked({"GO": "maybe", "dmc_methylation": {"pileup": {"combine_mods": "5mC"}}}, shipped)[1] == [
+        "GO must be true or false; got 'maybe'",
+        "dmc_methylation.pileup.combine_mods must be true or false; got '5mC'"]
 
 
-def test_plot_choices(shipped):
-    assert plot_choices(shipped) == {k: shipped[k] for k in
-                                     ("heatmaps_scales", "heatmaps_sort_options", "profiles_scale")}
+def test_words_are_checked(shipped):
+    """Each option that takes one of a few words refuses another, and names
+    those it takes."""
+    for path in CHOICES:
+        path = path.replace(ANY, "RAMPAGE")
+        config, (error,) = checked(nested(path.split("."), "Typo"), shipped)
+        assert re.fullmatch(rf"{re.escape(path)} must be one of \w+(, \w+)+, got 'Typo'", error)
+    config, errors = checked({"chip_aligner": "Chromap", "chip_mapping_strategy": "Repeat",
+                              "atac_mapping_strategy": "mine",
+                              "bt2_mapping_strategy": {"mine": {"map_pe": "", "map_se": "", "min_mapq": 0}}}, shipped)
+    assert errors == [
+        "chip_aligner must be one of bowtie2, chromap, got 'Chromap'",
+        "chip_mapping_strategy must be one of default, repeat, repeatall, all, custom, mine, got 'Repeat'"]
     # an unquoted no is a boolean in YAML
-    assert plot_choices({**shipped, "heatmaps_sort_options": False})["heatmaps_sort_options"] == "no"
-    for key in ("heatmaps_scales", "heatmaps_sort_options", "profiles_scale"):
-        with pytest.raises(ValueError, match=f"{key} must be one of .*, got 'types'"):
-            plot_choices({**shipped, key: "types"})
+    config, errors = checked({"heatmaps_sort_options": False}, shipped)
+    assert errors == [] and config["heatmaps_sort_options"] == "no"
+
+
+def test_numbers_are_checked(shipped):
+    config, errors = checked({
+        "dmr_thresholds": {"q_value": "0,01", "min_cytosines": "five", "min_diff": {"CG": "auto", "CHH": 2},
+                           "maxseg": -2},
+        "quality_threshold": {"CUT_RUN": "ten"}, "chip_tracks": {"binsize": 2.5}, "infernal_threshold": "strict",
+        "heat_mcg": True, "fixed_mcg": 0, "pca_bs": float("inf")}, shipped)
+    assert errors == [
+        "quality_threshold.CUT_RUN must be a whole number of 0 or more, got 'ten'",
+        "chip_tracks.binsize must be a whole number from 1 to 1000000, got 2.5",
+        "pca_bs must be a whole number of 1 or more, got inf",
+        "dmr_thresholds.min_diff.CG must be a number from 0 to 1, got 'auto'",
+        "dmr_thresholds.min_diff.CHH must be a number from 0 to 1, got 2",
+        "dmr_thresholds.min_cytosines must be a whole number of 1 or more, got 'five'",
+        "dmr_thresholds.q_value must be a number above 0 and below 1, got '0,01'",
+        "dmr_thresholds.maxseg must be a whole number of -1 or more, got -2",
+        "infernal_threshold must be a number above 0, or ga, got 'strict'",
+        "heat_mcg must be a number above 0, up to 100, got True",
+        "fixed_mcg must be a number above 0, up to 100, got 0"]
+
+
+def test_numbers_are_read_however_they_are_written(shipped):
+    """As text from --config or in quotes; YAML reads 1e-5 as text too."""
+    config, errors = checked({
+        "dmr_thresholds": {"q_value": "1e-5", "min_size": "50", "min_diff": "Auto", "valley": "0.5"},
+        "pca_bs": 1000.0, "infernal_threshold": "GA", "fingerprint_samples": "100000",
+        "trim_front": {"PBAT": None}}, shipped)
+    assert errors == []
+    dmr = config["dmr_thresholds"]
+    assert [dmr[k] for k in ("q_value", "min_size", "min_diff", "valley")] == [1e-05, 50, "auto", 0.5]
+    assert repr(config["pca_bs"]) == "1000" and config["fingerprint_samples"] == 100000
+    assert config["infernal_threshold"] == "ga" and config["trim_front"]["PBAT"] is None
+
+
+def test_a_list_where_one_value_goes(shipped):
+    config, errors = checked({
+        "keep_intermediates": ["none"], "chip_aligner": ["bowtie2"], "motif_ref_genome": {"ColCEN": 1},
+        "mC_mapping": {"WGBS": {"process_pe": ["--ignore", 2]}}, "heatmap_target_file": ["a.bed", "b.bed"],
+        "plot_order": {"samples": {"tissue": ["leaf"]}, "marks": ["H3"]}}, shipped)
+    assert errors == [
+        "keep_intermediates must be one value, got ['none']",
+        "chip_aligner must be one value, got ['bowtie2']",
+        "mC_mapping.WGBS.process_pe must be one value, got ['--ignore', 2]",
+        "motif_ref_genome must be one value, got {'ColCEN': 1}"]
+
+
+@pytest.mark.parametrize("value", [7, "CG", [], ["CG", "CAG"], ["cg"]])
+def test_methylation_contexts(shipped, value):
+    assert checked({"methylation_contexts": value}, shipped)[1] == [
+        f"methylation_contexts must be a list of CG, CHG and CHH, or of some of them, got {value!r}"]
+    assert checked({"methylation_contexts": ["CHH", "CG"]}, shipped)[1] == []
+
+
+def test_windows_hold_whole_bins(shipped):
+    """computeMatrix refuses any other."""
+    config, errors = checked({"heatmaps": {"regions": {"before": 2050, "middle": "-m 5010"},
+                                           "tss": {"before": 0, "after": 0}, "tes": {"after": 0}}}, shipped)
+    assert errors == [
+        "heatmaps.regions.before must be a multiple of heatmaps.regions.bs_mc (100), got 2050",
+        "heatmaps.regions.middle must be a multiple of heatmaps.regions.bs (50), got 5010",
+        "heatmaps.regions.middle must be a multiple of heatmaps.regions.bs_mc (100), got 5010",
+        "heatmaps.tss.before and heatmaps.tss.after can't both be 0"]
 
 
 @pytest.mark.parametrize("config", [

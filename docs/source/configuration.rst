@@ -310,6 +310,8 @@ An option left empty (``dmr_caller:`` with nothing after it) keeps its default v
 
 An option EPICC does not know stops the run at startup, with a message naming it and where it was given (see :ref:`faq-unknown-options`). The builder names such options when it imports a file, and leaves them out.
 
+So does a value an option does not take, such as a misspelt word or a decimal comma (see :ref:`faq-refused-value`).
+
 A relative path (e.g. ``sample_file`` or ``output_dir``) is read from the EPICC folder in a clone of the repository, and from the folder you start ``epicc`` from in a conda install.
 
 Repository folder

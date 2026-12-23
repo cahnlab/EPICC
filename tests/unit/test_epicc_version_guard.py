@@ -93,6 +93,13 @@ def fake_snakemake(monkeypatch):
 
 
 class TestCheckSnakemakeVersion:
+    # the command of the README and the installation page, channels included
+    DOCUMENTED = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
+
+    @pytest.mark.parametrize("page", ["README.md", "docs/source/installation.rst"])
+    def test_the_command_is_the_documented_one(self, page):
+        assert self.DOCUMENTED in (Path(__file__).resolve().parents[2] / page).read_text()
+
     def test_current_version_passes(self, fake_snakemake):
         fake_snakemake("9.21.0")
         epicc.check_snakemake_version()   # must not raise
@@ -121,12 +128,14 @@ class TestCheckSnakemakeVersion:
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
         assert "case-sensitive" in str(exc.value)
+        assert self.DOCUMENTED in str(exc.value)
 
     def test_missing_snakemake_exits_with_guidance(self, monkeypatch):
         monkeypatch.setattr(epicc.shutil, "which", lambda _cmd: None)
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
         assert "not found on PATH" in str(exc.value)
+        assert self.DOCUMENTED in str(exc.value)
 
     def test_version_read_from_stderr(self, monkeypatch):
         # Some builds print the version to stderr.

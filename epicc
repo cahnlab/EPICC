@@ -43,6 +43,7 @@ DEFAULT_WORKFLOW_PROFILE = "profiles/default"
 # Snakemake 8 introduced the executor-plugin interface (`--executor`); the
 # workflow additionally calls min_version("9.0").
 MIN_SNAKEMAKE = (9, 0, 0)
+CREATE_ENV = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
 
 # Subcommands that always run snakemake, whose version is checked first. The
 # others need less: `init-profile`, `perf`, and `clean` or `cache status` given
@@ -93,7 +94,7 @@ def check_snakemake_version():
             "Error: snakemake not found on PATH. Activate the epicc conda "
             "environment first:\n"
             "    conda activate epicc\n"
-            "  To build it:  conda create -n epicc -y --file config/epicc-env.txt"
+            "  To build it:  " + CREATE_ENV
         )
 
     try:
@@ -127,7 +128,7 @@ def check_snakemake_version():
             "  environment names are case-sensitive, so 'EPICC' and 'epicc' are\n"
             "  different environments. Check which one is active:\n"
             "    conda activate epicc && snakemake --version\n"
-            "  To rebuild:  conda create -n epicc -y --file config/epicc-env.txt"
+            "  To rebuild:  " + CREATE_ENV
         )
 
 
@@ -3780,6 +3781,14 @@ def build_parser():
     return parser
 
 
+def _find_default_options(args):
+    """Without --options, an installed EPICC takes the options file it comes
+    with, unless the folder it is started from has a config/epicc-options.yaml."""
+    if (getattr(args, "options", None) == DEFAULT_OPTIONS and _is_installed_mode()
+            and not Path(DEFAULT_OPTIONS).exists()):
+        args.options = str(find_repo_root() / DEFAULT_OPTIONS)
+
+
 def _refuse_unknown_options(args, unknown_flags, extra_args):
     """Stop on options EPICC does not know: flags its parser does not take,
     `-- --config` entries, and keys of the options file (config_validation's
@@ -3822,6 +3831,7 @@ def main():
         extra_args = []
 
     args, unknown = parser.parse_known_args(epicc_args)
+    _find_default_options(args)
     _refuse_unknown_options(args, unknown, extra_args)
 
     dispatch = {

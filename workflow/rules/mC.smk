@@ -90,14 +90,8 @@ def call_dmrs_pair_script():
     Both scripts share the same CLI signature, so the rule's shell line
     is identical regardless of caller — only the script path differs.
     """
-    caller = config.get('dmr_caller', 'metilene')
-    if caller == 'metilene':
-        return os.path.join(REPO_FOLDER, "workflow", "scripts", "R_call_DMRs_pair_metilene.R")
-    if caller == 'dmrcaller':
-        return os.path.join(REPO_FOLDER, "workflow", "scripts", "R_call_DMRs_pair.R")
-    raise ValueError(
-        f"Unknown dmr_caller: {caller!r}. Expected 'metilene' or 'dmrcaller'."
-    )
+    script = {"metilene": "R_call_DMRs_pair_metilene.R", "dmrcaller": "R_call_DMRs_pair.R"}
+    return os.path.join(REPO_FOLDER, "workflow", "scripts", script[config["dmr_caller"]])
 
 
 # min_diff per context for the parameter sweep, which has no "auto" mode.
@@ -121,26 +115,10 @@ def get_methylation_contexts():
     Configured via ``methylation_contexts: ["CG", "CHG", "CHH"]`` — a list
     of contexts to generate bigwigs for, call DMRs in, and run PCA on.
     Animal genomes can pass ``["CG"]`` to skip empty mCHG/mCHH plots.
-    Defaults to the full plant set when the key is not set. Output order
-    is normalized to CG → CHG → CHH.
-
-    Any other context (CAG, CAA, ...) raises an error.
+    Always in the order CG, CHG, CHH, whatever the options file's
+    (config_validation.value_errors checks them).
     """
-    valid = ["CG", "CHG", "CHH"]
-    contexts = config.get("methylation_contexts", valid)
-    if not isinstance(contexts, list) or not contexts:
-        raise ValueError(
-            "methylation_contexts must be a non-empty list, e.g. "
-            "[\"CG\", \"CHG\", \"CHH\"] or [\"CG\"] for animal genomes"
-        )
-    valid_set = set(valid)
-    for c in contexts:
-        if c not in valid_set:
-            raise ValueError(
-                f"methylation_contexts (options file) lists '{c}', which is not "
-                f"one of {valid}"
-            )
-    return [c for c in valid if c in contexts]
+    return [c for c in ("CG", "CHG", "CHH") if c in config["methylation_contexts"]]
 
 def define_final_mC_output(ref_genome):
     analysis = config['full_analysis']

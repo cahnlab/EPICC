@@ -89,5 +89,7 @@ process.stdout.write(JSON.stringify({
   covered: ask(ctx, "formOptionPaths()"),
   shipped: ask(ctx, "unshownDefaults()"),
   assays: ask(ctx, "trimmingAssays()"),
+  menus: ask(ctx, "menuWords()"),
+  switches: ask(ctx, "switchOptions()"),
   rows: ask(ctx, "optionRows.map(function(r) { return r.path; })"),
 }));

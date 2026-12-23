@@ -3399,10 +3399,8 @@ var configState = {
   adapter1_ChIP: "auto",
   adapter2_ChIP: "auto",
   chip_fingerprint_plots: true,
-  fingerprint_samples: "auto",
   chip_aligner: "bowtie2",
   chip_mapping_strategy: "default",
-  chip_tracks_binsize: 1,
   chip_tracks_params: "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300",
   chip_callpeaks_params: "--keep-dup all --nomodel",
   // CUT&RUN / CUT&Tag peak callers (defaults differ from ChIP):
@@ -3466,7 +3464,6 @@ var configState = {
   structural_rna_on: true,
   structural_rna_filter: ["rRNA", "tRNA", "snRNA"],
   structural_rna_keep: [],
-  infernal_threshold: "ga",
   rfam_pin_release: true,
   shortstack_params: "--mmap u --dicermin 21 --dicermax 24",
   shortstack_dn_mirna: true,
@@ -3699,7 +3696,7 @@ function buildOptionRow(path, when) {
     var id = "cfg-" + path + (twin ? "-" + (twin + 1) : "");
     row = el("div", { className: "cfg-row" });
     row.appendChild(el("label", { htmlFor: id, textContent: f.label }));
-    var numeric = f.type === "number";
+    var numeric = f.type === "number" && !f.word;   // a number box takes no word
     var attrs = { type: numeric ? "number" : "text", id: id, value: String(configState[path]) };
     if (numeric) {
       attrs.step = f.whole ? "1" : "any";
@@ -4876,17 +4873,12 @@ function buildConfigForm() {
     ["default", "repeat", "repeatall", "all", "custom"],
     mappingStrategyHelp()));
   appendCustomStrategy(chipBody, "chip_mapping_strategy");
-  chipBody.appendChild(buildNumberRow("Bigwig bin size:", "chip_tracks_binsize", 1, 1000000));
+  chipBody.appendChild(buildOptionRow("chip_tracks.binsize"));
   chipBody.appendChild(buildTextRow("Bigwig parameters:", "chip_tracks_params",
     "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"));
   chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
     "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
-  chipBody.appendChild(buildTextRow("Fingerprint samples (auto or integer):", "fingerprint_samples", "auto",
-    "A fingerprint plot is a quality check: it shows how far each sample's signal stands out "
-    + "from its control. It is drawn from a random set of 500-bp genomic bins, and this sets "
-    + "how many (deeptools plotFingerprint). \"auto\" (default) takes half of the genome's bins, from its "
-    + "effective size; an integer sets the number directly. Fewer bins run faster but give "
-    + "noisier curves (deeptools' own default is 500000)."));
+  chipBody.appendChild(buildOptionRow("fingerprint_samples"));
 
   chipBody.appendChild(el("h3", { textContent: "Peak calling: ChIP-seq" }));
   chipBody.appendChild(buildTextRow("MACS2 parameters:", "chip_callpeaks_params",
@@ -5069,8 +5061,7 @@ function buildConfigForm() {
   function syncSrPanel() { srPanel.style.display = configState.structural_rna_on ? "block" : "none"; }
   srToggle.querySelector("input").addEventListener("change", syncSrPanel);
   syncSrPanel();
-  srnaBody.appendChild(buildTextRow("Infernal threshold:", "infernal_threshold",
-    "ga", 'Rfam gathering threshold ("ga", recommended) or numeric E-value (e.g. 1e-5)'));
+  srnaBody.appendChild(buildOptionRow("infernal_threshold"));
   srnaBody.appendChild(buildToggleRow("Pin the Rfam release (15.1)", "rfam_pin_release",
     "Rfam 15.1: the structural RNAs found stay the same until EPICC moves the pin.",
     "Current Rfam release: a new release reruns the Rfam scan of each genome, then depletion "
@@ -5533,6 +5524,13 @@ function optionFields() {
   add("diffpeaks_params.chip_se", "text", "-w 2000", "MAnorm options (one or both SE):", { help:
     "-w is the width of the window around each peak summit: about 2000 for histone marks, 1000 "
     + "for transcription factors." });
+  add("chip_tracks.binsize", "number", 1, "Bigwig bin size:", whole(1, 1000000));
+  add("fingerprint_samples", "number", "auto", "Fingerprint samples (auto or integer):", whole(1, null, { word: "auto", help:
+    "A fingerprint plot is a quality check: it shows how far each sample's signal stands out "
+    + "from its control. It is drawn from a random set of 500-bp genomic bins, and this sets "
+    + "how many (deeptools plotFingerprint). \"auto\" (default) takes half of the genome's bins, from its "
+    + "effective size; an integer sets the number directly. Fewer bins run faster but give "
+    + "noisier curves (deeptools' own default is 500000)." }));
   add("atac_tracks.binsize", "number", 1, "Bigwig bin size:", whole(1, 1000000));
   add("atac_tracks.params", "text", "--normalizeUsing CPM", "Bigwig parameters:", { help: "Options of deeptools bamCoverage." });
   add("atac_callpeaks.peaktype", "choice", "narrow", "Peak type:", { values: ["narrow", "broad"], help:
@@ -5585,6 +5583,10 @@ function optionFields() {
     + "HAC or SUP), \"map-ont\" for standard Nanopore reads, \"map-hifi\" for PacBio HiFi." });
   add("dmc_methylation.pileup.combine_mods", "flag", true, "Count 5mC and 5hmC together", {
     on: "Total methylation, as bisulfite sequencing measures it.", off: "5mC only: 5hmC calls are left out." });
+
+  // sRNA
+  add("infernal_threshold", "number", "ga", "Infernal threshold:", { above: 0, word: "ga", help:
+    "Rfam gathering threshold (\"ga\", recommended) or numeric E-value (e.g. 1e-5)" });
 
   // Motifs
   add("motif_params.min_region_size", "number", 8, "Min region size (bp):", whole(0, null, { help:
@@ -5727,6 +5729,7 @@ function fieldError(f, state, table) {
   }
   if (t === "") return "";
   if (f.type === "number") {
+    if (f.word && t.toLowerCase() === f.word) return "";
     var n = Number(t);
     var ok = !isNaN(n) && isFinite(n) && (!f.whole || /^-?\d+$/.test(t))
       && (f.min == null || n >= f.min) && (f.above == null || n > f.above) && (f.max == null || n <= f.max)
@@ -5735,7 +5738,7 @@ function fieldError(f, state, table) {
     return "a " + (f.whole ? "whole " : "") + "number"
       + (f.above != null ? " above " + f.above + (f.max != null ? ", up to " + f.max : f.below != null ? " and below " + f.below : "")
          : f.min != null && f.max != null ? " from " + f.min + " to " + f.max
-         : f.min != null ? " of " + f.min + " or more" : "");
+         : f.min != null ? " of " + f.min + " or more" : "") + (f.word ? ", or " + f.word : "");
   }
   if (f.type === "body") {
     // a length, or an imported option text such as "-m 3000 --unscaled5prime 100"
@@ -5863,15 +5866,15 @@ function formOptionPaths() {
     "full_analysis", "te_analysis", "GO", "rna_deduplicate", "trimmed_fastqs", "force_bam_realign",
     "use_node_tmpdir", "keep_intermediates", "keep_trimmed_fastqs", "keep_final_bams", "keep_merged_bams",
     "keep_shifted_bams", "keep_cx_reports", "keep_dmc_intermediates", "keep_dmc_inputs", "deg_options", "srna_deg_options",
-    "chip_fingerprint_plots", "fingerprint_samples", "chip_aligner", "atac_aligner",
-    "chip_mapping_strategy", "atac_mapping_strategy", "chip_tracks.binsize", "chip_tracks.params",
+    "chip_fingerprint_plots", "chip_aligner", "atac_aligner",
+    "chip_mapping_strategy", "atac_mapping_strategy", "chip_tracks.params",
     "chip_callpeaks.params", "cut_callpeaks.broad_caller", "cut_callpeaks.narrow_caller",
     "cut_callpeaks.epic2_params", "cut_callpeaks.seacr_norm", "cut_callpeaks.seacr_threshold",
     "cut_callpeaks.macs2_params_pe", "cut_callpeaks.macs2_params_se", "pseudorep_control",
     "upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps", "upset_n_intersections",
     "rna_tracks.RNAseq.strandedness", "rna_tracks.RNAseq.multimap", "rna_tracks.RAMPAGE.strandedness",
     "rna_tracks.RAMPAGE.multimap", "methylation_contexts", "custom_script_dmrs", "dmr_thresholds.min_diff",
-    "nextflex_v3_deduplication", "structural_rna_classes", "infernal_threshold", "rfam_pin_release",
+    "nextflex_v3_deduplication", "structural_rna_classes", "rfam_pin_release",
     "shortstack_params", "shortstack_dn_mirna", "srna_min_size", "srna_max_size", "srna_heatmap_sizes",
     "motifs", "motifs_allreps", "jaspar_pin_release", "plot_allreps", "plot_heatmaps", "plot_profiles",
     "heatmaps_scales", "plot_order", "stranded_heatmaps", "heatmaps_sort_options", "profiles_scale",
@@ -7530,13 +7533,11 @@ function configStateToYAML() {
   for (var tk in trim) cfg[tk] = trim[tk];
 
   cfg.chip_fingerprint_plots = configState.chip_fingerprint_plots;
-  cfg.fingerprint_samples = configState.fingerprint_samples;
   cfg.chip_aligner = configState.chip_aligner;
   cfg.atac_aligner = configState.atac_aligner;
   cfg.chip_mapping_strategy = configState.chip_mapping_strategy;
   cfg.atac_mapping_strategy = configState.atac_mapping_strategy;
   cfg.chip_tracks = {
-    binsize: configState.chip_tracks_binsize,
     params: configState.chip_tracks_params
   };
   cfg.chip_callpeaks = {
@@ -7586,7 +7587,6 @@ function configStateToYAML() {
       : [],
     keep: configState.structural_rna_keep.slice()
   };
-  cfg.infernal_threshold = configState.infernal_threshold;
   releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);
   cfg.shortstack_params = configState.shortstack_params;
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
@@ -7720,6 +7720,63 @@ function exportYAML() {
   downloadBlob(yamlStr, "application/x-yaml", "epicc-options.yaml");
 }
 
+// The words each menu option takes, as the pipeline checks them; a mapping
+// strategy is one of these or of the file's own bt2_mapping_strategy.
+function menuWords() {
+  var aligners = ["bowtie2", "chromap"], strategies = ["default", "repeat", "repeatall", "all", "custom"];
+  var strands = ["reverse", "forward", "unstranded"], multimap = ["multiple", "unique"];
+  return {
+    "keep_intermediates": ["standard", "none", "custom", "all"],
+    "chip_aligner": aligners, "atac_aligner": aligners,
+    "chip_mapping_strategy": strategies, "atac_mapping_strategy": strategies,
+    "cut_callpeaks.broad_caller": ["epic2", "seacr", "macs2"],
+    "cut_callpeaks.narrow_caller": ["seacr", "macs2"],
+    "cut_callpeaks.seacr_norm": ["norm", "non"],
+    "cut_callpeaks.seacr_threshold": ["stringent", "relaxed"],
+    "pseudorep_control": ["matched", "halves", "full"],
+    "rna_tracks.RNAseq.strandedness": strands, "rna_tracks.RAMPAGE.strandedness": strands,
+    "rna_tracks.RNAseq.multimap": multimap, "rna_tracks.RAMPAGE.multimap": multimap,
+    "heatmaps_scales": ["type", "sample", "default", "shared"],
+    "heatmaps_sort_options": ["mean", "median", "no"],
+    "profiles_scale": ["mean", "median"], "browser_scales": ["sample", "type"]
+  };
+}
+
+// The switches with a row of their own in the form.
+function switchOptions() {
+  return ["full_analysis", "te_analysis", "GO", "trimmed_fastqs", "keep_trimmed_fastqs", "keep_final_bams",
+    "keep_merged_bams", "keep_shifted_bams", "keep_cx_reports", "keep_dmc_intermediates",
+    "chip_fingerprint_plots", "custom_script_dmrs", "nextflex_v3_deduplication", "shortstack_dn_mirna",
+    "plot_allreps", "stranded_heatmaps", "browser_TE_file", "upset_allreps", "srna_upset_allreps",
+    "srna_upset_require_all_reps", "motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"];
+}
+
+// Reads the switches and menu options of an imported file as the pipeline does
+// (js-yaml gives an unquoted no as text), takes out of cfg those with a value
+// the pipeline refuses, and returns these, one line each.
+function readChoices(cfg) {
+  var bad = [], menus = menuWords();
+  function read(path, value) {
+    var parts = path.split("."), last = parts.pop();
+    var block = parts.length ? getOption(cfg, parts) : cfg;
+    if (!isMapping(block) || block[last] == null) return;
+    var got = value(block[last]);
+    if (got !== null) { block[last] = got; return; }
+    bad.push(path + ": " + (typeof block[last] === "object" ? JSON.stringify(block[last]) : block[last]));
+    delete block[last];
+  }
+  switchOptions().forEach(function(k) { read(k, function(v) { return flagFromConfig(v, null); }); });
+  Object.keys(menus).forEach(function(k) {
+    var words = /_mapping_strategy$/.test(k) && isMapping(cfg.bt2_mapping_strategy)
+      ? menus[k].concat(Object.keys(cfg.bt2_mapping_strategy)) : menus[k];
+    read(k, function(v) {
+      if (v === false && words.indexOf("no") >= 0) v = "no";
+      return words.indexOf(v) >= 0 ? v : null;
+    });
+  });
+  return bad;
+}
+
 function handleYAMLImport(text) {
   var cfg;
   try {
@@ -7733,27 +7790,20 @@ function handleYAMLImport(text) {
     return;
   }
 
+  // values the pipeline refuses; the form keeps its own, and names them below
+  var badFlags = readChoices(cfg);
+
+  switchOptions().forEach(function(k) { if (cfg[k] != null) configState[k] = cfg[k]; });
+
   // Simple fields
   if (cfg.repo_folder != null) configState.repo_folder = cfg.repo_folder;
   configState.output_dir = cfg.output_dir != null ? String(cfg.output_dir) : "";
   if (cfg.analysis_name != null) configState.analysis_name = cfg.analysis_name;
   if (cfg.sample_file != null) syncSampleFilename(String(cfg.sample_file));
-  if (cfg.full_analysis != null) configState.full_analysis = !!cfg.full_analysis;
-  if (cfg.te_analysis != null) configState.te_analysis = !!cfg.te_analysis;
-  if (cfg.GO != null) configState.GO = !!cfg.GO;
   if (cfg.rna_deduplicate != null && rnaDedupFromConfig(cfg.rna_deduplicate) !== null) {
     configState.rna_deduplicate = rnaDedupFromConfig(cfg.rna_deduplicate);
   }
-  if (cfg.trimmed_fastqs != null) configState.trimmed_fastqs = !!cfg.trimmed_fastqs;
   if (cfg.keep_intermediates != null) configState.keep_intermediates = String(cfg.keep_intermediates);
-  if (cfg.keep_trimmed_fastqs != null) configState.keep_trimmed_fastqs = !!cfg.keep_trimmed_fastqs;
-  if (cfg.keep_final_bams != null) configState.keep_final_bams = !!cfg.keep_final_bams;
-  if (cfg.keep_merged_bams != null) configState.keep_merged_bams = !!cfg.keep_merged_bams;
-  if (cfg.keep_shifted_bams != null) configState.keep_shifted_bams = !!cfg.keep_shifted_bams;
-  if (cfg.keep_cx_reports != null) configState.keep_cx_reports = !!cfg.keep_cx_reports;
-  if (cfg.keep_dmc_intermediates != null) configState.keep_dmc_intermediates = !!cfg.keep_dmc_intermediates;
-  if (cfg.chip_fingerprint_plots != null) configState.chip_fingerprint_plots = !!cfg.chip_fingerprint_plots;
-  if (cfg.fingerprint_samples != null) configState.fingerprint_samples = String(cfg.fingerprint_samples);
   if (cfg.chip_aligner != null) configState.chip_aligner = cfg.chip_aligner;
   if (cfg.atac_aligner != null) configState.atac_aligner = cfg.atac_aligner;
   if (cfg.chip_mapping_strategy != null) configState.chip_mapping_strategy = cfg.chip_mapping_strategy;
@@ -7764,8 +7814,6 @@ function handleYAMLImport(text) {
     configState.mc_context_CHG = mcSet.has("CHG");
     configState.mc_context_CHH = mcSet.has("CHH");
   }
-  if (cfg.custom_script_dmrs != null) configState.custom_script_dmrs = !!cfg.custom_script_dmrs;
-  if (cfg.nextflex_v3_deduplication != null) configState.nextflex_v3_deduplication = !!cfg.nextflex_v3_deduplication;
   if (cfg.structural_rna_classes && typeof cfg.structural_rna_classes === "object") {
     var srcSr = cfg.structural_rna_classes;
     if (Array.isArray(srcSr.filter)) {
@@ -7774,25 +7822,15 @@ function handleYAMLImport(text) {
     }
     if (Array.isArray(srcSr.keep)) configState.structural_rna_keep = srcSr.keep.map(String);
   }
-  if (cfg.infernal_threshold != null) configState.infernal_threshold = String(cfg.infernal_threshold);
   if (cfg.shortstack_params != null) configState.shortstack_params = cfg.shortstack_params;
-  if (cfg.shortstack_dn_mirna != null) configState.shortstack_dn_mirna = !!cfg.shortstack_dn_mirna;
   if (cfg.srna_min_size != null) configState.srna_min_size = cfg.srna_min_size;
   if (cfg.srna_max_size != null) configState.srna_max_size = cfg.srna_max_size;
   if (cfg.srna_heatmap_sizes != null) {
     configState.srna_heatmap_sizes = Array.isArray(cfg.srna_heatmap_sizes)
       ? cfg.srna_heatmap_sizes.join(", ") : String(cfg.srna_heatmap_sizes);
   }
-  if (cfg.plot_allreps != null) configState.plot_allreps = !!cfg.plot_allreps;
   if ("plot_heatmaps" in cfg) configState.plot_heatmaps = matrixKindsFromConfig(cfg.plot_heatmaps);
   if ("plot_profiles" in cfg) configState.plot_profiles = matrixKindsFromConfig(cfg.plot_profiles);
-  // switches the pipeline reads with _flag; one it would refuse keeps the form's value, named after the import
-  var badFlags = [];
-  ["upset_allreps", "srna_upset_allreps", "srna_upset_require_all_reps",
-   "motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach(function(k) {
-    if (cfg[k] != null && flagFromConfig(cfg[k], null) === null) badFlags.push(k + ": " + cfg[k]);
-    configState[k] = flagFromConfig(cfg[k], configState[k]);
-  });
   // a release pin is on unless the file turns it off
   ["rfam_pin_release", "jaspar_pin_release"].forEach(function(k) {
     var pin = releasePinFromConfig(cfg[k]);
@@ -7802,10 +7840,8 @@ function handleYAMLImport(text) {
   if (cfg.upset_n_intersections != null) configState.upset_n_intersections = String(cfg.upset_n_intersections).trim();
   if (cfg.heatmaps_scales != null) configState.heatmaps_scales = cfg.heatmaps_scales;
   if (cfg.plot_order != null) Object.assign(configState, plotOrderFromConfig(cfg.plot_order));
-  if (cfg.stranded_heatmaps != null) configState.stranded_heatmaps = !!cfg.stranded_heatmaps;
   if (cfg.heatmaps_sort_options != null) configState.heatmaps_sort_options = cfg.heatmaps_sort_options;
   if (cfg.profiles_scale != null) configState.profiles_scale = cfg.profiles_scale;
-  if (cfg.browser_TE_file != null) configState.browser_TE_file = !!cfg.browser_TE_file;
   if (cfg.browser_scales != null) configState.browser_scales = cfg.browser_scales;
   // browser_colors: exported only when set, so absent means none
   var bcIn = isMapping(cfg.browser_colors) ? cfg.browser_colors : {};
@@ -7855,7 +7891,6 @@ function handleYAMLImport(text) {
 
   // ChIP tracks
   if (cfg.chip_tracks) {
-    if (cfg.chip_tracks.binsize != null) configState.chip_tracks_binsize = cfg.chip_tracks.binsize;
     if (cfg.chip_tracks.params != null) configState.chip_tracks_params = cfg.chip_tracks.params;
   }
   if (cfg.chip_callpeaks && cfg.chip_callpeaks.params != null) {
