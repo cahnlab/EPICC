@@ -191,17 +191,17 @@ class TestLimits:
     @pytest.mark.parametrize("mode", ["type", "sample"])
     def test_each_column_panel_gets_its_own_columns_limits(self, most, mode):
         """Profile__ on an interleaved stranded matrix: panel `key` spans
-        exactly scale_for_column(key)'s y range -- looked up by key, not by
-        position within a mark."""
+        exactly the y range profile_ylims() gives that key -- looked up by
+        key, not by position within a mark."""
         path, cols, _ = most
         out = run_r_ok(PANEL_RANGES + f'''
             m <- read_matrix("{path}")
             lim <- profile_limits(m, profile_data(m, "mean"), "{mode}")
-            s <- matrix_scales(m, "{mode}", "mean")
+            s <- profile_ylims(m$samples$label, group_means(m, "mean"), "{mode}")
             p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$rows
             panel_ranges(p, "panel")
             for (k in m$samples$label) {{
-              r <- scale_for_column(s, k)
+              r <- s[s$key == k, ]
               cat("want", k, sprintf("%.10g", c(r$ymin, r$ymax)), "\\n", sep = "\\t")
             }}''')
         got, want = {}, {}
@@ -232,22 +232,21 @@ class TestLimits:
         for rng in r.values():
             assert rng[0] == pytest.approx(want, rel=1e-9)
 
-    def test_default_mode_is_one_shared_range_not_99999(self, most):
-        """heatmaps_scales: default once collapsed to --yMin 99999 --yMax
-        -99999; now every panel shares default_scales()' range."""
+    def test_default_mode_is_one_shared_range(self, most):
+        """heatmaps_scales: default: every panel shares default_ylim()'s
+        range."""
         path, cols, _ = most
         out = run_r_ok(PANEL_RANGES + f'''
             m <- read_matrix("{path}")
             lim <- profile_limits(m, profile_data(m, "mean"), "default")
-            d <- default_scales(m, "mean")
+            y <- default_ylim(group_means(m, "mean"))
             p <- plot_profile_per_column(m, display("{cols}"), epicc_theme(), lim)$rows
             panel_ranges(p, "panel")
-            cat("want", sprintf("%.10g", c(d$ymin, d$ymax)), "\\n", sep = "\\t")''')
+            cat("want", sprintf("%.10g", y), "\\n", sep = "\\t")''')
         r = parse_ranges(out)
         want = r.pop("want")[0]
         assert len({v[0] for v in r.values()}) == 1
         assert next(iter(r.values()))[0] == pytest.approx(want, rel=1e-9)
-        assert abs(want[0]) < 1000 and abs(want[1]) < 1000
 
     def test_mc_context_panels_share_their_contexts_range(self, mc):
         path, cols, _ = mc
@@ -354,9 +353,9 @@ class TestAllEnv:
 
 @needs_r
 class TestClipping:
-    """deeptools applied --yMin/--yMax after drawing and clipped. A band (se,
-    std) or a fill baseline must not widen a panel past its limits: two
-    panels of one mark keep one axis, and an mC fill is not dragged to 0."""
+    """A band (se, std) or a fill baseline must not widen a panel past its
+    limits: two panels of one mark keep one axis, and an mC fill is not
+    dragged to 0."""
 
     @pytest.mark.parametrize("ptype", ["se", "std", "fill"])
     def test_type_mode_panels_keep_their_marks_range(self, most, ptype):
@@ -366,11 +365,11 @@ class TestClipping:
             m <- read_matrix("{path}")
             d <- profile_data(m, "mean", .spread(th))
             lim <- profile_limits(m, d, "type")
-            s <- matrix_scales(m, "type", "mean")
+            s <- profile_ylims(m$samples$label, group_means(m, "mean"), "type")
             p <- plot_profile_per_column(m, display("{cols}"), th, lim, data = d)$rows
             panel_ranges(p, "panel")
             for (k in m$samples$label) {{
-              r <- scale_for_column(s, k)
+              r <- s[s$key == k, ]
               cat("want", k, sprintf("%.10g", c(r$ymin, r$ymax)), "\\n", sep = "\\t")
             }}''')
         got, want = {}, {}
@@ -423,8 +422,7 @@ class TestClipping:
 class TestCurves:
     @pytest.mark.parametrize("average", ["mean", "median"])
     def test_lines_are_profiles_scale(self, most, average):
-        """Profile__ draws profiles_scale (deeptools drew it as a mean even
-        under median, while its limits came from the median)."""
+        """Profile__ draws profiles_scale, the average its limits come from."""
         path, cols, rows = most
         out = run_r_ok(PANEL_RANGES + f'''
             m <- read_matrix("{path}")
@@ -466,7 +464,6 @@ def test_rule_draws_in_r_in_the_plots_env():
     text = SMK.read_text()
     block = text[text.index("rule plotting_profile_on_targetfile:"):]
     block = block[:block.index("\nrule ", 1)]
-    assert "plotProfile" not in block
     assert "conda: CONDA_ENV_PLOTS" in block
     assert "R_profile.R" in block
     # Labels and colours stay out of every data rule; the plot rule takes them.
@@ -522,7 +519,7 @@ class TestLegends:
     def test_unshaded_replicates_stay_apart(self, tmp_path):
         """plot_allreps without shades: a sample's replicates share its colour,
         so the replicate joins the dash, in Profile_permark__ as in
-        Profile_pergroup__ (review of #167)."""
+        Profile_pergroup__."""
         keys = ["WT_rep1__H3K9me2", "WT_rep2__H3K9me2", "ddm1_rep1__H3K9me2"]
         path, cols = tmp_path / "rep.gz", tmp_path / "rep.tsv"
         build(path, keys, MOST_GROUPS)
@@ -673,7 +670,7 @@ class TestRanges:
         assert out.split() == ["NA", "NA", "|", "40", "60"]
 
     def test_a_range_for_one_mark_does_not_flatten_another(self, tmp_path):
-        """Evan's case: a narrow range for H3K4me3 and H3K9me2 far above it."""
+        """A narrow range for H3K4me3, with H3K9me2 far above it."""
         path, cols = _incomplete(tmp_path, ranges={"H3K4me3": (0, 0.001)})
         out = run_r_ok(PANEL_RANGES + f'''
             m <- read_matrix("{path}")

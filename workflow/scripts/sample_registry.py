@@ -1,5 +1,4 @@
-"""Sample registration: a stable UID per sample, from its input data (step 2
-of dev/docs/sample-uid-cache.md).
+"""Sample registration: a stable UID per sample, from its input data.
 
 A sample's UID is derived from what its Read_files point at, never from its
 name, so renaming a level or regrouping samples leaves it unchanged. Each
@@ -14,24 +13,24 @@ input is probed cheaply (no download) and the probe is kept in a manifest,
   HTTP(S)         keyed on the URL and size; ETag and Last-Modified are
                   recorded (an ETag from a generic server is opaque, e.g.
                   Apache's inode-size-mtime).
-  Local file      keyed on its content: the BLAKE2b hash of the whole file
-                  (tier 2), so a moved, copied or remounted file keeps its
-                  UID and changed content gets a new one. Each file is read
-                  once; it is read again only when its real path, size or
-                  mtime changes. hash_local_inputs: false keys it on its
-                  real path and size instead (a moved mtime at the same size
-                  is then only reported).
+  Local file      keyed on its content: the BLAKE2b hash of the whole file,
+                  so a moved, copied or remounted file keeps its UID and
+                  changed content gets a new one. Each file is read once; it
+                  is read again only when its real path, size or mtime
+                  changes. hash_local_inputs: false keys it on its real path
+                  and size instead (a moved mtime at the same size is then
+                  only reported).
 
 R1/R2 order counts; the order of '+'-merged parts does not. The digest is
 the SHA-256 of those keys in lowercase Crockford base32, and the UID is ``s``
 followed by its first ``uid_prefix_length`` characters (``s7k2m9qhx``): no
 case to fold, no character that could start an option, and never read as a
-number. The full digest is kept. Two samples whose different digests
-share a UID stop registration (raise uid_prefix_length); a changed
-uid_prefix_length renames the UID tree in place (uid_rename.py).
+number. The full digest is kept. Two samples whose different digests share a
+UID stop registration (raise uid_prefix_length); a changed uid_prefix_length
+renames the UID tree in place (uid_rename.py).
 
-The UID names the sample's directory in the per-sample cache (sample_cache.py). Stdlib only, so
-``epicc register`` can run it without snakemake.
+The UID names the sample's directory in the per-sample cache (sample_cache.py).
+Stdlib only, so ``epicc register`` can run it without snakemake.
 """
 
 import datetime
@@ -262,7 +261,7 @@ def probe(token):
         except OSError as e:
             raise RegistrationError(f"{token}: {e.strerror}")
         return {"kind": k, "method": "stat", "path": path, "size": st.st_size,
-                "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns,
+                "mtime_ns": st.st_mtime_ns,
                 "key": f"local:{path}:{st.st_size}"}
     if k == "sra":
         rec = probe_sra(token)
@@ -453,8 +452,7 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
                 same = (old.get("size"), old.get("mtime_ns")) == (rec["size"], rec["mtime_ns"])
                 if same and _hashed(old) == hash_local:
                     continue                     # unchanged: nothing to record
-                if (not hash_local and not same and old.get("size") == rec["size"]
-                        and old.get("mtime_ns") is not None):
+                if not hash_local and not same and old.get("size") == rec["size"]:
                     notes.append(f"{loc} was modified since it was registered "
                                  "(same size, new mtime); its UID is unchanged "
                                  "(hash_local_inputs is off, so its content was "
@@ -504,7 +502,6 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
     with open(path + ".lock", "w") as lock:
         fcntl.lockf(lock, fcntl.LOCK_EX)
         current = load_manifest(path)      # another run may have written since
-        before = dict(current["samples"])
         here = os.path.abspath(workdir or os.getcwd())
         old_prefix = current.get("uid_prefix_length")
         current["sources"].update(probes)
@@ -527,7 +524,7 @@ def register(sheet, output_dir, mode="on", prefix=DEFAULT_PREFIX, probe_fn=probe
         # folder must be renamed too. The plan takes those given before this
         # call (a digest new here has no folder under the old length); the
         # record takes all of them.
-        given = set(current.get("sample_digests", [])) | {e["digest"] for e in before.values()}
+        given = set(current.get("sample_digests", []))
         seen = given | {e["digest"] for e in current["samples"].values()}
         if sorted(seen) != current.get("sample_digests"):
             current["sample_digests"] = sorted(seen)

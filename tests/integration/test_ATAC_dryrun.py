@@ -36,12 +36,9 @@ _OUTPUT_DIR = load_output_dir("test_options_ATAC.yaml")
 
 # Per-replicate coverage bigwig targets
 WT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep1__test_genome.bw"
-WT_REP2_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__WT_ATAC_rep2__test_genome.bw"
-MUTANT_REP1_BIGWIG = f"{_OUTPUT_DIR}/ATAC/tracks/coverage__final__mutant_ATAC_rep1__test_genome.bw"
 
 # Per-replicate peak targets
 WT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__WT_ATAC_rep1__test_genome_peaks.narrowPeak"
-MUTANT_REP1_PEAKS = f"{_OUTPUT_DIR}/ATAC/peaks/peaks_atac__final__mutant_ATAC_rep1__test_genome_peaks.narrowPeak"
 
 # Analysis-level names (Assay__levels_label__Genome)
 ATAC_WT_ANALYSIS = "ATAC__WT__test_genome"
@@ -112,7 +109,7 @@ class TestATACWorkflow:
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         assert "track_coverage" in output and "link_track" in output
-        assert "alignmentSieve --ATACshift" in output
+        assert "atac_shift.sh" in output
         assert "atac_shift_bam" not in output and "track_merged_atac" not in output
 
     def test_atac_includes_bam_to_bed(self, snakemake_available, repo_root, test_options):
@@ -124,9 +121,9 @@ class TestATACWorkflow:
         output = result.stdout + result.stderr
         assert "atac_bam_to_bed" in output, "ATAC peak calling should use atac_bam_to_bed rule"
 
-    def test_atac_merged_track_uses_make_coverage(self, snakemake_available, repo_root, test_options):
-        """Merged-replicate tracks stay in results/: track_merged_atac on
-        the shifted merged BAM."""
+    def test_atac_merged_track_uses_track_merged_atac(self, snakemake_available, repo_root, test_options):
+        """Merged-replicate tracks are made in results/ by track_merged_atac,
+        from the shifted merged BAM."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, WT_MERGED_BIGWIG, ["--printshellcmds"])
@@ -263,15 +260,13 @@ class TestWildcardResolution:
             assert result.returncode == 0, f"Wildcard resolution failed for {target}: {result.stderr}"
 
     def test_allreps_motifs_plan(self, snakemake_available, repo_root, test_options):
-        """motifs_allreps asks for a motif analysis per replicate, named after
-        its mapped_name; _motif_input took that name for an unknown one, so
-        the whole run stopped while building the DAG."""
+        """motifs_allreps plans a motif analysis per replicate, named after
+        its mapped_name."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, extra_args=[
             "--printshellcmds", "--config", "motifs=True", "motifs_allreps=True"])
         assert result.returncode == 0, result.stderr[-3000:]
-        assert "is unknown" not in result.stderr
         peaks = "peaks_atac__final__WT_ATAC_rep1__test_genome_peaks"
         # the motif job's own input line (find_motifs_in_file)
         assert re.search(rf'peakfile="[^"]*/ATAC/peaks/{re.escape(peaks)}\.narrowPeak"',
@@ -365,12 +360,7 @@ class TestErrorHandling:
 # ===========================================================================
 
 class TestPeakTypeOption:
-    """The config knob must actually change how peaks are called.
-
-    calling_peaks_atac hardcoded narrowPeak while the target generator built
-    the path from the config, so setting broad failed the DAG rather than
-    calling broad peaks.
-    """
+    """atac_callpeaks.peaktype sets how ATAC peaks are called and named."""
 
     @pytest.fixture(scope="class")
     @classmethod

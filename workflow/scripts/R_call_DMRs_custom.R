@@ -1,12 +1,14 @@
 #!/usr/bin/env Rscript
 
-# Custom parameter-sweep DMR caller (opt-in via custom_script_dmrs: true).
-# Sweeps DMRcaller's method (noise_filter, bins) x binSize (100, 200, 500)
-# for each requested methylation context, using the analytical thresholds
-# from the options file (dmr_thresholds) rather than hardcoded values.
+# Parameter-sweep DMR caller (custom_script_dmrs: true). Sweeps DMRcaller's
+# method (noise_filter, bins) x binSize (100, 200, 500) for each requested
+# methylation context, with the thresholds of the options file (dmr_thresholds).
 
 library(dplyr)
 library(DMRcaller)
+
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "dmr_common.R"))
 
 args = commandArgs(trailingOnly=TRUE)
 
@@ -36,8 +38,7 @@ for (kv in strsplit(min_diff_spec, ",")[[1]]) {
 
 chrs<-GRanges(seqnames = chromsizes$chr, ranges = IRanges(start = 1, end = chromsizes$length))
 
-methylationDatasample1pool<-readBismarkPool(list_sample1)
-methylationDatasample2pool<-readBismarkPool(list_sample2)
+pools<-pool_samples(list(lapply(list_sample1, readBismark), lapply(list_sample2, readBismark)))
 
 tot_file <- NULL
 for ( meth in c("noise_filter", "bins") ) {
@@ -47,23 +48,20 @@ for ( meth in c("noise_filter", "bins") ) {
 		summary_combo <- NULL
 		for ( ctx in contexts ) {
 
-			DMRs<-computeDMRs(methylationDatasample1pool, methylationDatasample2pool, regions=chrs, context=ctx, method=meth, binSize=bs, test="score", pValueThreshold=q_value, minCytosinesCount=min_cytosines, minProportionDifference=min_diff[[ctx]], minGap=min_gap, minSize=min_size, minReadsPerCytosine=min_reads, cores=threads)
+			DMRs<-computeDMRs(pools[[1]], pools[[2]], regions=chrs, context=ctx, method=meth, binSize=bs, test="score", pValueThreshold=q_value, minCytosinesCount=min_cytosines, minProportionDifference=min_diff[[ctx]], minGap=min_gap, minSize=min_size, minReadsPerCytosine=min_reads, cores=threads)
 
-			colname<-paste0(ctx, "_DMRs")
+			n_type<-c(hyper=0L, hypo=0L)
 			if ( length(DMRs) > 0 ) {
 				df<-data.frame(Chr=seqnames(DMRs),Start=start(DMRs)-1,End=end(DMRs),firstsample=mcols(DMRs)$proportion1,secondsample=mcols(DMRs)$proportion2, qValue=mcols(DMRs)$pValue) %>%
 					mutate(Delta=firstsample-secondsample)
 
 				write.table(df,paste0(output_dir,"/mC/DMRs/",sample1,"__vs__",sample2,"__",ctx,"_DMRs_",meth,"_",bs,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 
-				s<-mutate(df, Type=ifelse(Delta>0, "hyper", "hypo"), Method=meth, Binsize=bs) %>%
-					group_by(Type, Method, Binsize) %>%
-					summarize(n=n(), .groups = "drop")
-				names(s)[names(s) == "n"]<-colname
-			} else {
-				s<-tibble::tibble(Type=c("hyper", "hypo"), Method=meth, Binsize=bs)
-				s[[colname]]<-c(0, 0)
+				n_type<-c(hyper=sum(df$Delta > 0), hypo=sum(df$Delta <= 0))
 			}
+			# both rows for every context: merge() keeps only the rows all have
+			s<-data.frame(Type=names(n_type), Method=meth, Binsize=bs)
+			s[[paste0(ctx, "_DMRs")]]<-unname(n_type)
 
 			if (is.null(summary_combo)) {
 				summary_combo<-s

@@ -21,7 +21,7 @@ SMK = REPO / "workflow" / "rules" / "combined_analysis.smk"
 
 sys.path.insert(0, os.path.join(REPO, "workflow", "scripts"))
 from config_validation import (  # noqa: E402
-    REMOVED_PLOT_OPTIONS, THEME_TYPES, plot_theme_spec, unmatched_theme_entries)
+    THEME_TYPES, plot_theme_spec, unmatched_theme_entries)
 
 
 def spec_json(cfg):
@@ -83,30 +83,11 @@ class TestPlotThemeSpec:
         assert a == b
 
 
-# --- removed deeptools plot options, map entries, unmatched keys -------------
+# --- shipped options, map entries, unmatched keys ----------------------------
 
-class TestRemovedPlotOptions:
-    def test_shipped_options_file(self):
-        import yaml
-        cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
-        for key in REMOVED_PLOT_OPTIONS:
-            assert key not in cfg
-        plot_theme_spec(cfg)
-
-    @pytest.mark.parametrize("key,value", [
-        ("heatmaps_plot_params", {"all": "--colorMap seismic"}),
-        ("profiles_plot_params", "--plotType lines"),
-        ("heatmap_sort_mc_after_others", False),
-    ])
-    def test_each_stops_the_run_naming_its_replacement(self, key, value):
-        with pytest.raises(ValueError, match=key) as e:
-            plot_theme_spec({key: value})
-        assert REMOVED_PLOT_OPTIONS[key] in str(e.value)
-
-    def test_snakefile_has_no_translation_left(self):
-        text = (REPO / "workflow" / "Snakefile").read_text()
-        assert "R_DRAWN_PLOT_FAMILIES" not in text
-        assert "PLOT_THEME_JSON = plot_theme_spec(config)" in text
+def test_shipped_options_file():
+    import yaml
+    plot_theme_spec(yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text()))
 
 
 class TestTypeMapEntries:
@@ -126,13 +107,18 @@ class TestTypeMapEntries:
         with pytest.raises(ValueError, match="at least two colours"):
             plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": value}}})
 
+    def test_an_empty_colour_says_to_quote_it(self):
+        """`RNAseq: #1b9e77`, unquoted, is an empty entry in YAML."""
+        with pytest.raises(ValueError, match="heatmap_colors.RNAseq is empty; quote a hex colour"):
+            plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNAseq": None}}})
+
     @pytest.mark.parametrize("method", ["bicubic", "none", "lanczos"])
     def test_only_bilinear_and_nearest(self, method):
         with pytest.raises(ValueError, match="bilinear, nearest"):
             plot_theme_spec({"plot_theme_overrides": {"heatmap_interpolation": {"RNAseq": method}}})
 
     def test_a_map_must_be_a_mapping(self):
-        with pytest.raises(ValueError, match="heatmap_colors must map"):
+        with pytest.raises(ValueError, match="heatmap_colors must be a mapping"):
             plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": "viridis"}})
 
     def test_unmatched_entries(self):
@@ -178,19 +164,9 @@ def test_profile_rule_hands_the_theme_to_the_r_script():
 @needs_r
 class TestTheme:
     def test_default_theme_without_a_file(self, tmp_path):
-        proc = _r("cat(th$base_size, th$line_width, length(th$palette))")
+        proc = _r("cat(th$base_size, th$line_width)")
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.split() == ["11", "0.6", "20"]
-
-    def test_palette_matches_the_snakemake_tab20(self, tmp_path):
-        # Same list as _PALETTES["tab20"] in combined_analysis.smk.
-        text = SMK.read_text()
-        block = text[text.index('"tab20": ['):]
-        block = block[:block.index("]")]
-        smk_tab20 = [c.strip().strip('"').lower() for c in block.split("[", 1)[1].split(",") if c.strip()]
-        proc = _r("cat(tolower(th$palette), sep='\\n')")
-        assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.split() == smk_tab20
+        assert proc.stdout.split() == ["11", "0.6"]
 
     def test_named_theme(self, tmp_path):
         proc = _r("cat(th$base_size)", {"theme": "presentation", "overrides": {}}, tmp_path)
@@ -358,15 +334,6 @@ class TestTheme:
                   "inherits(g$panel.grid.minor, 'element_blank'))")
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.split() == ["TRUE", "TRUE"]
-
-
-def test_rna_rampage_key_refused_with_its_new_name():
-    import pytest as _pt
-    from config_validation import plot_theme_spec, plot_ranges_spec
-    with _pt.raises(ValueError, match="now RAMPAGE"):
-        plot_theme_spec({"plot_theme_overrides": {"heatmap_colors": {"RNA_RAMPAGE": "Reds"}}})
-    with _pt.raises(ValueError, match="now RAMPAGE"):
-        plot_ranges_spec({"plot_ranges": {"heatmap": {"RNA_RAMPAGE": [0, 1]}}})
 
 
 def test_all_white_heatmap_list_refused():

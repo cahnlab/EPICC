@@ -5,8 +5,7 @@
 A multi-omics fission yeast test case covering 4 assay types: ChIP_broad (PE),
 ChIP_narrow (SE), RNAseq (SE), and sRNA (SE). Uses the full S. pombe genome
 (~12.6 Mbp, 3 chromosomes). Reference files are bundled in the repository
-under `tests/integration/data/Spombe/`. This is the primary dry-run test case
-used for CI regression testing.
+under `tests/integration/data/Spombe/`. This is the primary dry-run test case.
 
 ## Reference Genome
 
@@ -130,7 +129,7 @@ sRNA libraries.
 |-------|-----------|--------|-------------------|---------|--------|
 | ChIP_broad (H3K9me2) | WT, dcr1 | PE | 2 / 1 | 3 | GSE156069 |
 | ChIP_broad (H3K9me3) | WT, dcr1 | PE | 2 / 1 | 3 | GSE156069 |
-| ChIP_broad (WCE ctrl) | WT | PE | 1 | 1 | GSE156069 |
+| ChIP_broad (WCE ctrl) | WT | PE | 1 | 1 | GSE97746 |
 | ChIP_narrow (H3K4me3) | WT | SE | 2 | 2 | GSE280066 |
 | ChIP_narrow (Input ctrl) | WT | SE | 1 | 1 | GSE280066 |
 | RNAseq | WT, dcr1 | SE | 2 / 2 | 4 | GSE278839 |
@@ -156,4 +155,4 @@ IDR analysis requires 2 replicates and will only run for WT.
 
 At ~12.6 Mbp, S. pombe is ideal for fast dry-run and integration testing.
 Full pipeline runs complete in minutes rather than hours. The genome is
-bundled in the repository to avoid download dependencies during CI.
+bundled in the repository, so the dry-run needs no download.

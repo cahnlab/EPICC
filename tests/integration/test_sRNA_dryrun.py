@@ -12,7 +12,6 @@ Test samples (from test_samples_sRNA.tsv):
   mutant2_sRNA_rep1   sRNA  SE  genotype:mutant2
 """
 
-import os
 import re
 import pytest
 from pathlib import Path
@@ -33,8 +32,7 @@ _OUTPUT_DIR = load_output_dir("test_options_sRNA.yaml")
 # ---------------------------------------------------------------------------
 
 # Per-replicate targets are genome-qualified (mapped_name), as the pipeline
-# builds them. A bare path is still constructible from the wildcards but is
-# not what any generator requests.
+# requests them.
 _G = "test_genome"
 
 # Per-replicate sized bigwig targets
@@ -272,8 +270,7 @@ _DEPLETION_RULES = ("deplete_structural_rnas", "make_bt2_indices_for_structural_
 
 
 class TestNoDepletion:
-    """filter: [] skips the Rfam scan and the depletion step entirely; the
-    structural_rna_depletion toggle it replaced stops the run."""
+    """filter: [] skips the Rfam scan and the depletion step entirely."""
 
     def _assert_no_depletion(self, result):
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
@@ -298,19 +295,35 @@ class TestNoDepletion:
         self._assert_no_depletion(run_snakemake_dryrun(
             repo_root, opts, WT_REP1_21NT_PLUS, ["--printshellcmds"]))
 
-    @pytest.mark.parametrize("value", ["false", "true"])
-    def test_removed_toggle_stops_the_run(self, snakemake_available, repo_root,
-                                          test_options, tmp_path, value):
+
+# ===========================================================================
+# TestTargetRegions
+# ===========================================================================
+
+class TestTargetRegions:
+    """`epicc output --plot-type srna-clusters`: ShortStack counts on the
+    user's file, and edgeR's tables take the regions from its Results.txt,
+    whatever the format of the file."""
+
+    @pytest.mark.parametrize("name,line", [
+        ("miRNAs.gff3", "chr1\tx\tmiRNA\t101\t200\t.\t+\t.\tID=r1"), ("loci.bed", "chr1\t100\t200\tr1"),
+        ("loci.txt", "chr1:101-200\tr1")])
+    def test_region_table(self, snakemake_available, repo_root, test_options, tmp_path, name, line):
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
-        opts = tmp_path / "opts.yaml"
-        opts.write_text(Path(test_options).read_text()
-                        + f"structural_rna_depletion: {value}\n")
-        result = run_snakemake_dryrun(repo_root, str(opts), WT_REP1_21NT_PLUS,
-                                      ["--printshellcmds"])
-        assert result.returncode != 0
-        assert ("structural_rna_depletion was replaced by structural_rna_classes"
-                in result.stdout + result.stderr)
+        loci = tmp_path / name
+        loci.write_text(line + "\n")
+        out = f"{tmp_path}/results/sRNA"
+        result = run_snakemake_dryrun(
+            repo_root, test_options,
+            f"{out}/chkpts/calling_differential_sRNA_clusters__test_sRNA__test_genome__on_mine.done",
+            ["--printshellcmds", "--config", f"output_dir={tmp_path}/results", f"srna_target_file={loci}",
+             "srna_target_file_label=mine"])
+        said = result.stdout + result.stderr
+        assert result.returncode == 0, said
+        assert f'loci="{loci}"' in said
+        call = next(ln for ln in said.splitlines() if "R_call_srna_DEGs.R" in ln)
+        assert f'"mine" "{out}/clusters/test_sRNA__test_genome__on_mine/Results.txt"' in call
 
 
 # ===========================================================================
@@ -496,7 +509,7 @@ class TestShortStackOutputNamesMatchAligner:
     In the sample cache that file is linked under the UID, so nothing there
     carries a sample name; the results-side link of the condensed BAM is
     named clean__{mapped_name}_condensed.bam, which the joint ShortStack run
-    turns into its Counts.txt column names (#71). A dry-run cannot run
+    turns into its Counts.txt column names. A dry-run cannot run
     ShortStack, so check the commands.
     """
 

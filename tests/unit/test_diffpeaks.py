@@ -116,7 +116,7 @@ def _layout_snippet():
 
 
 @pytest.mark.parametrize("layout,params,want", [
-    ("pe", "-w 1000 --s1 75 --s2 75", "-w 1000 --s1 75 --s2 75 --pe"),   # old ATAC_pe value
+    ("pe", "-w 1000 --s1 75 --s2 75", "-w 1000 --s1 75 --s2 75 --pe"),
     ("pe", "-w 2000 --pe", "-w 2000 --pe"),
     ("pe", "-w 2000 --paired-end", "-w 2000 --paired-end"),
     ("se", "-w 1000 --s1 75 --s2 75", "-w 1000 --s1 75 --s2 75"),
@@ -204,8 +204,8 @@ for n, extra in (("A", 250000), ("B", 260000)):
         # common peaks only: the simulation puts reads at the shared peaks
         return [(float(r[4]), float(r[5])) for r in rows if r[7] != "A_unique" and r[7] != "B_unique"]
 
-    old = run("-w 1000 --s1 75 --s2 75", "old")
-    assert all(m == 0 and a == 0 for m, a in old)               # #123: no read counted
-    new = run("-w 1000 --pe", "new")
-    assert all(a > 0 for _, a in new)
-    assert sum(1 for m, _ in new if m < -0.8) == 2              # the two peaks 4x higher in B
+    without_pe = run("-w 1000 --s1 75 --s2 75", "without_pe")
+    assert all(m == 0 and a == 0 for m, a in without_pe)        # no read counted
+    with_pe = run("-w 1000 --pe", "with_pe")
+    assert all(a > 0 for _, a in with_pe)
+    assert sum(1 for m, _ in with_pe if m < -0.8) == 2          # the two peaks 4x higher in B

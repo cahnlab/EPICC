@@ -266,7 +266,7 @@ def test_size_stats_read_the_cached_length_tables(tmp_path):
     assert re.search(rf"/{G}/d{B32}/lengths\.txt$", cached(out, "lengths.txt"))
 
 
-def test_dedup_and_depletion_fastqc_are_linked(tmp_path):
+def test_dedup_and_depletion_fastqc_are_copied(tmp_path):
     reports = f"{tmp_path}/results/sRNA/reports"
     out = plan(tmp_path, SHEET, f"{reports}/deduplicated__{SID}__R0_fastqc.html",
                f"{reports}/filtered__{SID}__{G}__R0_fastqc.html",
@@ -277,9 +277,9 @@ def test_dedup_and_depletion_fastqc_are_linked(tmp_path):
     assert any(re.search(rf"/{G}/d{B32}/qc/filtered_fastqc\.html$", p) for p in html)
 
 
-def test_fastp_reports_are_linked_into_results(tmp_path):
-    """The by-name trim rule wrote trim_se__<Sample_ID>.json/.html into
-    results/sRNA/reports; the cache keeps them and links them there."""
+def test_fastp_reports_are_copied_into_results(tmp_path):
+    """The cache's fastp reports are copied into results/sRNA/reports as
+    trim_se__<Sample_ID>.json/.html."""
     out = plan(tmp_path, SHEET, f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done")
     reports = [p for p in outputs(out) if "/results/sRNA/reports/trim_se__" in p]
     assert {p.rsplit("/", 1)[1] for p in reports} >= {f"trim_se__{SID}.json", f"trim_se__{SID}.html"}
@@ -303,9 +303,9 @@ def test_paired_end_srna_is_refused(tmp_path):
     assert "Small RNA libraries are single-end" in res.stdout + res.stderr
 
 
-def test_fastqc_of_every_read_set_is_made_and_linked(tmp_path):
-    """FastQC always runs (QC_option stops the run): a full run makes every read
-    set's report in the cache and links it into results/sRNA/reports."""
+def test_fastqc_of_every_read_set_is_made_and_copied(tmp_path):
+    """FastQC always runs: a full run makes every read set's report in the
+    cache and copies it into results/sRNA/reports."""
     done = f"{tmp_path}/results/sRNA/chkpts/sRNA_analysis__test_sRNA__{G}.done"
     out = plan(tmp_path, SHEET, done)
     assert {"fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "copy_read_qc"} <= jobs(out)
@@ -372,8 +372,8 @@ UPSTREAM = {"fetch_reads_se", "trim_reads_se"}
 def test_adding_a_genome_remakes_the_temp_reads_by_default(tmp_path, nextflex):
     """By default the processed reads are temp, so a genome added later
     makes them again, and Snakemake then reruns the depletion and ShortStack
-    of the genome already done ("Input files updated by another job"). Disk
-    space over repeated compute: keep_trimmed_fastqs is the way out."""
+    of the genome already done ("Input files updated by another job");
+    keep_trimmed_fastqs avoids it."""
     ran, genomes = _add_a_genome(tmp_path, nextflex, keep=False)
     upstream = UPSTREAM | ({"deduplicate_srna"} if nextflex else set())
     assert upstream <= ran, ran
@@ -405,13 +405,6 @@ def test_map_only_makes_the_cache_qc(tmp_path):
     assert {"fastqc_srna_reads", "fastqc_trimmed", "fastqc_raw"} <= jobs(out)
 
 
-def test_leftover_qc_option_stops_the_run(tmp_path):
-    res = snakemake(tmp_path, SHEET, "--dry-run", "--", checkpoint(tmp_path),
-                    config=("QC_option=none",))
-    assert res.returncode != 0
-    assert "QC_option -> nothing: FastQC reports are made for every sample" in res.stderr
-
-
 def joint_counts(tmp_path):
     return f"{tmp_path}/results/sRNA/clusters/test_sRNA__{G}__on_new_clusters/Counts.txt"
 
@@ -432,10 +425,3 @@ def test_dicer_range_of_shortstack_params_reaches_the_joint_run(tmp_path):
                config=("shortstack_params=--mmap u --dicermin 20 --dicermax 25",))
     assert out.count("--dicermin 20 --dicermax 25") >= 2  # per-sample and joint
     assert "-v m=20 -v n=25" in out
-
-
-def test_old_mapping_params_key_stops_the_run(tmp_path):
-    res = snakemake(tmp_path, SHEET, "--dry-run",
-                    config=("srna_mapping_params=--mmap u",))
-    assert res.returncode != 0
-    assert "renamed shortstack_params" in res.stderr + res.stdout

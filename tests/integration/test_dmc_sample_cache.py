@@ -2,7 +2,7 @@
 per UID; each genome gets an aligned modBAM and its modkit pileup, or the
 validated bedMethyl, then a CX report, each under its own digest. A renamed
 sample reuses all of it, a setting reruns only its own step and what follows,
-and keep_dmc_intermediates: false releases the pileup and aligned modBAM.
+and keep_dmc_intermediates: false releases the aligned modBAM.
 
 Plans the mC test sheet (local mock inputs) with registration off.
 """
@@ -104,12 +104,11 @@ def test_modbam_aligns_piles_up_and_converts_in_the_cache(tmp_path, sheets):
     assert re.search(rf"/sample_cache/s{_B32}/input\.bam$", cached(out, "input.bam"))
 
 
-def test_modkit_and_conversion_label_do_not_depend_on_the_checkout(tmp_path, sheets):
-    """modkit is downloaded under the output directory, and the conversion
-    is labelled by UID, not by the input path as the sheet spells it."""
+def test_modkit_is_the_env_s_and_the_conversion_is_labelled_by_uid(tmp_path, sheets):
+    """modkit is called by name, from the rule's env, and the conversion is
+    labelled by UID, not by the input path as the sheet spells it."""
     out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM))
-    assert re.search(rf"^\s+output: {tmp_path}/results/\.epicc/bin/modkit-[0-9.]+/modkit$",
-                     out, flags=re.M), out
+    assert re.search(r"^\s+modkit pileup --threads", out, flags=re.M), out
     uid = re.search(rf"/sample_cache/(s{_B32})/", cached(out, "CX_report.txt.gz")).group(1)
     assert f'"{uid} (epicc cache status names its samples)"' in out
     assert "dmc_sample1" not in out[out.index("rule convert_dmc_cx:"):]
@@ -141,11 +140,15 @@ def test_contexts_rerun_only_the_conversion(tmp_path, sheets):
     assert '"CG" "' in cg   # the conversion keeps only CG
 
 
-def test_combine_mods_reruns_pileup_not_alignment(tmp_path, sheets):
+@pytest.mark.parametrize("given", ["options file", "command line"])
+def test_combine_mods_reruns_pileup_not_alignment(tmp_path, sheets, given):
+    """Off in either place: a value under another option comes as text from --config."""
     fake_cache(tmp_path, plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM)))
     extra = tmp_path / "extra.yaml"
     extra.write_text("dmc_methylation:\n  pileup:\n    combine_mods: false\n")
-    out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM), configfiles=(str(extra),))
+    how = ({"configfiles": (str(extra),)} if given == "options file"
+           else {"config": ("dmc_methylation={pileup: {combine_mods: false}}",)})
+    out = plan(tmp_path, sheets[0], cx_link(tmp_path, MODBAM), **how)
     assert jobs(out) == {"pileup_modbam", "convert_dmc_cx", "dispatch_dmc"}, out
     assert "--combine-mods" not in out
 
@@ -154,7 +157,7 @@ def test_input_named_bam_holding_bedmethyl_fails_at_fetch(tmp_path):
     """The route comes from the name; fetch_dmc_input stops when the content
     is the other kind."""
     wrong = tmp_path / "wrong.bam"
-    with gzip.open(wrong, "wt") as fh:   # the mock inputs are empty files
+    with gzip.open(wrong, "wt") as fh:
         fh.write("chr1\t10\t11\tm\t5\t+\t10\t11\t255,0,0\t5\t40.0\t2\t3\t0\t0\t0\t0\t0\n")
     sheet = tmp_path / "s.tsv"
     lines = SHEET.read_text().splitlines(keepends=True)

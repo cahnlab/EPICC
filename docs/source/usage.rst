@@ -98,7 +98,7 @@ EPICC comes with two profiles: ``profiles/slurm`` for SLURM clusters (``sbatch``
 
    epicc init-profile slurm mycluster
 
-This writes ``~/.config/snakemake/mycluster/config.yaml``. Edit it (in the SLURM profile, the lines marked ``EDIT:``), then run with ``--profile mycluster``. The name is optional and defaults to the type (``slurm`` or ``uge``). ``--force`` replaces a profile of the same name.
+This writes ``~/.config/snakemake/mycluster/config.yaml``. Edit it (look at the lines marked ``EDIT:``), then run with ``--profile mycluster``. The name is optional and defaults to the type (``slurm`` or ``uge``). ``--force`` replaces a profile of the same name.
 
 See :ref:`Resources and Profiles <ref-resources-profiles>` for how to set each step's memory, time and threads.
 
@@ -175,7 +175,7 @@ Start cluster runs from a login or development node, not from inside a job: ``ep
 
 When you give neither ``--profile`` nor ``--cores``, ``epicc run`` uses ``profiles/slurm`` if the ``sbatch`` command exists, and otherwise runs on your computer with half of its cores. When you give both, ``--profile`` is used and ``--cores`` is ignored, without a message; to run on the node you are on, give ``--cores`` alone.
 
-The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step that was renamed or removed stops the run, with a message naming the step that replaced it, or asking you to remove the entry when no step did. Any other name that matches no step, such as a typo, is reported in a warning that lists the unknown names, in your profile or in the workflow profile; the run goes on, and Snakemake ignores those entries.
+The memory, time and threads of each step come from ``profiles/default``. To change them for some steps, add ``set-resources:`` or ``set-threads:`` entries to your profile; they are merged over the defaults setting by setting, so a profile that sets only ``runtime: "4d"`` for one step keeps that step's default memory and threads (see :ref:`Resources and Profiles <ref-resources-profiles>`). An entry for a step EPICC does not have, such as a typo, stops the run, with a message naming it and the profile to edit.
 
 Main options
 ------------
@@ -199,7 +199,7 @@ Main options
 Changing a setting for one run
 ------------------------------
 
-These options change a setting of the options file for one run, without editing the file. ``epicc validate`` takes them too. :ref:`Named overrides <ref-named-overrides>` in the Configuration page explains each setting.
+These options change a setting of the options file for one run, without editing the file. ``epicc validate`` takes them too, and ``epicc output`` those that change how the data are computed or plotted. :ref:`Named overrides <ref-named-overrides>` in the Configuration page explains each setting.
 
 - Aligners: ``--chip-aligner {bowtie2,chromap}``, ``--atac-aligner {bowtie2,chromap}``, ``--chip-mapping-strategy STRATEGY``, ``--atac-mapping-strategy STRATEGY`` (``default``, ``repeat``, ``repeatall``, ``all``).
 - What the analysis includes: ``--full-analysis`` / ``--no-full-analysis``, ``--te-analysis`` / ``--no-te-analysis``, ``--go`` / ``--no-go``, ``--heatmaps KINDS`` and ``--profiles KINDS`` (which heatmaps and metaplots to draw: ``all``, ``none``, or some of ``regions,tss,tes``).
@@ -264,12 +264,12 @@ If a run was interrupted, the next one redoes the steps that were cut off; ``--n
    epicc output --plot-type TYPE --input-file FILE --plot-label LABEL --ref-genome GENOME [options]
 
 - ``--plot-type``: what to make, one of the types below.
-- ``--input-file``: your genes or regions.
-- ``--plot-label``: a name for the outputs (default: the input file's name).
+- ``--input-file``: your genes or regions, compressed (``.gz``) or not.
+- ``--plot-label``: a name for the outputs, without spaces or ``__`` (default: the input file's name without its extension, ``.bed`` or ``.txt.gz`` for example, and with ``_`` in place of what a name can't hold; see :ref:`the rules for names <ref-names>`).
 - ``--ref-genome``: the genome of your genes or regions.
 - ``--dry-run``: show what would be made, without making it.
 
-Give it the same ``--options`` and ``--samples`` as the run. A ``-- --config key=value`` (mind the first ``--``) is combined with the settings ``epicc output`` passes itself.
+Give it the same ``--options`` and ``--samples`` as the run, and the same options for one run that change how the data are computed (``--chip-aligner``, ``--rna-deduplicate``, ``--dmr-caller``, ...; see `Changing a setting for one run`_): with other settings, it would compute the data again. It takes all of them, except those that only choose what a full run makes (``--full-analysis``, ``--te-analysis``, ``--go``, ``--heatmaps``, ``--profiles``). A ``-- --config key=value`` (mind the first ``--``) is combined with the settings ``epicc output`` passes itself.
 
 .. list-table::
    :header-rows: 1
@@ -296,7 +296,7 @@ Give it the same ``--options`` and ``--samples`` as the run. A ``-- --config key
 Plotting a heatmap on target regions
 ------------------------------------
 
-Given a BED file, plots a heatmap: one column per sample, one row per region (:ref:`example <fig-heatmap-deeptools>`).
+Given a BED file, plots a heatmap: one column per sample, one row per region (:ref:`example <fig-heatmap>`).
 
 .. code-block:: bash
 
@@ -306,6 +306,12 @@ Given a BED file, plots a heatmap: one column per sample, one row per region (:r
      --ref-genome ColCEN \
      --matrix regions \
      --env all
+
+The file is a BED file: chromosome, start, end, and optionally a name, a score and a strand, separated by tabs. A header line is optional. EPICC ships an example on the ColCEN genome, ``data/example_target_genes.bed``, which starts with:
+
+.. literalinclude:: ../../data/example_target_genes.bed
+   :language: text
+   :lines: 1-3
 
 - ``--matrix`` is ``regions`` (each region scaled to one length), ``tss`` (centred on the start of each region, read on its strand: the transcription start site of a gene) or ``tes`` (centred on its end, read the same way).
 - ``--env`` picks the data types: ``all`` puts every data type in one figure (the heatmap a full run makes); ``most`` all but methylation; ``mC``, ``mCG``, ``mCHG`` or ``mCHH`` methylation only; or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``.
@@ -347,7 +353,7 @@ Given a BED file, plots the average signal of each sample over the regions. It t
      --matrix regions \
      --env all
 
-It makes three PDF files (:ref:`examples <fig-metaplot-deeptools>`):
+It makes three PDF files (:ref:`examples <fig-metaplot>`):
 
 - ``Profile__``: one panel per sample, with a line per group of regions, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), at most 6 per row.
 - ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other.
@@ -371,13 +377,18 @@ Given a file of regions, draws a genome browser view of each, with every sample'
      --ref-genome ColCEN \
      --env all
 
-The regions file has these columns, without ``track`` or ``browser`` lines:
+The regions file has these columns, without ``track`` or ``browser`` lines. The bin size is the length, in bp, over which the signal is averaged: 1 for the finest view, more for a long region. It can't be larger than the region.
 
 +------+-------+------+-------+-----------------+----------------------------+----------------------------+
 | Chr  | Start | End  | ID    | Binsize (in bp) | Highlight_starts (optional)| Highlight_widths (optional)|
 +======+=======+======+=======+=================+============================+============================+
 | chr1 | 1000  | 5000 | Peak1 | 1               | 3000,4000                  | 50,200                     |
 +------+-------+------+-------+-----------------+----------------------------+----------------------------+
+
+EPICC ships an example on the ColCEN genome, ``data/example_target_loci.bed``, with two genes and some sequence on each side, the gene itself highlighted:
+
+.. literalinclude:: ../../data/example_target_loci.bed
+   :language: text
 
 The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
 
@@ -394,7 +405,11 @@ Plotting RNA-seq expression levels on target genes
 
 Given a list of genes, plots their expression in every sample (:ref:`example <fig-rna-exp-level>`), colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis.
 
-The file has one column of gene IDs, as in the genome's annotation, and an optional second column of names to show:
+The file has one column of gene IDs, as in the genome's annotation, and an optional second column of names to show, separated by a tab. A header line starting with ``GID`` is optional. EPICC ships an example on the ColCEN genome, ``data/example_target_genes.txt``, which starts with:
+
+.. literalinclude:: ../../data/example_target_genes.txt
+   :language: text
+   :lines: 1-5
 
 .. code-block:: bash
 
@@ -411,7 +426,7 @@ The result is one PDF, ``results/RNA/plots/plot_expression__<analysis_name>__<re
 Performing GO analysis on target genes
 --------------------------------------
 
-Given a list of genes, tests which Gene Ontology terms are enriched among them. It needs two files you prepare for each genome, ``gaf_file`` and ``gene_info_file`` in the genome's entry; ``GO: true`` is not needed, since it only adds GO analyses to a full run. See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to make them.
+Given a list of genes (the same file as for the expression levels, above), tests which Gene Ontology terms are enriched among them. It needs two files you prepare for each genome, ``gaf_file`` and ``gene_info_file`` in the genome's entry; ``GO: true`` is not needed, since it only adds GO analyses to a full run. See :ref:`Gene Ontology analysis <ref-help-go-analysis>` for how to make them.
 
 .. code-block:: bash
 
@@ -430,7 +445,7 @@ The results are two PDF treemaps (:ref:`examples <ref-go-analysis>`) in ``result
 Finding motifs on target regions
 --------------------------------
 
-Given a BED file of regions, looks for enriched DNA motifs with the MEME suite and compares them with known motifs of the JASPAR database.
+Given a BED file of regions (such as ``data/example_target_genes.bed``), looks for enriched DNA motifs with the MEME suite and compares them with known motifs of the JASPAR database.
 
 .. code-block:: bash
 
@@ -457,7 +472,11 @@ The release is JASPAR 2026 (``jaspar_pin_release: true``). ``false``, or ``--no-
 Performing sRNA differential analysis on target regions
 -------------------------------------------------------
 
-Given a BED or GFF file, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. The file **must have** a column called ``Name``: the 4th column of a BED file, or the 9th column of a GFF3.
+Given a file of regions, counts the small RNAs of every sample on these regions with ShortStack, then tests which regions differ between samples with edgeR. Each region should have a name, which the results show: the 4th column of a BED file, or the ``ID=`` (else ``Name=``) of a GFF3. The end of the file name tells the format: ``.bed``, ``.gff`` or ``.gff3``; any other file is read as two tab-separated columns, the place (``Chr1:1000-2000``) and the name. Start a header line with ``#``, or leave it out. Each name must be used once: for a miRNA with two loci, write for example ``miR156a_1`` and ``miR156a_2``. EPICC ships an example, the miRNA genes of the ColCEN genome, ``data/example_miRNAs.gff3``, which starts with:
+
+.. literalinclude:: ../../data/example_miRNAs.gff3
+   :language: text
+   :lines: 1-3
 
 .. code-block:: bash
 

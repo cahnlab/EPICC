@@ -1,9 +1,5 @@
-"""Regression tests for ChIP peak-target selection.
-
-Covers the "No control found" DAG-build failure: control rows that no IP
-references ("orphan" controls) — and IPs missing a Control — were enumerated as
-peak-calling targets, then crashed in assign_chip_input because a control row
-has no Control of its own.
+"""ChIP peak targets: a pulldown row without a Control (a control no IP
+references, or an IP that names none) is no peak-calling target.
 """
 
 import os
@@ -59,7 +55,7 @@ class TestIsPeakCallTarget:
         )
 
     def test_ip_without_control_is_not_target(self):
-        # An IP that forgot its Control would crash the same way.
+        # An IP without a Control cannot be peak-called.
         assert not is_peak_call_target(
             _row(Assay="ChIP_narrow", IP_target="H3K4me3", Control="")
         )
@@ -116,16 +112,16 @@ class TestChipSheetPeakTargets:
             assert sid in targets, f"{sid} must remain a peak target"
 
     def test_orphan_controls_excluded_from_analysis_samples(self, df):
-        # They also leaked in here, producing selected_peaks/IDR targets.
+        # Nor are they analysis samples (selected_peaks and IDR targets).
         names = set(get_analysis_samples(df)["sample_name"])
         assert "mutant_ChIP_Input_rep1" not in names
         assert "mutant_ChIP_WCE_rep2" not in names
         assert "WT_ChIP_H3K9me2_rep1" in names
 
 
-class TestNonPulldownAnalysisSamplesUnaffected:
-    """get_analysis_samples is shared by ATAC/RNA/sRNA/mC — those envs have no
-    Control column semantics and must be untouched by the new filter."""
+class TestNonPulldownAnalysisSamples:
+    """get_analysis_samples also serves ATAC, RNA, sRNA and mC, where the
+    Control column has no meaning: a row without one is kept."""
 
     def test_rna_and_mc_samples_retained(self):
         # Distinct Levels per row so replicate dedup doesn't collapse them.
@@ -145,14 +141,15 @@ class TestNonPulldownAnalysisSamplesUnaffected:
                 "Read_layout": ["SE"] * 4,
                 "IP_target": [""] * 4,
                 "Control": [""] * 4,
+                "Peak_type": [""] * 4,
             }
         )
         names = set(get_analysis_samples(add_derived_columns(df))["Sample_ID"])
         assert names == {"r1", "r2", "m1", "a1"}
 
-    def test_new_filter_is_noop_for_non_pulldown_sheets(self):
-        """The added is_peak_call_target filter must not change which analysis
-        samples a control-free (non-pulldown) sheet yields."""
+    def test_every_row_of_a_non_pulldown_sheet_is_kept(self):
+        """is_peak_call_target drops no row of a sheet without pulldown
+        assays."""
         df = add_derived_columns(
             pd.DataFrame(
                 {
@@ -165,6 +162,7 @@ class TestNonPulldownAnalysisSamplesUnaffected:
                     "Read_layout": ["SE"] * 3,
                     "IP_target": [""] * 3,
                     "Control": [""] * 3,
+                    "Peak_type": [""] * 3,
                 }
             )
         )
@@ -246,7 +244,7 @@ class TestDualRoleControlAndTarget:
         "ChIP_broad\tG\tgenotype:WT\trep2\tSRR3\tSE\tH3\tWT_ChIP_Input_rep1",
         # the IP that uses H3 as its control
         "ChIP_broad\tG\tgenotype:WT\trep1\tSRR4\tSE\tH3K9me2\tWT_ChIP_H3_rep1",
-        # orphan control (regression guard for the #53 fix)
+        # orphan control: no row names it
         "ChIP_broad\tG\tgenotype:WT\trep1\tSRR5\tSE\tWCE\t",
     ]
 

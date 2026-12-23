@@ -30,7 +30,7 @@ vm.createContext(ctx);
  "plotOrderMarkKey", "plotOrderCompare", "plotOrderColumns", "plotOrderSheetFactors",
  "plotOrderSheetMarks", "plotOrderMergeList", "plotOrderMergeFactors", "plotOrderMarkFamily",
  "plotOrderMergeMarks", "plotOrderToConfig",
- "plotOrderFromConfig", "plotOrderSpec", "plotOrderGenomes", "plotOrderGenomeRows"].forEach((n) => vm.runInContext(extract(n), ctx));
+ "plotOrderFromConfig", "plotOrderGenomes", "plotOrderGenomeRows"].forEach((n) => vm.runInContext(extract(n), ctx));
 const H = (name) => ctx[name];
 const plain = (x) => JSON.parse(JSON.stringify(x));
 

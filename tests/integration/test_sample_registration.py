@@ -1,4 +1,4 @@
-"""Sample registration runs in the Snakefile's main process (UID cache step 2).
+"""Sample registration runs in the Snakefile's main process.
 
 The pombe sheet with its SRA runs swapped for local FASTQ files, so no test
 needs the network: registration on records them, an unreachable URL stops the

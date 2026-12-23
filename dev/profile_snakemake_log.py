@@ -15,7 +15,7 @@ import argparse
 import re
 import sys
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -23,66 +23,54 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 
 TIMESTAMP_RE = re.compile(r"^\[(.+?)\]$")
-RULE_START_RE = re.compile(r"^(?:localrule|rule) (\S+):$")
+RULE_START_RE = re.compile(r"^(?:local)?(?:rule|checkpoint) (\S+):$")
 JOBID_RE = re.compile(r"^\s+jobid:\s*(\d+)")
 WILDCARDS_RE = re.compile(r"^\s+wildcards:\s*(.+)")
 THREADS_RE = re.compile(r"^\s+threads:\s*(\d+)")
 FINISHED_RE = re.compile(r"^Finished jobid:\s*(\d+)\s*\(Rule:\s*(\S+)\)")
-STEPS_RE = re.compile(r"^(\d+) of (\d+) steps")
 # SLURM-mode submission line: encodes rule and wildcard path in the slurm log path.
 SLURM_SUBMIT_RE = re.compile(
     r"^Job (\d+) has been submitted with SLURM jobid \d+ \(log: .*?/rule_(\S+?)/(\S+?)/[^/]+\.log\)"
 )
 
-# Rule-name prefix → phase mapping (used for analysis and Gantt coloring)
+# Rule-name prefix -> phase (analysis and Gantt colours); the first match wins,
+# so a longer prefix goes before a shorter one that also fits.
 PHASE_MAP = {
-    "get_fastq": "Download", "process_fastq": "Download",
-    "fetch_reads": "Download", "trim_reads": "Download",
-    "get_available_bam": "Download", "fetch_aligned_input": "Download", "get_modbam": "Download",
-    "get_bedmethyl": "Download", "fetch_dmc_input": "Download",
-    "align_chip": "Alignment", "align_rna": "Alignment", "count_rna": "Alignment", "filter_rna": "Alignment",
-    "dispatch_final_bam": "Alignment", "dispatch_rna_alignment": "Alignment", "link_": "Alignment",
-    "STAR_map": "Alignment", "map_chromap": "Alignment",
-    "bowtie2_map": "Alignment", "bismark_map": "Alignment", "align_bismark": "Alignment", "extract_bismark": "Alignment",
-    "dispatch_mc_alignment": "Alignment",
-    "align_modbam": "Alignment", "map_srna": "Alignment", "cluster_srna_bam": "Alignment",
-    "import_bam": "Alignment", "import_bismark_bam": "Alignment",
-    "prepare_modbam": "Alignment", "pileup_modbam": "Alignment", "import_bedmethyl": "Alignment",
-    "convert_dmc_cx": "Alignment", "dispatch_dmc": "Alignment",
-    "deplete_structural_rnas": "Alignment", "dispatch_srna_alignment": "Alignment",
-    "merge_replicates": "Merge", "merging_": "Merge",
-    "making_pseudo_replicates": "Merge",
-    "calling_peaks": "Peak calling", "best_peaks": "Peak calling",
-    "idr_analysis": "Peak calling", "select_peaks": "Peak calling",
-    "perform_pairwise_diff": "Differential",
-    "call_all_DEGs": "Differential", "call_all_differential": "Differential",
-    "call_DMR": "Differential",
-    "make_bigwig": "Tracks", "make_rna_stranded": "Tracks",
-    "make_rna_unstranded": "Tracks", "make_srna_stranded": "Tracks",
-    "make_mc_bigwig": "Tracks", "make_coverage": "Tracks",
+    "fetch_": "Download", "trim_reads": "Download",
+    "link_track": "Tracks", "link_mc_tracks": "Tracks", "track_": "Tracks",
+    "make_bigwig": "Tracks", "coverage_chip": "Tracks",
+    "align_": "Alignment", "map_srna": "Alignment", "cluster_srna_bam": "Alignment",
+    "import_": "Alignment", "prepare_modbam": "Alignment", "pileup_modbam": "Alignment",
+    "convert_dmc_cx": "Alignment", "extract_bismark": "Alignment", "count_rna": "Alignment",
+    "deplete_structural_rnas": "Alignment", "dispatch_": "Alignment", "link_": "Alignment",
+    "merging_matrix": "Visualization", "merging_": "Merge",
+    "making_pseudo_replicates": "Merge", "matching_pseudo_replicate": "Merge",
+    "calling_peaks": "Peak calling", "best_peaks": "Peak calling", "idr_analysis": "Peak calling",
+    "select_idr_peaks": "Peak calling",
+    "atac_": "Peak calling", "call_rampage_TSS": "Peak calling", "create_empty_file": "Peak calling",
+    "find_motifs": "Peak calling", "compare_motifs": "Peak calling",
+    "perform_": "Differential", "summarize_diff_peaks": "Differential",
+    "prep_files_for_": "Differential", "call_all_": "Differential", "call_DMR": "Differential",
+    "cache_mc_replicate": "Differential", "calibrate_dmr": "Differential",
+    "aggregate_DMR": "Differential", "gather_gene_expression": "Differential",
     "computing_matrix": "Visualization", "making_stranded_matrix": "Visualization",
-    "merging_matrix": "Visualization", "computing_matrix_scales": "Visualization",
-    "sort_heatmap": "Visualization", "plot": "Visualization",
-    "prep_browser": "Visualization", "prep_chromosomes": "Visualization",
-    "make_single_loci": "Visualization", "merge_region_browser": "Visualization",
-    "summarize_tracks": "Visualization",
-    "make_fingerprint": "QC", "make_mapping_stats": "QC",
-    "make_rna_stats": "QC", "make_mc_stats": "QC",
-    "make_peak_stats": "QC", "make_srna_size": "QC",
-    "has_header": "QC", "is_stranded": "QC", "run_fastqc": "QC", "fastqc_": "QC",
-    "modkit_summary": "QC", "summarize_modbam": "QC", "dmc_summary": "QC",
-    "filter_size_srna": "sRNA", "analyze_all_srna": "sRNA",
+    "joining_all_matrix": "Visualization", "plot": "Visualization", "prep_browser": "Visualization",
+    "prep_chromosomes": "Visualization", "make_single_loci": "Visualization",
+    "merge_region_browser": "Visualization", "summarize_tracks": "Visualization",
+    "combine_peakfiles": "Visualization", "combine_TSS": "Visualization",
+    "get_annotations": "Visualization",
+    "make_fingerprint": "QC", "make_mapping_stats": "QC", "make_imported_mapping_stats": "QC",
+    "make_rna_stats": "QC", "make_mc_stats": "QC", "make_peak_stats": "QC", "make_srna_size": "QC",
+    "prepping_": "QC", "copy_": "QC", "fastqc_": "QC", "summarize_modbam": "QC", "dmc_summary": "QC",
+    "has_header": "QC", "is_stranded": "QC",
+    "filter_size_srna": "sRNA", "analyze_all_srna": "sRNA", "collect_srna": "sRNA",
     "make_cluster": "sRNA", "combine_cluster": "sRNA",
     "deduplicate_srna": "sRNA", "count_srna_trimmed_lengths": "sRNA",
-    "check_fasta": "Setup", "check_gff": "Setup", "check_gtf": "Setup",
-    "check_chrom_sizes": "Setup", "compute_genome_stats": "Setup",
-    "resolve_taxid": "Setup", "prep_region_file": "Setup",
-    "download_rfam": "Setup", "build_structural_rna_db": "Setup",
-    "download_rfam_family_table": "Setup", "select_structural_rna_classes": "Setup",
-    "check_te_file": "Setup", "make_bt2_indices": "Setup",
-    "make_chromap_index": "Setup", "make_bismark_indices": "Setup",
-    "make_STAR_indices": "Setup", "make_bowtie1_indices": "Setup",
-    "create_GO_database": "Setup",
+    "prepare_reference": "Setup", "check_": "Setup", "compute_genome_stats": "Setup",
+    "resolve_": "Setup", "prep_region_file": "Setup", "download_": "Setup",
+    "build_structural_rna_db": "Setup", "select_structural_rna_classes": "Setup",
+    "make_bt2_indices": "Setup", "make_chromap_index": "Setup", "make_bismark_indices": "Setup",
+    "make_STAR_indices": "Setup", "make_bowtie1_indices": "Setup", "create_GO_database": "Setup",
 }
 
 # Colorblind-friendly palette (Okabe-Ito derived)
@@ -227,7 +215,7 @@ def analyze(jobs):
     # Sort by total time descending
     rules_ranked = sorted(by_rule.items(), key=lambda x: -x[1]["total_sec"])
 
-    # Top 10 longest individual jobs
+    # Longest individual jobs
     top_jobs = sorted(jobs, key=lambda j: -j["duration"])[:15]
 
     # Phase analysis: group rules into logical phases
@@ -235,7 +223,7 @@ def analyze(jobs):
     for j in jobs:
         phase = _rule_to_phase(j["rule"])
         phases[phase]["total_sec"] += j["duration"]
-        phases[phase]["count"] += j["count"] if "count" in j else 1
+        phases[phase]["count"] += 1
 
     return {
         "total_jobs": len(jobs),
@@ -339,8 +327,6 @@ def _md_to_html(md_text):
                 seen_h2 = True
                 target = detail_parts
             target.append(f"<h2>{row[3:]}</h2>")
-        elif row.startswith("**"):
-            target.append(f"<p>{row}</p>")
         elif row.startswith("|") and not row.startswith("|--"):
             cells = [c.strip() for c in row.split("|")[1:-1]]
             if not in_table:
@@ -743,8 +729,6 @@ def main():
                         help="Path to a specific .snakemake.log file, or a run's "
                              "results directory (output_dir) to aggregate all of "
                              "that run's logs")
-    parser.add_argument("--latest", action="store_true",
-                        help="(Default) Aggregate logs from the most recent resumed run")
     parser.add_argument("--single", action="store_true",
                         help="Profile only the newest single log, without aggregating")
     parser.add_argument("--html", metavar="FILE", help="Write HTML report to FILE")

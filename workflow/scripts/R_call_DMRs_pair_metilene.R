@@ -52,7 +52,6 @@ n2 <- length(reps2_paths)
 # CpGs that drive metilene RSS to 400-700 GB and OOM-kill the job, so the
 # default config caps CHH at 10000. See epicc-options.yaml for rationale.
 p <- list(d = min_diff, m = min_cytosines, M = maxdist, v = valley, G = maxseg)
-if (is.null(p$d)) stop(sprintf("Unknown context '%s'", context))
 
 # ---------------------------------------------------------------------------
 # Load per-replicate RDS caches and compute methylation rate per position

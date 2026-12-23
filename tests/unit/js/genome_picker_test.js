@@ -93,11 +93,13 @@ const sandbox = {
   document, window, console,
   definedGenomes: [],
   getDefinedGenomes: () => DEFINED.slice(),
+  alerts: [], alert: (m) => sandbox.alerts.push(m),
   module: {},
 };
 vm.createContext(sandbox);
 vm.runInContext(
-  extract("parseGenomeList") + "\n" + extract("genomeMultiEditor") +
+  extract("parseGenomeList") + "\n" + extract("genomeMultiEditor") + "\n" + extract("genomeNameProblem") +
+  "\nfunction nameProblem(n) { return /^[A-Za-z0-9.]+$/.test(n) ? '' : 'is wrong'; }" +
   "\n;module.exports = { parseGenomeList, genomeMultiEditor };",
   sandbox
 );
@@ -229,6 +231,19 @@ console.log("\nadding a genome from the cell");
   eq(panels().length, 1, "panel rebuilt in place, not stacked");
   clickButton(e.panel, "Done");
   eq(e.result().committed, "B73,NewRef", "commits with the added genome");
+}
+{
+  // One genome, by the rule for names: a list or a wrong name is refused.
+  const e = openEditor("B73", ["B73"]);
+  const addInput = e.panel.find(
+    (x) => x.tagName === "INPUT" && x.attrs["aria-label"] === "New genome name")[0];
+  for (const bad of ["B73,W22", "my genome"]) {
+    addInput.value = bad;
+    clickButton(e.panel, "Add");
+    eq(sandbox.definedGenomes.indexOf(bad), -1, "'" + bad + "' isn't registered");
+  }
+  eq(sandbox.alerts, ["Genome name 'B73,W22' must not contain a comma.", "Genome name 'my genome' is wrong."],
+     "and says why");
 }
 {
   const e = openEditor("", []);

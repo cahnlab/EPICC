@@ -8,7 +8,8 @@
 # one folder between runs so each genome is prepared once. Same as `epicc run --genome-dir DIR`.
 #genome_dir: "genomes"
 
-# Name of the run
+# Name of the run, part of the names of combined outputs: letters, digits, '.',
+# '-' and '_', without '__' (the labels of the target files below as well)
 analysis_name: "epicc"
 
 # Path to the sample metadata file (required).
@@ -53,14 +54,14 @@ genomes:
   # The blocks below are starting templates for popular references.
   # Uncomment whichever you need, or copy a block to add your own
   # genome. Every `*_file` field accepts a local path (absolute or
-  # relative to the repo) or an HTTP(S) URL; gzipped inputs are
-  # handled transparently. Auto-derived fields (gtf_file, genomesize,
-  # star_index, structural_rna_fafile) can be set to "<auto>" or
-  # omitted entirely.
+  # relative to the repo) or an HTTP(S) URL (structural_rna_fafile:
+  # a path only); gzipped inputs are handled transparently.
+  # Auto-derived fields (gtf_file, genomesize, star_index,
+  # structural_rna_fafile, ncbi_taxid) can be left out, left empty or
+  # set to "<auto>".
   #
   # --- Schizosaccharomyces pombe (PomBase, dated release) ---
-  # The release bundled in tests/integration/data/Spombe/ (the sequence and
-  # gene features are the same; PomBase has since updated some attribute text).
+  # The release bundled in tests/integration/data/Spombe/.
   #Spombe:
   #  genus: "Schizosaccharomyces"
   #  species: "pombe"
@@ -93,8 +94,10 @@ genomes:
   #  #star_index: "--genomeSAindexNbases 14"
   #  ncbi_taxid: "<NCBI taxonomy ID>"
 
-
-# Output options: "all": returns all QC, stats, plots and files (i.e fastqc, fingerprints, idr, stats table and plots); "none" if you don't want the fastqc; other options can be added.
+# Output options. full_analysis: false stops after mapping and coverage tracks.
+# te_analysis: true also draws the heatmaps and metaplots over TEs and, with sRNA
+# samples, runs ShortStack and the differential analysis on them. It does so with
+# full_analysis: false too.
 full_analysis: true
 te_analysis: false
 # Heatmaps and metaplots (profiles) drawn by a full run, by matrix kind:
@@ -105,9 +108,9 @@ te_analysis: false
 # data type, or of all but mC (most), stay available on demand with `epicc output`.
 plot_heatmaps: ["regions", "tss", "tes"]
 plot_profiles: ["regions", "tss", "tes"]
-GO: false # If switching to true, make sure the database is created, or the required files below are edited
+GO: false # Gene Ontology enrichment (true/false); needs the genome's gaf_file and gene_info_file
 
-# Input options: By default, will perform the analysis from the raw fastqs. If intermediate files are already available, switch the corresponding format to "true".
+# Input options: by default the analysis starts from the raw reads.
 trimmed_fastqs: false # if fastqs are already trimmed (fastq file(s) (can be gzipped) specified in the Read_files column of the sample sheet, 1 file if SE, comma-separated R1,R2 if PE)
 force_bam_realign: false # an aligned BAM in Read_files (any assay but dmC) is used as it is by default: no trimming, MAPQ filter, deduplication or structural-RNA depletion. true: the reads of a BAM sample new to this output directory are taken out of the BAM and go through every step, as FASTQs would. A sample already run keeps how it was run; an unaligned BAM always starts from its reads. Also: epicc run/validate/output --force-bam-realign
 
@@ -122,7 +125,7 @@ keep_intermediates: "standard"
 
 # Per-category options (only used when keep_intermediates: "custom")
 keep_trimmed_fastqs: false   # trimmed FASTQ files, and sRNA deduplicated and depleted reads (consumed by mapping rules); keep them if a later run may add a genome or change alignment settings, which otherwise downloads and trims the reads again and realigns the genomes already done
-keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging); ChIP/ATAC BAMs live in sample_cache/ and are removed at the end of a successful run
+keep_final_bams: true        # per-replicate final BAMs and indices (consumed by bigwigs, peaks, merging); false removes them from sample_cache/ at the end of a successful run (sRNA BAMs are always kept)
 keep_merged_bams: false      # merged-replicate BAMs and indices (consumed by analysis-level tracks/peaks)
 keep_shifted_bams: false     # ATAC Tn5-shifted BAMs and indices (consumed by ATAC bigwigs/peaks)
 keep_cx_reports: true        # per-replicate CX methylation reports (merging, bigwigs, DMRs, stats); bisulfite ones live in sample_cache/, and false removes them at the end of a successful run, so a renamed sample re-extracts
@@ -163,8 +166,7 @@ use_node_tmpdir: false
 # A local input that was registered and has since been deleted keeps its
 # registered record (raw files are often removed after a run).
 # The UID names the sample's directory in <output_dir>/sample_cache/, where
-# ChIP, CUT&RUN, CUT&Tag and ATAC samples are downloaded, trimmed and aligned
-# (see dev/docs/sample-uid-cache.md).
+# samples are downloaded, trimmed and aligned.
 sample_registration: "on"
 # UID length: characters after the leading "s" (6-52). Raise it only if registration reports two
 # samples sharing a UID. A change renames the existing folders of
@@ -211,14 +213,14 @@ adapter1: # "auto" = fastp auto-detection (standard Illumina); set explicitly fo
   RNA: "auto"
   mC: "auto"
   sRNA: "TGGAATTCTCGGGTGCCAAGG" # NextFlex
-  ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG" # Nextera
+  ATAC: "CTGTCTCTTATACACATCT" # Nextera, as read after a short insert
 
 adapter2:
   ChIP: "auto"
   RNA: "auto"
   mC: "auto"
   sRNA: "AGATCGGAAGAGCGTCGTGTAGGGAAAGA" # NextFlex
-  ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG" # Nextera
+  ATAC: "CTGTCTCTTATACACATCT" # Nextera, the same on both mates
 
 # Fingerprint plots (deeptools plotFingerprint): QC diagnostic for ChIP enrichment.
 # Set to false to skip entirely (saves ~15 min per-sample on large genomes).
@@ -274,7 +276,7 @@ bt2_mapping_strategy:
     min_mapq: 10
 
 # For bigwigs
-chip_tracks:
+chip_tracks: # bamCompare options of the log2FC tracks; each replicate's own coverage track takes those bamCoverage knows too
   binsize: 1
   params: "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"
 
@@ -299,9 +301,6 @@ cut_callpeaks:
   seacr_threshold: "stringent"    # stringent | relaxed
   macs2_params_pe: "--keep-dup all --nomodel"
   macs2_params_se: "--keep-dup all --nomodel --shift -75 --extsize 150"
-  # Defer for later PR: spike-in normalization (E. coli for CUT&RUN,
-  # Drosophila for CUT&Tag) and CUT&RUN fragment-size splitting
-  # (TF <120bp / histone >150bp).
 
 # Control of the pseudo-replicate peak calls of ChIP-seq, CUT&RUN and CUT&Tag
 # (the two random halves of a sample's reads that check its peaks; a merged
@@ -315,7 +314,7 @@ pseudorep_control: "matched"
 
 atac_callpeaks:
   peaktype: "narrow"
-  params: "--keep-dup all --nomodel --shift 75 --extsize 150"
+  params: "--keep-dup all --nomodel --shift -75 --extsize 150" # reads centred on their 5' end, the cut site
   
 rampage_calltss:
   params: "--keep-dup all --nomodel --extsize 100"
@@ -353,8 +352,7 @@ rna_tracks:
 # is paired-end only); multi-mappers are never marked, and marked reads are
 # left out of the coverage tracks and the gene counts. Paired-end RAMPAGE is always marked, with
 # ENCODE's 15 bases of mate 2 in the duplicate signature; single-end RAMPAGE
-# follows this setting. The old true/false are refused: false is now none, true is
-# pe.
+# follows this setting.
 rna_deduplicate: none
 
 # WGBS parameters
@@ -462,7 +460,7 @@ deg_options:
   #        |log2FC| cutoff below. Recommended.
   # treat: glmTreat, which tests against min_log2fc itself, so the FDR
   #        already accounts for the fold-change cutoff (fewer, firmer DEGs).
-  # exact: exactTest with classic dispersions (the method EPICC used before).
+  # exact: exactTest with classic dispersions.
   # Every test needs replicates: at least one sample with two libraries.
   test: "qlf"
   fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
@@ -557,10 +555,10 @@ plot_order:
   marks: "default" # [ 'default' = ChIP marks, ATAC, RNA, sRNA, mC | 'sheet' = the sample sheet's order | a list of marks or families, unlisted marks after in the default order: [H3K9me2, ATAC, RNAseq, sRNA_24nt, mC] ]
 plot_allreps: false # whether to use data from all individual replicates or from merged samples when multiple replicates are present. Default to false (using merged replicates). With replicates, a genome of up to 10 samples (Levels) gives each sample its own hue and each replicate a shade of it; otherwise replicates share their sample's colour.
 # For heatmaps and profiles (metaplots)
-heatmaps_scales: "type" # options, for heatmap colours and profile y axes: [ 'default' = automatic limits (heatmaps: 1st-98th percentile per data type -- ChIP, ATAC, RNAseq, RAMPAGE, sRNA, each mC context -- or the full range where values are missing; profiles: each autoscaled) | 'shared' = one automatic range for every column (as deeptools drew it) | 'sample' = each sample on its own scale | 'type' = each type of data on a different scale (each ChIP mark, histone or TF + ATAC + RNA + RAMPAGE + each sRNA size + each mC context) ]. Also: epicc run/output --heatmaps-scales
+heatmaps_scales: "type" # options, for heatmap colours and profile y axes: [ 'default' = automatic limits (heatmaps: 1st-98th percentile per data type -- ChIP, ATAC, RNAseq, RAMPAGE, sRNA, each mC context -- or the full range where values are missing; profiles: each autoscaled) | 'shared' = one automatic range for every column | 'sample' = each sample on its own scale | 'type' = each type of data on a different scale (each ChIP mark, histone or TF + ATAC + RNA + RAMPAGE + each sRNA size + each mC context) ]. Also: epicc run/output --heatmaps-scales
 stranded_heatmaps: true # chose whether the heatmap should be done with stranded information or not. If true, stranded data types (RNAseq, sRNA) contribute their sense-strand track for each region. Regions whose 6th column is neither "+" nor "-" have no sense strand, so they are plotted as a separate region group rather than dropped.
-heatmaps_sort_options: "mean" # options: [ 'no' | 'mean' | median' ]; mean = "--sortRegions descend --sortUsing mean"
-profiles_scale: "mean" # options: [ 'mean' | median' ]; how profiles average regions, for both the curves and their y-limits
+heatmaps_sort_options: "mean" # options: [ 'no' | 'mean' | 'median' ]; mean = "--sortRegions descend --sortUsing mean"
+profiles_scale: "mean" # options: [ 'mean' | 'median' ]; how profiles average regions, for both the curves and their y-limits
 heatmaps:
   regions:
     base: "scale-regions --missingDataAsZero --skipZeros"
@@ -615,30 +613,31 @@ motif_params:
   min_width: 6         # minimum motif width (meme-chip -minw), 3 to 30
   max_width: 20        # maximum motif width (meme-chip -maxw), 3 to 30
 
-## optional targets for extra output
+## optional targets for extra output (epicc output, which takes them from its command line)
+# The files named here are examples of each format, on the ColCEN genome.
 # motifs analysis
-motif_target_file_label: "target_motifs" # This name will be used for the name of the results files and should used in the rule target
-motif_target_file: "data/target_genes.bed" # bed file containing the regions to use for motifs analysis
+motif_target_file_label: "target_motifs" # This name will be used for the name of the results files and should be used in the rule target
+motif_target_file: "data/example_target_genes.bed" # bed file containing the regions to use for motifs analysis
 motif_ref_genome: "ColCEN" # Reference genome corresponding to the motif target file
 
 # gene expression plots
-rnaseq_target_file_label: "target_genes" # This name will be used for the name of the results files and should used in the rule target.
-rnaseq_target_file: "data/target_genes.txt" # tab-delimited file listing genes in rows where the first column is GID (matching the gene IDs in the reference genome gff) and optionally the second column are labels (see example). Other columns will be ignored.
+rnaseq_target_file_label: "target_genes" # This name will be used for the name of the results files and should be used in the rule target.
+rnaseq_target_file: "data/example_target_genes.txt" # tab-delimited file listing genes in rows where the first column is GID (matching the gene IDs in the reference genome gff) and optionally the second column are labels. Other columns will be ignored.
 rnaseq_background_file: "default" # tab-delimited file with a column of GID (matching the gene IDs in the reference genome gff). Other columns will be ignored. Will be used as background for GO enrichment analysis. Default is all genes. Can also be set per-run via `epicc output --plot-type go --background FILE`.
 
-# sRNA diffenrential expression analysis
+# sRNA differential expression analysis
 srna_target_file_label: "miRNAs" # This name will be used for the results folder and should be used in the rule target.
-srna_target_file: "config/ath.gff3" # file of target regions for sRNA analysis. It will be used as LOCIFILE in ShortStack (from ShortStack: Can be simple tab-delimited, .bed, or .gff3. Tab-delimited format is column 1 with coordinates Chr:start-stop, column 2 with names. Input file assumed to be simple tab-delimited unless file name ends in .bed or .gff3.)
+srna_target_file: "data/example_miRNAs.gff3" # file of target regions for sRNA analysis. It will be used as LOCIFILE in ShortStack (from ShortStack: Can be simple tab-delimited, .bed, or .gff3. Tab-delimited format is column 1 with coordinates Chr:start-stop, column 2 with names. Input file assumed to be simple tab-delimited unless file name ends in .bed or .gff3.)
 
 # heatmaps and profiles
-heatmap_target_file_label: "target_genes" # This name will be used for the name of the results files and should used in the rule target.
-heatmap_target_file: "data/target_genes.bed" # bed file containing the regions to use for heatmaps. Can have a header; comment lines ('#', 'track', 'browser') are skipped. A list of files makes each one a region group of the same heatmap/profile, in that order (epicc output --input-file a.bed,b.bed).
+heatmap_target_file_label: "target_genes" # This name will be used for the name of the results files and should be used in the rule target.
+heatmap_target_file: "data/example_target_genes.bed" # bed file containing the regions to use for heatmaps. Can have a header; comment lines ('#', 'track', 'browser') are skipped. A list of files makes each one a region group of the same heatmap/profile, in that order (epicc output --input-file a.bed,b.bed).
 # heatmap_target_labels: ["Up genes", "Down genes"] # names of the region groups, one per heatmap_target_file in the same order (epicc output --region-labels). Default: each file's name, or heatmap_target_file_label for a single file.
 
 # browsers
-browser_target_file_label: "target_loci" # This name will be used for the name of the results files and should used in the rule target.
-browser_target_file: "data/target_loci.bed" # bed file containing the regions to use for browser shots. Each region will be a seperate page in a pdf. Can have a header.
-browser_TE_file: true # Whether to use a file of TEs or not. The file should be listed in the corresponding reference genome, and be a (potentially gzipped) bed file.
+browser_target_file_label: "target_loci" # This name will be used for the name of the results files and should be used in the rule target.
+browser_target_file: "data/example_target_loci.bed" # bed file containing the regions to use for browser shots: chromosome, start, end, label, bin size and, optionally, the starts and widths of highlighted parts. Each region will be a separate page in a pdf. Can have a header.
+browser_TE_file: true # Whether to use a file of TEs or not. The file is the genome's te_file (BED or GFF3, may be gzipped).
 browser_extra_tracks: [] # Extra BED files (plain or .gz) drawn as annotation rows under the TE track, in order. Each entry is a path, or {file, label, color}; label defaults to the file name, color to a fixed palette. Set per run with `epicc output --plot-type browser --extra-tracks a.bed,b.bed [--extra-tracks-labels ...] [--extra-tracks-colors ...]`.
 # browser_extra_tracks:
 #   - "data/peaks.bed"

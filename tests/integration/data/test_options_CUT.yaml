@@ -64,10 +64,6 @@ chip_tracks:
 
 # ChIP peak calling (kept for any ChIP samples in the sheet; unused for CUT&x)
 chip_callpeaks:
-  peaktype:
-    'H3K4me1|H3K27me1|H3K27me2|H3K27me3|H3K9me1|H3K9me2|H3K9me3|H4K20me1|H4K20me2|H4K20me3|.*DDM1|H3\.3|H3\.1|MGH3|CenH3|PolIIS2P|H2AT120Ph|H2AKub|H3K36me3': "broad"
-    'H3K27ac|H3K4me3|H3K9ac|H4K16ac|H3K23ac|MNase': "narrow"
-    'H3|H4': "broad"
   params: "--keep-dup all --nomodel"
 
 # CUT&RUN / CUT&Tag peak calling (defaults: epic2 for *_broad, seacr for *_narrow)
@@ -83,8 +79,6 @@ cut_callpeaks:
 diffpeaks_params:
   chip_pe: "-w 2000 --pe"
   chip_se: "-w 2000"
-  TF_pe: "-w 1000 --pe"
-  TF_se: "-w 1000"
   ATAC_pe: "-w 1000 --s1 75 --s2 75"
   ATAC_se: "-w 1000 --s1 75 --s2 75"
 
@@ -103,90 +97,3 @@ adapter1:
 
 adapter2:
   ChIP: "auto"
-
-# Resource allocation (minimal for dry-run)
-low_resources: &low
-  threads: 1
-  mem_mb: 1000
-  tmp_mb: 1000
-  qos: "default"
-
-standard_resources: &standard
-  threads: 2
-  mem_mb: 2000
-  tmp_mb: 2000
-  qos: "default"
-
-heavy_resources: &heavy
-  threads: 4
-  mem_mb: 8000
-  tmp_mb: 16000
-  qos: "default"
-
-max_resources: &max
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 32000
-  qos: "default"
-
-single_thread: &single
-  threads: 1
-  mem_mb: 32000
-  tmp_mb: 48000
-  qos: "default"
-
-heavier_resources: &heavier
-  threads: 8
-  mem_mb: 32000
-  tmp_mb: 64000
-  qos: "default"
-
-download_resources: &download
-  threads: 8
-  mem_mb: 16000
-  tmp_mb: 48000
-  qos: "default"
-
-resources:
-  # Environment setup
-  check_fasta: *standard
-  check_gff: *standard
-  check_gtf: *standard
-  check_chrom_sizes: *low
-  compute_genome_stats: *low
-  prep_region_file: *low
-  resolve_taxid: *single
-  # Sample download
-  fetch_reads_pe: *download
-  fetch_reads_se: *download
-  fastqc_raw: *single
-  fastqc_trimmed: *single
-  trim_reads_pe: *heavy
-  trim_reads_se: *heavy
-  import_bam: *standard
-  # ChIP-seq rules
-  make_bt2_indices: *heavy
-  make_chromap_index: *heavy
-  align_chip: *heavier
-  make_mapping_stats_pe: *low
-  make_mapping_stats_se: *low
-  dispatch_final_bam: *standard
-  make_bigwig_chip: *heavy
-  make_fingerprint_plot: *heavy
-  calling_peaks_pe: *heavy
-  calling_peaks_se: *heavy
-  idr_analysis_replicates: *single
-  merging_bam_replicates: *heavy
-  making_pseudo_replicates: *heavy
-  best_peaks_pseudoreps: *low
-  find_motifs_in_file: *heavy
-  make_peak_stats: *low
-  perform_pairwise_diff_peaks: *heavy
-  # Combined analysis
-  prepping_mapping_stats: *low
-  plotting_mapping_stats: *low
-  prepping_peak_stats: *low
-  plotting_peak_stats: *low
-  combine_peakfiles: *low
-  get_annotations_for_bedfile: *low
-  plotting_upset_regions: *low

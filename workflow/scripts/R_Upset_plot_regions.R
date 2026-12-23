@@ -2,9 +2,9 @@
 
 # UpSet plot of peaks (ChIP, ATAC, all_chip) or RAMPAGE TSS. Arguments:
 #   1 merged regions  2 annotated regions  3 env  4 types (marks)
-#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections (30)
+#   5 label=type map  6 id=label map  7 output pdf  8 n_intersections
 #   9, 10 unused (sRNA only)  11 label=sample map (replicates of one sample
-#     share a band; default: every set its own)
+#     share a band)
 
 library(dplyr)
 library(tidyr)
@@ -18,11 +18,11 @@ source(file.path(script_dir, "upset_common.R"))
 
 args = commandArgs(trailingOnly=TRUE)
 
-merged<-read.delim(args[1], header = TRUE)
+merged<-read.delim(args[1], header = TRUE, quote = "")
 # the merged file names its region column PeakID or TSSID
 colnames(merged)[4]<-"RegionID"
 # one row per region (bedtools closest repeats ties)
-annotated<-read.delim(args[2], header = TRUE) %>%
+annotated<-read.delim(args[2], header = TRUE, quote = "") %>%
 	distinct(RegionID, .keep_all = TRUE) %>%
 	transmute(RegionID, Category, Distance = abs(Distance) + 1)
 env<-args[3]

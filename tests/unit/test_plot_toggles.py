@@ -1,6 +1,6 @@
-"""plot_heatmaps / plot_profiles (#130): which heatmaps and metaplots a full
-run draws, by matrix kind; [] draws none, and the matrices behind them are
-only computed for what is drawn."""
+"""plot_heatmaps / plot_profiles: which heatmaps and metaplots a full run
+draws, by matrix kind; [] draws none, and the matrices behind them are only
+computed for what is drawn."""
 
 import argparse
 import importlib.util
@@ -50,7 +50,6 @@ class TestSetting:
         fn = smk[smk.index("def define_final_combined_output"):]
         fn = fn[:fn.index("\ndef ", 1)]
         assert "for mp in PLOT_HEATMAPS:" in fn and "for mp in PLOT_PROFILES:" in fn
-        assert 'for mp in ("regions", "tss", "tes")' not in fn
         snakefile = (REPO / "workflow" / "Snakefile").read_text()
         assert 'PLOT_HEATMAPS = plot_matrix_kinds(config, "plot_heatmaps")' in snakefile
         assert 'PLOT_PROFILES = plot_matrix_kinds(config, "plot_profiles")' in snakefile

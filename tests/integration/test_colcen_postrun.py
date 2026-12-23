@@ -6,8 +6,7 @@ installs the per-genome GO annotation package
 ``genomes_test_colcen/ColCEN/GO/org.Athaliana.eg.db`` via
 ``create_GO_database`` (makeOrgPackage -> install.packages) and then runs
 ``perform_GO_on_target_file``. This is the only integration coverage of that
-code path — see issue #33, where the lazy-load step of the install
-(``writeLines`` -> ``file(con, "w")``) failed on a user's cluster.
+code path.
 
 These tests require an existing completed ColCEN run and are skipped
 automatically when none is found.
@@ -53,7 +52,7 @@ def results_exist():
 
 
 # ===========================================================================
-# TestGODatabase  — regression coverage for issue #33
+# TestGODatabase
 # ===========================================================================
 
 @pytest.mark.slow
@@ -61,15 +60,14 @@ def results_exist():
 class TestGODatabase:
     """Validate the GO annotation package built by create_GO_database.
 
-    A failed install (the #33 symptom) ends with R removing the package
-    directory, so a completed run that produced these artifacts proves the
-    makeOrgPackage -> install.packages -> lazy-load path succeeded end to end.
+    A failed install ends with R removing the package directory, so these
+    files prove that makeOrgPackage -> install.packages -> lazy-load worked.
     """
 
     def test_go_package_installed(self, results_exist):
         """The installed org.db package directory and its key files exist."""
         assert GO_DB_DIR.is_dir(), f"GO package not installed: {GO_DB_DIR}"
-        # Files written by the lazy-load step that fails in #33.
+        # Files written by the lazy-load step of the install.
         for rel in (
             "DESCRIPTION",
             "Meta/package.rds",
@@ -87,13 +85,10 @@ class TestGODatabase:
             assert _file_exists_nonempty(tab), f"Missing or empty: {tab}"
 
     def test_go_package_lazyload(self, results_exist):
-        """The package's lazy-load DB deserializes with base R.
+        """The package's lazy-load DB (R/<pkg>.rdb/.rdx) loads with base R.
 
-        This is the direct regression guard for #33: the install step that
-        failed there writes the R/<pkg>.rdb / .rdx lazy-load database, so
-        loading it back exercises the exact artifact. base::lazyLoad needs
-        only base R (no AnnotationDbi), so it runs in the epicc env. Skips
-        if no Rscript is on PATH.
+        base::lazyLoad needs only base R (no AnnotationDbi). Skips if no
+        Rscript is on PATH.
         """
         if shutil.which("Rscript") is None:
             pytest.skip("Rscript not on PATH; cannot exercise lazy-load DB")
@@ -118,25 +113,15 @@ class TestGODatabase:
         assert done.exists(), f"Missing GO analysis checkpoint: {done}"
 
     def test_go_outputs_carry_analysis_name(self, results_exist):
-        """GO tables and treemaps are named per analysis and genome (issue #101).
+        """GO tables and treemaps are named per analysis and genome.
 
-        R_GO_analysis.R writes a table only when it has enriched terms, so an
-        empty result is allowed; what must not happen is a run producing only
-        the pre-#101 ``topGO_<label>_<ont>_*`` names, which a second analysis
-        in the same output_dir would overwrite.
+        R_GO_analysis.R writes a table only when it has enriched terms, so the
+        test skips when there is none.
         """
         prefix = f"topGO__{ANALYSIS_NAME}__{REF_GENOME}__"
-        go_dir = RESULTS / "RNA" / "GO"
-        plots_dir = RESULTS / "RNA" / "plots"
-        new = sorted(go_dir.glob(f"{prefix}*.txt")) + \
-            sorted(plots_dir.glob(f"{prefix}*_treemap.pdf"))
-        legacy = [
-            p for d in (go_dir, plots_dir) for p in d.glob("topGO_*")
-            if not p.name.startswith("topGO__")
-        ]
-        if not new and not legacy:
+        made = sorted((RESULTS / "RNA" / "GO").glob("topGO_*.txt")) + \
+            sorted((RESULTS / "RNA" / "plots").glob("topGO_*_treemap.pdf"))
+        if not made:
             pytest.skip("GO analysis wrote no enrichment tables (no enriched terms)")
-        assert new, (
-            f"Only legacy GO file names without the analysis name found: "
-            f"{[p.name for p in legacy]}"
-        )
+        other = [p.name for p in made if not p.name.startswith(prefix)]
+        assert not other, f"GO files not named after the analysis: {other}"

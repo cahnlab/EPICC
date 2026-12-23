@@ -36,10 +36,11 @@ reps2 <- lapply(reps2_paths, readRDS)
 # Compute per-position mean methylation rate for one group.
 # Uses the same packed-key union as R_call_DMRs_pair_metilene.R so dmC
 # inputs (where replicates may cover different position sets) work correctly.
-group_mean_rates <- function(reps) {
+# chr_levels numbers the chromosomes in the keys, one numbering for both groups:
+# reports can list the same chromosomes in different orders.
+group_mean_rates <- function(reps, chr_levels) {
     all_chr <- unlist(lapply(reps, function(gr) as.character(seqnames(gr))), use.names = FALSE)
     all_pos <- unlist(lapply(reps, function(gr) start(gr)), use.names = FALSE)
-    chr_levels <- unique(all_chr)
     keys <- match(all_chr, chr_levels) * 1e10 + all_pos
     keep <- !duplicated(keys)
     union_keys <- keys[keep]
@@ -55,8 +56,10 @@ group_mean_rates <- function(reps) {
     list(keys = union_keys, mean = rowMeans(do.call(cbind, rates), na.rm = TRUE))
 }
 
-g1 <- group_mean_rates(reps1)
-g2 <- group_mean_rates(reps2)
+chr_levels <- unique(unlist(lapply(c(reps1, reps2), function(gr) as.character(unique(seqnames(gr)))),
+                            use.names = FALSE))
+g1 <- group_mean_rates(reps1, chr_levels)
+g2 <- group_mean_rates(reps2, chr_levels)
 
 # Differences at positions present in both groups.
 idx_in_g1 <- match(g2$keys, g1$keys)

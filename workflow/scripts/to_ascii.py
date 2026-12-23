@@ -1,15 +1,13 @@
-#!/usr/bin/env python3
 """
-Transliterate non-ASCII characters to ASCII equivalents (stdin -> stdout).
+Transliterate non-ASCII characters to ASCII equivalents.
 
 Handles Greek letters explicitly; falls back to NFKD decomposition for
 accented Latin characters (e.g. e-acute -> e). Remaining unmappable
 characters are replaced with an underscore.
 
-Drop-in replacement for `iconv -f UTF-8 -t ASCII//TRANSLIT`, which is
-locale-dependent and silently produces '?' for Greek in LANG=C environments.
+`iconv -t ASCII//TRANSLIT` can't be used instead: it depends on the locale and
+gives '?' for Greek under LANG=C.
 """
-import sys
 import unicodedata
 
 _GREEK = dict(zip(
@@ -21,6 +19,8 @@ _GREEK = dict(zip(
 ))
 
 def to_ascii(text):
+    if text.isascii():
+        return text
     out = []
     for c in text:
         if ord(c) < 128:
@@ -31,6 +31,3 @@ def to_ascii(text):
             norm = unicodedata.normalize('NFKD', c).encode('ascii', 'ignore').decode('ascii')
             out.append(norm if norm else '_')
     return ''.join(out)
-
-for line in sys.stdin:
-    sys.stdout.write(to_ascii(line))

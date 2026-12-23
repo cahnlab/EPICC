@@ -145,7 +145,7 @@ def test_data_types_of_the_display_table():
 
 def test_keys_end_in_their_track():
     # computing_matrix_scales reads the mark back from the last '__' field, and
-    # prep_browser_on_region negates keys ending in '_minus'.
+    # prep_browser_on_region negates the tracks of a minus strand.
     ns, genome = tpl._builders("test_samples_colcen.tsv", True)
     wc = SimpleNamespace(ref_genome=genome, env="all", strand="unstranded")
     keys, tracks = ns["define_key_for_plots"](wc, "keys"), ns["define_key_for_plots"](wc, "tracks")
@@ -257,29 +257,25 @@ def _scales(tmp_path, mode, keys, values):
     body = _shell("computing_matrix_scales")
     matrix = tmp_path / "final.gz"
     _write_matrix(matrix, keys, values=values)
-    out = {k: tmp_path / f"{k}.txt" for k in
-           ("params_heatmap", "params_profile", "params_regions", "temp_values",
-            "temp_profile_values")}
+    heatmap = tmp_path / "params_heatmap.txt"
     script = _fill(body, {
-        **{f"{{output.{k}}}": str(v) for k, v in out.items()},
-        "{output.temp_profile}": str(tmp_path / "p.pdf"),
+        "{output.params_heatmap}": str(heatmap),
         "{input.matrix}": str(matrix), "{log}": str(tmp_path / "log"),
-        "{params.labeller}": str(REPO / "workflow" / "scripts" / "matrix_region_labels.py"),
         "{params.scales_script}": str(REPO / "workflow" / "scripts" / "R_matrix_scales.R"),
-        "{params.scales}": mode, "{params.profile}": "mean",
+        "{params.scales}": mode,
         "{params.matrix}": "tss", "{params.env}": "ChIP", "{params.target_name}": "genes",
         "{params.ref_genome}": "G", "{params.cg_scale}": "1", "{params.chg_scale}": "1",
         "{params.chh_scale}": "1",
     })
     proc = _bash(script, tmp_path)
     assert proc.returncode == 0, proc.stderr
-    heat = out["params_heatmap"].read_text().split()
+    heat = heatmap.read_text().split()
     return heat[heat.index("--zMin") + 1:heat.index("--zMax")], heat[heat.index("--zMax") + 1:]
 
 
 @_needs_r_scales
 def test_type_scales_group_columns_by_exact_mark(tmp_path):
-    # H3K9me must not pick up H3K9me2's columns, as a substring grep would.
+    # H3K9me must not pick up H3K9me2's columns.
     zmin, zmax = _scales(tmp_path, "type", ["a__H3K9me", "b__H3K9me", "a__H3K9me2"], [1, 2, 50])
     assert len(zmin) == len(zmax) == 3
     # Columns 1-2 (H3K9me) share a range that excludes column 3 (H3K9me2, ~50).

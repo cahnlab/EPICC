@@ -21,14 +21,9 @@ Stdlib only: imported by the Snakefile's rule files and the tests.
 import json
 import os
 import re
-import sys
 import urllib.request
 
-try:                                    # as scripts.rfam_release (Snakefile)
-    from . import release_pin as _release_pin
-except ImportError:                     # run as a script, even with python -I
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import release_pin as _release_pin
+from . import release_pin as _release_pin
 
 PINNED_RELEASE = "15.1"
 RFAM_FTP = "https://ftp.ebi.ac.uk/pub/databases/Rfam"

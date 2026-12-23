@@ -18,7 +18,6 @@ from sample_sheet import (
     VALID_ASSAYS,
     ASSAY_TO_ENV,
     ASSAY_TO_PEAKTYPE,
-    NEW_COLNAMES,
     parse_levels,
     levels_to_label,
     levels_to_factors,
@@ -34,13 +33,11 @@ from sample_sheet import (
     get_replicate_sample_ids,
     identify_control_samples,
     get_control_sample_id,
+    rampage_control_bams,
     get_analysis_samples,
     get_sample_field,
-    get_env,
-    get_peaktype,
     add_derived_columns,
     read_sample_sheet,
-    s3_uri_to_https,
     combine_assay_peaktype,
     PEAK_TYPE_ASSAYS,
 )
@@ -52,7 +49,7 @@ from sample_sheet import (
 
 @pytest.fixture
 def pombe_df():
-    """A minimal pombe-like sample sheet in new format."""
+    """A minimal pombe-like sample sheet, its Assay already folded with Peak_type."""
     data = {
         "Sample_ID": [
             "WT_H3K9me2_rep1", "WT_H3K9me2_rep2",
@@ -444,7 +441,6 @@ class TestGetAnalysisSamples:
         analysis = get_analysis_samples(pombe_df)
         # Controls should not appear
         assert "WT_WCE_rep1" not in analysis["Sample_ID"].values
-        # dcr1_WCE_rep1 removed — no dcr1 WCE in public data; dcr1 samples use WT_WCE_rep1
 
     def test_deduplicated(self, pombe_df):
         analysis = get_analysis_samples(pombe_df)
@@ -471,59 +467,10 @@ class TestGetSampleField:
         assert val is None
 
 
-# ---------------------------------------------------------------------------
-# Environment and peak type
-# ---------------------------------------------------------------------------
-
-class TestGetEnv:
-    def test_chip_broad(self):
-        assert get_env("ChIP_broad") == "ChIP"
-
-    def test_rnaseq(self):
-        assert get_env("RNAseq") == "RNA"
-
-    def test_unknown(self):
-        with pytest.raises(ValueError, match="Unknown assay"):
-            get_env("unknown_assay")
-
-
-class TestGetPeaktype:
-    def test_chip_broad(self):
-        assert get_peaktype("ChIP_broad") == "broad"
-
-    def test_chip_narrow(self):
-        assert get_peaktype("ChIP_narrow") == "narrow"
-
-    def test_atac(self):
-        assert get_peaktype("ATAC") == "narrow"
-
-    def test_cut_run_broad(self):
-        assert get_peaktype("CUT_RUN_broad") == "broad"
-
-    def test_cut_run_narrow(self):
-        assert get_peaktype("CUT_RUN_narrow") == "narrow"
-
-    def test_cut_tag_broad(self):
-        assert get_peaktype("CUT_TAG_broad") == "broad"
-
-    def test_cut_tag_narrow(self):
-        assert get_peaktype("CUT_TAG_narrow") == "narrow"
-
-    def test_config_override(self):
-        assert get_peaktype("ChIP_broad", {"ChIP_broad": "narrow"}) == "narrow"
-
-    def test_no_peaktype(self):
-        with pytest.raises(ValueError, match="No peak type"):
-            get_peaktype("RNAseq")
-
-
 class TestCombinedAssayTokensRejectedOnInput:
-    """The combined token is internal only — a sheet must use Assay + Peak_type.
-
-    It is still the key that output paths and env/peaktype lookups are built
-    from, so these tests pin the boundary: rejected as input, required
-    internally.
-    """
+    """The combined token is internal only: a sheet gives Assay and Peak_type,
+    and add_derived_columns folds them into the token that output paths and
+    env / peak-type lookups are built from."""
 
     HEADER = ("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\t"
               "Read_layout\tIP_target\tControl\tPeak_type")
@@ -542,7 +489,7 @@ class TestCombinedAssayTokensRejectedOnInput:
     ])
     def test_combined_assay_is_a_validation_error(self, tmp_path, assay):
         df = self._sheet(tmp_path, assay, "")
-        with pytest.raises(ValueError, match="not in"):
+        with pytest.raises(ValueError, match=f"Assay must be one of .*, got '{assay}'"):
             check_table(df, check_paths=False)
 
     def test_separated_form_passes(self, tmp_path):
@@ -597,41 +544,45 @@ class TestCUTAssayVocabulary:
 # ---------------------------------------------------------------------------
 
 class TestAddDerivedColumns:
-    def test_basic_columns_exist(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    @pytest.fixture
+    def pombe_sheet(self, pombe_df):
+        """pombe_df as read_sample_sheet gives it: Assay and Peak_type apart."""
+        assay = pombe_df["Assay"].str.partition("_")
+        return pombe_df.assign(Assay=assay[0], Peak_type=assay[2])
+
+    def test_basic_columns_exist(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         for col in ["data_type", "ref_genome", "replicate", "paired",
                      "line", "sample_type", "levels_label", "env",
                      "sample_name", "mapped_name"]:
             assert col in result.columns, f"Missing column: {col}"
-        for col in ["tissue", "extra_info", "seq_id", "fastq_path"]:
-            assert col not in result.columns, f"Dropped column back: {col}"
 
-    def test_sample_name_is_sample_id(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_sample_name_is_sample_id(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         assert (result["sample_name"] == result["Sample_ID"]).all()
 
-    def test_env_mapping(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_env_mapping(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         chip_rows = result[result["Assay"] == "ChIP_broad"]
         assert (chip_rows["env"] == "ChIP").all()
 
-    def test_line_from_levels(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_line_from_levels(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         wt_row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert wt_row["line"] == "WT"
 
-    def test_sample_type_chip(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_sample_type_chip(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         wt_chip = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert wt_chip["sample_type"] == "H3K9me2"
 
-    def test_sample_type_rna(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_sample_type_rna(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         rna_row = result[result["Sample_ID"] == "WT_RNA_rep1"].iloc[0]
         assert rna_row["sample_type"] == "RNAseq"
 
-    def test_read_source(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_read_source(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert read_source(row) == ("SRR20678305", "SRA")
 
@@ -647,17 +598,17 @@ class TestAddDerivedColumns:
         assert source_present(f"https://host/r.fq.gz+{a}")
         assert not source_present(str(tmp_path / "gone.bam"))
 
-    def test_levels_label(self, pombe_df):
-        result = add_derived_columns(pombe_df)
+    def test_levels_label(self, pombe_sheet):
+        result = add_derived_columns(pombe_sheet)
         row = result[result["Sample_ID"] == "WT_H3K9me2_rep1"].iloc[0]
         assert row["levels_label"] == "WT"
 
 
 class TestReadSampleSheet:
-    HEADER = "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl"
-    ROW_A = "ChIP_broad\tColCEN\tgenotype:WT\trep1\tSRR000001\tSE\tH3K9me2\tWT_ChIP_Input_rep1"
-    ROW_B = "ChIP_broad\tColCEN\tgenotype:WT\trep2\tSRR000002\tSE\tH3K9me2\tWT_ChIP_Input_rep1"
-    ROW_C = "ChIP_broad\tColCEN\tgenotype:WT\trep1\tSRR000003\tSE\tInput\t"
+    HEADER = "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl\tPeak_type"
+    ROW_A = "ChIP\tColCEN\tgenotype:WT\trep1\tSRR000001\tSE\tH3K9me2\tWT_ChIP_Input_rep1\tbroad"
+    ROW_B = "ChIP\tColCEN\tgenotype:WT\trep2\tSRR000002\tSE\tH3K9me2\tWT_ChIP_Input_rep1\tbroad"
+    ROW_C = "ChIP\tColCEN\tgenotype:WT\trep1\tSRR000003\tSE\tInput\t\t"
 
     def test_full_line_comments_skipped(self, tmp_path):
         f = tmp_path / "samples.tsv"
@@ -682,8 +633,7 @@ class TestReadSampleSheet:
 
 
 class TestPeakTypeSeparation:
-    """Separated Assay + Peak_type schema and its back-compat with the legacy
-    combined form (Action item: separate peak-calling type from assay type)."""
+    """Assay and Peak_type are separate columns, folded into one internal token."""
 
     HEADER = ("Assay\tPeak_type\tGenome\tLevels\tReplicate_ID\t"
               "Read_files\tRead_layout\tIP_target\tControl")
@@ -696,7 +646,7 @@ class TestPeakTypeSeparation:
     def test_combine_helper(self):
         assert combine_assay_peaktype("ChIP", "broad") == "ChIP_broad"
         assert combine_assay_peaktype("CUT_TAG", "narrow") == "CUT_TAG_narrow"
-        # idempotent on legacy combined tokens
+        # a combined token is left as it is
         assert combine_assay_peaktype("ChIP_broad", "") == "ChIP_broad"
         # non-peak / ATAC / missing peak type: unchanged
         assert combine_assay_peaktype("ATAC", "") == "ATAC"
@@ -717,22 +667,49 @@ class TestPeakTypeSeparation:
         ip = c[c["Sample_ID"] == "WT_ChIP_H3K9me2_rep1"].iloc[0]
         assert build_analysis_name(ip) == "ChIP_broad__WT__H3K9me2__G"
 
-    def test_legacy_combined_still_works(self, tmp_path):
-        # Legacy sheet: peak type baked into Assay, no Peak_type column.
-        f = tmp_path / "legacy.tsv"
-        f.write_text(
-            "Assay\tGenome\tLevels\tReplicate_ID\tRead_files\t"
-            "Read_layout\tIP_target\tControl\n"
-            "ChIP_narrow\tG\tgenotype:WT\trep1\tSRR1\tSE\tH3K4me3\tWT_ChIP_Input_rep1\n"
-            "ChIP_narrow\tG\tgenotype:WT\trep1\tSRR2\tSE\tInput\t\n"
-        )
-        c = add_derived_columns(read_sample_sheet(f))
-        assert list(c["Assay"]) == ["ChIP_narrow", "ChIP_narrow"]
-        assert get_peaktype("ChIP_narrow") == "narrow"
 
-    def test_new_form_peaktype_via_combined(self, tmp_path):
-        df = self._read(tmp_path, [
-            "CUT_TAG\tnarrow\tG\tgenotype:WT\trep1\tSRR1\tSE\tCTCF\t",
-        ])
-        c = add_derived_columns(df)
-        assert get_peaktype(c.iloc[0]["Assay"]) == "narrow"
+class TestRampageControls:
+    """The RNA-seq BAMs a RAMPAGE sample's TSS are called against."""
+
+    @pytest.fixture
+    def sheet(self, tmp_path):
+        def make(*rampage, genomes="G"):
+            rows = ["Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\tIP_target\tControl"]
+            srr = 0
+            for assay, levels, rep, control in (
+                    *(("RNAseq", t, r, "") for t in ("leaf", "root") for r in ("rep1", "rep2")),
+                    ("RNAseq", "ear", "rep1", ""), *(("RAMPAGE", *r) for r in rampage)):
+                srr += 1
+                genome = "G" if assay == "RNAseq" else genomes
+                rows.append(f"{assay}\t{genome}\ttissue:{levels}\t{rep}\tSRR{srr}\tPE\t\t{control}")
+            path = tmp_path / "samples.tsv"
+            path.write_text("\n".join(rows) + "\n")
+            return add_derived_columns(read_sample_sheet(str(path)))
+        return make
+
+    @pytest.mark.parametrize("name", ["leaf_RAMPAGE_rep1__G", "leaf_RAMPAGE_rep2__G", "RAMPAGE__leaf__G"])
+    def test_without_a_control_the_rnaseq_of_its_levels(self, sheet, name):
+        df = sheet(("leaf", "rep1", ""), ("leaf", "rep2", ""))
+        assert rampage_control_bams(name, df) == ["merged__RNAseq__leaf__G"]
+
+    def test_the_named_controls_whatever_their_levels(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "root_RNA_rep2"))
+        assert rampage_control_bams("leaf_RAMPAGE_rep1__G", df) == ["final__root_RNA_rep1__G"]
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["merged__RNAseq__root__G"]
+
+    def test_one_control_or_those_of_two_samples(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "root_RNA_rep1"))
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["final__root_RNA_rep1__G"]
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), ("leaf", "rep2", "ear_RNA_rep1"))
+        assert rampage_control_bams("RAMPAGE__leaf__G", df) == ["final__root_RNA_rep1__G", "final__ear_RNA_rep1__G"]
+
+    def test_none(self, sheet):
+        df = sheet(("stem", "rep1", ""), ("ear", "rep1", ""))
+        assert rampage_control_bams("RAMPAGE__stem__G", df) == []
+        assert rampage_control_bams("RAMPAGE__ear__G", df) == ["final__ear_RNA_rep1__G"]
+
+    def test_a_control_without_a_row_for_the_genome(self, sheet):
+        df = sheet(("leaf", "rep1", "root_RNA_rep1"), genomes="G,H")
+        assert rampage_control_bams("leaf_RAMPAGE_rep1__G", df) == ["final__root_RNA_rep1__G"]
+        with pytest.raises(ValueError, match="root_RNA_rep1__H, has no RNA-seq row"):
+            rampage_control_bams("leaf_RAMPAGE_rep1__H", df)

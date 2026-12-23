@@ -1,9 +1,8 @@
 # Average-profile drawing shared by the R metaplots.
 #
 # Sourced after matrix_io.R, plot_scales.R and plot_theme.R (R_profile.R does
-# all four). The pieces are kept apart so other plots can reuse them -- the
-# phase 3 heatmap draws its top profile from profile_data() and
-# profile_limits(), so its curves and axes are the ones Profile__ shows:
+# all four). The heatmaps draw their top profiles from the same profile_data()
+# and profile_limits(), so their curves and axes are the ones Profile__ shows:
 #
 #   d   <- profile_data(m, "mean", spread = "none")   # one row per sample x group x bin
 #   lim <- profile_limits(m, d, "type")              # per-column y range of those curves
@@ -37,10 +36,9 @@ if (!exists("%||%", baseenv())) `%||%` <- function(a, b) if (is.null(a)) b else 
 
 # Average profile per matrix column and region group, in long form: sample
 # (column key), group, x (0-based bin), value, and lo/hi for a shaded band
-# when `spread` is "se" or "std" (NA otherwise). The spread is numpy's nanstd
-# (population, missing values ignored) of each bin over the group's regions;
-# se divides it by the square root of the regions with a value, as
-# plotProfile --plotType se does.
+# when `spread` is "se" or "std" (NA otherwise). std is the population standard
+# deviation of each bin over the group's regions, missing values ignored; se
+# divides it by the square root of the number of regions with a value.
 profile_data <- function(m, average = "mean", spread = c("none", "se", "std")) {
   spread <- match.arg(spread)
   d <- group_means(m, average)
@@ -70,13 +68,10 @@ profile_data <- function(m, average = "mean", spread = c("none", "se", "std")) {
 
 # y range per matrix column, as data.frame(key, ymin, ymax) in column order,
 # from the profiles `d` (profile_data()) the plot draws. heatmaps_scales
-# type/sample: profile_ylims() (one range per mark or per column, the
-# tenth-of-range padding: the y half of matrix_scales(), so the same numbers
-# computing_matrix_scales writes). default: the single range deeptools shared
-# across panels (default_ylim()) on every column, or with `per_column` each
-# column's own default_ylim() -- for Profile__, whose panels each autoscale
-# under default, so a CHH or ChIP panel isn't drawn on mCG's range. shared:
-# one default_ylim() over every curve, on every column.
+# type/sample: profile_ylims() (one range per mark or per column, padded by a
+# tenth). shared: one default_ylim() over every curve, on every column. default:
+# the same, or with `per_column` each column's own default_ylim(), so a CHH or
+# ChIP panel of Profile__ isn't drawn on mCG's range.
 profile_limits <- function(m, d, mode = "type", per_column = FALSE) {
   keys <- m$samples$label
   if (mode %in% c("type", "sample")) return(profile_ylims(keys, d, mode))
@@ -90,15 +85,13 @@ profile_limits <- function(m, d, mode = "type", per_column = FALSE) {
   data.frame(key = keys, ymin = y[1], ymax = y[2], stringsAsFactors = FALSE)
 }
 
-# Region-group strip labels as plotHeatmap/plotProfile's --regionsLabel gave
-# them (matrix_region_labels.py): "label(regions)".
+# Region-group strip labels: "label(regions)".
 group_strip_labels <- function(m) {
   setNames(paste0(m$groups$label, "(", m$groups$n, ")"), m$groups$label)
 }
 
-# x-axis ticks for the matrix: what the rule passed deeptools per matrix kind
-# (tss: --refPointLabel start; tes: --refPointLabel end; regions: --startLabel
-# start --endLabel end).
+# x-axis ticks per matrix kind: a tss matrix's reference point is labelled start,
+# a tes matrix's end; a regions matrix runs from start to end.
 profile_ticks <- function(m, kind = "regions") {
   ref <- if (kind == "tes") "end" else "start"
   matrix_ticks(m, 1, ref_label = ref, start_label = "start", end_label = "end")
@@ -196,7 +189,7 @@ profile_ggplot <- function(d, th, ticks, colour, colours, linetype = NULL, linet
 # epicc output --heatmap-plot-range (heatmap_min, heatmap_max: the colour
 # scale) and --profile-plot-range (profile_min, profile_max: the y axis of
 # metaplots and of the profiles above heatmap columns) of the column; blank =
-# none. An older, shorter table is padded with blanks.
+# none. strsplit drops trailing blanks, so each row is padded.
 read_display_table <- function(path) {
   cols <- c("key", "label", "colour", "track", "series", "type", "row",
             "colour_label", "dash_label", "heatmap_min", "heatmap_max",
@@ -208,7 +201,6 @@ read_display_table <- function(path) {
   d <- as.data.frame(do.call(rbind, f), stringsAsFactors = FALSE)
   if (nrow(d) == 0) d <- as.data.frame(matrix(character(0), 0, length(cols)), stringsAsFactors = FALSE)
   names(d) <- cols
-  d$colour_label <- ifelse(nzchar(d$colour_label), d$colour_label, d$label)
   for (k in c("heatmap_min", "heatmap_max", "profile_min", "profile_max")) {
     d[[k]] <- suppressWarnings(as.numeric(d[[k]]))
   }
@@ -293,7 +285,7 @@ panel_range <- function(display, keys, own = NULL) {
 # sample, as plot_order.group_by says) in plot order, wrapped at `per_row`.
 profile_rows <- function(display, per_row) {
   per_row <- max(1L, as.integer(per_row))
-  rows <- if (all(nzchar(display$row))) display$row else rep("", nrow(display))
+  rows <- display$row
   out <- list()
   for (r in unique(rows)) {
     keys <- display$key[rows == r]

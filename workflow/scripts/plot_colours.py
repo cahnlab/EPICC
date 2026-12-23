@@ -120,18 +120,16 @@ def replicate_shades(sample_reps):
 
 # --- browser track colours ----------------------------------------------------
 
-# Annotation tracks of the browser, as R_browser_plot.R drew them before
-# browser_colors: genes outlined black and filled grey, TEs in light green with
-# Gviz's default outline.
+# Default colours of the browser's annotation tracks (browser_colors genes and
+# TEs).
 BROWSER_ANNOTATION_DEFAULTS = {"genes": {"line": "black", "fill": "grey60"},
                                "TEs": {"line": "darkgray", "fill": "lightgreen"}}
 
 
-# Default line colours of the browser's data tracks, one per mark of the
-# genome: Set2 (the colours the browser always drew), then Dark2, its hues
-# darker, so up to 16 marks get colours of their own before any repeats.
 # The palettes a browser_colors `default` entry may name
-# (browser_palettes.json, from dev/gen_browser_palettes.py).
+# (browser_palettes.json, from dev/gen_browser_palettes.py). Without one, the
+# genome's marks take BROWSER_DEFAULT_PALETTE's colours in turn: Set2, then
+# Dark2, so 16 marks before a colour repeats.
 def _browser_palettes():
     import json
     import os
@@ -169,10 +167,10 @@ def track_colours(entry, default_line, same_below):
 
     `entry` is the track's browser_colors entry ({field: hex}, maybe empty)
     and `default_line` its mark's palette colour. A field the entry leaves out
-    is derived as before browser_colors: the line is the palette colour, the
-    fill above it a shade lighter, the fill below lighter still -- or the fill
-    above when `same_below` (RNA and sRNA, whose minus strand is drawn below
-    the baseline) or when the entry gives a fill but no fill_below."""
+    is derived: the line is the palette colour, the fill above it a shade
+    lighter, the fill below lighter still -- or the fill above when
+    `same_below` (RNA and sRNA, whose minus strand is drawn below the
+    baseline) or when the entry gives a fill but no fill_below."""
     line = entry.get("line") or default_line
     fill = entry.get("fill") or lighter(line, 1.1)
     if entry.get("fill_below"):

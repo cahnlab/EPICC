@@ -1,4 +1,4 @@
-"""Tests for issue #98 parts 2-3: browser extra tracks, --te-file, --ref-genome.
+"""Browser extra tracks, --te-file and --ref-genome.
 
 Covers the workflow helpers (normalize_extra_tracks, restrict_to_genome,
 check_extra_output_files on browser_extra_tracks) and the epicc CLI plumbing
@@ -73,7 +73,12 @@ class TestNormalizeExtraTracks:
         with pytest.raises(ValueError, match="label"):
             normalize_extra_tracks([{"file": "a.bed", "label": label}])
 
-    @pytest.mark.parametrize("color", ["#12345", "red;rm", "#GGGGGG", "1red"])
+    @pytest.mark.parametrize("color", ["#c00", "#11223344", "dark green", "DarkOrange"])
+    def test_every_colour_r_reads(self, color):
+        (t,) = normalize_extra_tracks([{"file": "a.bed", "color": color}])
+        assert t["color"] == color
+
+    @pytest.mark.parametrize("color", ["#12345", "red;rm", "#GGGGGG", "1red", "blu"])
     def test_bad_colour_rejected(self, color):
         with pytest.raises(ValueError, match="color"):
             normalize_extra_tracks([{"file": "a.bed", "color": color}])
@@ -201,7 +206,7 @@ class TestRunGenomeFlags:
 
     def test_ref_genome_sets_only_genome(self):
         args = types.SimpleNamespace(ref_genome="B73")
-        assert "only_genome=B73" in epicc._collect_config_overrides(args)
+        assert (("only_genome",), "B73") in epicc._collect_nested_overrides(args)
 
     def test_sheet_genomes_splits_and_skips_comments(self, tmp_path):
         sheet = _write_sheet(tmp_path, ["B73", "B73,W22"])
@@ -245,6 +250,16 @@ class TestRunGenomeFlags:
         with pytest.raises(SystemExit, match="'Mo17' has no entry"):
             epicc._prepare_options_file(args)
 
+    def test_te_file_for_the_shipped_genome(self, tmp_path):
+        """The Snakefile merges the options file over the shipped one, so the
+        genome defined there needs no entry of its own."""
+        te = tmp_path / "te.bed"
+        te.write_text("chr1\t1\t2\n")
+        opts = _write_options(tmp_path, ["B73"])
+        args = types.SimpleNamespace(options=str(opts), te_file=str(te), ref_genome="ColCEN", samples=None)
+        genomes = _merged(epicc._prepare_options_file(args))["genomes"]
+        assert genomes["ColCEN"] == {"alt_te_file": str(te)} and "B73" in genomes
+
     def test_te_file_missing(self, tmp_path):
         opts = _write_options(tmp_path, ["B73"])
         args = types.SimpleNamespace(options=str(opts), te_file=str(tmp_path / "nope.bed"), ref_genome="B73", samples=None)
@@ -253,7 +268,7 @@ class TestRunGenomeFlags:
 
     def test_no_te_file_returns_options_unchanged(self, tmp_path):
         opts = _write_options(tmp_path, ["B73"])
-        args = types.SimpleNamespace(options=str(opts), te_file=None, ref_genome="B73", samples=None)
+        args = types.SimpleNamespace(options=str(opts), te_file=None, ref_genome=None, samples=None)
         assert epicc._prepare_options_file(args) == str(opts)
 
     def test_merged_config_on_shared_run_dir_not_system_tmp(self, tmp_path, monkeypatch):

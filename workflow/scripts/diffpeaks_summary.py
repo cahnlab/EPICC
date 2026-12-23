@@ -1,4 +1,4 @@
-"""Summary table of MAnorm differential peaks, one row per compared pair (#123).
+"""Summary table of MAnorm differential peaks, one row per compared pair.
 
 For each pair MAnorm writes, beside {s1}_vs_{s2}_all_MAvalues.xls, an
 output_filters/ folder with three BEDs named after its own cutoffs:

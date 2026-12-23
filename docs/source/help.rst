@@ -123,7 +123,7 @@ Both files can be gzipped, and both can be given as URLs. In the builder, set th
 The database
 ++++++++++++
 
-The database is an R package named ``org.<G><species>.eg.db``, where ``<G>`` is the first letter of the genus and ``<species>`` the species, for example ``org.Athaliana.eg.db`` for *Arabidopsis thaliana* or ``org.Zmays.eg.db`` for *Zea mays*. EPICC builds it into ``genomes/<GENOME>/GO/``, where ``<GENOME>`` is the genome name used in the sample file, so two genomes of the same species (e.g. ColCEN and TAIR10) each have their own. The NCBI taxonomy ID it needs is looked up from the genus and species, or taken from ``ncbi_taxid``.
+The database is an R package named ``org.<G><species>.eg.db``, where ``<G>`` is the first letter of the genus and ``<species>`` the species, for example ``org.Athaliana.eg.db`` for *Arabidopsis thaliana* or ``org.Zmays.eg.db`` for *Zea mays*. EPICC builds it into ``genomes/<GENOME>/GO/``, where ``<GENOME>`` is the genome name used in the sample file, so two genomes of the same species (e.g. ColCEN and TAIR10) each have their own. The NCBI taxonomy ID it needs is looked up from the genus and species, or taken from ``ncbi_taxid``. R takes only letters, digits and ``.`` in the name of a package, so ``genus`` and ``species`` can hold nothing else: for *Fragaria x ananassa*, write ``ananassa``. If the taxonomy ID of such a name is not the right one, set ``ncbi_taxid``.
 
 EPICC builds the database itself, from the two files: a database built elsewhere (for example with AnnotationForge's ``makeOrgPackageFromNCBI``) cannot be used in its place.
 

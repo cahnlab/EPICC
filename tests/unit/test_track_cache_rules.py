@@ -1,9 +1,9 @@
 """Per-replicate track rules in the sample cache (sample_tracks.smk), run from
-the shipped shell text against the results-side rules they replace for
-replicates (track_merged_mc; filter_size_srna_sample and
-track_merged_srna; track_merged_rna_*; for ChIP, the bamCoverage call the
-results-side rule ran before the cache, and atac_shift_bam then
-track_merged_atac): on the same input, the same tracks.
+the shipped shell text against the results-side rules that make the merged
+samples' tracks (track_merged_mc; filter_size_srna_sample and
+track_merged_srna; track_merged_rna_*; for ATAC, atac_shift_bam then
+track_merged_atac; for ChIP, a plain bamCoverage call): on the same input,
+the same tracks.
 
 The tools come from the pipeline's conda envs; each test runs when they
 are on PATH (bedGraphToBigWig and bigWigToBedGraph for mC, ShortTracks,
@@ -23,6 +23,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 RULES = REPO / "workflow" / "rules"
+SCRIPTS = REPO / "workflow" / "scripts"
+sys.path.insert(0, str(REPO / "workflow"))
+from scripts.config_validation import coverage_options  # noqa: E402
+
 TRACKS = (RULES / "sample_tracks.smk").read_text()
 MC = (RULES / "mC.smk").read_text()
 SRNA = (RULES / "smallRNA.smk").read_text()
@@ -87,7 +91,8 @@ def _track_mc(tmp_path, cx, sizes, contexts):
     ns = dict(input=SimpleNamespace(cx=cx, chrom_sizes=sizes),
               output=[wdir / f"{f}.bw" for f in MC_FILES],
               params=SimpleNamespace(contexts=contexts, label="s7k2m9qhx (epicc cache status names its samples)"),
-              log=wdir / "logs" / "tracks.log", BG2BW=BG2BW, MC_TRACK_FILES_SH=" ".join(MC_FILES))
+              config={"output_dir": "out"}, log=wdir / "logs" / "tracks.log", BG2BW=BG2BW,
+              MC_TRACK_FILES_SH=" ".join(MC_FILES))
     return wdir, _run(_shell(TRACKS, "track_mc").format(**ns), tmp_path)
 
 
@@ -122,6 +127,7 @@ def test_mc_tracks_stop_on_a_report_with_no_coverage(tmp_path):
     wdir, res = _track_mc(tmp_path, cx, _sizes(tmp_path), "CG CHG CHH")
     assert res.returncode != 0
     assert "s7k2m9qhx (epicc cache status names its samples) has no covered cytosine" in res.stdout
+    assert "Check out/mC/reports for this sample" in res.stdout
     assert not list(wdir.glob("*.bw"))
 
 
@@ -139,62 +145,78 @@ def _condensed_bam(tmp_path):
     return bam
 
 
+def _srna_shell(text, name):
+    """An sRNA track rule's shell with SRNA_STRAND_TRACKS put in."""
+    body = _rule(text, name)
+    expr = body[body.index("shell:\n") + len("shell:\n"):body.rindex('"""') + 3]
+    strands = re.search(r'^SRNA_STRAND_TRACKS = (""".*?""")', SRNA, re.M | re.S).group(1)
+    return eval(expr.strip(), {"SRNA_STRAND_TRACKS": ast.literal_eval(strands)})
+
+
+def _srna_job(bam, sizes, plus, minus, size, log, **more):
+    return dict(input=SimpleNamespace(bam=bam, bai=f"{bam}.bai", chrom_sizes=sizes),
+                output=SimpleNamespace(plus=plus, minus=minus),
+                wildcards=SimpleNamespace(size=size, **more), log=log, BG2BW=BG2BW)
+
+
+def _merged_srna(tmp_path, bam, sizes, size, out):
+    """The tracks of the results-side rules: one size's reads, then their
+    strands."""
+    out.mkdir()
+    sized = out / f"sized__{size}nt__S.bam"
+    ns = dict(input=SimpleNamespace(bamfile=bam),
+              output=SimpleNamespace(filtered_file=sized, index_file=f"{sized}.bai"),
+              params=SimpleNamespace(sample_name="S", size=size), threads=1, log=out / "f.log")
+    res = _run(_shell(SRNA, "filter_size_srna_sample").format(**ns), tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    (out / "tmp").mkdir()
+    ns = _srna_job(sized, sizes, out / "plus.bw", out / "minus.bw", size, out / "t.log", sample_name="S")
+    res = _run(_srna_shell(SRNA, "track_merged_srna").format(**ns), out / "tmp")
+    assert res.returncode == 0, res.stdout + res.stderr
+
+
 @need_srna
 @pytest.mark.parametrize("size", [21, 22])   # 22: no reads, all-zero tracks
 def test_srna_tracks_match_the_results_rules(tmp_path, size):
     bam, sizes = _condensed_bam(tmp_path), _sizes(tmp_path)
     wdir = tmp_path / "w"
     (wdir / "logs").mkdir(parents=True)
-    ns = dict(input=SimpleNamespace(bam=bam, chrom_sizes=sizes),
-              output=SimpleNamespace(plus=wdir / f"{size}nt__plus.bw", minus=wdir / f"{size}nt__minus.bw"),
-              wildcards=SimpleNamespace(size=size), log=wdir / "logs" / f"{size}nt.log", BG2BW=BG2BW)
-    res = _run(_shell(TRACKS, "track_srna").format(**ns), tmp_path)
+    ns = _srna_job(bam, sizes, wdir / f"{size}nt__plus.bw", wdir / f"{size}nt__minus.bw", size,
+                   wdir / "logs" / f"{size}nt.log")
+    res = _run(_srna_shell(TRACKS, "track_srna").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     assert sorted(p.name for p in wdir.iterdir()) == sorted(["logs", f"{size}nt__plus.bw", f"{size}nt__minus.bw"])
 
-    old = tmp_path / "old"
-    old.mkdir()
-    sized = old / f"sized__{size}nt__S.bam"
-    ns = dict(input=SimpleNamespace(bamfile=bam),
-              output=SimpleNamespace(filtered_file=sized, index_file=f"{sized}.bai"),
-              params=SimpleNamespace(sample_name="S", size=size), threads=1, log=old / "f.log")
-    res = _run(_shell(SRNA, "filter_size_srna_sample").format(**ns), tmp_path)
-    assert res.returncode == 0, res.stdout + res.stderr
-    tdir = old / f"S__{size}"
-    tdir.mkdir()
-    ns = dict(input=SimpleNamespace(bamfile=sized, chrom_sizes=sizes),
-              output=SimpleNamespace(temp_minus=tdir / "m.bg", temp_minus_rev=tdir / "mr.bg",
-                                     temp_minus_sort=tdir / "ms.bg", bw_plus=old / "plus.bw",
-                                     bw_minus=old / "minus.bw"),
-              params=SimpleNamespace(sample_name="S", size=size, bg2bw=BG2BW), log=old / "t.log")
-    res = _run(_shell(SRNA, "track_merged_srna").format(**ns), tmp_path)
-    assert res.returncode == 0, res.stdout + res.stderr
+    merged = tmp_path / "merged"
+    _merged_srna(tmp_path, bam, sizes, size, merged)
     for s in ("plus", "minus"):
-        assert _bedgraph(wdir / f"{size}nt__{s}.bw") == _bedgraph(old / f"{s}.bw"), s
+        assert _bedgraph(wdir / f"{size}nt__{s}.bw") == _bedgraph(merged / f"{s}.bw"), s
     if size == 21:
         assert "chr1\t49\t70\t3" in _bedgraph(wdir / "21nt__minus.bw")
 
 
 @need_srna
+@pytest.mark.parametrize("rule", ["track_srna", "track_merged_srna"])
 @pytest.mark.parametrize("size, strand, other, region", [
     (24, "plus", "minus", "chr1\t79\t103\t"),
     (23, "minus", "plus", "chr1\t299\t322\t")])
-def test_srna_tracks_keep_a_size_with_reads_on_one_strand(tmp_path, size, strand, other, region):
+def test_srna_tracks_keep_a_size_with_reads_on_one_strand(tmp_path, rule, size, strand, other, region):
     """ShortTracks writes no bigwig for a strand with no reads at a size: the
     strand that has reads keeps them, and the other is an all-zero track."""
     bam, sizes = _condensed_bam(tmp_path), _sizes(tmp_path)
-    wdir = tmp_path / "w"
-    (wdir / "logs").mkdir(parents=True)
-    ns = dict(input=SimpleNamespace(bam=bam, chrom_sizes=sizes),
-              output=SimpleNamespace(plus=wdir / f"{size}nt__plus.bw", minus=wdir / f"{size}nt__minus.bw"),
-              wildcards=SimpleNamespace(size=size), log=wdir / "logs" / f"{size}nt.log", BG2BW=BG2BW)
-    res = _run(_shell(TRACKS, "track_srna").format(**ns), tmp_path)
-    assert res.returncode == 0, res.stdout + res.stderr
+    out = tmp_path / "w"
+    if rule == "track_srna":
+        (out / "logs").mkdir(parents=True)
+        ns = _srna_job(bam, sizes, out / "plus.bw", out / "minus.bw", size, out / "logs" / "t.log")
+        res = _run(_srna_shell(TRACKS, rule).format(**ns), tmp_path)
+        assert res.returncode == 0, res.stdout + res.stderr
+    else:
+        _merged_srna(tmp_path, bam, sizes, size, out)
     # the read's span carries signal (ShortTracks scales to reads per million)
-    hit = [line for line in _bedgraph(wdir / f"{size}nt__{strand}.bw").splitlines()
+    hit = [line for line in _bedgraph(out / f"{strand}.bw").splitlines()
            if line.startswith(region)]
     assert hit and float(hit[0].split("\t")[3]) > 0
-    assert all(line.endswith("\t0") for line in _bedgraph(wdir / f"{size}nt__{other}.bw").splitlines())
+    assert all(line.endswith("\t0") for line in _bedgraph(out / f"{other}.bw").splitlines())
 
 
 need_star = pytest.mark.skipif(not all(shutil.which(t) for t in
@@ -257,6 +279,18 @@ def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
     assert _bedgraph(wdir / "plus.bw") != _bedgraph(wdir / "minus.bw")
 
 
+@pytest.mark.parametrize("params,want", [
+    ("--scaleFactorsMethod None --normalizeUsing CPM --extendReads 150", "--normalizeUsing CPM --extendReads 150"),
+    ("--operation=log2 --pseudocount 1 1 --normalizeUsing RPKM --scaleFactorsMethod None --smoothLength 5",
+     "--normalizeUsing RPKM --smoothLength 5"),
+    ("--extendReads", "--extendReads --normalizeUsing CPM"), ("", "--normalizeUsing CPM"),
+    ("--scaleFactorsMethod SES --normalizeUsing None", "--normalizeUsing CPM")])
+def test_coverage_options_of_a_chip_replicate(params, want):
+    """chip_tracks.params are bamCompare's: a replicate's own track takes those
+    bamCoverage has, and is always normalised for depth, but by choice."""
+    assert coverage_options(params) == want
+
+
 need_deeptools = pytest.mark.skipif(not all(shutil.which(t) for t in
                                             ("bamCoverage", "alignmentSieve", "samtools", "bigWigToBedGraph")),
                                     reason="deeptools, samtools or bigWigToBedGraph not on PATH")
@@ -278,15 +312,16 @@ def _coverage_bam(tmp_path):
 @need_deeptools
 @pytest.mark.parametrize("env", ["ChIP", "ATAC"])
 def test_coverage_track_matches_the_results_rules(tmp_path, env):
-    """track_coverage: ChIP's bamCoverage as the results-side rule ran it
-    (make_coverage_chip, then track_copied_chip, both gone), and ATAC's
-    after the Tn5 shift, as atac_shift_bam then track_merged_atac."""
+    """track_coverage: a plain bamCoverage call for ChIP; for ATAC, after the
+    Tn5 shift, as atac_shift_bam then track_merged_atac. The reads are
+    single-end: none is lost."""
     bam = _coverage_bam(tmp_path)
     extra = "--normalizeUsing RPKM" if env == "ATAC" else ""
     wdir = tmp_path / "w"
     (wdir / "logs").mkdir(parents=True)
     ns = dict(input=SimpleNamespace(bam=bam, bai=f"{bam}.bai"), output=wdir / "coverage.bw", threads=1,
               params=SimpleNamespace(shift="true" if env == "ATAC" else "false", binsize=10, extra=extra),
+              ATAC_SHIFT_SCRIPT=SCRIPTS / "atac_shift.sh",
               log=wdir / "logs" / "coverage.log")
     res = _run(_shell(TRACKS, "track_coverage").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -299,6 +334,7 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
     else:
         shifted = old / "shifted.bam"
         ns = dict(input=SimpleNamespace(bamfile=bam), output=SimpleNamespace(shifted_bam=shifted),
+                  ATAC_SHIFT_SCRIPT=SCRIPTS / "atac_shift.sh",
                   params=SimpleNamespace(sample_name="S", file_type="final"), threads=1, log=old / "s.log")
         res = _run(_shell(ATAC, "atac_shift_bam").format(**ns), tmp_path)
         assert res.returncode == 0, res.stdout + res.stderr
@@ -307,3 +343,4 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
         res = _run(_shell(ATAC, "track_merged_atac").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     assert _bedgraph(wdir / "coverage.bw") == _bedgraph(old / "c.bw")
+    assert any(float(line.split("\t")[3]) > 0 for line in _bedgraph(old / "c.bw").splitlines())

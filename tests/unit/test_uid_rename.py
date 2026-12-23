@@ -1,6 +1,5 @@
-"""Renaming the UID tree when uid_prefix_length changes (uid_rename.py, §11.2
-of dev/docs/sample-uid-cache.md): the plan, whole-word substitution, links
-and Snakemake's job records."""
+"""Renaming the UID tree when uid_prefix_length changes (uid_rename.py): the
+plan, whole-word substitution, links and Snakemake's job records."""
 
 import json
 import os
@@ -189,7 +188,6 @@ class TestRenameUids:
             ur.rename_uids(str(out), {"sabc": "sabcde"}, str(tmp_path))
         assert "sabcde" not in os.readlink(link)
 
-
     def test_records_of_other_workdirs(self, tmp_path, monkeypatch):
         """Records in another working directory that ran on the output
         directory are rewritten too; the output directory is taken as this
@@ -245,7 +243,7 @@ class TestRepoint:
         assert os.lstat(link).st_mtime_ns == 2 * 10**9
 
 
-class TestReviewFixes:
+class TestLocksRecordsAndLinks:
     def test_lock_of_another_output_dir_does_not_block(self, tmp_path):
         out = tmp_path / "out"
         (out / "sample_cache" / "sabc").mkdir(parents=True)

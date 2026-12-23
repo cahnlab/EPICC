@@ -1,4 +1,4 @@
-// Behavioral tests for commented samples in tools/epicc-builder.html (#65).
+// Behavioral tests for commented samples in tools/epicc-builder.html.
 //
 // Runs the shipped importTSV / exportTSV against a stub table: a sheet with
 // '#'-prefixed sample rows, free-text comments and blank lines must import with
@@ -47,6 +47,7 @@ function makeContext() {
   vm.runInContext([
     extractConst("COLUMNS"),
     extractConst("COMMENT_PREFIX_RE"),
+    extractConst("QUOTED_CELL_RE"),
     ...["CHIP_ASSAYS", "CUT_RUN_ASSAYS", "CUT_TAG_ASSAYS", "IP_PEAK_ASSAYS",
         "ASSAY_SHORT", "ASSAY_ID_PREFIX"].map(extractConst),
     "var sheetPreamble = [], sheetTrailer = [];",
@@ -56,10 +57,10 @@ function makeContext() {
     "function refreshUI() {}",
     "function sheetFilename() { return 'sheet.tsv'; }",
     "function downloadBlob(content) { downloads.push(content); }",
-    ...["isCommentLine", "parseCommentedRow", "importTSV", "parseLevels",
+    ...["isCommentLine", "parseCommentedRow", "sheetLines", "unquoteLine", "importTSV", "parseLevels",
         "populateFactorsFromLevels", "buildLevelsFromFactors", "sanitizeCell",
         "buildExportMatrix", "commentedRowKeepsImportedLevels", "exportTSV",
-        "sampleIdParts", "deriveSampleId", "adoptDerivedIds"].map(extract),
+        "sampleIdParts", "deriveSampleId", "adoptDerivedIds", "unknownMessage"].map(extract),
   ].join("\n"), ctx);
   return ctx;
 }
@@ -158,20 +159,67 @@ ctx.adoptDerivedIds(ctx.tableRows);
 check("Control stays put while another row still derives the old ID",
   ctx.tableRows[1].Control === "WT_leaf_ChIP_Input_rep1");
 
-// --- a column outside COLUMNS is not read -------------------------------
-// No compatibility layer: an old Sample_ID column is neither honoured nor used
-// to translate Controls; an old-style Control is left for validation to flag.
-const LH = ["Sample_ID", ...COLS].join("\t");
+// --- an unknown column is dropped and named -------------------------------
 ctx = builderView([
-  LH,
-  row("in1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", ""),
-  row("ip1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "H3K9me2", "in1", "broad", ""),
+  ["Lab_note", ...COLS, "", "Batch"].join("\t"),
+  row("x1", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", ""),
+  row("x2", "ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "H3K9me2", "WT_leaf_ChIP_Input_rep1", "broad", ""),
 ].join("\n") + "\n");
-check("extra column: no alert", ctx.alerts.length === 0);
-check("extra column: IDs derived, not read",
-  ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1" && ctx.tableRows[1].Control === "in1");
+check("unknown columns named, the nameless one ignored: " + ctx.alerts.join("; "),
+  ctx.alerts.length === 1 && ctx.alerts[0] === "Unknown columns encountered and dropped: Lab_note, Batch");
+check("unknown columns: the others are read by name",
+  ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1" && ctx.tableRows[1].Control === "WT_leaf_ChIP_Input_rep1");
 ctx.exportTSV();
-check("extra column not exported", ctx.downloads[0].split("\n")[0] === H);
+check("unknown columns not exported", ctx.downloads[0].split("\n")[0] === H);
+
+ctx = builderView([
+  [...COLS, "Levels", "", ""].join("\t"),
+  row("ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", "") + "\tgenotype:mut\t\ta note",
+].join("\n") + "\n");
+check("a repeated column and a nameless one with data are named: " + ctx.alerts.join("; "),
+  ctx.alerts.length === 1
+  && ctx.alerts[0] === "Unknown columns encountered and dropped: a second Levels, no. 13 (without a name)");
+check("a repeated column: the first is read", ctx.tableRows[0].Sample_ID === "WT_leaf_ChIP_Input_rep1");
+
+ctx = builderView([
+  COLS.join("\t"),
+  row("ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR1", "SE", "Input", "", "", "") + "\t",
+  row("ChIP", "ColCEN", "genotype:WT,tissue:leaf", "rep2", "SRR2", "SE", "Input", "", "", "") + "\t\ta note",
+].join("\n") + "\n");
+check("cells beyond the header are in nameless columns: " + ctx.alerts.join("; "),
+  ctx.alerts.length === 1
+  && ctx.alerts[0] === "Unknown column encountered and dropped: no. 12 (without a name)");
+
+// --- rows that don't have the same factors --------------------------------
+ctx = builderView([
+  COLS.join("\t"),
+  row("RNAseq", "ColCEN", "genotype:WT", "rep1", "SRR1", "SE", "", "", "", ""),
+  row("RNAseq", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "", "", "", ""),
+].join("\n") + "\n");
+check("every active row's factors get a column",
+  JSON.stringify(ctx.factors) === JSON.stringify(["genotype", "tissue"]));
+ctx.exportTSV();
+check("no factor is lost", ctx.downloads[0].indexOf("genotype:WT,tissue:leaf\trep1\tSRR2") !== -1);
+
+// --- a sheet saved by a spreadsheet program -------------------------------
+const quotedNote = '"# my samples, all of them"\t\t';
+ctx = builderView([
+  quotedNote,
+  COLS.join("\t"),
+  row("RNAseq", "ColCEN", '"genotype:WT,tissue:leaf"', "rep1", "SRR1", "SE", "", "", "", '"5"" primer, old"'),
+  row("RNAseq", "ColCEN", '"genotype:WT,tissue:leaf"', "rep2", "SRR2", "SE", "", "", "", '"two\nlines"'),
+  row("RNAseq", "ColCEN", '"genotype:WT,tissue:leaf"', "rep3", "SRR3", "SE", "", "", "", '"odd'),
+  row("#RNAseq", "ColCEN", '"genotype:WT,tissue:leaf"', "rep4", "SRR4", "SE", "", "", "", '"x'),
+].join("\r\n") + "\r\n");
+check("quoted cells: the quotes are taken off: " + ctx.tableRows.map((r) => r.Sample_ID).join(","),
+  ctx.tableRows.map((r) => r.Sample_ID).join(",")
+    === "WT_leaf_RNA_rep1,WT_leaf_RNA_rep2,WT_leaf_RNA_rep3,WT_leaf_RNA_rep4");
+check("quoted cells: comments as typed, a lone quote kept",
+  ctx.tableRows.map((r) => r.Comments).join("|") === '5" primer, old|two lines|"odd|"x');
+check("quoted cells: factors", ctx.factors.join(",") === "genotype,tissue" && ctx.tableRows[3]._commented === true);
+ctx.exportTSV();
+check("quoted cells: a note is exported as it was", ctx.downloads[0].split("\n")[0] === quotedNote);
+check("quoted cells: no quote around Levels", ctx.downloads[0].split("\n")[2].split("\t")[2] === "genotype:WT,tissue:leaf");
 
 // --- no header ------------------------------------------------------------
 ctx = builderView("# only\n# comments\n");

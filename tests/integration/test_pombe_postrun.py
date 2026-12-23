@@ -51,13 +51,11 @@ ANALYSIS_NAME = _OPTIONS["analysis_name"]
 # ---------------------------------------------------------------------------
 # Expected names, derived from the sample sheet with the pipeline's own helpers
 # ---------------------------------------------------------------------------
-# Naming splits at the alignment boundary (issue #39): download/trim outputs
-# use the bare Sample_ID, but every per-replicate file from alignment onward is
-# named by mapped_name = '{Sample_ID}__{Genome}' (final__*.bam, FC__final__*.bw,
-# peaks_*__final__*, map_<env>__*.done, RNA/sRNA tracks, ShortStack dirs).
-# Analysis-level (merged) files use build_analysis_name, which already ends in
-# the genome. Building both from the sheet keeps this test in step with the
-# rules rather than with a hand-copied list (issue #81).
+# Download and trim outputs use the bare Sample_ID; every per-replicate file
+# from alignment on is named by mapped_name = '{Sample_ID}__{Genome}'
+# (final__*.bam, FC__final__*.bw, peaks_*__final__*, map_<env>__*.done, RNA/sRNA
+# tracks, ShortStack dirs). Merged files use build_analysis_name, which ends in
+# the genome.
 SAMPLES = add_derived_columns(
     read_sample_sheet(REPO_ROOT / _OPTIONS["sample_file"])
 )
@@ -176,11 +174,6 @@ def _pca_envs():
 
 
 PCA_ENVS = _pca_envs()
-
-COMBINED_CHECKPOINTS = [
-    f"combined_analysis__{ANALYSIS_NAME}__{GENOME}.done",
-    f"final_analysis__{ANALYSIS_NAME}.done",
-]
 
 
 # ---------------------------------------------------------------------------
@@ -427,9 +420,8 @@ class TestCombinedOutputs:
         """A merged matrix carries exactly one region group.
 
         all_genes is a stranded target, so making_stranded_matrix_on_targetfile
-        builds it in two halves and merging_matrix rbinds them. Everything
-        downstream passes a single --regionsLabel, so the halves have to come
-        back as one group; two groups means the plots below cannot be drawn.
+        builds it in plus and minus halves, which merging_matrix folds into one
+        group.
         """
         for region_type in ["tss", "tes", "regions"]:
             gz = RESULTS / "combined" / "matrix" / f"final_matrix_{region_type}__most__{RUN}__all_genes.gz"

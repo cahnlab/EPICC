@@ -36,8 +36,7 @@ class TestHeader:
         assert tr.header_flag(_bed(tmp_path / "a.bed", ["chrom\tstart\tend", "chr1\t1\t2"])) == "yes"
 
     def test_comments_before_the_first_row(self, tmp_path):
-        # A '#' first line was taken for the header before, so the real first
-        # region was dropped with it.
+        # A '#' first line is a comment, not the header: the first region is kept.
         f = _bed(tmp_path / "a.bed", ["#chrom\tstart\tend", "track x", "chr1\t1\t2"])
         assert tr.header_flag(f) == "no"
 
@@ -84,8 +83,8 @@ def test_passes(classes, stranded, want):
 
 
 def test_passes_refuse_unknown_classes():
-    with pytest.raises(ValueError, match="unknown strand class.*stranded"):
-        tr.passes([["stranded"]])
+    with pytest.raises(ValueError, match="unknown strand class.*sideways"):
+        tr.passes([["sideways"]])
 
 
 class TestLabels:
@@ -151,7 +150,7 @@ class TestSplit:
         assert "WARNING" not in capsys.readouterr().err
 
     def test_bed12_keeps_its_blocks(self, tmp_path):
-        """A --metagene matrix reads the exon blocks (Evan's review of #167)."""
+        """A --metagene matrix reads the exon blocks."""
         row = "chr1\t100\t900\ttx1\t0\t+\t100\t900\t0\t2\t100,200,\t0,600,"
         f = _bed(tmp_path / "tx.bed", [row, row.replace("tx1", "tx2").replace("\t+\t", "\t?\t")])
         out = tr.split("unstranded", tmp_path / "o", [(f, "no", "A")])

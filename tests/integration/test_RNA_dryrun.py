@@ -15,6 +15,9 @@ Test samples (from test_samples_RNA.tsv):
     WT_RAMPAGE_rep2   RAMPAGE  PE   genotype:WT   (Control: WT_RNA_rep2)
 """
 
+import os
+import re
+
 import pytest
 from pathlib import Path
 
@@ -36,20 +39,15 @@ _OUTPUT_DIR = load_output_dir("test_options_RNA.yaml")
 # Per-replicate stranded bigwig targets (RNAseq = reverse stranded)
 RNASEQ_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__plus.bw"
 RNASEQ_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__test_genome__minus.bw"
-RNASEQ_WT_REP2_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep2__test_genome__plus.bw"
-RNASEQ_MUTANT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/mutant_RNA_rep1__test_genome__plus.bw"
 
 # Per-replicate stranded bigwig targets (RAMPAGE = forward stranded)
 RAMPAGE_WT_REP1_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__plus.bw"
 RAMPAGE_WT_REP1_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/WT_RAMPAGE_rep1__test_genome__minus.bw"
 
 # Analysis-level names (Assay__levels_label__Genome)
-RNASEQ_WT_ANALYSIS = "RNAseq__WT__test_genome"
 RNASEQ_MUTANT_ANALYSIS = "RNAseq__mutant__test_genome"
-RAMPAGE_WT_ANALYSIS = "RAMPAGE__WT__test_genome"
 
-# Analysis-level merged bigwig targets (mutant, because WT RNAseq samples are
-# treated as controls by RAMPAGE and excluded from analysis_samples)
+# Analysis-level merged bigwig targets
 RNASEQ_MUTANT_MERGED_PLUS = f"{_OUTPUT_DIR}/RNA/tracks/{RNASEQ_MUTANT_ANALYSIS}__plus.bw"
 RNASEQ_MUTANT_MERGED_MINUS = f"{_OUTPUT_DIR}/RNA/tracks/{RNASEQ_MUTANT_ANALYSIS}__minus.bw"
 
@@ -61,9 +59,6 @@ DEG_EXPRESSION_PLOT = f"{_OUTPUT_DIR}/RNA/plots/plot_expression__test_RNA__test_
 # RAMPAGE TSS targets
 TSS_FINAL_REP1 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep1__test_genome_peaks.narrowPeak"
 TSS_FINAL_REP2 = f"{_OUTPUT_DIR}/RNA/TSS/TSS__final__WT_RAMPAGE_rep2__test_genome_peaks.narrowPeak"
-# Note: merged RAMPAGE TSS is not testable here because the WT RNAseq samples
-# are treated as controls and excluded from analysis_samples, so assign_rna_input
-# cannot resolve the merged control BAM for RAMPAGE__WT__test_genome.
 
 
 @pytest.fixture(scope="module")
@@ -170,12 +165,7 @@ class TestReplicateMerging:
     """Test replicate merging rules for RNAseq with multiple replicates."""
 
     def test_rnaseq_two_reps_trigger_merging(self, snakemake_available, repo_root, test_options):
-        """RNAseq mutant has 2 reps -- merged replicate rules should appear.
-
-        Note: WT RNAseq samples are identified as controls (referenced by
-        RAMPAGE samples) and excluded from analysis_samples, so we test
-        merging with the mutant samples instead.
-        """
+        """RNAseq mutant has 2 reps -- merged replicate rules should appear."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, RNASEQ_MUTANT_MERGED_PLUS, ["--printshellcmds"])
@@ -271,6 +261,29 @@ class TestRAMPAGEWorkflow:
         assert result.returncode == 0, f"TSS dry-run failed: {result.stderr}"
         output = result.stdout + result.stderr
         assert "macs2" in output, "RAMPAGE TSS calling should use macs2"
+
+    def test_controls_of_other_levels(self, snakemake_available, repo_root, test_options, tmp_path):
+        """The Control column names the RNA-seq sample, whatever its Levels; a
+        sample without any is left out of the TSS calls and their UpSet plot."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        sheet = (repo_root / "tests/integration/data/test_samples_RNA.tsv").read_text()
+        rows = [line.split("\t") for line in sheet.splitlines()]
+        rampage = [r for r in rows if r[0] == "RAMPAGE"]
+        for r in rampage:
+            r[7] = r[7].replace("WT_RNA", "mutant_RNA")
+        rows += [["RAMPAGE", "test_genome", f"genotype:{g}", "rep1", f"SRR{i}", "PE", "", c, ""]
+                 for i, (g, c) in enumerate([("other", "WT_RNA_rep1"), ("alone", "")], 1)]
+        path = tmp_path / "samples.tsv"
+        path.write_text("\n".join("\t".join(r) for r in rows) + "\n")
+        result = run_snakemake_dryrun(
+            repo_root, test_options, f"{_OUTPUT_DIR}/combined/plots/Upset_combined_TSS__RAMPAGE__test_RNA__test_genome.pdf",
+            ["--printshellcmds", "--config", f"sample_file={path}"])
+        assert result.returncode == 0, result.stdout + result.stderr
+        calls = {m[1]: m[0] for m in re.findall(r"callpeak -t \S+ -c (.*?) -f BAM.*?-n TSS__merged__(\S+)", result.stdout)}
+        calls = {name: [os.path.basename(f) for f in files.split()] for name, files in calls.items()}
+        assert calls == {"RAMPAGE__WT__test_genome": ["merged__RNAseq__mutant__test_genome.bam"],
+                         "RAMPAGE__other__test_genome": ["final__WT_RNA_rep1__test_genome.bam"]}
 
 
 # ===========================================================================

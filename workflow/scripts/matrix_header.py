@@ -2,8 +2,8 @@
 
 A deeptools matrix is a gzipped file whose first line is '@' followed by a JSON
 header (group and sample labels and boundaries, bin layout); the region rows
-follow. Shared by matrix_region_labels.py and matrix_sample_labels.py, which
-run as standalone scripts, so this sits beside them and is imported by name.
+follow. Used by matrix_sample_labels.py, which runs as a standalone script, so
+this sits beside it and is imported by name.
 """
 
 import gzip

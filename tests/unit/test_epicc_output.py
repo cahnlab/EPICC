@@ -44,8 +44,12 @@ class TestDeriveLabel:
     def test_no_extension(self):
         assert epicc.derive_label_from_filename("/data/notes") == "notes"
 
-    def test_relative(self):
-        assert epicc.derive_label_from_filename("foo.bar.baz") == "foo"
+    @pytest.mark.parametrize("name,label", [
+        ("2024.10.bed", "2024.10"), ("col-0.v2.bed.gz", "col-0.v2"), ("peaks.narrowPeak", "peaks"),
+        ("selected.bedPeak", "selected"), ("miRNAs.gff3.GZ", "miRNAs"), ("foo.bar.baz", "foo.bar.baz"),
+        (".bed", ".bed")])
+    def test_only_the_extensions_go(self, name, label):
+        assert epicc.derive_label_from_filename(name) == label
 
 
 # ---------------------------------------------------------------------------
@@ -54,8 +58,7 @@ class TestDeriveLabel:
 
 class TestOutputRegistry:
     def test_all_documented_types_present(self):
-        # The TODO mentions these seven plot types; make sure none get
-        # accidentally renamed/removed.
+        # The plot types `epicc output --plot-type` takes.
         expected = {
             "rnaseq-histogram", "go", "motifs", "srna-clusters",
             "heatmap", "metaplot", "browser",
@@ -179,3 +182,113 @@ class TestBackgroundArg:
             "--input-file", "genes.txt",
         ])
         assert args.background is None
+
+
+# ---------------------------------------------------------------------------
+# The settings of a run
+# ---------------------------------------------------------------------------
+
+def _options_of(command):
+    """{destination: flags} of a subcommand."""
+    parser = epicc.build_parser()
+    sub = next(a for a in parser._actions if hasattr(a, "choices") and a.choices and command in a.choices)
+    return {a.dest: a.option_strings for a in sub.choices[command]._actions if a.option_strings}
+
+
+def test_output_takes_every_flag_that_changes_data():
+    """`epicc output` reuses the files of a run only when it can be given the
+    run's settings. What it leaves out picks what a run makes, or how it runs."""
+    assert set(_options_of("run")) - set(_options_of("output")) == {
+        "auto_unlock", "forcerun", "until", "target", "no_rerun_incomplete",
+        "full_analysis", "te_analysis", "GO", "plot_heatmaps", "plot_profiles"}
+
+
+def test_the_flags_reach_snakemake_once_each(tmp_path, monkeypatch):
+    import types
+    import yaml
+    bed = tmp_path / "loci.bed"
+    bed.write_text("I\t10000\t20000\tlocus1\t50\n")
+    data = _REPO_ROOT / "tests" / "integration" / "data"
+    args = epicc.build_parser().parse_args([
+        "output", "--plot-type", "browser", "--input-file", str(bed), "--ref-genome", "Spombe", "--env", "all",
+        "--samples", str(data / "test_samples_pombe.tsv"), "--options", str(data / "test_options_pombe.yaml"),
+        "--cores", "1", "--output-dir", str(tmp_path / "out"), "--genome-dir", str(tmp_path / "g"),
+        "--analysis-name", "leaf", "--chip-aligner", "chromap", "--chip-mapping-strategy", "all",
+        "--rna-deduplicate", "all", "--methylation-contexts", "CG", "--dmr-caller", "dmrcaller",
+        "--pseudorep-control", "full", "--registration", "off",
+        "--dmr-q-value", "0.05", "--cut-broad-caller", "seacr", "--chip-callpeaks-params", "--keep-dup all"])
+    seen = {}
+
+    def fake_run(cmd, *a, **k):
+        seen["cmd"] = cmd
+        seen["options"] = yaml.safe_load(Path(cmd[cmd.index("--configfile") + 1]).read_text())
+        return types.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.chdir(tmp_path)
+    assert epicc.cmd_output(args, []) == 0
+    cmd = seen["cmd"]
+    pairs = [p.split("=", 1) for p in cmd[cmd.index("--config") + 1:cmd.index("--", cmd.index("--config"))]]
+    keys = [k for k, _ in pairs]
+    assert len(keys) == len(set(keys)), "no option twice"
+    given = dict(pairs)
+    assert {k: given[k] for k in ("output_dir", "chip_aligner",
+                                  "chip_mapping_strategy", "rna_deduplicate", "methylation_contexts",
+                                  "dmr_caller", "pseudorep_control", "sample_registration")} == {
+        "output_dir": str(tmp_path / "out"),
+        "chip_aligner": "chromap", "chip_mapping_strategy": "all", "rna_deduplicate": "all",
+        "methylation_contexts": "[CG]", "dmr_caller": "dmrcaller", "pseudorep_control": "full",
+        "sample_registration": "off"}
+    # names and nested settings go through the merged options file
+    assert [seen["options"][k] for k in ("analysis_name", "only_genome", "browser_target_file_label")] == [
+        "leaf", "Spombe", "loci"]
+    assert seen["options"]["dmr_thresholds"]["q_value"] == 0.05
+    assert seen["options"]["cut_callpeaks"]["broad_caller"] == "seacr"
+    assert seen["options"]["chip_callpeaks"]["params"] == "--keep-dup all"
+
+
+# ---------------------------------------------------------------------------
+# The label of a target, and an input file that isn't text
+# ---------------------------------------------------------------------------
+
+class TestLabelAndInput:
+    def _run(self, tmp_path, monkeypatch, name, *extra, content=b"I\t10000\t20000\tlocus1\t50\n"):
+        target = tmp_path / name
+        target.write_bytes(content)
+        data = _REPO_ROOT / "tests" / "integration" / "data"
+        args = epicc.build_parser().parse_args([
+            "output", "--plot-type", "browser", "--input-file", str(target), "--ref-genome", "Spombe",
+            "--env", "all", "--samples", str(data / "test_samples_pombe.tsv"),
+            "--options", str(data / "test_options_pombe.yaml"), "--cores", "1", *extra])
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        monkeypatch.setattr(epicc.subprocess, "run", lambda cmd, *a, **k: calls.append(cmd) or Done())
+        monkeypatch.chdir(tmp_path)
+        assert epicc.cmd_output(args, []) == 0
+        return calls[-1][-1].rsplit("/", 1)[-1].split("__")[0]
+
+    @pytest.mark.parametrize("name,label", [
+        ("loci.bed", "loci"), ("my loci (2).bed", "my_loci_2"), ("a__b.bed", "a_b"), ("_x.bed", "x")])
+    def test_default_label_fits_in_a_file_name(self, tmp_path, monkeypatch, name, label):
+        assert self._run(tmp_path, monkeypatch, name) == f"Browser_{label}"
+
+    @pytest.mark.parametrize("label", ["my loci", "a/b", "a__b", "-x", "all_genes"])
+    def test_a_label_that_does_not_fit_is_refused(self, tmp_path, monkeypatch, label):
+        with pytest.raises(SystemExit) as e:
+            self._run(tmp_path, monkeypatch, "loci.bed", f"--plot-label={label}")
+        assert str(e.value).startswith(f"Error: --plot-label {label!r} ")
+
+    def test_a_file_named_as_an_epicc_target_needs_a_label(self, tmp_path, monkeypatch):
+        with pytest.raises(SystemExit, match="'all_genes', from the input file's name.*with --plot-label"):
+            self._run(tmp_path, monkeypatch, "all_genes.bed")
+        assert self._run(tmp_path, monkeypatch, "all_genes.bed", "--plot-label", "mine") == "Browser_mine"
+
+    @pytest.mark.parametrize("name,content", [
+        ("regions.xlsx", b"PK\x03\x04\xff\xfe\x00"), ("r.bed.gz", b"not gzip"), ("cut.bed.gz", b"\x1f\x8b\x08\x00")])
+    def test_a_file_that_is_no_text_is_named(self, tmp_path, monkeypatch, name, content):
+        with pytest.raises(SystemExit) as e:
+            self._run(tmp_path, monkeypatch, name, content=content)
+        assert str(e.value).startswith(f"Error: cannot read {tmp_path / name} as text: ")

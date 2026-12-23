@@ -20,14 +20,15 @@ suppressPackageStartupMessages({
 # two ways. Dimension 3 needs at least four libraries; with three, only the
 # first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
 # columns of data"), so two libraries get one page saying so (deg_prepare
-# then stops: no test can run without a replicate). Returns the number of
-# pages.
+# then stops: no test can run without a replicate). It needs three features
+# too, which a short region file may not have. Returns the number of pages.
 deg_mds_pages <- function(y, file, col, labels) {
   pdf(file, 10, 8)
   on.exit(dev.off())
-  if (ncol(y) < 3) {
-    msg <- paste0("No MDS plot: ", ncol(y), " librar", if (ncol(y) == 1) "y" else "ies",
-                  " (an MDS plot needs at least 3)")
+  few <- c(if (ncol(y) < 3) paste(ncol(y), if (ncol(y) == 1) "library" else "libraries"),
+           if (nrow(y) < 3) paste(nrow(y), if (nrow(y) == 1) "region" else "regions"))
+  if (length(few) > 0) {
+    msg <- paste0("No MDS plot: ", paste(few, collapse = " and "), " (an MDS plot needs at least 3)")
     cat(msg, "\n")
     plot.new()
     text(0.5, 0.5, msg)
@@ -57,9 +58,28 @@ deg_counts <- function(counts, targets) {
   counts[, targets$Replicate, drop = FALSE]
 }
 
-# The samples table, with the names read as text.
+# The features with more than one count per million in at least two libraries.
+# Stops, naming them, on libraries without a count, which edgeR can't scale.
+deg_filter <- function(counts, what) {
+  with_counts <- function(x) {
+    empty <- colnames(x)[colSums(x) == 0]
+    if (length(empty) > 0) {
+      stop("no read on any of the ", what, " in: ", paste(empty, collapse = ", "),
+           ". Check these libraries, or take their rows out of the sample file.", call. = FALSE)
+    }
+    x
+  }
+  kept <- counts[rowSums(cpm(with_counts(counts)) > 1) >= 2, , drop = FALSE]
+  if (nrow(kept) == 0) {
+    stop("none of the ", nrow(counts), " ", what, " has more than one count per million in two ",
+         "libraries: there is nothing to compare.", call. = FALSE)
+  }
+  with_counts(kept)
+}
+
+# The samples table, with the names read as text, NA included.
 deg_read_targets <- function(file) {
-  read.delim(file, header = TRUE, check.names = FALSE,
+  read.delim(file, header = TRUE, check.names = FALSE, na.strings = character(0),
              colClasses = c(Replicate = "character", Sample = "character"))
 }
 

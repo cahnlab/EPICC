@@ -2,8 +2,7 @@
 
 The Dicer range of the per-sample ShortStack runs (shortstack_params) also
 sets the joint ShortStack run and the sRNA cluster size classes; the track
-sizes (srna_min/max_size) are apart from it. The old srna_mapping_params is
-refused, naming the new key.
+sizes (srna_min/max_size) are apart from it.
 """
 
 import os
@@ -77,13 +76,3 @@ def test_track_sizes_do_not_move_the_dicer_range():
 def test_bad_bounds_are_refused(params, msg):
     with pytest.raises(ValueError, match=msg):
         shortstack_settings({"shortstack_params": params})
-
-
-def test_old_key_is_refused_with_the_new_name():
-    cfg = {"srna_mapping_params": "--mmap u --dicermin 20 --dicermax 24",
-           "shortstack_params": "--mmap u --dicermin 21 --dicermax 24"}
-    with pytest.raises(ValueError) as err:
-        shortstack_settings(cfg)
-    text = str(err.value)
-    assert "renamed shortstack_params" in text
-    assert 'shortstack_params: "--mmap u --dicermin 20 --dicermax 24"' in text

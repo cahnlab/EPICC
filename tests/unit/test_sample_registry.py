@@ -1,6 +1,5 @@
-"""Sample registration (dev/docs/sample-uid-cache.md, step 2): UIDs from
-input data, the manifest, probes and their failure modes. No network: the
-probes are replaced, or urllib is."""
+"""Sample registration: UIDs from input data, the manifest, probes and their
+failure modes. No network: the probes are replaced, or urllib is."""
 
 import email.message
 import io
@@ -149,7 +148,7 @@ class TestManifest:
         os.utime(f, (1, 1))
         u2, notes = register([("a", str(f), "SE")], tmp_path)
         assert u == u2 and notes == []          # the hash settles it
-        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime"] == 1
+        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime_ns"] == 10**9
 
     def test_local_mtime_change_is_reported_without_hashing(self, tmp_path):
         f = tmp_path / "r.fq"
@@ -159,7 +158,7 @@ class TestManifest:
         u2, notes = register([("a", str(f), "SE")], tmp_path, hash_local=False)
         assert u == u2
         assert any("modified since it was registered" in n for n in notes)
-        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime"] == 1
+        assert manifest(tmp_path)["sources"][str(f.resolve())]["mtime_ns"] == 10**9
 
     def test_schema_mismatch(self, tmp_path):
         (tmp_path / ".epicc").mkdir()
@@ -465,7 +464,7 @@ def test_sheet_rows_collapse_genomes():
     assert sorted(reg.sheet_rows(df)) == [("a", "SRR1", "PE"), ("b", "SRR2", "SE")]
 
 
-# --- tier-2 content hashing of local inputs -------------------------------------------
+# --- content hashing of local inputs --------------------------------------------------
 
 class TestContentHash:
     def test_key_is_the_content(self, tmp_path):

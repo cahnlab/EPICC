@@ -8,7 +8,6 @@ unchanged. The narrowPeak summit offset must be derived from SEACR's
 [0, end-start).
 """
 import os
-import math
 import tempfile
 
 import pytest

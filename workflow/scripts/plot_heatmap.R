@@ -71,7 +71,7 @@ resample_image <- function(x, nr, nc, mode = "bilinear") {
 # The per-column z limits computing_matrix_scales wrote ("--zMin a b ...
 # --zMax c d ...", one value per matrix column in column order), as a scales
 # table keyed by the matrix's column keys (scale_for_column looks them up);
-# NULL when the file is empty (heatmaps_scales: default).
+# NULL when the file is empty (heatmaps_scales: default and shared).
 read_heatmap_zlim <- function(path, keys) {
   words <- scan(path, what = "", quiet = TRUE)
   if (length(words) == 0) return(NULL)
@@ -81,12 +81,13 @@ read_heatmap_zlim <- function(path, keys) {
     as.numeric(words[i + seq_along(keys)])
   }
   z <- data.frame(key = keys, zmin = grab("--zMin"), zmax = grab("--zMax"),
-                  ymin = NA_real_, ymax = NA_real_, stringsAsFactors = FALSE)
+                  stringsAsFactors = FALSE)
   if (anyNA(z$zmin) || anyNA(z$zmax)) {
     stop(path, ": expected ", length(keys), " --zMin/--zMax values (one per matrix column)")
   }
   z
 }
+
 # The z limits with each column that has an epicc output --heatmap-plot-range
 # (display heatmap_min/heatmap_max, read_display_table) on that range.
 apply_zranges <- function(zlim, display) {
@@ -97,19 +98,19 @@ apply_zranges <- function(zlim, display) {
   zlim
 }
 
-# heatmaps_scales: default -- the colour scale plotHeatmap chose with no
-# --zMin/--zMax (default_zlim: 1st/98th percentiles, or the full range when a
-# value is missing), from read_matrix_table's table column by column. One
-# scale per data type (the display table's type: ChIP, RNAseq, RAMPAGE,
-# sRNA, ATAC, mCG, ...), not one over the matrix: percentages, log2 ratios and
-# read counts on one range would leave all but one kind a single colour.
+# heatmaps_scales: default -- 1st to 98th percentile, or the full range when a
+# value is missing (default_zlim_columns), from read_matrix_table's table
+# column by column. One scale per data type (the display table's type: ChIP,
+# RNAseq, RAMPAGE, sRNA, ATAC, mCG, ...), not one over the matrix: percentages,
+# log2 ratios and read counts on one range would leave all but one kind a
+# single colour.
 # heatmaps_scales: shared (`shared = TRUE`) -- the same, over every column at
-# once: one scale for the whole figure, as plotHeatmap drew it.
+# once: one scale for the whole figure.
 default_heatmap_zlim <- function(m, display, shared = FALSE) {
   .check_display(m, display)
   family <- if (shared) rep("all", nrow(display)) else column_types(display)
   zlim <- data.frame(key = m$samples$label, zmin = NA_real_, zmax = NA_real_,
-                     ymin = NA_real_, ymax = NA_real_, stringsAsFactors = FALSE)
+                     stringsAsFactors = FALSE)
   for (f in unique(family)) {
     which_col <- which(family == f)
     cols <- unlist(lapply(which_col, sample_columns, m = m))
@@ -164,16 +165,9 @@ heatmap_colour_fun <- function(ramp, zmin, zmax, missing) {
 
 # --- the figure ---------------------------------------------------------------
 
-# The data type of each column, for its colours and interpolation: the
-# display table's type column (combined_analysis.smk), or, for a table
-# without it, mC for the methylation contexts and 'default' for anything else.
-column_types <- function(display) {
-  type <- display$type
-  if (is.null(type)) type <- rep("", nrow(display))
-  fallback <- ifelse(grepl("^mC(G|HG|HH)$", column_marks(display$key)),
-                     column_marks(display$key), "default")
-  ifelse(is.na(type) | type == "", fallback, type)
-}
+# The data type of each column, for its colours and interpolation: the display
+# table's type column (combined_analysis.smk).
+column_types <- function(display) display$type
 
 # The mark of each column as the theme's per-mark entries name it: the key's
 # track without a stranded track's _plus/_minus (H3K9me2, RAMPAGE, sRNA_24nt).

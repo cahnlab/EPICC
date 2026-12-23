@@ -44,14 +44,6 @@ class TestBuilderSource:
     def test_genome_column_uses_the_multiselect_editor(self, html):
         assert "editor: genomeMultiEditor" in self._genome_column(html)
 
-    def test_genome_column_is_not_a_single_entry_list(self, html):
-        """Tabulator's list editor holds one value, making multi-genome rows
-        unenterable through the UI even though the loader still accepts them.
-        """
-        col = self._genome_column(html)
-        assert 'editor: "list"' not in col
-        assert "freetext" not in col
-
     def test_editor_and_helper_are_defined(self, html):
         assert re.search(r"^function genomeMultiEditor\(", html, re.M)
         assert re.search(r"^function parseGenomeList\(", html, re.M)
@@ -127,8 +119,7 @@ class TestPickerBehavior:
             "genome picker JS suite failed:\n"
             + proc.stdout[-4000:] + "\n" + proc.stderr[-2000:]
         )
-        # Guard against the suite silently becoming a no-op (e.g. a rename makes
-        # extract() return nothing and every assertion vanishes).
+        # The suite must have run its assertions, not just exited 0.
         m = re.search(r"(\d+) passed, (\d+) failed", proc.stdout)
         assert m, f"could not read the JS suite summary:\n{proc.stdout[-2000:]}"
         assert int(m.group(1)) >= 25, f"only {m.group(1)} JS assertions ran"

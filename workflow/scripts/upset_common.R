@@ -103,9 +103,8 @@ upset_set_sizes <- function(mat_shown, sampleslist, totals, n_intersections, yla
 		ggplot2::ylab(ylabel)
 }
 
-# Intersections per page: argument 8 (upset_n_intersections), default 30.
+# Intersections per page: argument 8 (upset_n_intersections).
 upset_n_intersections <- function(args) {
-	if (length(args) < 8 || !nzchar(args[8])) return(30L)
 	n <- suppressWarnings(as.integer(args[8]))
 	if (!grepl("^[0-9]+$", args[8]) || n < 1 || n > 500)
 		stop("upset_n_intersections must be an integer from 1 to 500, got '", args[8], "'")
@@ -115,9 +114,7 @@ upset_n_intersections <- function(args) {
 # ---- page style, shared by the UpSet scripts ---------------------------------
 
 # label=sample map (argument 11): which sets are replicates of one sample.
-# Without it every set is its own sample.
 upset_sample_map <- function(args, labels) {
-	if (length(args) < 11 || !nzchar(args[11])) return(setNames(labels, labels))
 	m <- parse_label_types(args[11])
 	missing <- setdiff(labels, names(m))
 	if (length(missing) > 0) stop("No sample for: ", paste(missing, collapse = ", "))
@@ -215,7 +212,9 @@ upset_distance_scale <- function() {
 }
 
 upset_category_colors <- c("Distal_downstream" = "#B8B5B3", "Terminator" = "#B233FF",
-                           "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e")
+                           "Gene_body" = "#3358FF", "Promoter" = "#FF33E0", "Distal_upstream" = "#2e2e2e",
+                           # on a sequence without genes: no distance
+                           "No_gene" = "#F2C14E")
 upset_shared_bars <- function(label) {
 	setNames(list(ComplexUpset::intersection_size(counts = FALSE, mapping = ggplot2::aes(fill = Category)) +
 	              ggplot2::scale_fill_manual(values = upset_category_colors, name = "Distance category")),

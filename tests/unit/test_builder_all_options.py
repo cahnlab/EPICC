@@ -22,7 +22,13 @@ sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 import browser_extra_tracks  # noqa: E402
 import config_validation  # noqa: E402
+import deg_options  # noqa: E402
+import jaspar  # noqa: E402
+import plot_order  # noqa: E402
+import release_pin  # noqa: E402
+import rfam_classes  # noqa: E402
 import sample_registry  # noqa: E402
+from sample_sheet import trimming_setting  # noqa: E402
 
 BUILDER = REPO / "tools" / "epicc-builder.html"
 OPTIONS = REPO / "config" / "epicc-options.yaml"
@@ -128,9 +134,6 @@ class TestEveryOptionIsAccountedFor:
     def test_every_table_option_has_a_row_in_the_form(self, tables):
         assert {f["path"] for f in tables["fields"]} == set(tables["rows"])
 
-    def test_unread_options_are_gone_from_the_file(self, shipped, tables):
-        assert not [p for p in tables["unread"] if get(shipped, p.split(".")) is not None]
-
     def test_trimming_assays(self, tables):
         from sample_sheet import ASSAY_TO_ENV
         env = {a.replace("_broad", "").replace("_narrow", ""): e for a, e in ASSAY_TO_ENV.items()}
@@ -172,9 +175,9 @@ class TestDefaults:
         large = {k: value(v) for k, v in re.findall(entry, pres, re.M)}
         ours = {f["path"].split(".")[1]: f for f in tables["fields"]
                 if f["path"].startswith("plot_theme_overrides.")}
-        # Every key of the theme, whatever its value is written as. No field:
-        # palette, which no script reads; heatmap_colors has rows of its own.
-        assert set(re.findall(r"^  (\w+) = ", block, re.M)) == set(ours) | {"palette", "heatmap_colors"}
+        # Every key of the theme, whatever its value is written as;
+        # heatmap_colors has rows of its own.
+        assert set(re.findall(r"^  (\w+) = ", block, re.M)) == set(ours) | {"heatmap_colors"}
         assert set(base) == set(ours) - {"heatmap_interpolation"}
         for key, dflt in base.items():
             assert ours[key]["dflt"] == dflt, key
@@ -197,8 +200,8 @@ def other_value(path, value):
         "keep_intermediates": "custom", "rna_deduplicate": "all", "chip_aligner": "chromap",
         "atac_aligner": "chromap", "chip_mapping_strategy": "custom", "atac_mapping_strategy": "custom",
         "dmr_caller": "dmrcaller", "sample_registration": "offline", "pseudorep_control": "full",
-        "atac_callpeaks.peaktype": "broad", "plot_theme": "presentation", "fingerprint_samples": "100000",
-        "infernal_threshold": "0.001", "methylation_contexts": ["CG"], "plot_heatmaps": ["tss"],
+        "atac_callpeaks.peaktype": "broad", "plot_theme": "presentation", "fingerprint_samples": 100000,
+        "infernal_threshold": 0.001, "methylation_contexts": ["CG"], "plot_heatmaps": ["tss"],
         "plot_profiles": ["tes"], "srna_heatmap_sizes": [21, 22],
         "structural_rna_classes.filter": ["rRNA"], "structural_rna_classes.keep": ["miRNA"],
         "plot_order.group_by": "sample", "plot_order.samples": "sheet", "plot_order.marks": "sheet",
@@ -208,6 +211,13 @@ def other_value(path, value):
         "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5, "motif_params.max_width": 25,
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
+        "heatmaps_scales": "sample", "heatmaps_sort_options": "median", "profiles_scale": "median",
+        "cut_callpeaks.broad_caller": "macs2", "cut_callpeaks.narrow_caller": "macs2",
+        "cut_callpeaks.seacr_norm": "non", "cut_callpeaks.seacr_threshold": "relaxed",
+        "rna_tracks.RNAseq.strandedness": "forward", "rna_tracks.RAMPAGE.strandedness": "unstranded",
+        "rna_tracks.RNAseq.file_order": "rampage", "rna_tracks.RAMPAGE.file_order": "rnaseq",
+        "rna_tracks.RNAseq.multimap": "unique", "rna_tracks.RAMPAGE.multimap": "unique", "browser_scales": "type",
+        "deg_options.test": "treat", "shortstack_params": "--mmap f --dicermin 20 --dicermax 24",
     }
     if name in special:
         return special[name]
@@ -232,12 +242,11 @@ class TestImportThenExport:
         "genomes.ColCEN.conversion_control_chroms": ["Pt"],
         "trim_front.PBAT": 9, "trim_front.RNAseq": 4, "adapter1.RAMPAGE": "ACGT",
         "plot_theme_overrides.heatmap_colors": {"H3K9me2": "Reds"},
-        "plot_theme_overrides.palette": ["red", "blue"],
-        "an_option_of_tomorrow": {"a": [1, {"b": 2}], "c": None},
     }
 
     def cases(self, shipped):
-        wanted = [(p, other_value(p, v)) for p, v in leaves(shipped)]
+        # heatmaps.tss.middle and heatmaps.tes.middle take no value but the empty one
+        wanted = [(p, other_value(p, v)) for p, v in leaves(shipped) if p[-1] != "middle" or p[1] == "regions"]
         wanted += [(tuple(k.split(".")), v) for k, v in self.EXTRA.items()]
         seen = {".".join(p) for p, _ in wanted}
         for f in run_builder()["fields"]:
@@ -286,7 +295,7 @@ class TestImportThenExport:
         note = [a for a in first["alerts"] if "have no field" in a]
         assert len(note) == 1
         for name in ("genomes.ColCEN.alt_te_file", "heatmaps.tss.base", "rna_tracks.RNAseq.param_bg",
-                     "bt2_mapping_strategy.all.map_pe", "plot_theme_overrides.palette"):
+                     "bt2_mapping_strategy.all.map_pe"):
             assert f"\n  {name}\n" in note[0] + "\n"
 
     def test_a_second_import_clears_the_first(self, shipped):
@@ -296,12 +305,8 @@ class TestImportThenExport:
             put(first, path, value)
         second = {"analysis_name": "second"}
         both, alone = [r["out"] for r in run_builder([{"imports": [first, second]}, second])["results"]]
-        paths = [f["path"] for f in run_builder()["fields"]] + list(NO_FIELD) + [
-            "output_dir", "only_genome", "browser_extra_tracks", "browser_colors",
-            "heatmap_target_labels", "plot_theme_overrides", "an_option_of_tomorrow", "genomes",
-            "trim_front.RNAseq", "trim_front.PBAT", "adapter1.RAMPAGE"]
-        kept = [p for p in paths if get(both, p.split(".")) != get(alone, p.split("."))]
-        assert not kept
+        assert {".".join(p) for p, v in leaves(both) if get(alone, p) != v} == set()
+        assert both == alone
 
     def test_removed_genome_takes_its_kept_options_along(self, shipped):
         kept = {"genomes": {"Gone": {"alt_te_file": "x.bed"}}}
@@ -320,26 +325,38 @@ class TestImportThenExport:
 
     def test_block_keys_are_the_pipeline_s(self):
         """blockKeys names the keys the pipeline takes in each block."""
-        import deg_options
-        import plot_order
-        import rfam_classes
         code = """
 const fs = require("fs"), vm = require("vm"), ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8").match(/^function blockKeys\\([\\s\\S]*?^}/m)[0], ctx);
+const html = fs.readFileSync(process.argv[1], "utf8");
+for (const f of [/^function blockKeys\\([\\s\\S]*?^}/m, /^function trimmingKeys\\([\\s\\S]*?^}/m,
+                 /^function trimmingAssays\\([\\s\\S]*?^}/m]) vm.runInContext(html.match(f)[0], ctx);
 console.log(JSON.stringify(ctx.blockKeys()));
 """
         proc = subprocess.run(["node", "-e", code, str(BUILDER)], capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
-        assert json.loads(proc.stdout) == {
-            "deg_options": list(deg_options.DEG_DEFAULTS), "srna_deg_options": list(deg_options.DEG_DEFAULTS),
-            "plot_order": list(plot_order.DEFAULT), "structural_rna_classes": list(rfam_classes.LIST_KEYS),
-            "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"]}
+        blocks = json.loads(proc.stdout)
+        assert {"deg_options", "plot_order", "structural_rna_classes", "trim_front"} <= set(blocks)
+        for path, keys in blocks.items():
+            assert set(keys) == set(get(config_validation.KNOWN_OPTIONS, path.split("."))), path
 
-    def test_a_trimming_entry_for_an_unknown_assay_is_kept_and_named(self):
-        res = run_builder([{"trim_front": {"mC": 9, "WGSB": 10}}])["results"][0]
-        assert res["out"]["trim_front"]["WGSB"] == 10
-        assert len(res["alerts"]) == 1 and "\n  trim_front.WGSB" in res["alerts"][0]
+    def test_the_builder_and_the_pipeline_know_the_same_options(self):
+        def spelled(node, path=()):
+            """One path per option of KNOWN_OPTIONS, a name for each free key."""
+            for key, below in node.items():
+                here = path + ("H3" if key == config_validation.ANY else key,)
+                yield from spelled(below, here) if isinstance(below, dict) else [here]
+        cfg = {}
+        for path in spelled(config_validation.KNOWN_OPTIONS):
+            put(cfg, path, "v")
+        tables = run_builder([cfg, {"motif": 1, "genomes": {"G": {"te_fil": "x"}}}])
+        known, unknown = tables["results"]
+        assert not [a for a in known["alerts"] if a.startswith("Unknown")]
+        assert unknown["alerts"] == ["Unknown options encountered and dropped: motif, genomes.G.te_fil"]
+        for name in tables["covered"]:
+            node = {}
+            put(node, name.replace("*", "G").split("."), 1)
+            assert config_validation.unknown_options(node) == [], name
 
     def test_empty_values(self):
         """An empty value is named, unless it is the default or a value of its own."""
@@ -358,15 +375,18 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "motif_params" not in quiet["out"]
 
     def test_an_unknown_block_is_named_once(self):
-        """The old resources: block has hundreds of values."""
+        """An unknown block is dropped and named once, however many values it
+        holds; an option without a field is kept, exported and named apart."""
         blocks = {"resources": {f"rule_{i}": {"threads": 1, "mem_mb": 2} for i in range(60)},
                   "genomes": {"G": {"fasta_file": "a.fa", "new": {"x": 1, "y": 2}, "alt_te_file": "t.bed"}},
                   "mC_mapping": {"dmC": {"map_pe": "", "map_se": ""}}, "heatmaps": {"tss": {"base": "x"}}}
         res = run_builder([blocks])["results"][0]
-        assert res["out"]["resources"] == blocks["resources"]
-        assert len(res["alerts"]) == 1
-        assert res["alerts"][0].split("\n  ")[1:] == [
-            "resources", "genomes.G.new", "genomes.G.alt_te_file", "mC_mapping.dmC", "heatmaps.tss.base"]
+        unknown, kept = res["alerts"]
+        assert unknown == "Unknown options encountered and dropped: resources, genomes.G.new, mC_mapping.dmC"
+        assert kept.split("\n  ")[1:] == ["genomes.G.alt_te_file", "heatmaps.tss.base"]
+        assert "resources" not in res["out"] and "mC_mapping" not in res["out"]
+        assert res["out"]["genomes"]["G"] == {"fasta_file": "a.fa", "alt_te_file": "t.bed"}
+        assert res["out"]["heatmaps"] == {"tss": {"base": "x"}}
 
     def test_a_genome_name_may_hold_a_dot(self):
         genome = {"fasta_file": "a.fa", "alt_te_file": "t.bed", "genomesize": 1000}
@@ -376,20 +396,19 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert res["alerts"][0].split("\n  ")[1:] == ["genomes.GRCh38.p14.alt_te_file"]
 
     def test_an_option_written_with_dots_is_named_and_dropped(self):
-        """`heatmaps.tss.before: 3000`: the pipeline reads nested lines only."""
+        """`heatmaps.tss.before: 3000`: the pipeline reads nested lines only,
+        and names the same options in the same words."""
         dotted = {"heatmaps.tss.before": 3000, "deg_options.fdr": 0.01, "genomes.X": {"fasta_file": "a.fa"},
                   "bt2_mapping_strategy.default.map_pe": "x"}
-        res = run_builder([{**dotted, "mC_mapping": {"WGBS.map_pe": "-N 1"}, "my.own": 1,
-                            "browser_colors": {"H3.3": "red"}}])["results"][0]
-        refused, kept = res["alerts"]
-        lines = refused.split("\n  ")[1:]
-        assert [line.split(": ")[0] for line in lines] == [
-            "heatmaps.tss.before", "deg_options.fdr", "genomes.X", "bt2_mapping_strategy.default.map_pe",
-            "mC_mapping.WGBS.map_pe"]
-        assert all("written with dots" in line for line in lines)
-        assert kept.split("\n  ")[1:] == ["my.own"]
+        cfg = {**dotted, "mC_mapping": {"WGBS.map_pe": "-N 1"}, "my.own": 1, "browser_colors": {"H3.3": "red"}}
+        hint = " (one key per line, nested, not joined by dots)"
+        unknown = ["heatmaps.tss.before" + hint, "deg_options.fdr" + hint, "genomes.X" + hint,
+                   "bt2_mapping_strategy.default.map_pe" + hint, "mC_mapping.WGBS.map_pe" + hint, "my.own"]
+        assert config_validation.unknown_options(cfg) == unknown
+        res = run_builder([cfg])["results"][0]
+        assert res["alerts"] == ["Unknown options encountered and dropped: " + ", ".join(unknown)]
         assert not set(dotted) & set(res["out"]) and "mC_mapping" not in res["out"]
-        assert res["out"]["browser_colors"] == {"H3.3": "red"} and res["out"]["my.own"] == 1
+        assert res["out"]["browser_colors"] == {"H3.3": "red"} and "my.own" not in res["out"]
 
     def test_a_file_that_holds_no_options_is_refused(self):
         for text in (["a", "b"], "text", 5):
@@ -399,10 +418,11 @@ console.log(JSON.stringify(ctx.blockKeys()));
 
     def test_a_long_message_is_cut_with_a_count(self):
         """Chrome shows about 32 lines of an alert."""
-        res = run_builder([{f"unknown_{i}": i for i in range(n)} for n in (30, 45)])["results"]
-        assert "more" not in res[0]["alerts"][0] and "unknown_29" in res[0]["alerts"][0]
+        res = run_builder([{"genomes": {f"g{i}": {"alt_te_file": "t.bed"} for i in range(n)}}
+                           for n in (30, 45)])["results"]
+        assert "more" not in res[0]["alerts"][0] and "g29" in res[0]["alerts"][0]
         lines = res[1]["alerts"][0].split("\n")
-        assert len(lines) == 31 and lines[-2:] == ["  unknown_28", "  and 16 more"]
+        assert len(lines) == 31 and lines[-2:] == ["  genomes.g28.alt_te_file", "  and 16 more"]
 
     def test_colors_of_another_kind_are_not_imported(self):
         res = run_builder([{"browser_colors": ["red"], "plot_theme_overrides": {"heatmap_colors": "Reds"}}])
@@ -415,10 +435,11 @@ console.log(JSON.stringify(ctx.blockKeys()));
         cases = [{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": s}}} for s in sizes]
         for (text, want), res in zip(sizes.items(), run_builder(cases)["results"]):
             assert res["out"]["genomes"]["G"].get("genomesize") == want, text
-        # Refused by exportYAML: NaN, which JSON writes as null.
-        for text in ("130 Mb", "1,3e8", "12,34", "0", "-5", "hs"):
-            out = run_builder([{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": text}}}])
-            assert out["results"][0]["out"]["genomes"]["G"]["genomesize"] is None, text
+        wrong = [{"genomes": {"G": {"fasta_file": "a.fa", "genomesize": s}}}
+                 for s in ("130 Mb", "1,3e8", "12,34", "0", "-5", "hs")]
+        for res in run_builder([{"each": wrong}])["results"][0]:
+            assert len(res["alerts"]) == 1 and "genomes.G.genomesize: " in res["alerts"][0]
+            assert res["exported"]["genomes"] == {"G": {"fasta_file": "a.fa"}}
         body = BUILDER.read_text().split("function exportYAML() {")[1].split("\n}\n")[0]
         assert "isNaN(genomeSizeValue(configState.genomes[g].genomesize))" in body
 
@@ -448,14 +469,98 @@ console.log(JSON.stringify(ctx.blockKeys()));
         assert "uses their default instead" in res[5]["alerts"][0]
 
 
-    def test_the_old_filter_of_a_strategy_is_named_not_kept(self):
-        old = {"map_pe": "x", "filter": "-b -h -q 20 -F 256"}
-        res = run_builder([{"bt2_mapping_strategy": {s: dict(old) for s in ("default", "custom", "mine")}}])
-        res = res["results"][0]
-        assert res["out"]["bt2_mapping_strategy"] == {s: {"map_pe": "x"} for s in ("default", "custom", "mine")}
-        for s in ("default", "custom", "mine"):
-            assert any(f"bt2_mapping_strategy.{s}.filter -> bt2_mapping_strategy.{s}.min_mapq" in a
-                       for a in res["alerts"])
+def pipeline_errors(given, shipped):
+    """What the pipeline says of an options file when it starts."""
+    errors = config_validation.option_errors(copy.deepcopy(given), "in the file", shipped)
+    if errors:
+        return errors
+    config = config_validation.run_options(copy.deepcopy(given), shipped)
+    errors = ([f"quotes: {path}" for path, _ in config_validation.find_quoted_params(config)]
+              + config_validation.value_errors(config, shipped)
+              + rfam_classes.validate_structural_rna_classes(config))
+    if errors:
+        return errors
+    try:
+        for read in (config_validation.node_tmpdir, config_validation.plot_theme_spec,
+                     config_validation.browser_colors_spec, config_validation.rna_dedup_mode,
+                     config_validation.shortstack_settings, config_validation.motif_settings,
+                     config_validation.motif_switches, config_validation.force_bam_realign_switch,
+                     config_validation.pseudorep_control_mode, config_validation.upset_settings,
+                     config_validation.conversion_controls, plot_order.plot_order_spec,
+                     sample_registry.registration_settings, sample_registry.hash_setting):
+            read(config)
+        for key in ("plot_heatmaps", "plot_profiles"):
+            config_validation.plot_matrix_kinds(config, key)
+        for key in ("rfam_pin_release", "jaspar_pin_release"):
+            release_pin.pin_setting(config, key)
+        for kind in ("RNA", "sRNA"):
+            deg_options.deg_settings(config, kind)
+        jaspar.genome_settings(config, strict=True)
+        config_validation.srna_size_settings(config, trimming_setting(config, "min_read_length", "sRNA", "sRNA"))
+    except (ValueError, sample_registry.RegistrationError) as e:
+        return [str(e)]
+    return []
+
+
+class TestRefusedValues:
+    """An import takes the values the pipeline takes, and names the others."""
+
+    VALUES = ["foo", -1, 0, 0.5, 1000000, [], ["x"], [1], {"a": 1}, True, "5", "a b", "", "--x 'y'"]
+    # the shipped file has no entry for these, or an empty one
+    MORE = ["srna_deg_options.test", "srna_deg_options.fdr", "srna_deg_options.min_log2fc",
+            "srna_deg_options.prior_count", "plot_order.samples", "plot_order.marks", "heatmap_target_labels",
+            "plot_theme_overrides.heatmap_colors.ChIP", "browser_colors.ChIP", "browser_colors.default",
+            "quality_threshold.PBAT", "adapter1.PBAT", "bt2_mapping_strategy.mine.map_pe", "output_dir",
+            "genome_dir", "sample_file", "only_genome"]
+
+    def test_every_option(self, shipped):
+        genome = config_validation.KNOWN_OPTIONS["genomes"][config_validation.ANY]
+        paths = [p for p, _ in leaves(shipped) if p[0] != "genomes"]
+        paths += [tuple(p.split(".")) for p in self.MORE] + [("genomes", "G", k) for k in genome]
+        # base_family: the builder writes a number as text, which the pipeline takes
+        paths += [("plot_theme_overrides", k) for k in config_validation.THEME_KEYS if k != "base_family"]
+        cases, where = [], []
+        for path in dict.fromkeys(paths):
+            for value in self.VALUES:
+                cases.append({})
+                put(cases[-1], path, value)
+                where.append((".".join(path), value))
+        silent, wrong = [], []
+        for (path, value), given, res in zip(where, cases, run_builder([{"each": cases}])["results"][0]):
+            says = pipeline_errors(given, shipped)
+            if says and not res["alerts"] and res["exported"] is not None:
+                silent.append((path, value, says[0]))
+            if res["exported"] is not None and pipeline_errors(res["exported"], shipped):
+                wrong.append((path, value))
+        assert silent == []
+        assert wrong == []
+
+    def test_the_message(self):
+        given = {"quality_threshold": {"ChIP": "foo"}, "deg_options": {"test": "treet"}, "analysis_name": 2024.1,
+                 "methylation_contexts": [], "structural_rna_classes": {"keep": ["mirna"]},
+                 "plot_order": {"group_by": "samples"}, "pca_bs": 0}
+        res = run_builder([given])["results"][0]
+        refused, own = res["alerts"]
+        assert refused.split("\n  ")[1:] == [
+            "quality_threshold.ChIP: foo (a whole number of 0 or more)", "deg_options.test: treet (one of qlf, treat, exact)",
+            "analysis_name: 2024.1 (a number, a date or a yes/no as YAML reads it; write the name in quotes)",
+            "methylation_contexts: [] (at least one of CG, CHG and CHH)", "structural_rna_classes.keep: [\"mirna\"] "
+            "(no Rfam class: mirna)", "plot_order.group_by: samples (one of mark, sample)"]
+        assert own.split("\n  ")[1:] == ["pca_bs: 0 (a whole number of 1 or more)"]
+        assert res["out"] == run_builder([{}])["results"][0]["out"]
+
+    def test_shortstack_params(self):
+        """The builder reads the Dicer sizes as shortstack_settings does."""
+        texts = ["", "--mmap u", "--dicermin 20", "--dicermin=30", "--dicermi 22 --dicerma 21", "--dicermin x",
+                 "--dicermin 0", "--dicermax", "--dicermax=", "--dicermin 5 --dicermin 23", "--dicermax 20 --dicermin 20"]
+        cases = [{"shortstack_params": t} for t in texts]
+        for text, res in zip(texts, run_builder([{"each": cases}])["results"][0]):
+            try:
+                config_validation.shortstack_settings({"shortstack_params": text})
+                refused = False
+            except ValueError:
+                refused = True
+            assert bool(res["alerts"]) == refused, text
 
 
 class TestChecksBeforeExport:
@@ -472,9 +577,18 @@ class TestChecksBeforeExport:
         "dmr_thresholds.q_value": ["2", "0", "1"], "dmr_thresholds.min_cytosines": ["not a number"],
         "trim_front_PBAT": ["-1", "not a number"], "dmr_thresholds.maxseg.CHH": ["-2"],
         "plot_theme_overrides.strip_fill": ["gray999"], "plot_theme_overrides.dash_cycle": ["solid, wavy"],
-        "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest", "RNA=nearest"],
+        "plot_theme_overrides.heatmap_interpolation": ["ChIP=smooth", "nearest"],
         "plot_theme_overrides.base_size": ["0"],
+        "quality_threshold_ChIP": [-1, 0.5, ""], "min_read_length_sRNA": ["x"],
+        "deg_fdr": [0, 2], "deg_min_log2fc": [-1], "srna_deg_fdr": ["1.5"], "srna_deg_test": ["t"],
+        "chip_tracks_params": ["--normalizeUsing 'CPM'"], "cut_macs2_params_pe": ['--keep-dup "all"'],
+        "shortstack_params": ["--dicermin 30"], "genomes": [{"G": {"star_index": "--x 'y'"}}],
     }
+
+    def test_no_methylation_context(self):
+        off = {f"mc_context_{c}": False for c in ("CG", "CHG", "CHH")}
+        res = run_builder([{"state": off}])["results"][0]
+        assert res["errors"] == ["methylation_contexts: at least one of CG, CHG and CHH"]
 
     def test_bad_values_are_refused(self):
         states = [{"state": {k: v}} for k, vals in self.BAD.items() for v in vals]
@@ -523,19 +637,72 @@ class TestChecksBeforeExport:
         assert [r["out"]["keep_dmc_inputs"] for r in res] == [True, False, True, False, False, False, False]
         assert ["keep_dmc_inputs" in "".join(r["alerts"]) for r in res] == [False] * 5 + [True, False]
 
+    def test_the_pipeline_checks_the_same_values(self, tables):
+        """A field takes the numbers and words the pipeline takes."""
+        bounds = ("whole", "min", "max", "above", "below", "word")
+        compared = 0
+        for f in tables["fields"]:
+            path = re.sub(r"^(heatmaps|rna_tracks)\.\w+", r"\1.*", re.sub(r"\.(CG|CHG|CHH)$", ".*", f["path"]))
+            if path in config_validation.NUMBERS:
+                spec = config_validation.NUMBERS[path]
+                assert {k: f[k] for k in bounds if f.get(k) is not None} == {k: spec[k] for k in bounds if k in spec}, path
+                compared += 1
+        # the trimming fields and one value for the three contexts have checks of their own
+        assert compared == len([f for f in tables["fields"] if f["type"] == "number" and f["path"].split(".")[0] in {
+            p.split(".")[0] for p in config_validation.NUMBERS}])
+        words = {p: v for p, v in config_validation.CHOICES.items() if not isinstance(v, str)}
+        menus = {**{f["path"]: f["values"] for f in tables["fields"] if f.get("values")}, **tables["menus"]}
+        menus = {re.sub(r"^rna_tracks\.\w+", "rna_tracks.*", p):
+                 {w if isinstance(w, str) else w[0] for w in v} for p, v in menus.items()}
+        assert {p: menus.get(p) for p in words} == {p: set(v) for p, v in words.items()}
+        flags = {f["path"] for f in tables["fields"] if f["type"] == "flag"} | set(tables["switches"])
+        assert set(config_validation.SWITCHES) - flags == {"keep_dmc_inputs"}  # test_imported_dmc_inputs_switch
+
+    def test_the_theme_keys_take_the_same_values(self, tables):
+        kinds = {"color": "colour", "list": "line types", "flag": "switch", "map": "map", "text": "text"}
+        for f in tables["fields"]:
+            if f["path"].startswith("plot_theme_overrides."):
+                key = f["path"].split(".")[1]
+                spec = config_validation.THEME_KEYS[key]
+                if f["type"] == "number":
+                    assert {k: f[k] for k in ("whole", "min", "max", "above", "below")
+                            if f.get(k) is not None} == spec, key
+                elif f["type"] == "choice":
+                    assert tuple(f["values"]) == spec, key
+                else:
+                    assert kinds[f["type"]] == spec, key
+
+    def test_imported_switches_and_menus(self, tables):
+        """An unquoted no comes as text from js-yaml; a value the pipeline
+        refuses is named, and the form has the default."""
+        strategy = {"mine": {"map_pe": "", "map_se": "", "min_mapq": 0}}
+        good, bad, own = run_builder([
+            {k: "no" for k in tables["switches"]} | {"heatmaps_sort_options": False},
+            {"GO": "maybe", "chip_aligner": "Chromap", "atac_mapping_strategy": "mine",
+             "rna_tracks": {"RNAseq": {"strandedness": "Reverse"}}},
+            {"bt2_mapping_strategy": strategy, "atac_mapping_strategy": "mine"}])["results"]
+        assert good["alerts"] == []
+        assert [k for k in tables["switches"] if good["out"].get(k)] == []
+        assert good["out"]["heatmaps_sort_options"] == "no"
+        assert bad["alerts"] == ["The pipeline refuses the value of these options; the form has their default instead:\n"
+                                 "  GO: maybe\n  chip_aligner: Chromap\n  atac_mapping_strategy: mine\n"
+                                 "  rna_tracks.RNAseq.strandedness: Reverse"]
+        assert (bad["out"]["chip_aligner"], bad["out"]["rna_tracks"]["RNAseq"]["strandedness"]) == ("bowtie2", "reverse")
+        assert own["out"]["atac_mapping_strategy"] == "mine"
+
     def test_the_pipeline_takes_the_exported_values(self, shipped):
         """A file with every field changed passes the pipeline's own checks."""
         cfg = copy.deepcopy(shipped)
         for path, value in TestImportThenExport().cases(shipped):
-            if path[0] != "an_option_of_tomorrow":
-                put(cfg, path, value)
+            put(cfg, path, value)
         res = run_builder([cfg])["results"][0]
         assert res["errors"] == []
         out = res["out"]
         assert config_validation.find_quoted_params(out) == []
-        assert config_validation.replaced_options(out) == []
+        assert config_validation.unknown_options(out) == []
         config_validation.motif_settings(out)
         config_validation.plot_theme_spec(out)
+        assert config_validation.value_errors(config_validation.run_options(out, shipped), shipped) == []
         sample_registry.registration_settings(out)
         sample_registry.hash_setting(out)
         tracks = browser_extra_tracks.normalize_extra_tracks(out["browser_extra_tracks"])

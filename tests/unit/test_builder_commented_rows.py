@@ -1,4 +1,4 @@
-"""Tests for commented samples in the builder (issue #65).
+"""Tests for commented samples in the builder.
 
 A sample-sheet line whose first non-whitespace character is '#' is skipped by
 ``read_sample_sheet``. The builder imports such a line as a greyed-out

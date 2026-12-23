@@ -1,8 +1,8 @@
 """Tests for the methylation_contexts check in bedmethyl_to_cx_report.py.
 
 A dmC sample whose bedMethyl has no covered call in a context listed in
-methylation_contexts (a CpG-only ONT model under CG/CHG/CHH) must stop at
-the conversion, naming methylation_contexts, rather than at DMR calling.
+methylation_contexts (a CpG-only ONT model under CG/CHG/CHH) stops at the
+conversion, with an error naming methylation_contexts.
 """
 
 import sys
@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "workflow" / "scrip
 
 from bedmethyl_to_cx_report import (  # noqa: E402
     convert_bedmethyl_to_cx_report,
+    get_context_and_trinuc_from_seq,
     missing_contexts_error,
 )
 
@@ -132,3 +133,13 @@ def test_5hmc_rows_do_not_count(tmp_path, fasta):
 def test_error_lists_contexts_with_data():
     msg = missing_contexts_error("s", ["CHH"], {"CG": 10, "CHG": 2, "CHH": 0})
     assert "(calls per context: CG 10, CHG 2)" in msg
+
+
+@pytest.mark.parametrize("seq, pos, strand, expected", [
+    ("CGATTT", 1, "-", ("CG", "CGN")),    # its CG pair is the chromosome's first two bases
+    ("GATTTT", 0, "-", ("CHH", "CNN")),
+    ("TTTTCG", 4, "+", ("CG", "CGN")),
+    ("TTCAGT", 4, "-", ("CHG", "CTG")),
+])
+def test_context_at_the_ends_of_a_chromosome(seq, pos, strand, expected):
+    assert get_context_and_trinuc_from_seq(seq, len(seq), pos, strand) == expected

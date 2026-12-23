@@ -1,9 +1,9 @@
-"""Aligned BAM input (aligned_bams): workflow/scripts/aligned_input.py, and
-the shell text of fetch_aligned_input, import_bam and import_bismark_bam
-(sample_tree.smk) run on small BAM files: a local file and one served over
-HTTP, sorted and unsorted inputs, sRNA tagging for ShortStack,
-Bismark BAMs, and every refusal (an unaligned file, another reference, a
-layout that disagrees, a non-Bismark BAM for mC).
+"""BAM inputs: workflow/scripts/aligned_input.py, and the shell text of
+fetch_aligned_input, import_bam and import_bismark_bam (sample_tree.smk) run
+on small BAM files: a local file and one served over HTTP, sorted and unsorted
+inputs, sRNA tagging for ShortStack, Bismark BAMs, and every refusal (an
+unaligned file, another reference, a layout that disagrees, a non-Bismark BAM
+for mC).
 """
 
 import ast
@@ -11,6 +11,7 @@ import os
 import gzip
 import functools
 import http.server
+import json
 import re
 import shlex
 import shutil
@@ -125,6 +126,56 @@ def test_kinds_record(tmp_path):
     assert ai.load_kinds(path) == {"s1": True, "s2": False}
     path.write_text("not json")
     assert ai.load_kinds(path) == {}
+
+
+BAM_NAMES = ["/d/x.bam", "/d/x.BAM", "https://h/x.Bam?sig=1", "https://h/x.bam#v2", "s3://b/x.bam.1",
+             "https://h/x.BAM.12?sig=1", "s3://b/x.bam?versionId=1", "/d/12345_1#10.bam", "/run#1/what?/x.bam",
+             "/d/x.fq.gz", "/x.bam#1/x.fq.gz", "https://h/x.bam.gz", "/d/x.bam.old", "/d/bam", "/d/x.1"]
+
+
+def test_every_reader_of_a_bam_name_agrees(tmp_path):
+    """The sheet check, the dmC route, the fetch script and the builder take the
+    same names for a BAM as is_bam: a paired-end row may then name one file (one
+    FASTQ is no pair, and a name of no known type is refused)."""
+    from scripts.samplefile_validation import check_table
+    from scripts.sample_sheet import read_sample_sheet, s3_uri_to_https
+    want = {f: ai.is_bam(f) for f in BAM_NAMES}
+    assert [f for f, bam in want.items() if bam] == BAM_NAMES[:9]
+
+    def refused(name):
+        sheet = tmp_path / "s.tsv"
+        sheet.write_text(f"{HEADER}\nATAC\tg\tgenotype:WT\trep1\t{name}\tPE\t\t\t\n")
+        try:
+            check_table(read_sample_sheet(str(sheet)), check_paths=False)
+        except ValueError as e:
+            return "has only one path" in str(e) or f"Read_files '{name}' must be" in str(e)
+        return False
+    assert {f: not refused(f) for f in BAM_NAMES} == want
+
+    snakefile = (REPO / "workflow" / "Snakefile").read_text()
+    code = re.search(r"^def dmc_input_kind.*?\n    return [^\n]*\n", snakefile, re.S | re.M).group(0)
+    scope = {"is_bam": ai.is_bam}
+    exec(code, scope)
+    assert {f: scope["dmc_input_kind"](f) == "modBAM" for f in BAM_NAMES} == want
+
+    fetch = re.search(r"^is_bam\(\) \{.*?^\}", FETCH.read_text(), re.S | re.M).group(0)
+    said = subprocess.run(["bash", "-c", fetch + '\nfor f in "$@"; do is_bam "$f" && echo yes || echo no; done',
+                           "_", *map(s3_uri_to_https, BAM_NAMES)], capture_output=True, text=True, check=True).stdout.split()
+    assert {f: s == "yes" for f, s in zip(BAM_NAMES, said)} == want
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
+def test_the_builder_reads_bam_names_as_the_pipeline_does():
+    rows = [{"Sample_ID": f"s{i}", "Assay": "ATAC", "Genome": "g", "Levels": "genotype:WT", "Replicate_ID": f"r{i}",
+             "Read_files": f, "Read_layout": "PE"} for i, f in enumerate(BAM_NAMES)]
+    proc = subprocess.run(["node", str(REPO / "tests" / "unit" / "js" / "all_options_run.js")], text=True,
+                          input=json.dumps({"builder": str(REPO / "tools" / "epicc-builder.html"),
+                                            "cases": [{"sheet": rows}]}), capture_output=True)
+    assert proc.returncode == 0, proc.stderr
+    errors = json.loads(proc.stdout)["results"][0]["errors"]
+    refused = {int(re.match(r"\[X\] Row #(\d+) ", e).group(1)) - 1 for e in errors
+               if "has only one path" in e or "' must be an SRA run" in e}
+    assert {f: i not in refused for i, f in enumerate(BAM_NAMES)} == {f: ai.is_bam(f) for f in BAM_NAMES}
 
 
 def test_uppercase_bam_is_parsed_as_checked():
@@ -430,22 +481,12 @@ def test_check_table_refuses_sam(tmp_path, assay, files):
 
 
 def test_builder_force_bam_realign():
-    """aligned_bams is gone from the builder (refused on import, as the
-    pipeline refuses it); force_bam_realign is a toggle read as a switch."""
+    """force_bam_realign is a toggle, read as a switch."""
     builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert '"aligned_bams"' not in builder and "configState.aligned_bams" not in builder
-    assert re.search(r'^  aligned_bams: "nothing: ', builder, re.M)
     assert 'buildToggleRow("Re-align BAM inputs from scratch?", "force_bam_realign"' in builder
     assert "cfg.force_bam_realign = configState.force_bam_realign;" in builder
-    assert '"motifs", "motifs_allreps", "use_node_tmpdir", "force_bam_realign"].forEach' in builder
-
-
-def test_builder_refuses_sam_as_the_pipeline_does():
-    builder = (REPO / "tools" / "epicc-builder.html").read_text()
-    assert "': SAM files are not accepted; convert to BAM (samtools view -b -o file.bam file.sam)" in builder
-    src = (REPO / "workflow" / "scripts" / "samplefile_validation.py").read_text()
-    assert ("SAM files are not accepted; convert \"\n                    f\"to BAM "
-            "(samtools view -b -o file.bam file.sam)") in src
+    switches = builder[builder.index("function switchOptions()"):]
+    assert '"force_bam_realign"' in switches[:switches.index("\n}\n")]
 
 
 # --- the record check reads from samtools itself ------------------------------
@@ -556,8 +597,7 @@ def test_cluster_srna_bam_shell(tmp_path):
 def _bismark_env():
     """The pipeline's mC env (bismark, bowtie2, samtools), built for the unit
     tests under .snakemake/conda (see test_diffpeaks.py for MAnorm). Only
-    Bismark 3.x, which epibutton_mc.yaml pins: a checkout that ran older code
-    may also hold a 0.x env, whose tools word their errors differently."""
+    Bismark 3.x, which epibutton_mc.yaml pins."""
     conda = REPO / ".snakemake" / "conda"
     if conda.is_dir():
         for p in sorted(conda.iterdir()):
@@ -652,17 +692,6 @@ def test_extract_bismark_reads_an_imported_coordinate_sorted_pair(tmp_path):
 # --- the stats row of an imported Bismark BAM ---------------------------------
 
 MC_RULES = (REPO / "workflow" / "rules" / "mC.smk").read_text()
-
-FLAGSTAT = """2000 + 0 in total (QC-passed reads + QC-failed reads)
-2000 + 0 primary
-0 + 0 secondary
-0 + 0 supplementary
-0 + 0 duplicates
-0 + 0 primary duplicates
-2000 + 0 mapped (100.00% : N/A)
-2000 + 0 primary mapped (100.00% : N/A)
-2000 + 0 paired in sequencing
-"""
 
 
 def _rule_shell(text, name):
@@ -818,10 +847,11 @@ def _fastq(path):
 def test_fetch_takes_single_end_reads_out_of_a_bam(tmp_path):
     """Primary records only (a secondary one is a copy), unmapped reads kept,
     reverse-strand reads back to their read orientation, and a
-    ShortStack-condensed record written as many times as its XW count."""
+    ShortStack-condensed record written as many times as its XW count. The file
+    has a name a sequencing centre gives (run_lane#tag)."""
     recs = [_rec("x_Cd1_3", 16, "chr1", 10, "\tXW:i:3"), _rec("y", 0, "chr1", 50),
             _rec("y", 256, "chr2", 20), _rec("u", 4, "*", 0)]
-    bam = _write(tmp_path, "in", _sam(sort="unsorted", records=recs))
+    bam = _write(tmp_path, "12345_1#10", _sam(sort="unsorted", records=recs))
     out = tmp_path / "raw__R0.fastq.gz"
     res = _fetch_reads(tmp_path, "SE", bam, out)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -895,6 +925,34 @@ def test_fetch_downloads_a_bam_url_and_reads_its_header(tmp_path):
         srv.stop()
 
 
+@need_fetch
+@pytest.mark.skipif(shutil.which("curl") is None, reason="curl not on PATH")
+@pytest.mark.parametrize("remote", [False, True])
+def test_fetch_compresses_plain_fastq_files(tmp_path, remote):
+    """A FASTQ is compressed or not whatever its name says, as a file and as a
+    URL; the inputs of a '+'-merge follow one another."""
+    served = tmp_path / "srv"
+    served.mkdir()
+    record = "@{}\nACGT\n+\nIIII\n"
+    (served / "a.fastq").write_text(record.format("a"))
+    (served / "b.fastq.gz").write_text(record.format("b"))
+    with gzip.open(served / "c.fastq.gz", "wt") as fh:
+        fh.write(record.format("c"))
+    srv = _Server(served)
+    try:
+        where = f"http://127.0.0.1:{srv.port}" if remote else str(served)
+        out = tmp_path / "raw__R0.fastq.gz"
+        path = f"{Path(shutil.which('curl')).parent}:{Path(PIGZ).parent}:/usr/bin:/bin"
+        res = subprocess.run(["bash", str(FETCH), "SE", "URL" if remote else "EXPLICIT",
+                              "+".join(f"{where}/{f}" for f in ("a.fastq", "b.fastq.gz", "c.fastq.gz")),
+                              "1", str(tmp_path / "scratch"), "unused", "S", str(out)],
+                             capture_output=True, text=True, env={"PATH": path}, cwd=tmp_path)
+    finally:
+        srv.stop()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert _fastq(out)[0::4] == ["@a", "@b", "@c"]
+
+
 # --- the plots mark a pre-aligned sample ---------------------------------------
 
 def _plot_rscript():
@@ -935,7 +993,7 @@ def test_mapping_stats_plot_marks_pre_aligned_samples(tmp_path):
 def test_mapping_stats_plot_parts_add_up(tmp_path):
     """Filtered, unmapped, multi-mapped and unique reads add up to the
     library (unmapped among the reads that passed filtering), and the axis
-    ends just above the largest library, not at the next 10 million."""
+    ends just above the largest library."""
     table = tmp_path / "summary.txt"
     table.write_text(
         "Group\tLevels\tSample\tRep\tReference_genome\tTotal_reads\tPassing_filtering\t"
@@ -943,7 +1001,7 @@ def test_mapping_stats_plot_parts_add_up(tmp_path):
         "WT\tWT\tH3\trep1\tg\t1000000\t900000 (90%)\t800000 (80%)\t700000 (70%)\treads\n")
     script = REPO / "workflow" / "scripts" / "R_mapping_stats.R"
     text = script.read_text()
-    assert "unmapped=filt-all" in text and "unmapped=Total_reads-all" not in text
+    assert "unmapped=filt-all" in text
     assert "ybreaks<-pretty(c(0, max(table$Total_reads)))" in text
     pdf = tmp_path / "plot.pdf"
     res = subprocess.run([RSCRIPT, str(script), str(table), "test", str(pdf)],

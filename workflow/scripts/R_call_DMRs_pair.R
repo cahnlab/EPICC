@@ -4,6 +4,9 @@ suppressPackageStartupMessages({
   library(BiocParallel)
 })
 
+script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(script_dir, "dmr_common.R"))
+
 args <- commandArgs(trailingOnly = TRUE)
 threads         <- as.numeric(args[1])
 context         <- args[2]
@@ -42,6 +45,7 @@ if (workers > 1) {
 
 reps1 <- lapply(reps1_paths, readRDS)
 reps2 <- lapply(reps2_paths, readRDS)
+
 cat(sprintf("R_call_DMRs_pair.R: n1=%d n2=%d context=%s threads=%d workers=%d backend=%s\n",
             n1, n2, context, threads, workers, class(bpparam())[1]))
 
@@ -60,7 +64,7 @@ method_pooled <- if (context == "CHH") "bins" else "noise_filter"
 use_replicates <- (n1 >= 2 && n2 >= 2)
 
 if (use_replicates) {
-    joined <- Reduce(joinReplicates, c(reps1, reps2))
+    joined <- Reduce(joinReplicates, on_same_positions(c(reps1, reps2)))
     condition <- c(rep("sample1", n1), rep("sample2", n2))
 
     base_args <- list(
@@ -88,30 +92,27 @@ if (use_replicates) {
     # parallelism over chromosomes for correctness here; the bins
     # method is fast enough sequentially that the wall-time cost is
     # acceptable for ColCEN-scale inputs.
-    fnames <- names(formals(computeDMRsReplicates))
-    if ("parallel" %in% fnames) base_args$parallel <- FALSE
-    if ("cores"    %in% fnames) base_args$cores    <- 1L
+    base_args$parallel <- FALSE
+    base_args$cores    <- 1L
     dmrs <- do.call(computeDMRsReplicates, base_args)
 } else {
     warning(sprintf("Pair has insufficient replicates (n1=%d, n2=%d) for the betareg replicate model; falling back to pooled computeDMRs",
                     n1, n2))
-    pool1 <- if (length(reps1) > 1) Reduce(poolTwoMethylationDatasets, reps1) else reps1[[1]]
-    pool2 <- if (length(reps2) > 1) Reduce(poolTwoMethylationDatasets, reps2) else reps2[[1]]
+    pools <- pool_samples(list(reps1, reps2))
 
     base_args <- list(
-      pool1, pool2,
+      pools[[1]], pools[[2]],
       regions = chrs, context = context,
       method = method_pooled, binSize = bin_size, test = "score",
       pValueThreshold = q_value, minCytosinesCount = min_cytosines,
       minProportionDifference = min_diff,
       minGap = min_gap, minSize = min_size, minReadsPerCytosine = min_reads
     )
-    fnames <- names(formals(computeDMRs))
-    if (workers > 1 && all(c("parallel", "BPPARAM") %in% fnames)) {
+    if (workers > 1) {
         base_args$parallel <- TRUE
         base_args$BPPARAM  <- SnowParam(workers = workers, type = "SOCK")
     }
-    if ("cores" %in% fnames) base_args$cores <- workers
+    base_args$cores <- workers
     dmrs <- do.call(computeDMRs, base_args)
 }
 

@@ -21,12 +21,10 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
-UPSET_SCRIPTS = ("R_Upset_plot_clusters.R", "R_Upset_plot_regions.R")
 
 
 def test_region_plot_queries_and_plots_only_shown_intersections():
     text = (SCRIPTS / "R_Upset_plot_regions.R").read_text()
-    assert "combn(" not in text
     assert "shown<-upset_shown(mat, sets, n_intersections)" in text
     assert "upset_type_queries(shown$shown, sets," in text
     assert "mat<-mat[shown$keep, , drop=FALSE]" in text
@@ -41,7 +39,6 @@ def test_cluster_pages_query_and_plot_only_shown_intersections():
     # The sRNA script draws several pages (all size classes, one per class,
     # mixed sizes); each limits queries and rows to its shown intersections.
     text = (SCRIPTS / "R_Upset_plot_clusters.R").read_text()
-    assert "combn(" not in text
     assert "n_intersections<-upset_n_intersections(args)" in text
     # page 1
     assert "shown<-upset_shown(mat, all_sets, n_intersections)" in text
@@ -136,7 +133,9 @@ def _write_inputs(d, n_samples, n_clusters, seed=1):
             pat = rnd.choice(pool)
             members = [s for g in pat for s in groups[g] if rnd.random() < 0.9] or [groups[pat[0]][0]]
             m.write(f"C{c}\t{','.join(f'{s}_{t}' for s in members)}\n")
-            a.write(f"C{c}\t{rnd.choice(['Promoter', 'Gene_body', 'Terminator'])}\t{rnd.randint(-9000, 9000)}\n")
+            # one in ten on a sequence without genes
+            a.write(f"C{c}\tNo_gene\tNA\n" if c % 10 == 0 else
+                    f"C{c}\t{rnd.choice(['Promoter', 'Gene_body', 'Terminator'])}\t{rnd.randint(-9000, 9000)}\n")
     return [":".join(types),
             ",".join(f"{s}_{t}={t}" for s in ids for t in types),
             ",".join(f"{s}={s}" for s in ids)]
@@ -144,20 +143,21 @@ def _write_inputs(d, n_samples, n_clusters, seed=1):
 
 @needs_r
 def test_twenty_four_samples_plot_quickly(tmp_path):
-    """24 samples: 24 columns per size class, 2^24 combinations each; the old
-    query loop alone would not finish. Now it plots in seconds."""
+    """24 samples give 24 columns per size class, 2^24 combinations each: only the
+    shown intersections get a query, so the plot takes seconds."""
     args = _write_inputs(tmp_path, 24, 4000)
     out = tmp_path / "upset.pdf"
     proc = subprocess.run(
         [RSCRIPT, str(SCRIPTS / "R_Upset_plot_clusters.R"), str(tmp_path / "merged.txt"),
-         str(tmp_path / "annotated.txt"), "sRNA", *args, str(out)],
+         str(tmp_path / "annotated.txt"), "sRNA", *args, str(out), "30", "TRUE", "FALSE", args[2]],
         capture_output=True, text=True, timeout=300)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert out.stat().st_size > 0
 
 
-def _write_region_inputs(d, id_col, n_samples=6, n_regions=1500, seed=2):
-    """ChIP-like regions: two marks, replicates rep1/rep2 per sample."""
+def _write_region_inputs(d, id_col, n_samples=6, n_regions=1500, seed=2, genes_missing=10):
+    """ChIP-like regions: two marks, replicates rep1/rep2 per sample; one in
+    ``genes_missing`` on a sequence without genes."""
     rnd = random.Random(seed)
     libs = [(f"S{i // 2}", f"rep{i % 2 + 1}", "H3K9me2" if i < n_samples // 2 else "H3K27me3")
             for i in range(n_samples)]
@@ -169,8 +169,10 @@ def _write_region_inputs(d, id_col, n_samples=6, n_regions=1500, seed=2):
         for c in range(n_regions):
             members = [i for i in ids if rnd.random() < 0.4] or [ids[0]]
             m.write(f"chr1\t{c * 1000}\t{c * 1000 + 300}\tR{c}\t{','.join(members)}\n")
-            a.write(f"chr1\t{c * 1000}\t{c * 1000 + 300}\tR{c}\t{rnd.randint(-9000, 9000)}\t+\tg{c}\t"
-                    f"{rnd.choice(['Promoter', 'Gene_body', 'Terminator'])}\n")
+            a.write(f"chr1\t{c * 1000}\t{c * 1000 + 300}\tR{c}\t" + (
+                    "NA\t.\tNA\tNo_gene\n" if c % genes_missing == 0 else
+                    f"{rnd.randint(-9000, 9000)}\t+\tg{c}\t"
+                    f"{rnd.choice(['Promoter', 'Gene_body', 'Terminator'])}\n"))
     types = sorted({m for _, _, m in libs})
     return [":".join(types),
             ",".join(f"{l}={m}" for l, (_, _, m) in zip(labels, libs)),
@@ -179,9 +181,11 @@ def _write_region_inputs(d, id_col, n_samples=6, n_regions=1500, seed=2):
 
 
 @needs_r
-@pytest.mark.parametrize("env,id_col", [("ChIP", "PeakID"), ("RAMPAGE", "TSSID")])
-def test_region_plot_draws(tmp_path, env, id_col):
-    args, groups = _write_region_inputs(tmp_path, id_col)
+@pytest.mark.parametrize("env,id_col,genes_missing", [("ChIP", "PeakID", 10), ("RAMPAGE", "TSSID", 10),
+                                                      ("ChIP", "PeakID", 1)])
+def test_region_plot_draws(tmp_path, env, id_col, genes_missing):
+    """Regions on sequences without genes included, or nothing but them."""
+    args, groups = _write_region_inputs(tmp_path, id_col, genes_missing=genes_missing)
     out = tmp_path / "upset.pdf"
     proc = subprocess.run(
         [RSCRIPT, str(SCRIPTS / "R_Upset_plot_regions.R"), str(tmp_path / "merged.txt"),

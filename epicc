@@ -7,6 +7,9 @@ Usage:
     epicc run [options] [-- SNAKEMAKE_ARGS...]
     epicc validate [options]
     epicc output --plot-type TYPE --input-file PATH [options]
+    epicc unlock
+    epicc register [options]
+    epicc cache status [options]
     epicc perf [--single | LOGFILE] [--html FILE]
     epicc clean [--intermediates] [--conda-envs] [--logs] [--all]
     epicc init-profile TYPE [NAME] [--force]
@@ -40,13 +43,11 @@ DEFAULT_WORKFLOW_PROFILE = "profiles/default"
 # Snakemake 8 introduced the executor-plugin interface (`--executor`); the
 # workflow additionally calls min_version("9.0").
 MIN_SNAKEMAKE = (9, 0, 0)
+CREATE_ENV = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
 
-# Subcommands that always shell out to snakemake, and so are worth
-# version-checking up front. Deliberately excluded: `init-profile` (copies a
-# template), `perf` (runs dev/profile_snakemake_log.py under sys.executable),
-# and `clean` (filesystem work; it checks separately in its --conda-envs
-# branch, the only path that needs snakemake). Those must keep working on a
-# machine with no epicc environment at all.
+# Subcommands that always run snakemake, whose version is checked first. The
+# others need less: `init-profile`, `perf`, and `clean` or `cache status` given
+# --output-dir work without the epicc environment.
 SNAKEMAKE_COMMANDS = frozenset({"run", "validate", "output", "unlock"})
 
 
@@ -92,7 +93,7 @@ def check_snakemake_version():
             "Error: snakemake not found on PATH. Activate the epicc conda "
             "environment first:\n"
             "    conda activate epicc\n"
-            "  To build it:  conda create -n epicc -y --file config/epicc-env.txt"
+            "  To build it:  " + CREATE_ENV
         )
 
     try:
@@ -126,7 +127,7 @@ def check_snakemake_version():
             "  environment names are case-sensitive, so 'EPICC' and 'epicc' are\n"
             "  different environments. Check which one is active:\n"
             "    conda activate epicc && snakemake --version\n"
-            "  To rebuild:  conda create -n epicc -y --file config/epicc-env.txt"
+            "  To rebuild:  " + CREATE_ENV
         )
 
 
@@ -340,8 +341,6 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     ``dot -T<fmt>`` (png/svg/pdf/...). Requires the ``dot`` executable on PATH
     for non-``.dot`` outputs.
     """
-    import shutil as _shutil
-
     out = Path(output_path)
     fmt = out.suffix.lstrip(".").lower() or "png"
 
@@ -384,7 +383,7 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     if fmt == "dot":
         out.write_text(dot_text)
         return 0
-    if not _shutil.which("dot"):
+    if not shutil.which("dot"):
         sys.exit(
             f"Error: graphviz 'dot' not found on PATH (needed to render "
             f"{out}). Install graphviz, or output a .dot file instead."
@@ -399,10 +398,8 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
 
 
 def maybe_render_graphs(args, extra_args=()):
-    """If --dag or --rulegraph was requested, render and return True.
-
-    Returns the number of graph files successfully written (0 if none asked).
-    Caller decides whether to short-circuit downstream work.
+    """Render the graphs asked for with --dag / --rulegraph. Returns how many
+    were written, 0 if none was asked for; the caller decides whether to go on.
     """
     written = 0
     for kind, flag in GRAPH_KINDS:
@@ -492,7 +489,7 @@ def maybe_clear_stale_lock(args, extra_args, repo):
                  "see the snakemake error above.")
 
 
-_PLACEHOLDER_RE = __import__("re").compile(r"<your-[a-z0-9-]+>", __import__("re").IGNORECASE)
+_PLACEHOLDER_RE = re.compile(r"<your-[a-z0-9-]+>", re.IGNORECASE)
 
 
 def _strip_yaml_comment(line):
@@ -558,7 +555,7 @@ def check_profile_placeholders(profile_arg):
     if not config_path.exists():
         return  # snakemake will report the missing-profile error itself
     active = "\n".join(
-        _strip_yaml_comment(line) for line in config_path.read_text().splitlines()
+        _strip_yaml_comment(line) for line in _read_text(config_path).splitlines()
     )
     placeholders = sorted(set(_PLACEHOLDER_RE.findall(active)))
     if not placeholders:
@@ -721,35 +718,14 @@ def _with_local_memory(profile, extra_args):
     return tokens[:i] + [flag] + values + [f"mem_mb={mem}"] + tokens[j:]
 
 
-# Mirrors _UNSAFE_CHARS in workflow/scripts/samplefile_validation.py (which
-# can't be imported here: it pulls in pandas through scripts.sample_sheet).
-# tests/unit/test_epicc_analysis_name.py keeps the two patterns identical.
-_ANALYSIS_NAME_UNSAFE = r'[/\\\s\'\";&|<>$`!{}()\[\]?*~#]'
-
-
 def _analysis_name(value):
-    """Argument type for --analysis-name.
-
-    The name becomes a field of '__'-delimited output paths
-    (Heatmap__{matrix}__{env}__{analysis_name}__{ref_genome}__...), so it is
-    held to the rules for a Sample_ID part: no filesystem-unsafe character or
-    whitespace, no '__', and no leading or trailing '_'.
-    """
-    import re
-    bad = sorted(set(re.findall(_ANALYSIS_NAME_UNSAFE, value)))
+    """Argument type for --analysis-name, held to the rules for a name that
+    becomes a field of output file names (config_validation.name_problem)."""
     if not value:
         raise argparse.ArgumentTypeError("must not be empty")
-    if bad:
-        shown = ", ".join(repr(c) for c in bad)
-        raise argparse.ArgumentTypeError(
-            f"{value!r} contains unsafe characters ({shown}); it becomes part "
-            f"of output file names"
-        )
-    if "__" in value or value.startswith("_") or value.endswith("_"):
-        raise argparse.ArgumentTypeError(
-            f"{value!r} must not contain '__' or start/end with '_' ('__' "
-            f"separates the fields of output file names)"
-        )
+    problem = _load_workflow_module("config_validation").name_problem(value)
+    if problem:
+        raise argparse.ArgumentTypeError(f"{value!r} {problem}")
     return value
 
 
@@ -810,18 +786,18 @@ def _parse_dmr_min_diff(s):
 
 
 def _collect_config_overrides(args):
-    """Collect --config key=value pairs from epicc CLI flags (excluding sample_file).
+    """--config key=value pairs of the epicc flags (excluding sample_file).
 
     Covers only top-level config keys that Snakemake can receive directly via
-    --config. Used by both build_snakemake_cmd and render_graph.
+    --config; never a name, which it would turn into a number when it looks
+    like one (_collect_nested_overrides). Used by run, validate, output and
+    render_graph.
     """
     ov = []
     if getattr(args, "output_dir", None):
         ov.append(f"output_dir={args.output_dir}")
     if getattr(args, "genome_dir", None):
         ov.append(f"genome_dir={args.genome_dir}")
-    if getattr(args, "analysis_name", None):
-        ov.append(f"analysis_name={args.analysis_name}")
     if getattr(args, "keep_intermediates", None):
         ov.append(f"keep_intermediates={args.keep_intermediates}")
     if getattr(args, "use_node_tmpdir", False):
@@ -851,9 +827,6 @@ def _collect_config_overrides(args):
         ov.append(f"methylation_contexts=[{','.join(args.methylation_contexts)}]")
     if getattr(args, "dmr_caller", None):
         ov.append(f"dmr_caller={args.dmr_caller}")
-    # Restrict the run to one reference genome of a multi-genome sheet
-    if getattr(args, "ref_genome", None):
-        ov.append(f"only_genome={args.ref_genome}")
     if getattr(args, "heatmaps_scales", None):
         ov.append(f"heatmaps_scales={args.heatmaps_scales}")
     if getattr(args, "registration", None):
@@ -866,12 +839,23 @@ def _collect_config_overrides(args):
 def _collect_nested_overrides(args):
     """Collect dot-path overrides for nested config keys.
 
-    Returns a list of (dotpath, value) tuples for settings that live inside
-    nested YAML blocks (e.g. dmr_thresholds.min_diff.CG) and therefore cannot
-    be passed directly as Snakemake --config key=val — Snakemake's shallow merge
-    would drop sibling keys in the same block.
+    Returns a list of (path, value) tuples, the path a dotted string or a
+    tuple of keys, for settings inside nested YAML blocks (e.g.
+    dmr_thresholds.min_diff.CG), whose value is a list, or that are names,
+    which --config turns into numbers when they look like one (2024.10 ->
+    2024.1). They go through the merged options file (_prepare_options_file),
+    not --config.
     """
     nested = []
+
+    if getattr(args, "analysis_name", None):
+        nested.append((("analysis_name",), args.analysis_name))
+    # Restrict the run to one reference genome of a multi-genome sheet
+    if getattr(args, "ref_genome", None):
+        nested.append((("only_genome",), args.ref_genome))
+    # epicc output: the target's label, and the genome of a motif search
+    for key, value in (getattr(args, "target_names", None) or {}).items():
+        nested.append(((key,), value))
 
     # DMR thresholds
     dmr_min_diff = getattr(args, "dmr_min_diff", None)
@@ -966,17 +950,10 @@ def _collect_nested_overrides(args):
 
 
 def _load_browser_extra_tracks():
-    """Import workflow/scripts/browser_extra_tracks.py (stdlib-only).
-
-    Shared with the workflow so `epicc output` rejects a bad label or colour
-    with the same message, before snakemake starts.
-    """
-    import importlib.util
-    path = find_repo_root() / "workflow" / "scripts" / "browser_extra_tracks.py"
-    spec = importlib.util.spec_from_file_location("epicc_browser_extra_tracks", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    """workflow/scripts/browser_extra_tracks.py, whose checks the workflow
+    shares, so `epicc output` refuses a bad label or colour with the same
+    message before snakemake starts."""
+    return _load_workflow_module("browser_extra_tracks")
 
 
 def _extra_track_entries(args):
@@ -1023,7 +1000,7 @@ def _cwd_path(value):
 
     epicc parses its arguments before it chdirs to the repo (source-checkout
     mode), so a relative path means the same file in a clone and in an
-    install (#157). Symlinks stay as spelled (os.path.abspath, not resolve).
+    install. Symlinks stay as spelled (os.path.abspath, not resolve).
     Paths inside the options file are not touched: they stay repo-relative.
     """
     if is_url(value):
@@ -1061,23 +1038,20 @@ class _CwdPathAction(argparse.Action):
         setattr(namespace, self.dest, _cwd_path(values))
 
 
-def _sheet_genomes(sample_file):
-    """Reference genomes named in a sample sheet's Genome column.
+def _sheet_rows(sample_file):
+    """A sample sheet's rows, each {column: text}, read as the workflow does."""
+    try:
+        header, rows = _load_workflow_module("sample_sheet").sheet_cells(sample_file)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    return [dict(zip(header, row)) for row in rows]
 
-    Skips '#'-commented rows and splits comma-separated (multi-genome) cells,
-    matching how the workflow reads the sheet. Returns a sorted list.
-    """
-    import csv
-    with open(sample_file, newline="") as fh:
-        rows = csv.DictReader(
-            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
-        )
-        genomes = set()
-        for row in rows:
-            for g in (row.get("Genome") or "").split(","):
-                if g.strip():
-                    genomes.add(g.strip())
-    return sorted(genomes)
+
+def _sheet_genomes(sample_file):
+    """Reference genomes named in a sample sheet's Genome column, sorted; a cell
+    may name several, separated by commas."""
+    return sorted({g.strip() for row in _sheet_rows(sample_file)
+                   for g in row.get("Genome", "").split(",") if g.strip()})
 
 
 def _shipped_option(*keys):
@@ -1095,27 +1069,28 @@ def _shipped_option(*keys):
     return value
 
 
+def _configured_genomes(config):
+    """The genomes a run knows: those of the options file, then the shipped
+    one's, which the Snakefile merges the options file over."""
+    own = list(config.get("genomes") or {})
+    return own + [g for g in _shipped_option("genomes") or {} if g not in own]
+
+
 def _motif_genomes(sample_file, atac_narrow):
     """Genomes with a sample whose peaks get a motif analysis.
 
     Mirrors the motif targets: a ChIP / CUT&RUN / CUT&Tag row with narrow
     peaks and a Control (only those call peaks), and ATAC rows when ATAC
-    peaks are called narrow. Skips '#'-commented rows.
+    peaks are called narrow.
     """
-    import csv
     genomes = set()
-    with open(sample_file, newline="") as fh:
-        rows = csv.DictReader(
-            (ln for ln in fh if not ln.lstrip().startswith("#")), delimiter="\t"
-        )
-        for row in rows:
-            assay = (row.get("Assay") or "").strip()
-            pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
-                        and (row.get("Peak_type") or "").strip() == "narrow"
-                        and (row.get("Control") or "").strip())
-            if pulldown or (assay == "ATAC" and atac_narrow):
-                genomes.update(g.strip() for g in (row.get("Genome") or "").split(",")
-                               if g.strip())
+    for row in _sheet_rows(sample_file):
+        assay = row.get("Assay", "").strip()
+        pulldown = (assay in ("ChIP", "CUT_RUN", "CUT_TAG")
+                    and row.get("Peak_type", "").strip() == "narrow"
+                    and row.get("Control", "").strip())
+        if pulldown or (assay == "ATAC" and atac_narrow):
+            genomes.update(g.strip() for g in row.get("Genome", "").split(",") if g.strip())
     return genomes
 
 
@@ -1141,7 +1116,7 @@ def _resolve_te_genome(args, config):
                 f"--ref-genome to choose one."
             )
         genome = genomes[0]
-    if genome not in (config.get("genomes") or {}):
+    if genome not in _configured_genomes(config):
         sys.exit(
             f"Error: --te-file: genome '{genome}' has no entry under genomes: "
             f"in {args.options}."
@@ -1206,57 +1181,25 @@ MERGED_CONFIG_MAX_AGE_H = 6.0
 # user's --profile was silently dropped. These are merged into a copy of the
 # workflow profile instead, rule by rule and key by key, the user's winning.
 PER_RULE_PROFILE_KEYS = ("set-resources", "set-threads")
-# Rules a cluster profile may still name from before the sample cache, and
-# the rule that does their work now. A per-rule entry for one of them would
-# otherwise be merged in silently and apply to nothing, so it stops the run,
-# naming the new rule.
-RENAMED_RULES = {
-    "filter_bam_pe": "align_chip", "filter_bam_se": "align_chip",
-    "STAR_map_pe": "align_rna", "STAR_map_se": "align_rna",
-    "filter_rna_pe": "align_rna", "filter_rna_se": "align_rna",
-    "pe_or_se_rna_dispatch": "dispatch_rna_alignment",
-    "bismark_map_pe": "align_bismark",
-    "bismark_map_se": "align_bismark",
-    "pe_or_se_mc_dispatch": "dispatch_mc_alignment",
-    "get_dmc_input": "fetch_dmc_input",
-    "prepare_modbam_for_pileup": "prepare_modbam",
-    "modkit_pileup_dmc": "pileup_modbam",
-    "copy_bedmethyl_input": "import_bedmethyl",
-    "modkit_summary_dmc": "summarize_modbam",
-    "convert_bedmethyl_to_cx_report": "convert_dmc_cx",
-    "merge_pileup_sources": "dispatch_dmc",
-    "get_fastq_pe": "fetch_reads_pe", "get_fastq_se": "fetch_reads_se",
-    "process_fastq_pe": "trim_reads_pe", "process_fastq_se": "trim_reads_se",
-    "run_fastqc": ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads"),
-    "deduplicate_srna_nextflexv3": "deduplicate_srna",
-    "filter_structural_rna": "deplete_structural_rnas",
-    "shortstack_map": "map_srna",
-    "dispatch_srna_fastq": (),   # a copy step; map_srna reads the cache directly
-    # a BAM of the sheet used as it is: fetched and imported in the cache
-    "get_available_bam": ("fetch_aligned_input", "import_bam", "import_bismark_bam"),
-    # links that became copies with the sample's names in (name_report.py)
-    "link_read_qc": "copy_read_qc",
-    "link_trim_report": "copy_trim_report",
-    "link_align_report": "copy_align_report",
-}
-# Track rules split by the per-replicate track cache: replicate tracks are
-# made in the sample cache, and the results-side rule was renamed for what it
-# still makes. A profile entry for an old name would tune none of them, so it
-# stops the run, naming the rules that took its jobs.
-REMOVED_TRACK_RULES = {
-    "make_coverage_chip": (("track_coverage", "replicate coverage"),),
-    "make_coverage_atac": (("track_coverage", "replicate coverage"),
-                           ("track_merged_atac", "merged coverage")),
-    # replicate coverage of a copied sheet BAM, now made in the sample cache too
-    "track_copied_chip": (("track_coverage", "replicate coverage"),),
-    "make_rna_stranded_bigwigs": (("track_rna_stranded", "replicate tracks"),
-                                  ("track_merged_rna_stranded", "merged tracks")),
-    "make_rna_unstranded_bigwigs": (("track_rna_unstranded", "replicate tracks"),
-                                    ("track_merged_rna_unstranded", "merged tracks")),
-    "make_srna_stranded_bigwigs": (("track_srna", "replicate tracks"),
-                                   ("track_merged_srna", "merged tracks")),
-    "make_mc_bigwig_files": (("track_mc", "replicate tracks"), ("track_merged_mc", "merged tracks")),
-}
+
+
+def _read_text(path):
+    """The text of a file the user edits; stops, naming it, when it isn't UTF-8."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        sys.exit(f"Error: {path} is not UTF-8 text. Save it in UTF-8.")
+
+
+def _read_yaml(path):
+    """What a YAML file the user edits holds, {} when nothing (comments only);
+    stops, naming it, when it can't be read."""
+    import yaml
+    try:
+        value = yaml.safe_load(_read_text(path))
+    except yaml.YAMLError as e:
+        sys.exit(f"Error: {path} is not valid YAML: {e}")
+    return {} if value is None else value
 
 
 def _profile_config_path(profile):
@@ -1313,29 +1256,6 @@ def _merge_per_rule(base, user):
     return merged
 
 
-def _refuse_removed_rules(user, user_cfg):
-    """Stop on a per-rule entry for a rule the sample cache renamed or the
-    track cache split, naming the rule(s) that do its work now."""
-    rules = sorted(set(_per_rule_entries(user.get("set-resources"), "set-resources"))
-                   | set(_per_rule_entries(user.get("set-threads"), "set-threads")))
-    gone = [r for r in rules if r in RENAMED_RULES or r in REMOVED_TRACK_RULES]
-    if not gone:
-        return
-    lines = [f"Error: {user_cfg} sets resources/threads for rules that no longer exist:"]
-    for r in gone:
-        if r in REMOVED_TRACK_RULES:
-            now = "now " + "; ".join(f"{new} ({what})" for new, what in REMOVED_TRACK_RULES[r])
-        else:
-            new = RENAMED_RULES[r]
-            new = (new,) if isinstance(new, str) else new
-            now = ("now " + (new[0] if len(new) == 1 else ", ".join(new[:-1]) + " and " + new[-1])
-                   if new else "nothing replaces it; remove the entry")
-        lines.append(f"  {r}: {now}")
-    if any(r in REMOVED_TRACK_RULES or RENAMED_RULES[r] for r in gone):
-        lines.append("Rename each entry that has a successor to the rule(s) whose jobs you mean to tune.")
-    sys.exit("\n".join(lines))
-
-
 _RULE_DEFINITION = re.compile(r"^[ \t]*(?:rule|checkpoint)\s+([A-Za-z_][A-Za-z_0-9]*)\s*:", re.M)
 
 
@@ -1352,26 +1272,18 @@ def _workflow_rule_names(repo):
     return names
 
 
-_UNKNOWN_RULES_REPORTED = set()
-
-
-def _warn_unknown_rules(cfg, cfg_path, known):
-    """Warn about per-rule entries of a profile that name no rule of the
-    workflow (a typo, a rule of another workflow): Snakemake ignores them
-    without a word. Rules the sample or track cache renamed or removed are
-    refused apart (_refuse_removed_rules), so they are not listed here."""
+def _refuse_unknown_rules(cfg, cfg_path, known):
+    """Stop on per-rule entries of a profile that name no rule of the workflow:
+    Snakemake ignores them without a word."""
     if not known or not isinstance(cfg, dict):
         return
     named = (set(_per_rule_entries(cfg.get("set-resources"), "set-resources"))
              | set(_per_rule_entries(cfg.get("set-threads"), "set-threads")))
-    unknown = sorted(r for r in named
-                     if r not in known and r not in RENAMED_RULES and r not in REMOVED_TRACK_RULES)
-    # once per profile: a command can build several snakemake calls
-    # (validate's dry-run and --build-envs, run's unlock and run)
-    if unknown and str(cfg_path) not in _UNKNOWN_RULES_REPORTED:
-        _UNKNOWN_RULES_REPORTED.add(str(cfg_path))
-        print(f"EPICC: warning: {cfg_path} sets resources/threads for rules the workflow "
-              f"does not have, which Snakemake ignores: {', '.join(unknown)}", file=sys.stderr)
+    unknown = sorted(named - known)
+    if unknown:
+        many = len(unknown) > 1
+        sys.exit(f"Unknown rule{'s' if many else ''} {', '.join(unknown)} in {cfg_path}. "
+                 f"Check the profile for a typo, or remove {'them' if many else 'it'}.")
 
 
 def _workflow_profile_with_user_rules(workflow_profile, profile):
@@ -1380,10 +1292,8 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
     merged in (written under the run directory's .snakemake/epicc/ and removed
     at exit, like the merged options file).
 
-    On the way it stops on entries for renamed or removed rules in the
-    --profile (_refuse_removed_rules) and warns about entries, in either
-    profile, that name no rule of the workflow (_warn_unknown_rules), with or
-    without a --profile."""
+    Stops on an entry, in either profile, that names no rule of the workflow
+    (_refuse_unknown_rules), with or without a --profile."""
     import atexit
     import tempfile
     try:
@@ -1392,18 +1302,17 @@ def _workflow_profile_with_user_rules(workflow_profile, profile):
         return workflow_profile
     known = _workflow_rule_names(find_repo_root())
     base_cfg = _profile_config_path(str(Path(workflow_profile).resolve()))
-    base = (yaml.safe_load(base_cfg.read_text()) or {}) if base_cfg else {}
-    _warn_unknown_rules(base, base_cfg, known)
+    base = _read_yaml(base_cfg) if base_cfg else {}
+    _refuse_unknown_rules(base, base_cfg, known)
     if not profile:
         return workflow_profile
     user_cfg = _profile_config_path(profile)
     if user_cfg is None:
         return workflow_profile
-    user = yaml.safe_load(user_cfg.read_text()) or {}
+    user = _read_yaml(user_cfg)
     if not isinstance(user, dict) or not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
-    _refuse_removed_rules(user, user_cfg)
-    _warn_unknown_rules(user, user_cfg, known)
+    _refuse_unknown_rules(user, user_cfg, known)
     merged = dict(base)
     merged.update(_merge_per_rule(base, user))
     merged_dir = (Path.cwd() / ".snakemake" / "epicc").resolve()
@@ -1455,14 +1364,16 @@ def _prune_stale_merged_configs(merged_dir, max_age_h=MERGED_CONFIG_MAX_AGE_H):
 def _prepare_options_file(args):
     """Return the options file path to use for snakemake.
 
-    When nested CLI overrides (e.g. --dmr-min-diff-cg) are present, writes
+    When nested CLI overrides (e.g. --dmr-min-diff) are present, writes
     a temporary merged config that incorporates those overrides and returns
     its path. The temp file is registered for cleanup via atexit. When no
-    nested overrides are set, returns args.options unchanged.
+    nested overrides are set, returns args.options unchanged, unless it sets no
+    option (comments only): Snakemake refuses such a file, and takes `{}`.
     """
     nested = _collect_nested_overrides(args)
     if (not nested and not getattr(args, "te_file", None)
-            and not getattr(args, "jaspar_db", None)):
+            and not getattr(args, "jaspar_db", None)
+            and not (Path(args.options).is_file() and _read_yaml(args.options) == {})):
         return args.options
 
     try:
@@ -1488,17 +1399,8 @@ def _prepare_options_file(args):
         nested.append((("genomes", genome, "alt_te_file"), args.te_file))
 
     # --jaspar-db: one value for every configured genome, or one per genome.
-    # The Snakefile merges the options file over the shipped one, so a genome
-    # defined only there (ColCEN) is configured too.
     if getattr(args, "jaspar_db", None):
-        configured = list(config.get("genomes") or {})
-        shipped = find_repo_root() / "config" / "epicc-options.yaml"
-        try:
-            with open(shipped) as f:
-                shipped_genomes = (yaml.safe_load(f) or {}).get("genomes") or {}
-        except OSError:
-            shipped_genomes = {}
-        configured += [g for g in shipped_genomes if g not in configured]
+        configured = _configured_genomes(config)
         jdb = args.jaspar_db
         if isinstance(jdb, _JasparDbArg):
             # Split again now the genomes are known: a piece after a URL that
@@ -1550,24 +1452,27 @@ def _prepare_options_file(args):
 
 
 def _split_passthrough_config(extra_args):
-    """Split the -- passthrough into (--config key=value entries, the rest).
+    """Split the -- passthrough into (--config or -C key=value entries, the rest).
 
     Snakemake keeps only the LAST --config block (issue #31), so a user's
     `-- --config key=value` emitted as a second block would silently drop
     every override epicc put in its own (sample_file, output_dir, and for
-    `epicc output` the target file, its label and only_genome -- #121). The
+    `epicc output` the target file -- #121). The
     callers merge these entries into their single block instead.
     """
     config_entries, rest = [], []
     i = 0
     while i < len(extra_args):
-        if extra_args[i] == "--config":
+        if extra_args[i] in ("--config", "-C"):
             i += 1
             while i < len(extra_args) and "=" in extra_args[i] and not extra_args[i].startswith("-"):
                 config_entries.append(extra_args[i])
                 i += 1
         elif extra_args[i].startswith("--config="):
             config_entries.append(extra_args[i][len("--config="):])
+            i += 1
+        elif extra_args[i].startswith("-C"):   # -Ckey=value or -C=key=value
+            config_entries.append(extra_args[i][2:].removeprefix("="))
             i += 1
         else:
             rest.append(extra_args[i])
@@ -1912,10 +1817,8 @@ def cmd_run(args, extra_args):
                 "--auto-unlock' to clear it automatically.",
                 file=sys.stderr,
             )
-        # Some clusters reject `conda env create --prefix` from inside a
-        # SLURM job allocation, while the same install works from a login
-        # node (issue #25). Detect the symptom in the snakemake log and
-        # point users at the prebuild path.
+        # Some clusters refuse `conda env create --prefix` inside a SLURM job,
+        # while it works from a login node: point at the prebuild.
         if _scan_log_for_env_failure(repo):
             print(
                 "\n  Looks like a conda environment failed to install. "
@@ -1937,9 +1840,8 @@ def _run_build_envs(args, extra_args):
     """
     if os.environ.get("SLURM_JOB_ID"):
         print(
-            "  [!] Detected SLURM_JOB_ID — pre-building envs from inside a\n"
-            "      SLURM job is the failure mode this is meant to work\n"
-            "      around (issue #25). Run from a login/dev node instead.\n",
+            "  [!] SLURM_JOB_ID is set: on some clusters conda env creation fails\n"
+            "      inside a SLURM job. If it does, run this from a login/dev node.\n",
             file=sys.stderr,
         )
     print("\n  Building conda envs (this may take several minutes)...\n",
@@ -1977,10 +1879,11 @@ def cmd_validate(args, extra_args):
     # Read through the merged file so --te-file (and other nested overrides)
     # are what gets checked below.
     with open(_prepare_options_file(args)) as f:
-        config = yaml.safe_load(f)
-    # --analysis-name reaches snakemake through --config, not the merged file.
-    if getattr(args, "analysis_name", None):
-        config["analysis_name"] = args.analysis_name
+        given = yaml.safe_load(f) or {}
+    config = _load_workflow_module("config_validation").run_options(given, _shipped_option() or {})
+    # Wrong values are named before any of them is used below.
+    if errors := _load_workflow_module("config_validation").value_errors(config, _shipped_option() or {}):
+        sys.exit("\n".join(f"Error: {line}" for line in errors))
 
     # Basic config checks
     sample_file = args.samples or config.get("sample_file")
@@ -1991,15 +1894,19 @@ def cmd_validate(args, extra_args):
         )
     print(f"  Options file:  {options_file}", file=sys.stderr)
     print(f"  Sample file:   {sample_file}", file=sys.stderr)
-    print(f"  Repo folder:   {config.get('repo_folder', '(auto-detected)')}",
+    print(f"  Repo folder:   {config.get('repo_folder') or '(auto-detected)'}",
           file=sys.stderr)
     print(f"  Analysis name: {config.get('analysis_name', '(not set)')}",
           file=sys.stderr)
     print(f"  Full analysis: {config.get('full_analysis', '(not set)')}",
           file=sys.stderr)
 
-    # Genomes
-    genomes = config.get("genomes", {})
+    # Genomes: the options file's, and the shipped one if this run is on it
+    only_genome = getattr(args, "ref_genome", None)
+    wanted = {only_genome, *(given.get("genomes") or {})}
+    if Path(sample_file).exists():
+        wanted.update(_sheet_genomes(sample_file))
+    genomes = {g: config["genomes"][g] for g in _configured_genomes(given) if g in wanted}
     if genomes:
         print(f"  Genomes:       {', '.join(genomes.keys())}",
               file=sys.stderr)
@@ -2020,23 +1927,19 @@ def cmd_validate(args, extra_args):
         ("alt_te_file", "TE (--te-file)"),
     ]
     url_checks = []
-    only_genome = getattr(args, "ref_genome", None)
     if only_genome and only_genome not in genomes:
         errors.append(f"--ref-genome {only_genome}: no entry under genomes: in {options_file}")
     # The JASPAR database is read only by motif analyses: check it only when
-    # motifs are on (as the Snakefile reads the switch, the shipped value when
-    # the options file has none) and the genome has a sample with narrow peaks
-    # to run them on.
+    # motifs are on (as the Snakefile reads the switch) and the genome has a
+    # sample with narrow peaks to run them on.
     motif_genomes = set()
     try:
-        switches = {k: config.get(k, _shipped_option(k)) for k in ("motifs", "motifs_allreps")}
-        motifs_on = _load_workflow_module("config_validation").motif_switches(switches)[0]
+        motifs_on = _load_workflow_module("config_validation").motif_switches(config)[0]
     except ValueError as e:
         errors.append(str(e))
         motifs_on = False
     if motifs_on:
-        atac_cfg = config.get("atac_callpeaks") or {}
-        atac_narrow = atac_cfg.get("peaktype", _shipped_option("atac_callpeaks", "peaktype")) == "narrow"
+        atac_narrow = config["atac_callpeaks"].get("peaktype") == "narrow"
         if Path(sample_file).exists():
             motif_genomes = _motif_genomes(sample_file, atac_narrow)
     for gname, gconf in genomes.items():
@@ -2221,10 +2124,8 @@ OUTPUT_TYPES = {
         "format": "bed",
     },
     "srna-clusters": {
-        # The differential-cluster checkpoint, not ShortStack's Counts.txt:
-        # it needs the counts, so one target runs ShortStack and then edgeR
-        # (FC/DEG tables and volcano plots; settings from srna_deg_options /
-        # --srna-deg-*).
+        # Runs ShortStack, then edgeR (FC/DEG tables and volcano plots; settings
+        # from srna_deg_options / --srna-deg-*).
         "target": "{output_dir}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_{label}.done",
         "inputs": [
             ("srna_target_file", "input_file"),
@@ -2267,16 +2168,15 @@ VALID_OUTPUT_MATRICES = ("regions", "tss", "tes")
 
 
 def derive_label_from_filename(path):
-    """Strip extension(s) from a basename to use as a default plot label.
+    """The name of a file without the extensions of a target file, to use as
+    a default plot label (cmd_output turns what a label can't hold into "_").
 
-    "/data/target_genes.txt" → "target_genes"
-    "/data/regions.bed.gz"   → "regions"
+    "/data/target_genes.txt"   → "target_genes"
+    "/data/2024.10.bed.gz"     → "2024.10"
     """
     name = Path(path).name
-    while True:
-        stem, ext = os.path.splitext(name)
-        if not ext:
-            break
+    extensions = re.compile(r"(?<=.)\.(gz|txt|tsv|csv|list|bed\d*|gff3?|gtf|(narrow|broad|bed)peak)$", re.I)
+    while (stem := extensions.sub("", name)) != name:
         name = stem
     return name or "target"
 
@@ -2303,6 +2203,7 @@ def validate_output_input(input_path, fmt, track_lines=False):
 
     # Open .gz transparently
     import gzip
+    import zlib
     opener = gzip.open if str(p).endswith(".gz") else open
     try:
         with opener(p, "rt") as fh:
@@ -2316,8 +2217,8 @@ def validate_output_input(input_path, fmt, track_lines=False):
                     continue
                 first = line
                 break
-    except OSError as e:
-        sys.exit(f"Error: cannot read --input-file: {e}")
+    except (OSError, EOFError, UnicodeDecodeError, zlib.error) as e:
+        sys.exit(f"Error: cannot read {input_path} as text: {e}")
 
     if first is None:
         sys.exit(f"Error: --input-file has no data rows: {input_path}")
@@ -2383,13 +2284,12 @@ def cmd_output(args, extra_args):
         default_label = "_".join(target_regions.group_label(p) for p in input_files)
     else:
         default_label = derive_label_from_filename(input_files[0])
-    label = args.plot_label or default_label
-    # Strip any path components and disallow path separators
-    if "/" in label or "\\" in label or label.startswith("-"):
-        sys.exit(
-            f"Error: --plot-label must be a plain identifier (no path "
-            f"separators, no leading dash): got '{label}'"
-        )
+    names = _load_workflow_module("config_validation")
+    label = args.plot_label or names.label_from(default_label)
+    problem = names.label_problem(label)
+    if problem:
+        sys.exit(f"Error: --plot-label {label!r} {problem}" if args.plot_label else
+                 f"Error: the label {label!r}, from the input file's name, {problem} with --plot-label")
 
     if target_regions is not None:
         # The region groups' names, as the pipeline gives them
@@ -2398,9 +2298,7 @@ def cmd_output(args, extra_args):
         try:
             target_regions.group_labels(input_files, label, region_labels)
         except ValueError as e:
-            where = ("--plot-label names the region group of a single file: "
-                     if len(input_files) == 1 and not region_labels else "")
-            sys.exit(f"Error: {where}{e}".replace(
+            sys.exit(f"Error: {e}".replace(
                 "heatmap_target_labels (epicc output --region-labels)", "--region-labels"))
         args.heatmap_target_labels = region_labels or []
     if len(input_files) > 1:
@@ -2440,7 +2338,7 @@ def cmd_output(args, extra_args):
         cfg = yaml.safe_load(f) or {}
 
     analysis_name = args.analysis_name or cfg.get("analysis_name") or "epicc"
-    output_dir = args.output_dir or cfg.get("output_dir", "results")
+    output_dir = args.output_dir or cfg.get("output_dir") or "results"
     ref_genome = args.ref_genome
     env = args.env
     matrix = args.matrix or "regions"
@@ -2452,16 +2350,6 @@ def cmd_output(args, extra_args):
                 f"Error: --{need.replace('_', '-')} is required for "
                 f"--plot-type {args.plot_type}."
             )
-    if "env" in spec["needs"] and env not in VALID_OUTPUT_ENVS:
-        sys.exit(
-            f"Error: --env {env!r} is not one of "
-            f"{', '.join(VALID_OUTPUT_ENVS)}."
-        )
-    if matrix not in VALID_OUTPUT_MATRICES:
-        sys.exit(
-            f"Error: --matrix {matrix!r} is not one of "
-            f"{', '.join(VALID_OUTPUT_MATRICES)}."
-        )
 
     # --- Build target path
     target = spec["target"].format(
@@ -2474,35 +2362,26 @@ def cmd_output(args, extra_args):
     )
 
     # --- Build snakemake config overrides for the target's input wiring
-    sources = {
-        "input_file": args.input_file,
-        "label": label,
-        "ref_genome": ref_genome or "",
-    }
+    names = {"label": label, "ref_genome": ref_genome or ""}
+    args.target_names = {key: names[source] for key, source in spec["inputs"] if source in names}
     config_overrides = []
-    for cfg_key, source in spec["inputs"]:
-        # Several target files go through the merged options file as a list.
-        if source == "input_file" and len(input_files) > 1:
-            continue
-        config_overrides.append(f"{cfg_key}={sources[source]}")
-    if args.analysis_name:
-        config_overrides.append(f"analysis_name={analysis_name}")
+    # Several target files go through the merged options file as a list.
+    if len(input_files) == 1:
+        config_overrides += [f"{key}={args.input_file}" for key, source in spec["inputs"] if source == "input_file"]
     if getattr(args, "background", None):
         config_overrides.append(f"rnaseq_background_file={args.background}")
-    # Every output is for one genome: leave the others out of the DAG, so a
-    # multi-genome sheet doesn't need all its genomes configured to plot one.
-    if ref_genome:
-        config_overrides.append(f"only_genome={ref_genome}")
     if getattr(args, "te_file", None) and args.plot_type == "browser":
         config_overrides.append("browser_TE_file=true")
-    if getattr(args, "heatmaps_scales", None):
-        config_overrides.append(f"heatmaps_scales={args.heatmaps_scales}")
+    # The settings a run takes too. --ref-genome (only_genome) leaves the other
+    # genomes out of the DAG, so a multi-genome sheet doesn't need all its
+    # genomes configured to plot one.
+    config_overrides += _collect_config_overrides(args)
 
     # --- Build snakemake command (re-uses the same execution-mode logic)
     cmd = ["snakemake"]
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
-    # Merged options file when --te-file / --extra-tracks need nested keys
+    # Merged options file, when a nested setting is given on the command line
     options_file = _prepare_options_file(args)
     cmd += ["--configfile", options_file]
     # tomtom reads the genome's JASPAR database: a file or URL the user named
@@ -2526,12 +2405,6 @@ def cmd_output(args, extra_args):
         if not Path(args.samples).exists():
             sys.exit(f"Error: Sample file not found: {args.samples}")
         config_overrides.append(f"sample_file={args.samples}")
-    if args.output_dir:
-        config_overrides.append(f"output_dir={args.output_dir}")
-    if args.genome_dir:
-        config_overrides.append(f"genome_dir={args.genome_dir}")
-    if getattr(args, "use_node_tmpdir", False):
-        config_overrides.append("use_node_tmpdir=true")
     # A --config in the passthrough joins this one block (a second block
     # would replace it, dropping the target's input wiring: #121); entries
     # after ours win on a shared key.
@@ -2613,6 +2486,7 @@ def cmd_register(args, extra_args):
             config = yaml.safe_load(f) or {}
     elif args.options != DEFAULT_OPTIONS:
         sys.exit(f"Error: Options file not found: {args.options}")
+    config = _load_workflow_module("config_validation").run_options(config, _shipped_option() or {})
     sample_file = args.samples or config.get("sample_file")
     if not sample_file:
         sys.exit("Error: no sample sheet specified. Pass --samples PATH, or set "
@@ -2651,7 +2525,11 @@ def _resolved_output_dir(args):
         return args.output_dir
     config = {}
     if Path(args.options).exists():
-        import yaml
+        try:
+            import yaml
+        except ImportError:
+            sys.exit("Error: PyYAML not available. Activate the epicc conda environment, "
+                     "or give the output directory with --output-dir.")
         with open(args.options) as f:
             config = yaml.safe_load(f) or {}
     elif args.options != DEFAULT_OPTIONS:
@@ -2687,6 +2565,33 @@ def cmd_unlock(args, extra_args):
         print(f"EPICC: Unlock failed (exit code {result.returncode}).",
               file=sys.stderr)
     return result.returncode
+
+
+def unused_conda_envs(conda_dir, env_files):
+    """EPICC's environments in Snakemake's `conda_dir` that no step uses any more.
+
+    Snakemake makes one in <hash>_/ and keeps the file it is made from beside
+    it, <hash>_.yaml: it is unused when `env_files` holds no file like that.
+    `--conda-cleanup-envs` is no way to tell, since it needs a sample sheet and
+    removes the environments of the jobs it plans. A folder without such a
+    copy, or whose copy isn't named as EPICC's files are (an installed EPICC
+    may run where another workflow does), is not for EPICC to remove.
+    """
+    current = {f.read_bytes() for f in env_files.glob("*.yaml")}
+    copies = {f: f.read_bytes() for f in sorted(conda_dir.glob("*.yaml"))}
+    return [f.with_suffix("") for f, text in copies.items()
+            if text not in current and re.search(rb"^name: *epibutton", text, re.M)]
+
+
+def remove_conda_env(env):
+    """An environment and the files Snakemake keeps beside it. The copy of its
+    file goes last: a removal that stopped half way is then taken up again."""
+    if env.is_symlink():
+        env.unlink()
+    elif env.exists():
+        shutil.rmtree(env)
+    for beside in sorted(env.parent.glob(f"{env.name}.*"), key=lambda f: f.suffix == ".yaml"):
+        beside.unlink()
 
 
 def cmd_clean(args, extra_args):
@@ -2728,17 +2633,19 @@ def cmd_clean(args, extra_args):
                 print("No old logs to clean.", file=sys.stderr)
 
     if args.conda_envs or args.all:
-        # The only path in `clean` that needs snakemake.
-        check_snakemake_version()
-        print("Cleaning unused conda environments...", file=sys.stderr)
-        result = subprocess.run(
-            ["snakemake", "--sdm", "conda", "--conda-cleanup-envs"],
-            capture_output=True, text=True,
-        )
-        if result.returncode == 0:
-            print("  Done.", file=sys.stderr)
-        else:
-            print(f"  Failed: {result.stderr.strip()}", file=sys.stderr)
+        unused = unused_conda_envs(run_dir / ".snakemake" / "conda", repo / "workflow" / "envs")
+        if unused and _lock_present(repo):
+            print("The conda environments are left alone: a run holds a lock in this folder. "
+                  "If none is running, clear it with `epicc unlock`.", file=sys.stderr)
+            unused = []
+        elif not unused:
+            print("No unused conda environments.", file=sys.stderr)
+        for env in unused:
+            print(f"Removing unused conda environment {env}...", file=sys.stderr)
+            try:
+                remove_conda_env(env)
+            except OSError as exc:
+                print(f"  Could not remove it: {exc.strerror}", file=sys.stderr)
 
     if args.intermediates or args.all:
         # Delete checkpoint files to force reanalysis
@@ -2822,8 +2729,7 @@ def cmd_init_profile(args, extra_args):
 
     dest.mkdir(parents=True, exist_ok=True)
     for src in template_dir.iterdir():
-        import shutil as _shutil
-        _shutil.copy2(src, dest / src.name)
+        shutil.copy2(src, dest / src.name)
 
     print(f"EPICC: Profile '{args.profile_type}' installed to {dest}/config.yaml",
           file=sys.stderr)
@@ -2840,7 +2746,7 @@ def cmd_init_profile(args, extra_args):
 # ---------------------------------------------------------------------------
 
 def add_common_options(parser):
-    """Add options shared by run/validate."""
+    """Add options shared by run, validate and output."""
     parser.add_argument(
         "--options", default=DEFAULT_OPTIONS, action=_CwdPathAction, metavar="FILE",
         help=f"Path to options YAML file (default: {DEFAULT_OPTIONS})",
@@ -2900,7 +2806,8 @@ def add_common_options(parser):
         help="Sample registration (sample_registration): 'on' probes new "
              "inputs at startup and stops on an unreachable or missing one, "
              "'offline' uses only inputs already registered (no network), "
-             "'off' skips it. Default: the options file, else on.",
+             "'off' uses no network and names new remote inputs by their address. "
+             "Default: the options file, else on.",
     )
     parser.add_argument(
         "--hash-local-inputs", dest="hash_local_inputs",
@@ -3106,8 +3013,8 @@ def _parse_plot_ranges(s):
 
 class _PlotRangeAction(argparse.Action):
     """A range flag given several times adds up: --profile-plot-range
-    ATAC=0:1 --profile-plot-range RNAseq=0:5 sets both (argparse's default
-    store kept only the last). A key given twice is refused."""
+    ATAC=0:1 --profile-plot-range RNAseq=0:5 sets both. A key given twice is
+    refused."""
 
     def __call__(self, parser, namespace, values, option_string=None):
         current = dict(getattr(namespace, self.dest, None) or {})
@@ -3215,7 +3122,7 @@ def add_jaspar_options(parser):
     """JASPAR motif database for tomtom, for run/validate/output."""
     group = parser.add_argument_group("motif database (tomtom)")
     group.add_argument(
-        "--jaspar-db", "--jaspar_db", dest="jaspar_db", type=_parse_jaspar_db,
+        "--jaspar-db", dest="jaspar_db", type=_parse_jaspar_db,
         metavar="VALUE|GENOME=VALUE[,...]",
         help="JASPAR database tomtom compares motifs with: one VALUE for every "
              "genome, or GENOME1=VALUE1,GENOME2=VALUE2. A value is auto (the "
@@ -3356,7 +3263,7 @@ def add_deg_options(parser):
             help=f"edgeR test for {what} (overrides {block}.test). "
                  "qlf: quasi-likelihood F-test, then the |log2FC| cutoff (default); "
                  "treat: glmTreat against the |log2FC| cutoff; "
-                 "exact: exactTest (EPICC's earlier method)." + extra,
+                 "exact: exactTest." + extra,
         )
         parser.add_argument(
             f"--{prefix}-fdr", dest=f"{dest}_fdr", type=float, metavar="FDR",
@@ -3370,13 +3277,11 @@ def add_deg_options(parser):
 
 
 def add_analysis_options(parser):
-    """Add analysis configuration overrides for run/validate.
+    """What a run analyses and plots, for run and validate.
 
-    All flags override the corresponding setting in the options YAML file.
-    Omitting a flag leaves the options file value unchanged.
-    Top-level settings go through --config directly; nested settings
-    (dmr_thresholds.*, chip_callpeaks.params, cut_callpeaks.*) are applied
-    via a temporary merged config file written by _prepare_options_file.
+    A flag overrides the setting of the options file; without it that setting
+    stands. Top-level settings go through --config; nested settings and lists
+    through a temporary merged options file (_prepare_options_file).
     """
     # --- Genome selection ---
     parser.add_argument(
@@ -3394,32 +3299,6 @@ def add_analysis_options(parser):
              "the options-file TE file and its results are left as they are. "
              "Applies to --ref-genome, or to the sample sheet's genome when it "
              "has only one. Does not switch on --te-analysis by itself.",
-    )
-
-    # --- Aligners and mapping ---
-    parser.add_argument(
-        "--chip-aligner", dest="chip_aligner", choices=["bowtie2", "chromap"],
-        metavar="{bowtie2,chromap}",
-        help="ChIP/CUT&RUN/CUT&Tag aligner (overrides chip_aligner). "
-             "bowtie2 (default) is recommended for PE data; chromap is ~10x "
-             "faster but yields low proper-pair rates on PE libraries.",
-    )
-    parser.add_argument(
-        "--atac-aligner", dest="atac_aligner", choices=["bowtie2", "chromap"],
-        metavar="{bowtie2,chromap}",
-        help="ATAC-seq aligner (overrides atac_aligner). "
-             "Same speed/quality trade-offs as --chip-aligner.",
-    )
-    parser.add_argument(
-        "--chip-mapping-strategy", dest="chip_mapping_strategy",
-        choices=["default", "repeat", "repeatall", "all"], metavar="STRATEGY",
-        help="ChIP/CUT&RUN/CUT&Tag mapping strategy (overrides chip_mapping_strategy): "
-             "default, repeat, repeatall, or all.",
-    )
-    parser.add_argument(
-        "--atac-mapping-strategy", dest="atac_mapping_strategy",
-        choices=["default", "repeat", "repeatall", "all"], metavar="STRATEGY",
-        help="ATAC-seq mapping strategy (overrides atac_mapping_strategy).",
     )
 
     # --- Analysis toggles ---
@@ -3456,6 +3335,49 @@ def add_analysis_options(parser):
     )
     parser.set_defaults(GO=None)
 
+    # --- Heatmaps and profiles of a full run ---
+    parser.add_argument(
+        "--heatmaps", dest="plot_heatmaps", type=_parse_matrix_kinds, metavar="KINDS",
+        help="Heatmaps a full run draws: 'all' (default), 'none', or a comma list "
+             "of regions, tss, tes (overrides plot_heatmaps). Matrices no plot "
+             "needs are not computed.",
+    )
+    parser.add_argument(
+        "--profiles", dest="plot_profiles", type=_parse_matrix_kinds, metavar="KINDS",
+        help="Metaplots (profiles) a full run draws: 'all' (default), 'none', or a "
+             "comma list of regions, tss, tes (overrides plot_profiles).",
+    )
+
+
+def add_data_options(parser):
+    """Settings that change how the data is computed, for run, validate and
+    output. As in add_analysis_options, a flag overrides the options file."""
+    # --- Aligners and mapping ---
+    parser.add_argument(
+        "--chip-aligner", dest="chip_aligner", choices=["bowtie2", "chromap"],
+        metavar="{bowtie2,chromap}",
+        help="ChIP/CUT&RUN/CUT&Tag aligner (overrides chip_aligner). "
+             "bowtie2 (default) is recommended for PE data; chromap is ~10x "
+             "faster but yields low proper-pair rates on PE libraries.",
+    )
+    parser.add_argument(
+        "--atac-aligner", dest="atac_aligner", choices=["bowtie2", "chromap"],
+        metavar="{bowtie2,chromap}",
+        help="ATAC-seq aligner (overrides atac_aligner). "
+             "Same speed/quality trade-offs as --chip-aligner.",
+    )
+    parser.add_argument(
+        "--chip-mapping-strategy", dest="chip_mapping_strategy",
+        choices=["default", "repeat", "repeatall", "all"], metavar="STRATEGY",
+        help="ChIP/CUT&RUN/CUT&Tag mapping strategy (overrides chip_mapping_strategy): "
+             "default, repeat, repeatall, or all.",
+    )
+    parser.add_argument(
+        "--atac-mapping-strategy", dest="atac_mapping_strategy",
+        choices=["default", "repeat", "repeatall", "all"], metavar="STRATEGY",
+        help="ATAC-seq mapping strategy (overrides atac_mapping_strategy).",
+    )
+
     _dedup = parser.add_mutually_exclusive_group()
     _dedup.add_argument(
         "--rna-deduplicate", dest="rna_deduplicate", nargs="?", const="pe",
@@ -3472,19 +3394,6 @@ def add_analysis_options(parser):
     )
     parser.set_defaults(rna_deduplicate=None)
 
-    # --- Heatmaps and profiles of a full run (#130) ---
-    parser.add_argument(
-        "--heatmaps", dest="plot_heatmaps", type=_parse_matrix_kinds, metavar="KINDS",
-        help="Heatmaps a full run draws: 'all' (default), 'none', or a comma list "
-             "of regions, tss, tes (overrides plot_heatmaps). Matrices no plot "
-             "needs are not computed.",
-    )
-    parser.add_argument(
-        "--profiles", dest="plot_profiles", type=_parse_matrix_kinds, metavar="KINDS",
-        help="Metaplots (profiles) a full run draws: 'all' (default), 'none', or a "
-             "comma list of regions, tss, tes (overrides plot_profiles).",
-    )
-
     # --- Methylation contexts ---
     parser.add_argument(
         "--methylation-contexts", dest="methylation_contexts",
@@ -3499,7 +3408,7 @@ def add_analysis_options(parser):
     parser.add_argument(
         "--dmr-caller", dest="dmr_caller", choices=["metilene", "dmrcaller"],
         metavar="{metilene,dmrcaller}",
-        help="DMR caller for Bismark-aligned samples (overrides dmr_caller). "
+        help="DMR caller for every mC sample, dmC included (overrides dmr_caller). "
              "metilene (default) is multi-threaded and faster; "
              "dmrcaller uses beta-regression statistics.",
     )
@@ -3581,6 +3490,7 @@ def build_parser():
     add_run_options(p_run)
     add_lock_options(p_run)
     add_analysis_options(p_run)
+    add_data_options(p_run)
     add_plot_options(p_run)
     add_deg_options(p_run)
     add_jaspar_options(p_run)
@@ -3598,6 +3508,7 @@ def build_parser():
     add_lock_options(p_val, validate=True)
     add_graph_options(p_val)
     add_analysis_options(p_val)
+    add_data_options(p_val)
     add_plot_options(p_val)
     add_deg_options(p_val)
     add_jaspar_options(p_val)
@@ -3608,7 +3519,7 @@ def build_parser():
         help="After validation passes, pre-build all rule conda envs "
              "(snakemake --conda-create-envs-only). Useful before sbatch-"
              "wrapped runs on clusters where conda env creation fails "
-             "from inside a SLURM job (issue #25). Run from a login node.",
+             "from inside a SLURM job. Run from a login node.",
     )
 
     # --- output ---
@@ -3619,6 +3530,7 @@ def build_parser():
                     + ", ".join(OUTPUT_TYPES.keys()) + ".",
     )
     add_common_options(p_out)
+    add_data_options(p_out)
     add_plot_options(p_out)
     add_deg_options(p_out)
     add_jaspar_options(p_out)
@@ -3681,7 +3593,7 @@ def build_parser():
     p_out.add_argument(
         "--ref-genome", metavar="GENOME",
         help="Reference genome name (must match a genome configured in "
-             "the options file). Required for most plot types.",
+             "the options file). Required.",
     )
     p_out.add_argument(
         "--env", metavar="ENV", choices=VALID_OUTPUT_ENVS,
@@ -3849,7 +3761,8 @@ def build_parser():
     )
     p_clean.add_argument(
         "--conda-envs", action="store_true",
-        help="Remove unused conda environments",
+        help="Remove the conda environments no step uses any more, left in "
+             ".snakemake/conda/ by another version of EPICC",
     )
     p_clean.add_argument(
         "--logs", action="store_true",
@@ -3877,6 +3790,42 @@ def build_parser():
     return parser
 
 
+def _find_default_options(args):
+    """Without --options, an installed EPICC takes the options file it comes
+    with, unless the folder it is started from has a config/epicc-options.yaml."""
+    if (getattr(args, "options", None) == DEFAULT_OPTIONS and _is_installed_mode()
+            and not Path(DEFAULT_OPTIONS).exists()):
+        args.options = str(find_repo_root() / DEFAULT_OPTIONS)
+
+
+def _refuse_unknown_options(args, unknown_flags, extra_args):
+    """Stop on options EPICC does not know: flags its parser does not take,
+    `-- --config` entries, and keys of the options file (config_validation's
+    KNOWN_OPTIONS), named with where they were given. Also on a block of
+    options without its lines (`option_errors`)."""
+    try:
+        import yaml
+    except ImportError:   # clean and cache work without it, given --output-dir
+        yaml = None
+    checks = _load_workflow_module("config_validation")
+    lines = []
+    if yaml and getattr(args, "options", None):
+        # as the command reads it, which runs from the repo in a clone
+        options = (Path.cwd() if _is_installed_mode() else find_repo_root()) / args.options
+        if options.is_file():
+            config = _read_yaml(options)
+            if not isinstance(config, dict):
+                sys.exit(f"Error: {options} must hold `option: value` lines.")
+            lines += checks.option_errors(config, f"in {options}", _shipped_option() or {})
+    # the flags, or what was typed without one
+    flags = [u.split("=", 1)[0] for u in unknown_flags if u.startswith("-")] or unknown_flags
+    entries = _split_passthrough_config(extra_args)[0] if yaml else []
+    typed = checks.config_entries(entries) if entries else {}
+    lines += checks.option_errors(typed, "on the command line", _shipped_option() or {}, unknown=flags)
+    if lines:
+        sys.exit("\n".join(lines))
+
+
 def main():
     parser = build_parser()
 
@@ -3890,7 +3839,9 @@ def main():
         epicc_args = argv
         extra_args = []
 
-    args = parser.parse_args(epicc_args)
+    args, unknown = parser.parse_known_args(epicc_args)
+    _find_default_options(args)
+    _refuse_unknown_options(args, unknown, extra_args)
 
     dispatch = {
         "run": cmd_run,
@@ -3904,10 +3855,7 @@ def main():
         "init-profile": cmd_init_profile,
     }
 
-    handler = dispatch.get(args.command)
-    if handler is None:
-        parser.print_help()
-        return 1
+    handler = dispatch[args.command]
 
     if args.command in SNAKEMAKE_COMMANDS:
         check_snakemake_version()

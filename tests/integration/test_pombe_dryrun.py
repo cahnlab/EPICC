@@ -10,7 +10,7 @@ Test samples (from test_samples_pombe.tsv):
   RNAseq (4): WT/dcr1 x 2 reps, SE
   sRNA (3): WT x 2 reps + dcr1 x 1 rep, SE
 
-Output paths use Sample_ID directly for per-replicate files.
+Per-replicate output paths use mapped_name ({Sample_ID}__{Genome}).
 Analysis-level names use build_analysis_name():
   {Assay}__{levels_label}__{IP_target}__{Genome} (empty parts omitted)
 """
@@ -44,15 +44,8 @@ SRNA_TARGET = f"{_OUTPUT_DIR}/sRNA/mapped/WT_sRNA_rep1__Spombe/Results.txt"
 
 # Control sample targets
 INPUT_BROAD_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_WCE_rep1__Spombe.bw"
-INPUT_NARROW_TARGET = f"{_OUTPUT_DIR}/ChIP/tracks/coverage__WT_ChIP_Input_rep1__Spombe.bw"
 
-# Analysis-level names (Assay__levels_label__IP_target__Genome)
-CHIP_BROAD_ANALYSIS = "ChIP_broad__WT__H3K9me2__Spombe"
-CHIP_NARROW_ANALYSIS = "ChIP_narrow__WT__H3K4me3__Spombe"
-RNA_ANALYSIS_WT = "RNAseq__WT__Spombe"
-SRNA_ANALYSIS_WT = "sRNA__WT__Spombe"
-
-# PCA matrix over the ChIP BAM tracks (issue #50)
+# PCA matrix over the ChIP replicates' coverage bigwigs
 CHIP_PCA_TARGET = f"{_OUTPUT_DIR}/combined/matrix/pca_matrix__ChIP__test_pombe__Spombe.npz"
 
 # Env checkpoint targets
@@ -510,11 +503,10 @@ class TestAllEnvMatrix:
         # No per-strand computeMatrix run for the all env.
         assert not re.search(r"matrix_regions__all__\S*__(unstranded|plus|minus|nostrand)\.gz", out)
 
-
     def test_combined_heatmap_reads_the_joined_matrix(self, snakemake_available, repo_root,
                                                       test_options):
         """The default heatmap (Heatmap__..__all__) is drawn in R from the all
-        matrix, not from a second join or a sorted mC matrix."""
+        matrix."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
 
@@ -524,7 +516,6 @@ class TestAllEnvMatrix:
         for rule in ("plotting_heatmap_on_targetfile", "computing_matrix_scales",
                      "joining_all_matrix"):
             assert f"rule {rule}:" in out
-        assert "sort_heatmap" not in out and "sorted_final_matrix" not in out
 
 
 ALL_HEATMAP_TARGET = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__all__test_pombe__Spombe__all_genes.pdf"
@@ -549,7 +540,7 @@ def _pca_rule_inputs(debug_dag_output):
 
 class TestPCATracks:
     """The ChIP/ATAC PCA summarizes the replicates' coverage bigwigs (CPM by
-    default), not raw BAM counts, which put the deepest library alone on PC1."""
+    default)."""
 
     def test_chip_pca_reads_every_replicate_coverage_track(self, snakemake_available,
                                                             repo_root, test_options):
@@ -644,23 +635,6 @@ class TestRegionGroupTargets:
         assert result.returncode == 0, result.stderr
         assert Path(f"{a}.stranded").read_text().split() == ["plus"]
 
-    def test_a_check_of_the_old_format_is_worked_out_again(self, snakemake_available, repo_root,
-                                                           test_options, tmp_path):
-        """A check newer than its file but holding an old verdict ('stranded')
-        doesn't stop the run: the classes come from the file again."""
-        if not snakemake_available:
-            pytest.skip("Snakemake not installed")
-        a = self._bed(tmp_path / "up.bed", ["I\t1000\t2000\tg1\t0\t+",
-                                            "I\t3000\t4000\tg2\t0\t-"], "no", "stranded")
-        b = self._bed(tmp_path / "loci.bed", ["I\t5000\t6000"], "no", "nostrand")
-        opts = self._options(tmp_path, test_options, [a, b])
-        target = f"{_OUTPUT_DIR}/combined/plots/Heatmap__regions__ChIP__test_pombe__Spombe__groups.pdf"
-        result = run_snakemake_dryrun(repo_root, opts, target, ["--debug-dag"])
-        assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
-        out = result.stdout + result.stderr
-        passes = set(re.findall(r"matrix_regions__ChIP__test_pombe__Spombe__groups__(\w+)\.gz", out))
-        assert passes == {"plus", "minus", "nostrand"}
-
     def test_region_labels_checked_when_drawn(self, snakemake_available, repo_root,
                                               test_options, tmp_path):
         if not snakemake_available:
@@ -683,8 +657,7 @@ class TestRegionGroupTargets:
     def test_region_groups_checked_only_when_drawn(self, snakemake_available, repo_root,
                                                    test_options, tmp_path):
         """Clashing default names stop a run that draws the target with a
-        message, not a traceback; a run that doesn't draw it isn't stopped
-        (Evan's review of #167)."""
+        message, not a traceback; a run that doesn't draw it isn't stopped."""
         if not snakemake_available:
             pytest.skip("Snakemake not installed")
         (tmp_path / "up").mkdir()

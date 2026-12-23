@@ -1,4 +1,4 @@
-"""rna_deduplicate: none / pe / all, the old booleans refused, and epicc's flag."""
+"""rna_deduplicate: none / pe / all, and epicc's flag."""
 
 import importlib.util
 import os
@@ -38,15 +38,10 @@ def test_default_is_none():
     assert rna_dedup_mode({}) == "none"
 
 
-@pytest.mark.parametrize("value", [True, False, "true", "false", "no", "off"])
-def test_old_booleans_are_refused(value):
-    with pytest.raises(ValueError, match="pe for paired-end samples only"):
-        rna_dedup_mode({"rna_deduplicate": value})
-
-
-def test_unknown_value_is_an_error():
+@pytest.mark.parametrize("value", ["se", True, False, "true"])
+def test_unknown_value_is_an_error(value):
     with pytest.raises(ValueError, match="none, pe, all"):
-        rna_dedup_mode({"rna_deduplicate": "se"})
+        rna_dedup_mode({"rna_deduplicate": value})
 
 
 def _override(*flags):

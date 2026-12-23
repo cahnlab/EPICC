@@ -61,8 +61,7 @@ if (!is.null(status) && status != 0L) {
   stop(sprintf("reading %s failed (%s)", cx_path, why))
 }
 
-# awk writes no chromosome file for a report without rows, which readBismark
-# read as an empty GRanges.
+# awk writes no chromosome file for a report without rows: an empty GRanges.
 chrs <- if (file.exists(chrom_file)) unique(readLines(chrom_file)) else character(0)
 chrs <- chrs[order(chrs)]
 mdata_ctx <- GRanges(

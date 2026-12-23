@@ -84,7 +84,7 @@ Output tree
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
 	├── logs/	# Log files
 	├── mapped/	# Mapped reads (BAM)
-	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates)
+	├── peaks/	# Peak files for each replicate, pseudo-replicate, and merged biological replicates; includes selected peaks (shared by merged and both pseudo-replicates) and, with two replicates or more, the peaks reproducible between them (IDR)
 	├── plots/	# Fingerprints (IP vs control for each IP sample); IDR plots if at least two biological replicates
 	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics and peak statistics
 	└── tracks/	# Bigwigs: coverage of each replicate (coverage__<Sample_ID>__<ref_genome>.bw), and log2FC of IP/Input for each replicate and merged if at least 2 biological replicates
@@ -95,7 +95,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/ChIP/reports/summary_ChIP_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/ChIP/reports/summary_ChIP_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -153,7 +153,7 @@ Performed with deeptools.
 
 - Plot for each biological replicate::
 
-	results/ChIP/plots/Fingerprint__final__<Sample_ID>.png
+	results/ChIP/plots/Fingerprint__final__<Sample_ID>__<ref_genome>.png
 
 .. _fig-fingerprint:
 
@@ -171,9 +171,14 @@ Irreproducible Discovery Rate
 
 Performed with IDR.
 
+- Peaks reproducible in every pair of biological replicates: the regions, and the last replicate's peaks that overlap them, with the peak caller's columns::
+
+	results/ChIP/peaks/idr_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>.bed
+	results/ChIP/peaks/idr_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>.<narrow|broad>Peak
+
 - Plot for pairs of biological replicates::
 
-	results/ChIP/plots/idr_<Read_layout>__<Sample_ID>__<ref_genome>.<narrow|broad>Peak.png
+	results/ChIP/plots/idr_peaks_<pe|se>__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>__<Sample_ID_1>__<ref_genome>_vs_<Sample_ID_2>__<ref_genome>_peaks.<narrow|broad>Peak.png
 
 .. _fig-idr:
 
@@ -194,11 +199,11 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
 
 - Full output from selected peaks (and IDR peaks if available) for each sample::
 
-	results/ChIP/motifs/selected_peaks__<Sample_ID>__<ref_genome>/meme/
+	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/
 
 - HTML summary::
 
-	results/ChIP/motifs/selected_peaks__<Sample_ID>__<ref_genome>/meme/meme_out/meme.html
+	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/meme_out/meme.html
 
 - Example:
 
@@ -224,6 +229,8 @@ Performed with ComplexUpset.
 
 	results/combined/bedfiles/annotated__combined_peaks__ChIP__<analysis_name>__<ref_genome>.bed
 
+  Its ``Category`` column says where the peak is from that gene: ``Gene_body`` (it overlaps the gene), ``Promoter`` (up to 2 kb before its start), ``Terminator`` (up to 2 kb after its end), ``Distal_upstream`` and ``Distal_downstream`` (further away), or ``No_gene`` (no gene on that chromosome). The tables of clusters and TSS below have the same columns.
+
 - Upset plot::
 
 	results/combined/plots/Upset_combined_peaks__ChIP__<analysis_name>__<ref_genome>.pdf
@@ -242,13 +249,14 @@ Output tree
 
 	RNA/
 	├── chkpts/	# Checkpoint files; delete to trigger rerunning the corresponding analysis
-	├── DEG/	# Differential expression analysis results: count tables, DEG lists for all pairwise comparisons, expression tables, and RData object for expression plotting
+	├── DEG/	# Differential expression analysis results: count tables, DEG lists for all pairwise comparisons and expression tables
 	├── GO/		# Gene Ontology analysis results (optional): GO terms enriched in DEGs uniquely UP- or DOWN-regulated in each sample, and in additional GO analyses
 	├── logs/	# Log files
-	├── mapped/	# Mapped reads (BAM) and STAR output files
+	├── mapped/	# Mapped reads (BAM)
 	├── plots/	# Expression and GO analysis plots (optional)
 	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics (STAR, samtools)
-	└── tracks/	# Bigwigs: plus and minus strand CPM values for each replicate and merged replicates per sample
+	├── tracks/	# Bigwigs: plus and minus strand CPM values for each replicate and merged replicates per sample
+	└── TSS/	# Transcription start sites (RAMPAGE samples)
 
 
 Mapping metrics
@@ -256,7 +264,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/RNA/reports/summary_RNA_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/RNA/reports/summary_RNA_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -276,12 +284,10 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Count data for each RNAseq sample::
 
-	results/RNA/DEG/counts__<Sample_ID>.tab
+	results/RNA/DEG/counts__<Sample_ID>__<ref_genome>.tab
 
-- Summary tables for all RNAseq samples used for the analysis::
+- Summary table for all RNAseq samples used for the analysis::
 	
-	results/RNA/DEG/counts__<analysis_name>__<ref_genome>.txt # Count data output by featureCounts
-	results/RNA/DEG/samples__<analysis_name>__<ref_genome>.txt # Table of samples information for edgeR analysis
 	results/RNA/DEG/genes_rpkm__<analysis_name>__<ref_genome>.txt # Table of gene expression values for all genes in all samples in Reads per Kilobase Million (RPKM)
 
   In ``genes_rpkm`` (columns ``GID``, ``Sample``, ``RPKM``), each library's count is divided by the gene's length in kb (its exons, overlaps counted once) and by the library's size in millions, the reads (fragments for paired-end) assigned to a gene; ``RPKM`` is the mean over the sample's libraries. There is no TMM normalisation between samples: for that, use the expression plots (``epicc output --plot-type rnaseq-histogram``).
@@ -293,18 +299,13 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
   Both tables give each gene's chromosome, start (0-based), end and strand, from its exons as featureCounts counted them. The DEG table is written for every pair, with only its header when the pair has no DEG.
 
-  Each ``<levels_label>`` is the ``__``-joined sequence of factor values from the
-  sample file ``Levels`` column (e.g. ``Col0__seedling`` for
-  ``genotype:Col0,tissue:seedling``).
+  Each ``<levels_label>`` is the values of the sample file's ``Levels`` column,
+  joined with ``_`` (e.g. ``Col0_seedling`` for ``genotype:Col0,tissue:seedling``).
 
 - Output summary tables of DEGs for all pairwise comparisons::
 
 	results/RNA/DEG/summary_DEG_stats__<analysis_name>__<ref_genome>.txt # number of differential expressed genes in all pairwise comparisons and uniquely regulated in each sample
 	results/RNA/DEG/unique_DEGs__<analysis_name>__<ref_genome>.txt # list of genes uniquely regulated in each sample
-
-- Rdata object for plotting expression levels::
-
-	results/RNA/DEG/ReadyToPlot__<analysis_name>__<ref_genome>.RData
 
 - Global output from the differential analysis::
 
@@ -384,7 +385,7 @@ Performed with rrvgo and TopGO.
 	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GOs.txt # Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample
 	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_GIDs.txt # genes in the Biological Process (BP) GO terms enriched in genes only UP-regulated in this sample 
 	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GOs.txt # Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
-	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only DOWN-regulated in this sample 
+	results/RNA/GO/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_GIDs.txt # genes in the Molecular Function (MF) GO terms enriched in genes only UP-regulated in this sample
 	
 - Corresponding plots::
 
@@ -393,7 +394,7 @@ Performed with rrvgo and TopGO.
 	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__BP_treemap.pdf # Treemap of simplified BP terms in UP-regulated genes in this sample
 	results/RNA/plots/topGO__<analysis_name>__<ref_genome>__UP_in_<levels_label>__MF_treemap.pdf # Treemap of simplified MF terms in UP-regulated genes in this sample
 
-If not enough terms are enriched, these plots might not be created.
+The tables are written only when at least one term is enriched (p-value of 0.01 or less), and the plots only when there are enough of them.
 
 - Example:
 
@@ -404,6 +405,24 @@ If not enough terms are enriched, these plots might not be created.
    Treemap of the enriched Gene Ontology term of the Biological Process class in unique Down-regulated genes of this sample 
 
 (the actual output is in pdf format)
+
+.. _ref-output-tss:
+
+Transcription start sites (RAMPAGE)
++++++++++++++++++++++++++++++++++++
+
+RAMPAGE reads start where transcription starts. Their peaks are the transcription start sites (TSS), called with MACS2 against an RNA-seq sample (see :ref:`the Control of a RAMPAGE sample <ref-rampage-control>`).
+
+- TSS of each replicate, and of each sample (its replicates merged), in MACS2's narrowPeak format::
+
+	results/RNA/TSS/TSS__final__<Sample_ID>__<ref_genome>_peaks.narrowPeak
+	results/RNA/TSS/TSS__merged__RAMPAGE__<levels_label>__<ref_genome>_peaks.narrowPeak
+
+- With two RAMPAGE samples or more, the table of the TSS of all samples, the same annotated by closest gene, and their UpSet plot (drawn as :ref:`the one of the peaks <fig-upset-peaks>`)::
+
+	results/combined/bedfiles/combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.bed
+	results/combined/bedfiles/annotated__combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.bed
+	results/combined/plots/Upset_combined_TSS__RAMPAGE__<analysis_name>__<ref_genome>.pdf
 
 
 small RNA-seq
@@ -430,7 +449,7 @@ Mapping statistics
 
 - Data for each sample::
 
-	results/sRNA/reports/sizes_stats__<Sample_ID>.txt
+	results/sRNA/reports/sizes_stats__<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 	
@@ -438,7 +457,7 @@ Mapping statistics
 
 - Plot::
 	
-	results/combined/plots/srna_sizes_stats_<analysis_name>_sRNA.pdf # all sizes found in the raw data
+	results/combined/plots/srna_sizes_stats_<analysis_name>_sRNA.pdf # all read sizes after trimming
 	results/combined/plots/srna_sizes_stats_zoom_<analysis_name>_sRNA.pdf # zoom to chosen sizes (default 21 to 24nt)
 
 - Example:
@@ -482,7 +501,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_genes/
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_TEs/   # optional
 
-- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern as for DEG analysis of RNAseq::
 
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
@@ -490,12 +509,12 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
-  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated.
+  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
 
-- For each differential analysis (e.g. on new clusters), similar output than for RNAseq DEGs will be generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters`` pattern. It includes::
+- For each differential analysis (e.g. on new clusters), output similar to that of the RNAseq DEGs is generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters``. It includes::
 	
-	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<refgenome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
-	results/combined/plots/BCV_RNAseq_<analysis_name>_<ref_genome>.pdf # Biological Coefficient of Variation of all genes
+	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<ref_genome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
+	results/combined/plots/BCV_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Biological Coefficient of Variation of all clusters
 	results/combined/plots/MDS_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Multidimensional scaling, one PDF with several pages (as for RNA-seq)
 	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
 	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values across all differentially regulated clusters by count per million and zscore
@@ -506,7 +525,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 Upset Plot
 ++++++++++
 
-Perfomed with ComplexUpset.
+Performed with ComplexUpset.
 
 - Table of combined clusters identified in at least one of the small RNA replicates in the analysis, split by chosen sizes::
 
@@ -561,7 +580,7 @@ Mapping metrics
 
 - Data for each sample::
 
-	results/mC/reports/summary_mC_<Read_layout>_mapping_stats_<Sample_ID>.txt
+	results/mC/reports/summary_mC_<Read_layout>_mapping_stats_<Sample_ID>__<ref_genome>.txt
 
 - Summary table::
 
@@ -581,11 +600,10 @@ Performed with Bismark
 
 - Methylation data for each sample::
 
-	results/mC/reports/final_report_<Read_layout>__<Sample_ID>.html              # HTML summary from Bismark
-	results/mC/reports/<Read_layout>__<Sample_ID>.deduplicated.cytosine_context_summary.txt  # methylation level per sequence context (Bismark)
-	results/mC/reports/<Read_layout>__<Sample_ID>.deduplicated.M-bias.txt        # M-bias statistics (Bismark)
-	results/mC/reports/<Read_layout>__<Sample_ID>.deduplicated_splitting_report.txt  # extraction statistics (Bismark)
-	results/mC/methylcall/<Sample_ID>.deduplicated.CX_report.txt.gz              # per-cytosine methylation values and coverage
+	results/mC/reports/final_report_<pe|se>__<Sample_ID>__<ref_genome>.html              # HTML summary from Bismark
+	results/mC/reports/<Read_layout>__<Sample_ID>__<ref_genome>.deduplicated.M-bias.txt        # M-bias statistics (Bismark)
+	results/mC/reports/<Read_layout>__<Sample_ID>__<ref_genome>.deduplicated_splitting_report.txt  # extraction statistics (Bismark)
+	results/mC/methylcall/<Sample_ID>__<ref_genome>.deduplicated.CX_report.txt.gz              # per-cytosine methylation values and coverage
 
 
 Differentially methylated regions analysis
@@ -595,13 +613,13 @@ Performed with metilene (default) or DMRcaller, selected by ``dmr_caller``. One 
 
 - BED files of DMRs in each context for each pairwise comparison::
 
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CG_DMRs.txt   # DMRs in the CG context (if any)
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CHG_DMRs.txt  # DMRs in the CHG context (if context is active and DMRs exist)
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CHH_DMRs.txt  # DMRs in the CHH context (if context is active and DMRs exist)
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CG_DMRs.txt   # DMRs in the CG context
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CHG_DMRs.txt  # DMRs in the CHG context (if context is active)
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CHH_DMRs.txt  # DMRs in the CHH context (if context is active)
 
 - Summary table for each pairwise comparison::
 
-	results/mC/DMRs/summary__<SampleID_1>__vs__<SampleID_2>__DMRs.txt  # Counts of hyper- and hypo-methylated regions per context
+	results/mC/DMRs/summary__<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__DMRs.txt  # Counts of hyper- and hypo-methylated regions per context
 
 
 Combined Output
@@ -611,13 +629,13 @@ Combined Output
 Upset Plot
 ++++++++++
 
-Perfomed with ComplexUpset.
+Performed with ComplexUpset.
 
-- Table of combined peaks for all TF and histone ChIP-seq samples in the analysis::
+- Table of combined peaks for all ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq samples in the analysis (only when the genome has both ChIP and ATAC samples)::
 
 	results/combined/bedfiles/combined_peaks__all_chip__<analysis_name>__<ref_genome>.bed
 
-- Table of combined peaks for all TF and histone ChIP-seq samples in the analysis annotated based on the closest gene::
+- The same table annotated based on the closest gene::
 
 	results/combined/bedfiles/annotated__combined_peaks__all_chip__<analysis_name>__<ref_genome>.bed
 
@@ -633,7 +651,7 @@ Perfomed with ComplexUpset.
    :alt: Upset_combined_peaks__all_chip__epicc__ColCEN
    :align: center
 
-   Upset plot of peaks in all histone and TF ChIP-seq samples
+   Upset plot of peaks in all ChIP-seq and ATAC-seq samples
 
 The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
@@ -686,7 +704,7 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
   ``Heatmap__<kind>__mC__…`` (mC sorted on itself) can be made on demand with
   ``epicc output --plot-type heatmap --env most`` or ``--env mC``.
 
-.. _fig-heatmap-deeptools:
+.. _fig-heatmap:
 
 - Example (the figure was drawn by an earlier version; the layout is similar but not identical):
 
@@ -712,7 +730,7 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
   Metaplots show the mean across regions (``profiles_scale``), as lines by
   default.
 
-.. _fig-metaplot-deeptools:
+.. _fig-metaplot:
 
 - Examples (drawn by an earlier version; the layout is similar but not identical):
 
@@ -726,7 +744,7 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
    :alt: Profile_pergroup__tss__mC__epicc__ColCEN__all_genes
    :align: center
 
-   Metaplot of all genes aligned on their TSS for mC samples on the same plot
+   Metaplot of all genes aligned on their TSS for mC samples, one panel per context
 
 (the actual outputs are in pdf format)
 
@@ -738,7 +756,7 @@ Performed with Gviz.
 
 - Browser shot over whole chromosomes::
 
-	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromsomes
+	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromosomes
 
 - Example:
 
@@ -750,7 +768,7 @@ Performed with Gviz.
 
 - Browser shot over target regions::
 
-	results/combined/plots/Browser_interesting_genes__all__epicc__ColCEN.pdf # Browser of all the samples at the target loci `data/target_loci.bed`
+	results/combined/plots/Browser_interesting_genes__all__epicc__ColCEN.pdf # Browser of all the samples at the target loci (as ``data/example_target_loci.bed``)
 
 .. _fig-browser-plot:
 

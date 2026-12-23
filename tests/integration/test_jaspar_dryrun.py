@@ -110,16 +110,3 @@ class TestPerGenomeDatabase:
         for j in _by_rule(jobs, "find_motifs_in_file"):
             assert not any("JASPAR" in p for p in j["input"])
             assert "tomtom -oc" not in j["shell"]
-
-
-class TestTopLevelKeyIsRefused:
-    def test_run_stops_naming_the_genome_key(self, repo_root, tmp_path):
-        opts, results = _setup(tmp_path, None, "fungi", jaspar_db="insects")
-        cmd = ["snakemake", "--dry-run", "--nolock", "--configfile", str(opts),
-               "--cores", "1", "--", *_targets(results)]
-        result = subprocess.run(cmd, cwd=str(repo_root), capture_output=True,
-                                text=True, timeout=300)
-        assert result.returncode != 0
-        out = result.stdout + result.stderr
-        assert "The top-level jaspar_db is gone" in out
-        assert 'jaspar_db: "insects"' in out

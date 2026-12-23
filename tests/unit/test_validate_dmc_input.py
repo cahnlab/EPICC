@@ -9,7 +9,6 @@ Tests the validation functions for dmC (direct methylation) inputs:
 import pytest
 import gzip
 import subprocess
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 # Import the validation functions
@@ -22,8 +21,8 @@ from validate_dmc_input import validate_modbam, validate_bedmethyl
 class TestValidateBedMethyl:
     """Tests for validate_bedmethyl function."""
 
-    def test_valid_bedmethyl_11_columns(self, temp_dir, valid_bedmethyl_content):
-        """Test validation passes for valid 11-column bedMethyl."""
+    def test_valid_bedmethyl(self, temp_dir, valid_bedmethyl_content):
+        """Test validation passes for modkit pileup's 18 columns."""
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(valid_bedmethyl_content)
 
@@ -33,16 +32,6 @@ class TestValidateBedMethyl:
         assert "Valid bedMethyl format" in message
         assert "4 lines validated" in message
         assert "3 chromosomes" in message
-
-    def test_valid_bedmethyl_10_columns(self, temp_dir, valid_bedmethyl_10col_content):
-        """Test validation passes for valid 10-column bedMethyl (no percent)."""
-        bedmethyl_path = temp_dir / "test.bedmethyl"
-        bedmethyl_path.write_text(valid_bedmethyl_10col_content)
-
-        is_valid, message = validate_bedmethyl(str(bedmethyl_path))
-
-        assert is_valid is True
-        assert "Valid bedMethyl format" in message
 
     def test_bedmethyl_with_header_and_comments(self, temp_dir, bedmethyl_with_header):
         """Test that headers and comments are properly skipped."""
@@ -72,19 +61,38 @@ class TestValidateBedMethyl:
         assert is_valid is False
         assert "File not found" in message
 
-    def test_bedmethyl_too_few_columns(self, temp_dir):
-        """Test validation fails when fewer than 10 columns."""
+    @pytest.mark.parametrize("columns", ["", "\t10", "\t10\t75.5"])
+    def test_bedmethyl_without_the_counts(self, temp_dir, columns):
+        """The conversion needs modkit's counts, columns 12 and 13: a 9- to
+        11-column bedMethyl, as ENCODE's, is refused saying so."""
         bedmethyl_path = temp_dir / "test.bedmethyl"
-        bedmethyl_path.write_text("Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\n")
-
+        bedmethyl_path.write_text(f"Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0{columns}\n")
         is_valid, message = validate_bedmethyl(str(bedmethyl_path))
-
         assert is_valid is False
-        assert "Expected at least 10 columns" in message
+        assert f"Line 1: {9 + columns.count(chr(9))} columns" in message
+        assert "modkit pileup" in message and "columns 12 and 13" in message
+
+    def test_bedmethyl_space_separated_counts(self, temp_dir):
+        """modkit pileup --mixed-delim."""
+        bedmethyl_path = temp_dir / "test.bedmethyl"
+        bedmethyl_path.write_text("Chr1\t100\t101\tm\t10\t+\t100\t101\t255,0,0\t10 50.00 5 5 0 0 0 0 0\n")
+        assert validate_bedmethyl(str(bedmethyl_path))[0] is True
+
+    def test_bedmethyl_starting_on_other_chromosomes(self, temp_dir, sample_chrom_sizes):
+        """The first 10,000 lines on a contig the genome lacks: the file is
+        read on until one line is on the genome."""
+        row = "{}\t100\t101\tm\t10\t+\t100\t101\t255,0,0\t10\t50\t5\t5\t0\t0\t0\t0\t0\n"
+        bedmethyl_path = temp_dir / "test.bedmethyl"
+        bedmethyl_path.write_text(row.format("contig1") * 10500 + row.format("Chr2"))
+        assert validate_bedmethyl(str(bedmethyl_path), sample_chrom_sizes)[0] is True
+        bedmethyl_path.write_text(row.format("contig1") * 10500)
+        is_valid, message = validate_bedmethyl(str(bedmethyl_path), sample_chrom_sizes)
+        assert is_valid is False
+        assert "the file has contig1, the genome Chr1" in message
 
     def test_bedmethyl_invalid_coordinates_non_numeric(self, temp_dir):
         """Test validation fails with non-numeric coordinates."""
-        content = "Chr1\tabc\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
+        content = "Chr1\tabc\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -95,7 +103,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_negative_start(self, temp_dir):
         """Test validation fails with negative start position."""
-        content = "Chr1\t-10\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
+        content = "Chr1\t-10\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -106,7 +114,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_end_less_than_start(self, temp_dir):
         """Test validation fails when end <= start."""
-        content = "Chr1\t200\t100\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
+        content = "Chr1\t200\t100\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -117,7 +125,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_invalid_strand(self, temp_dir):
         """Test validation fails with invalid strand character."""
-        content = "Chr1\t100\t101\tm\t1000\tX\t100\t101\t255,0,0\t10\t75.5\n"
+        content = "Chr1\t100\t101\tm\t1000\tX\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -128,7 +136,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_negative_coverage(self, temp_dir):
         """Test validation fails with negative coverage."""
-        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t-5\t75.5\n"
+        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t-5\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -139,7 +147,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_invalid_coverage_value(self, temp_dir):
         """Test validation fails with non-numeric coverage."""
-        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\tabc\t75.5\n"
+        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\tabc\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -150,7 +158,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_percent_out_of_range(self, temp_dir):
         """Test validation fails when percent modified > 100."""
-        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t150.0\n"
+        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t150.0\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -161,7 +169,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_invalid_percent_value(self, temp_dir):
         """Test validation fails with non-numeric percent modified."""
-        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\tabc\n"
+        content = "Chr1\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\tabc\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -203,7 +211,7 @@ class TestValidateBedMethyl:
     def test_bedmethyl_position_exceeds_chrom_length(self, temp_dir, sample_chrom_sizes):
         """Test validation fails when position exceeds chromosome length."""
         # Chr1 length is 30427671 in sample_chrom_sizes
-        content = "Chr1\t100\t50000000\tm\t1000\t+\t100\t50000000\t255,0,0\t10\t75.5\n"
+        content = "Chr1\t100\t50000000\tm\t1000\t+\t100\t50000000\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -214,7 +222,7 @@ class TestValidateBedMethyl:
 
     def test_bedmethyl_no_matching_chromosomes(self, temp_dir, sample_chrom_sizes):
         """Test validation fails when no chromosomes match reference."""
-        content = "chrZ\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\n"
+        content = "chrZ\t100\t101\tm\t1000\t+\t100\t101\t255,0,0\t10\t75.5\t5\t5\t0\t0\t0\t0\t0\n"
         bedmethyl_path = temp_dir / "test.bedmethyl"
         bedmethyl_path.write_text(content)
 
@@ -228,7 +236,7 @@ class TestValidateModBAM:
     """Tests for validate_modbam function."""
 
     @patch('subprocess.Popen')
-    def test_valid_modbam_with_mm_ml_tags(self, mock_popen, temp_dir, mock_bam_header, mock_bam_read_with_mm_ml):
+    def test_valid_modbam_with_mm_ml_tags(self, mock_popen, temp_dir, mock_bam_read_with_mm_ml):
         """Test validation passes for modBAM with MM and ML tags."""
         bam_path = temp_dir / "test.bam"
         bam_path.touch()
@@ -344,112 +352,6 @@ class TestValidateModBAM:
 
         assert is_valid is False
         assert "Timeout while reading BAM file" in message
-
-    @patch('subprocess.run')
-    @patch('subprocess.Popen')
-    def test_modbam_with_chrom_sizes_matching(self, mock_popen, mock_run, temp_dir,
-                                               mock_bam_header, mock_bam_read_with_mm_ml,
-                                               sample_chrom_sizes):
-        """Test validation with chromosome size checking - matching chromosomes."""
-        bam_path = temp_dir / "test.bam"
-        bam_path.touch()
-
-        # Popen: samtools view | head pipeline
-        mock_samtools = MagicMock()
-        mock_samtools.stdout = MagicMock()
-        mock_head = MagicMock()
-        mock_head.communicate.return_value = (mock_bam_read_with_mm_ml * 10, "")
-        mock_popen.side_effect = [mock_samtools, mock_head]
-
-        # subprocess.run: samtools view -H (for header)
-        mock_run.return_value = MagicMock(returncode=0, stdout=mock_bam_header, stderr="")
-
-        is_valid, message = validate_modbam(str(bam_path), sample_chrom_sizes)
-
-        assert is_valid is True
-        assert "Valid modBAM with MM/ML tags" in message
-
-    @patch('subprocess.run')
-    @patch('subprocess.Popen')
-    def test_modbam_no_matching_chromosomes(self, mock_popen, mock_run, temp_dir,
-                                            mock_bam_read_with_mm_ml,
-                                            sample_chrom_sizes):
-        """Test validation fails when BAM chromosomes don't match reference."""
-        bam_path = temp_dir / "test.bam"
-        bam_path.touch()
-
-        # Header with completely different chromosomes
-        mismatched_header = (
-            "@HD\tVN:1.6\tSO:coordinate\n"
-            "@SQ\tSN:chrZ\tLN:1000000\n"
-            "@SQ\tSN:chrY\tLN:2000000\n"
-        )
-
-        mock_samtools = MagicMock()
-        mock_samtools.stdout = MagicMock()
-        mock_head = MagicMock()
-        mock_head.communicate.return_value = (mock_bam_read_with_mm_ml * 10, "")
-        mock_popen.side_effect = [mock_samtools, mock_head]
-
-        mock_run.return_value = MagicMock(returncode=0, stdout=mismatched_header, stderr="")
-
-        is_valid, message = validate_modbam(str(bam_path), sample_chrom_sizes)
-
-        assert is_valid is False
-        assert "No matching chromosomes between BAM and reference" in message
-
-    @patch('subprocess.run')
-    @patch('subprocess.Popen')
-    def test_modbam_low_chromosome_coverage(self, mock_popen, mock_run, temp_dir,
-                                            mock_bam_read_with_mm_ml,
-                                            sample_chrom_sizes):
-        """Test validation fails when < 50% of reference chromosomes are in BAM."""
-        bam_path = temp_dir / "test.bam"
-        bam_path.touch()
-
-        # Header with only 1 out of 5 chromosomes matching (20% < 50%)
-        low_coverage_header = (
-            "@HD\tVN:1.6\tSO:coordinate\n"
-            "@SQ\tSN:Chr1\tLN:30427671\n"
-            "@SQ\tSN:chrX\tLN:1000000\n"
-            "@SQ\tSN:chrY\tLN:2000000\n"
-        )
-
-        mock_samtools = MagicMock()
-        mock_samtools.stdout = MagicMock()
-        mock_head = MagicMock()
-        mock_head.communicate.return_value = (mock_bam_read_with_mm_ml * 10, "")
-        mock_popen.side_effect = [mock_samtools, mock_head]
-
-        mock_run.return_value = MagicMock(returncode=0, stdout=low_coverage_header, stderr="")
-
-        is_valid, message = validate_modbam(str(bam_path), sample_chrom_sizes)
-
-        assert is_valid is False
-        assert "of reference chromosomes found in BAM" in message
-
-    @patch('subprocess.run')
-    @patch('subprocess.Popen')
-    def test_modbam_header_read_error(self, mock_popen, mock_run, temp_dir, mock_bam_read_with_mm_ml):
-        """Test validation handles header read errors."""
-        bam_path = temp_dir / "test.bam"
-        bam_path.touch()
-
-        mock_samtools = MagicMock()
-        mock_samtools.stdout = MagicMock()
-        mock_head = MagicMock()
-        mock_head.communicate.return_value = (mock_bam_read_with_mm_ml * 10, "")
-        mock_popen.side_effect = [mock_samtools, mock_head]
-
-        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="Error reading header")
-
-        chrom_sizes = str(temp_dir / "chrom.sizes")
-        Path(chrom_sizes).write_text("Chr1\t1000000\n")
-
-        is_valid, message = validate_modbam(str(bam_path), chrom_sizes)
-
-        assert is_valid is False
-        assert "Failed to read BAM header" in message
 
 
 class TestValidationMain:

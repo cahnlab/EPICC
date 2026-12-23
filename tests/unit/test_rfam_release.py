@@ -62,7 +62,7 @@ def _record(tmp_path):
 
 
 class TestHelpers:
-    def test_pin_is_the_current_release_of_2026_12(self):
+    def test_pinned_release(self):
         assert PINNED_RELEASE == "15.1"
 
     def test_release_order_is_numeric(self):
@@ -203,7 +203,7 @@ class TestReleaseSettings:
 
     def test_unreachable_file_check_is_not_reported_missing(self, tmp_path):
         """A refused connection is no answer: the warning says the files could
-        not be checked, not that the folder lacks them (Evan, #171)."""
+        not be checked, not that the folder lacks them."""
         def refused(url):
             raise ConnectionRefusedError("refused")
         release, warnings = release_settings(_unpinned(), str(tmp_path),
@@ -326,8 +326,6 @@ class TestRules:
         assert 'source = r"fafile|rfam_\\d+\\.\\d+"' in srna
         tree = (_REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
         assert "index = lambda wildcards: structural_rna_index(wildcards.genome)" in tree
-        assert "structural_RNAs/{{genome}}_bt2_index" not in tree
-        assert "structural_RNAs/{{ref_genome}}_bt2_index" not in srna
 
     def test_source_of_a_genome(self):
         assert 'return f"rfam_{RFAM_RELEASE}" if _structural_rnas_from_rfam(genome) else "fafile"' \
@@ -346,7 +344,7 @@ class TestRules:
         auto = srna[srna.index("else:"):]
         assert 'out["d"]["rfam_release"] = RFAM_RELEASE' in auto
         # not for a genome whose structural RNAs come from its own FASTA
-        own = srna[srna.index("if override and"):srna.index("else:")]
+        own = srna[srna.index("if override:"):srna.index("else:")]
         assert "RFAM_RELEASE" not in own
 
     def test_shipped_options_pin(self):

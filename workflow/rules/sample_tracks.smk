@@ -1,6 +1,6 @@
-# Per-replicate bigwig tracks in the sample cache (dev/docs/sample-uid-cache.md
-# §14). Each replicate's tracks are built under the directory they read, in a
-# track digest (w…, _track_settings in the Snakefile):
+# Per-replicate bigwig tracks in the sample cache. Each replicate's tracks are
+# built under the directory they read, in a track digest (w…, _track_settings
+# in the Snakefile):
 #
 #   {uid}/{tdig}/{genome}/{adig}/{wdig}/coverage.bw        ChIP; ATAC (Tn5-shifted)
 #   (an imported BAM's tracks sit under its import directory the same way)
@@ -16,8 +16,8 @@
 # analysis or a control), made by the rules in the env files. Those rules are
 # constrained to the names they still make (MERGED_TRACK_NAME), and the links
 # match only the names in TREE_TRACKS / TREE_MC_TRACKS, so this file is
-# included after the Snakefile builds them. (ruleorder is no way out: Snakemake keeps the
-# losing candidate job in the DAG and then calls the two ambiguous.)
+# included after the Snakefile builds them. (ruleorder is no way out: Snakemake
+# keeps the losing candidate job in the DAG and then calls the two ambiguous.)
 #
 # Like the other cache rules, these take their settings from TREE_DIGESTS only
 # and no path into the checkout as a param or input (BG2BW goes into the shell
@@ -67,9 +67,7 @@ rule track_coverage:
         bam="{input.bam}"
         if [[ "{params.shift}" == true ]]; then
             printf "\nApplying the Tn5 shift\n"
-            alignmentSieve --ATACshift -b "{input.bam}" -p 1 -o /dev/stdout \
-                | samtools sort -@ {threads} -T "$work/shift.sort" -o "$work/shifted.bam" -
-            samtools index -@ {threads} "$work/shifted.bam"
+            bash {ATAC_SHIFT_SCRIPT} "{input.bam}" "$work/shifted.bam" "$work/shift.sort" {threads}
             bam="$work/shifted.bam"
         fi
         printf "\nMaking the coverage bigwig with deeptools version:\n"
@@ -191,29 +189,7 @@ rule track_srna:
         samtools view -h "{input.bam}" | awk -v n={wildcards.size} '(length($10) == n) || $1 ~ /^@/' \
             | samtools view -b -o "$work/sized.bam" -
         samtools index "$work/sized.bam"
-        ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
-        # Each strand on its own: ShortTracks writes no bigwig for a strand
-        # with no reads at this size, and the other strand may still have
-        # some. ShortTracks also writes chromosomes with reads only, so both
-        # tracks are re-derived through the padding converter.
-        for s in p m; do
-            if [[ -f "$work/sized_$s.bw" ]]; then
-                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.bg"
-            else
-                printf "No %s-strand reads at {wildcards.size}nt: all-zero track\n" "$s"
-                : > "$work/$s.bg"
-            fi
-        done
-        bash "{BG2BW}" "$work/p.bg" "{input.chrom_sizes}" "$work/plus.bw"
-        awk -v OFS="\\t" '{{print $1,$2,$3,-$4}}' "$work/m.bg" > "$work/m_rev.bg"
-        if [[ -s "$work/m_rev.bg" ]]; then
-            bedSort "$work/m_rev.bg" "$work/m_sort.bg"
-        else
-            : > "$work/m_sort.bg"
-        fi
-        bash "{BG2BW}" "$work/m_sort.bg" "{input.chrom_sizes}" "$work/minus.bw"
-        mv "$work/plus.bw" "{output.plus}"
-        mv "$work/minus.bw" "{output.minus}"
+        """ + SRNA_STRAND_TRACKS + """
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -262,7 +238,7 @@ rule track_mc:
         if ! [[ -s "$work/CG.bg" || -s "$work/CHG.bg" || -s "$work/CHH.bg" ]]; then
             printf "\nERROR: %s has no covered cytosine in any context.\n" "{params.label}"
             printf "The CX report is all-zero coverage, so mapping produced no usable reads.\n"
-            printf "Check results/mC/reports for this sample: an empty input FASTQ (a run\n"
+            printf "Check %s/mC/reports for this sample: an empty input FASTQ (a run\n" "{config[output_dir]}"
             printf "whose real layout does not match Read_layout is the usual cause) or a\n"
             printf "failed alignment both end up here.\n"
             exit 1

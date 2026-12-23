@@ -9,13 +9,14 @@ by default both analyses use one test and one set of cutoffs.
                    qlf:   glmQLFit + glmQLFTest, then |log2FC| >= min_log2fc
                    treat: glmQLFit + glmTreat against min_log2fc, so the FDR
                           already accounts for the fold-change cutoff
-                   exact: exactTest with classic dispersions (the pipeline's
-                          method before deg_options existed)
+                   exact: exactTest with classic dispersions
     fdr          BH-adjusted p-value cutoff (default 0.05)
     min_log2fc   minimum |log2 fold change| (default 1)
     prior_count  prior count for the shrunk log2FC on volcano x axes
                  (edgeR predFC; default 2). Tables keep the tested logFC.
 """
+
+import math
 
 DEG_TESTS = ("qlf", "treat", "exact")
 DEG_DEFAULTS = {"test": "qlf", "fdr": 0.05, "min_log2fc": 1.0, "prior_count": 2.0}
@@ -50,6 +51,8 @@ def _checked(settings, key):
             num = float(val)
         except (TypeError, ValueError):
             raise ValueError(f"{key}.{name} must be a number, got {val!r}") from None
+        if not math.isfinite(num):
+            raise ValueError(f"{key}.{name} must be a number, got {val!r}")
         if num < low or (num == low and not low_ok):
             raise ValueError(f"{key}.{name} must be {'>=' if low_ok else '>'} {low}, got {val!r}")
         if name == "fdr" and num > 1:

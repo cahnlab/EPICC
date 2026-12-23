@@ -15,13 +15,16 @@ escaped.
 """
 
 import os
-import re
+
+try:
+    from scripts.config_validation import r_colour_hex
+except ImportError:  # loaded from its folder, as epicc does
+    from config_validation import r_colour_hex
 
 # Set2-derived; skips the light green the TE track already uses.
 EXTRA_TRACK_PALETTE = ("#E78AC3", "#8DA0CB", "#FC8D62", "#A6D854", "#FFD92F", "#E5C494")
 
 _UNSAFE_LABEL_CHARS = set('\t\n\r"$`\\')
-_COLOR_RE = re.compile(r"^(#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?|[A-Za-z][A-Za-z0-9]*)$")
 
 
 def label_from_path(path):
@@ -67,7 +70,7 @@ def normalize_extra_tracks(entries):
                 f"quote, '$', backtick or backslash"
             )
         color = str(entry.get("color") or EXTRA_TRACK_PALETTE[i % len(EXTRA_TRACK_PALETTE)]).strip()
-        if not _COLOR_RE.match(color):
+        if r_colour_hex(color) is None:
             raise ValueError(
                 f"{where}: color {color!r} is not a hex colour (#RRGGBB) or an R colour name"
             )

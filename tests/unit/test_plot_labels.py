@@ -58,8 +58,8 @@ class TestBuildPlotLabels:
             E("genotype:Col0,tissue:seedling", "mCG", "WGBS"),
             E("genotype:Col0,tissue:seedling", "mCG", "PBAT"),
         ])
-        # Old rule: only the colliding pair got an assay. Now assay varies, so
-        # every label carries it; genotype and mark don't, so none does.
+        # The assay varies, so every label carries it; genotype and mark don't,
+        # so none does.
         assert got == ["flower_EMseq", "seedling_WGBS", "seedling_PBAT"]
 
     def test_single_sample_keeps_its_levels(self):
@@ -202,6 +202,7 @@ def _builders(sheet, allreps, contexts=("CG", "CHG", "CHH"), plot_order=None):
         "parse_sample_name": replicate,
         "get_peaktype_for_env": lambda name, env: "broad",
         "get_sample_info_from_name": lambda name, df, field: "PE",
+        "_peak_prefix_for_sample": lambda sid, env: "peaks_atac" if env == "ATAC" else "peaks_pe",
         "get_methylation_contexts": lambda: list(contexts),
         "SHORTSTACK_DICER": shortstack_settings(config)[1],
         "build_plot_labels": build_plot_labels,
@@ -467,7 +468,7 @@ def test_too_many_samples_keep_replicates_alike():
         by_sample.setdefault(r["colour_label"], set()).add(r["colour"])
     assert all(len(v) == 1 for v in by_sample.values())
     # ... and the replicate joins the dash, so no two lines of a panel share
-    # both colour and dash (Evan's review of #167)
+    # both colour and dash
     assert any("rep" in r["dash_label"] for r in rows)
     pairs = [(r["colour_label"], r["dash_label"]) for r in rows]
     assert len(set(pairs)) == len(pairs)

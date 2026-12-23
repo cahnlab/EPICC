@@ -9,7 +9,7 @@
 # ("The passed chromosome (Chr2) was incorrect") and aborts computeMatrix, so
 # every chromosome absent from the data is padded here with a single
 # zero-value base. An empty input yields an all-zero bigWig over the whole
-# genome rather than a one-chromosome stub.
+# genome.
 #
 # The input does not need to be sorted. Input that is already grouped by
 # chromosome with ascending starts -- every bedGraph the pipeline builds, since

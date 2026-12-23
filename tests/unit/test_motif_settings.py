@@ -1,5 +1,5 @@
-"""motif_params: defaults, the optional STREME cap, and the retired n_motifs;
-the motifs / motifs_allreps switches."""
+"""motif_params: defaults and the optional STREME cap; the motifs /
+motifs_allreps switches."""
 
 import os
 import sys
@@ -14,34 +14,28 @@ from config_validation import MOTIF_DEFAULTS, motif_settings, motif_switches
 
 def test_defaults_when_missing_or_null():
     for cfg in ({}, {"motif_params": None}, {"motif_params": {}}):
-        settings, warnings = motif_settings(cfg)
-        assert settings == MOTIF_DEFAULTS and warnings == []
+        assert motif_settings(cfg) == MOTIF_DEFAULTS
     assert MOTIF_DEFAULTS["meme_nmotifs"] == 3
     assert MOTIF_DEFAULTS["streme_nmotifs"] is None
 
 
 def test_given_values_win():
-    settings, _ = motif_settings({"motif_params": {"meme_nmotifs": 5, "streme_nmotifs": 0}})
+    settings = motif_settings({"motif_params": {"meme_nmotifs": 5, "streme_nmotifs": 0}})
     assert settings["meme_nmotifs"] == 5 and settings["streme_nmotifs"] == 0
     assert settings["min_width"] == 6
 
 
 def test_command_line_strings():
     # snakemake --config motif_params={...} passes nested values as strings
-    settings, _ = motif_settings({"motif_params": {"meme_nmotifs": "5", "streme_nmotifs": "8"}})
+    settings = motif_settings({"motif_params": {"meme_nmotifs": "5", "streme_nmotifs": "8"}})
     assert settings["meme_nmotifs"] == 5 and settings["streme_nmotifs"] == 8
-    settings, _ = motif_settings({"motif_params": {"streme_nmotifs": "null"}})
+    settings = motif_settings({"motif_params": {"streme_nmotifs": "null"}})
     assert settings["streme_nmotifs"] is None
 
 
-def test_n_motifs_stops_naming_its_replacements():
-    with pytest.raises(ValueError, match="n_motifs was replaced by motif_params.meme_nmotifs"):
-        motif_settings({"motif_params": {"n_motifs": 10}})
-
-
-def test_unknown_key_warns():
-    _, warnings = motif_settings({"motif_params": {"meme_nmotif": 4}})
-    assert "unknown key(s) meme_nmotif" in warnings[0]
+def test_unknown_key_is_an_error():
+    with pytest.raises(ValueError, match="meme_nmotif"):
+        motif_settings({"motif_params": {"meme_nmotif": 4}})
 
 
 @pytest.mark.parametrize("params, msg", [
@@ -49,7 +43,10 @@ def test_unknown_key_warns():
     ({"meme_nmotifs": None}, "meme_nmotifs must be a whole number"),
     ({"meme_nmotifs": "three"}, "meme_nmotifs must be a whole number"),
     ({"meme_nmotifs": True}, "meme_nmotifs must be a whole number"),
-    ({"min_width": 25}, "min_width is larger than max_width"),
+    ({"min_width": 25, "min_region_size": 25}, "min_width is larger than max_width"),
+    ({"min_width": 2}, "min_width must be from 3 to 30"),
+    ({"max_width": 31}, "max_width must be from 3 to 30"),
+    ({"min_region_size": 5}, "min_region_size is below min_width"),
 ])
 def test_bad_values(params, msg):
     with pytest.raises(ValueError, match=msg):

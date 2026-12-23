@@ -5,26 +5,21 @@ channels:
   - defaults
 dependencies:
   # Bismark 3.x is the Rust rewrite of the suite (single multi-call binary;
-  # classic tool names still work as aliases). Pin to it explicitly: leaving
-  # this unpinned let the solver drift onto 3.x silently, and the 3.x aligner
-  # recognises but does not yet implement --nucleotide_coverage (nucleotide
-  # stats are computed via a separate bam2nuc step in mC.smk instead). See
-  # dev/docs/upstream_blockers.md.
+  # classic tool names still work as aliases). Pinned to the major version the
+  # rules are written for.
   - bismark>=3.1.0,<4
   - mm2plus>=1.2
   - samtools>=1.17
-  - htslib>=1.17
   - pigz
   - bedtools
   - ucsc-bedgraphtobigwig
   - python>=3.10
   - pysam>=0.22
-  - requests
-  # Note: modkit is installed via binary download in the workflow
-  # (not available on conda, get from https://github.com/nanoporetech/modkit/releases)
+  # Keep in step with MODKIT_VERSION (workflow/Snakefile)
+  - ont-modkit=0.6.1
   - r-base
   - r-dplyr
-  - bioconductor-dmrcaller
+  - bioconductor-dmrcaller>=1.42
   - bioconductor-biocparallel
   - bioconductor-genomicranges
   - metilene

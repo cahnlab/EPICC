@@ -1,15 +1,12 @@
 #!/usr/bin/env Rscript
 
 library(AnnotationForge)
-library(rrvgo)
-library(topGO)
 library(dplyr)
-library(purrr)
 
 args = commandArgs(trailingOnly=TRUE)
 
-gaf<-read.delim(args[1], header=FALSE)
-genes<-read.delim(args[2], header=TRUE) %>%
+gaf<-read.delim(args[1], header=FALSE, quote="")
+genes<-read.delim(args[2], header=TRUE, quote="") %>%
  rowwise() %>%
  mutate(desc=ifelse(Description=="protein_coding",Type,Description),
         typ=ifelse(Description=="protein_coding",Description,Type)) %>%
@@ -66,4 +63,3 @@ makeOrgPackage(gene_info=fSym, chromosome=fChr, go=fGO,
 # org.<G><species>.eg.db, so the only way to keep multiple genomes
 # coexisting is to scope each install to its own library directory.
 install.packages(file.path(src_tmp, dbname), repos=NULL, type="source", lib=godir)
-.libPaths(c(godir, .libPaths()))

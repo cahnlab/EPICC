@@ -57,6 +57,8 @@ class TestSettings:
         ({"fdr": 0}, "fdr must be >"),
         ({"fdr": 1.5}, "at most 1"),
         ({"fdr": "x"}, "must be a number"),
+        ({"fdr": float("nan")}, "must be a number"),
+        ({"prior_count": "inf"}, "must be a number"),
         ({"min_log2fc": -1}, "min_log2fc must be >="),
         ({"prior_count": 0}, "prior_count must be >"),
         ({"min_log2fc": True}, "must be a number"),
@@ -102,7 +104,6 @@ class TestRules:
     def test_scripts_read_settings_after_their_arguments(self, script, first):
         text = (SCRIPTS / script).read_text()
         assert f"deg_settings_from_args(args, {first})" in text
-        assert "exactTest(" not in text and "FDR<=0.05" not in text
 
 
 # --- epicc flags -------------------------------------------------------------
@@ -275,9 +276,8 @@ def test_edger_helpers(tmp_path):
 @needs_edger
 @pytest.mark.parametrize("test", ["qlf", "treat", "exact"])
 def test_no_replicates_stops_with_the_reason(tmp_path, test):
-    """With one library per group no test can estimate a dispersion: exact
-    stopped in exactTest ("NA dispersions not allowed"), and the qlf/treat
-    message pointed to test: exact (Evan's review of #167)."""
+    """With one library per group no test can estimate a dispersion: each stops
+    asking for a replicate."""
     script = tmp_path / "norep.R"
     script.write_text(r"""
 args <- commandArgs(trailingOnly = TRUE)
@@ -289,7 +289,6 @@ deg_prepare(y, grp, deg_settings_from_args(c(args[2], "0.05", "1", "2"), 1))
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), test], capture_output=True, text=True)
     assert proc.returncode != 0
     assert "needs replicates" in proc.stderr and "add a replicate" in proc.stderr
-    assert "test: exact" not in proc.stderr
 
 
 R_MDS = r"""
@@ -315,7 +314,7 @@ def _pdf_pages(path):
 def test_mds_plots_are_pages_of_one_pdf(tmp_path):
     """Dimensions 1-2 and 2-3, each with points and with replicate labels:
     four pages; with three libraries, no dimension 3; with two, plotMDS can't
-    run, so one page saying so (Evan's review of #167)."""
+    run, so one page saying so."""
     script = tmp_path / "mds.R"
     script.write_text(R_MDS)
     proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path)],
@@ -330,12 +329,44 @@ def test_mds_plots_are_pages_of_one_pdf(tmp_path):
     assert _pdf_pages(tmp_path / "mds_2.pdf") == 1
 
 
+R_FEW = r"""
+args <- commandArgs(trailingOnly = TRUE)
+source(file.path(args[1], "deg_common.R"))
+what <- args[3]
+counts <- data.frame(WT1 = c(90L, 40L, 0L), WT2 = c(80L, 50L, 0L), mut1 = c(9L, 45L, 0L), mut2 = c(8L, 52L, 1L),
+                     row.names = c("a", "b", "c"))
+if (what == "empty library") counts$mut1 <- 0L
+if (what == "nothing left") counts <- setNames(as.data.frame(diag(4L) * 9L), names(counts))
+kept <- deg_filter(counts, "regions")
+cat("kept", rownames(kept), "\n")
+for (n in seq_len(nrow(kept))) {
+  y <- calcNormFactors(DGEList(kept[seq_len(n), , drop = FALSE], group = factor(c("WT", "WT", "mut", "mut"))))
+  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept)), "\n")
+}
+"""
+
+
+@needs_edger
+@pytest.mark.parametrize("what,said", [
+    ("few regions", None), ("empty library", "mut1"), ("nothing left", "none of the 4 regions")])
+def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said):
+    script = tmp_path / "few.R"
+    script.write_text(R_FEW)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what], capture_output=True, text=True)
+    if said:
+        assert proc.returncode != 0 and said in proc.stderr, proc.stderr
+        return
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "kept a b \n" in proc.stdout and proc.stdout.count("pages 1 ") == 2
+    assert "No MDS plot" in proc.stdout
+
+
 def test_rules_declare_one_mds_pdf():
     for rules, name in (("RNAseq.smk", "MDS_RNAseq_{{analysis_name}}_{{ref_genome}}.pdf"),
                         ("smallRNA.smk",
                          "MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf")):
         text = (SCRIPTS.parent / "rules" / rules).read_text()
-        assert name in text and "_d12" not in text
+        assert name in text
 
 
 # --- the DEG scripts end to end, where R has their packages ------------------
@@ -384,12 +415,14 @@ def _samples_table(path, libs):
 
 
 @needs_deg_r
-@pytest.mark.parametrize("differential", [False, True])
-def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
+@pytest.mark.parametrize("differential,n", [(False, 600), (True, 600), (True, 1), (True, 2)])
+def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
     """With no differential cluster the DEG table of every pair and the
-    summary are written header only, as the RNA-seq ones are (pombe's
-    all_genes target: no cluster passes, and both files used to be missing)."""
-    libs, rows = _synthetic_counts(differential)
+    summary are written header only, as the RNA-seq ones are. One or two
+    regions are enough."""
+    libs, rows = _synthetic_counts(differential, n=n)
+    if n < 600:   # with reads outside the regions, both would only be scaled
+        rows[-1] = (rows[-1][0], [500, 510, 490, 40, 45, 50])
     counts = tmp_path / "counts.txt"
     counts.write_text("Name\t" + "\t".join(r for _, r in libs) + "\n"
                       + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
@@ -401,6 +434,11 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
     cluster_dir = out / "sRNA" / "clusters" / "an__G__on_tgt"
     cluster_dir.mkdir(parents=True)
     (out / "combined" / "plots").mkdir(parents=True)
+    # of an earlier run, under the same analysis name
+    optional = [cluster_dir / "unique_DEGs.txt",
+                *(out / "combined" / "plots" / f"Heatmap_sRNA_{v}__an__G__on_tgt.pdf" for v in ("cpm", "zscore"))]
+    for path in optional:
+        path.write_text("old")
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts),
                            str(tmp_path / "samples.txt"), "an", "G", "tgt", str(regions),
                            str(out), str(tmp_path / "genomes"), "qlf", "0.05", "1", "2"],
@@ -412,15 +450,20 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential):
     summary_lines = summary.read_text().splitlines()
     assert "DEG" in deg_lines[0].split("\t") and "Name" in deg_lines[0].split("\t")
     assert summary_lines[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
-    if differential:
+    if differential and n > 1:   # a lone region is all of every library
         assert len(deg_lines) > 1 and len(summary_lines) > 1
     else:
         assert len(deg_lines) == 1 and len(summary_lines) == 1
+        assert not any(path.exists() for path in optional)
+    assert not any(path.exists() and path.read_bytes() == b"old" for path in optional)
 
 
 @needs_deg_r
-def test_rna_deg_table_and_summary_written_without_degs(tmp_path):
-    libs, rows = _synthetic_counts(False)
+@pytest.mark.parametrize("differential,wt", [(False, "WT"), (True, "WT"), (True, "NA")])
+def test_rna_deg_table_and_summary_always_written(tmp_path, differential, wt):
+    """Whatever the samples are called, NA included."""
+    libs, rows = _synthetic_counts(differential)
+    libs = [(wt if g == "WT" else g, rep) for g, rep in libs]
     counts = tmp_path / "counts.txt"
     counts.write_text("GID\t" + "\t".join(r for _, r in libs) + "\n"
                       + "".join(f"{name}\t" + "\t".join(map(str, v)) + "\n" for name, v in rows))
@@ -431,11 +474,18 @@ def test_rna_deg_table_and_summary_written_without_degs(tmp_path):
     out = tmp_path / "results"
     (out / "RNA" / "DEG").mkdir(parents=True)
     (out / "combined" / "plots").mkdir(parents=True)
+    # of an earlier run, under the same analysis name
+    heatmaps = [out / "combined" / "plots" / f"Heatmap_RNAseq_{v}__an__G.pdf" for v in ("cpm", "zscore")]
+    for path in heatmaps:
+        path.write_text("old")
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_DEGs.R"), str(counts),
                            str(tmp_path / "samples.txt"), "an", "G", str(genes), str(out),
                            "qlf", "0.05", "1", "2"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
-    deg = (out / "RNA" / "DEG" / "DEG_an__G__WT_vs_mut.txt").read_text().splitlines()
+    deg = (out / "RNA" / "DEG" / f"DEG_an__G__{wt}_vs_mut.txt").read_text().splitlines()
     summary = (out / "RNA" / "DEG" / "summary_DEG_stats__an__G.txt").read_text().splitlines()
-    assert len(deg) == 1 and "DEG" in deg[0].split("\t")
-    assert len(summary) == 1 and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
+    assert "DEG" in deg[0].split("\t") and summary[0].split("\t") == ["firstsample", "secondsample", "DEG", "Nb"]
+    if differential:
+        assert len(deg) > 2 and all(path.read_bytes().startswith(b"%PDF") for path in heatmaps)
+    else:
+        assert len(deg) == 1 and len(summary) == 1 and not any(path.exists() for path in heatmaps)

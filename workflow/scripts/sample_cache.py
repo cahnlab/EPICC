@@ -1,4 +1,4 @@
-"""The per-sample UID tree (step 3 of dev/docs/sample-uid-cache.md).
+"""The per-sample UID tree.
 
 Per-sample work is written under ``<output_dir>/sample_cache/``:
 

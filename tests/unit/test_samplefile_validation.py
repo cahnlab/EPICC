@@ -1,11 +1,12 @@
 """Unit tests for workflow/scripts/samplefile_validation.py
 
-Focuses on the file-existence rules added for Read_files paths and genome
-config file paths. SRA accessions and HTTP(S) URLs are skipped — only
-local-filesystem paths are probed.
+Read_files (paths, merges), Levels, the genome config, the extra target files,
+control chains and Peak_type. Only local paths are probed: SRA accessions and
+HTTP(S) URLs are skipped.
 """
 
 import os
+import re
 import sys
 
 import pandas as pd
@@ -129,8 +130,10 @@ class TestMergeTypeCompatibility:
         df = pd.DataFrame([_row("s1", "RNAseq", "SRR111+SRR222")])
         check_table(df, check_paths=False)  # no raise
 
-    def test_fastq_se_merge_ok(self):
-        df = pd.DataFrame([_row("s1", "RNAseq", "/d/a.fq.gz+/d/b.fq.gz")])
+    @pytest.mark.parametrize("files", [
+        "/d/a.fq.gz+/d/b.fq.gz", "/run#1/a.fq.gz+/run#1/b.fq.gz", "https://h/a.fq.gz?x=1+s3://b/b.fq.gz#v2"])
+    def test_fastq_se_merge_ok(self, files):
+        df = pd.DataFrame([_row("s1", "RNAseq", files)])
         check_table(df, check_paths=False)  # no raise
 
     def test_fastq_pe_merge_ok(self):
@@ -195,16 +198,19 @@ class TestGenomeConfigPathExistence:
         cfg = self._genome_cfg(fasta_file=str(fa), gff_file=str(gff))
         check_genome_config(_minimal_sample_df(), cfg)
 
-    def test_auto_sentinel_skipped(self, tmp_path):
-        fa = tmp_path / "g.fa"
-        fa.write_bytes(b"")
-        gff = tmp_path / "g.gff3"
-        gff.write_bytes(b"")
-        cfg = self._genome_cfg(
-            fasta_file=str(fa), gff_file=str(gff),
-            gtf_file="<auto>",
-        )
-        check_genome_config(_minimal_sample_df(), cfg)
+    def test_a_required_file_left_empty_is_missing(self):
+        cfg = {**self._genome_cfg(fasta_file=None, gff_file="", genus="G", species="", gaf_file=None,
+                                  gene_info_file="https://h/i.txt"), "GO": True}
+        df = _minimal_sample_df().assign(env="RNA")
+        with pytest.raises(ValueError) as e:
+            check_genome_config(df, cfg)
+        missing = re.findall(r"missing (?:required field )?'(\w+)'", str(e.value))
+        assert missing == ["fasta_file", "gff_file", "species", "gaf_file"]
+
+    @pytest.mark.parametrize("genome", ["nan", "NA", "other"])
+    def test_a_genome_without_an_entry(self, genome):
+        with pytest.raises(ValueError, match=f"Genome '{genome}': no entry in config"):
+            check_genome_config(_minimal_sample_df(genome), self._genome_cfg())
 
     def test_url_not_probed_for_existence(self, tmp_path):
         cfg = self._genome_cfg(
@@ -212,6 +218,12 @@ class TestGenomeConfigPathExistence:
             gff_file="https://example.org/g.gff3",
         )
         check_genome_config(_minimal_sample_df(), cfg)
+
+    def test_structural_rna_url_is_refused(self):
+        cfg = self._genome_cfg(fasta_file="https://e.org/g.fa", gff_file="https://e.org/g.gff3",
+                               structural_rna_fafile="https://e.org/rna.fa")
+        with pytest.raises(ValueError, match="structural_rna_fafile 'https://e.org/rna.fa' must be a file on"):
+            check_genome_config(_minimal_sample_df(assay="sRNA"), cfg)
 
     def test_te_file_existence(self, tmp_path):
         fa = tmp_path / "g.fa"
@@ -342,14 +354,7 @@ class TestBrowserTargetFile:
         cfg = {"full_analysis": False, "browser_target_file": str(f)}
         check_extra_output_files(cfg)
 
-    def test_default_placeholder_path_skipped(self):
-        # The shipped default value points to a path that doesn't exist;
-        # users who don't customize it shouldn't see a startup error.
-        cfg = {"full_analysis": True,
-               "browser_target_file": "data/target_loci.bed"}
-        check_extra_output_files(cfg)
-
-    def test_missing_customized_path_errors(self, tmp_path):
+    def test_missing_path_errors(self, tmp_path):
         cfg = {"full_analysis": True,
                "browser_target_file": str(tmp_path / "absent.bed")}
         with pytest.raises(ValueError) as exc:
@@ -479,7 +484,7 @@ class TestControlChainDepth:
 
 
 # ---------------------------------------------------------------------------
-# Peak_type: required only where peaks are actually called (issue #66)
+# Peak_type: required only where peaks are actually called
 # ---------------------------------------------------------------------------
 
 class TestPeakTypeRequiredOnlyForPeakCallers:
@@ -507,8 +512,8 @@ class TestPeakTypeRequiredOnlyForPeakCallers:
     def test_control_only_row_may_omit_peak_type(self, tmp_path):
         check_table(self._sheet(tmp_path, "broad", ""))  # no raise
 
-    def test_control_only_row_may_still_carry_one(self, tmp_path):
-        # Existing sheets put an arbitrary value here; they must keep working.
+    def test_control_only_row_may_carry_one(self, tmp_path):
+        # Accepted, and unused.
         check_table(self._sheet(tmp_path, "broad", "narrow"))  # no raise
 
     def test_peak_caller_still_requires_peak_type(self, tmp_path):
@@ -530,8 +535,8 @@ class TestPeakTypeRequiredOnlyForPeakCallers:
         assert "ctrl1" in str(e.value)
 
     def test_ip_without_control_may_omit_peak_type(self, tmp_path):
-        # Not peak-callable either (is_peak_call_target drops it), so the same
-        # relaxation applies.
+        # Not peak-callable either (is_peak_call_target drops it), so it needs
+        # no Peak_type.
         f = tmp_path / "reads.fq.gz"
         f.write_bytes(b"")
         df = pd.DataFrame([

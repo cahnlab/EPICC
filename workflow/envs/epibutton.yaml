@@ -23,7 +23,6 @@ dependencies:
   - r-ggplot2
   - r-cowplot
   - r-rcolorbrewer
-  - r-purrr
   - r-complexupset
   - bioconductor-gviz
   - bioconductor-genomicfeatures

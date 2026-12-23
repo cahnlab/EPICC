@@ -200,15 +200,6 @@ class TestEnabled:
         assert not rc.depletion_enabled(cfg(filter=[], keep=["miRNA"]))
 
 
-class TestRemovedToggle:
-    @pytest.mark.parametrize("value", [False, True, "no", None])
-    def test_refused_naming_its_replacement(self, value):
-        errs = rc.validate_structural_rna_classes({"structural_rna_depletion": value})
-        assert len(errs) == 1
-        assert "structural_rna_depletion was replaced by structural_rna_classes" in errs[0]
-        assert "filter: []" in errs[0]
-
-
 class TestBedRecord:
     def test_minus_strand_coordinates_and_name(self):
         bed, *_ = rc.select_hits(TBLOUT.splitlines(), families(), {"tRNA"})
@@ -312,7 +303,6 @@ def _shipped_options():
 
 def test_shipped_options_match_code_defaults():
     shipped = _shipped_options()
-    assert "structural_rna_depletion" not in shipped
     assert rc.validate_structural_rna_classes(shipped) == []
     assert rc.structural_rna_warnings(shipped) == []
     assert rc.selection_from_config(shipped) == rc.selection_from_config({})

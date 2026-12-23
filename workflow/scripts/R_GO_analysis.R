@@ -1,14 +1,17 @@
 #!/usr/bin/env Rscript
 
 library(edgeR)
-library(AnnotationForge)
 library(rrvgo)
-library(dplyr)
 library(topGO)
+# after topGO, which attaches AnnotationDbi and its own select()
+library(dplyr)
 library(purrr)
 library(stringr)
 
 args = commandArgs(trailingOnly=TRUE)
+
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "gene_list.R"))
 
 dbname<-args[1]
 analysisname<-args[2]
@@ -19,7 +22,7 @@ targetname<-args[6]
 output_dir<-args[7]
 genome_dir<-args[8]
 
-godir <- normalizePath(paste0("./",genome_dir,"/",refgenome,"/GO"), mustWork=FALSE)
+godir <- normalizePath(file.path(genome_dir, refgenome, "GO"), mustWork=FALSE)
 # Prepend the per-genome GO directory to .libPaths() so requireNamespace,
 # library, and rrvgo's orgdb-driven calls below all resolve dbname against
 # this genome's installed package -- not whichever same-named package
@@ -31,14 +34,14 @@ if (!requireNamespace(dbname, quietly = TRUE)) {
 	            ". Run epicc with GO: true so the create_GO_database rule builds it first."))
 }
 library(dbname, character.only = TRUE)
-info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE)
+info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE, quote="")
 
 fGO<-info[,c(1,6,10)]
 colnames(fGO)<-c("GID","GO","EVIDENCE")
 geneid2GO<-unique(fGO[,c(1,2)])
-rn1<-paste(geneid2GO[,1], sep="")
-gene2GO<-geneid2GO[,-1]
-names(gene2GO)<-rn1
+# every term of each gene: topGO looks a gene up by name, and in a vector
+# with repeated names it would find the first term only
+gene2GO<-split(as.character(geneid2GO$GO), as.character(geneid2GO$GID))
 
 # Every GO output carries the analysis name and reference genome, like the
 # other analysis-level RNA outputs (plot_expression__<analysis>__<genome>__...).
@@ -48,6 +51,13 @@ go_prefix<-function(name, ont) {
 	paste0("topGO__",analysisname,"__",refgenome,"__",name,"__",ont)
 }
 
+# The files of an earlier run, which one that finds no term would leave as they are
+clearGO<-function(name) {
+	for ( ont in c("BP","MF") ) {
+		unlink(paste0(output_dir, "/RNA/", c("GO/","GO/","plots/"), go_prefix(name, ont), c("_GOs.txt","_GIDs.txt","_treemap.pdf")), expand=FALSE)
+	}
+}
+
 getGO<-function(genelist, target, ont, name) {
 	GOdata<-new("topGOdata", 
 				ontology = ont, 
@@ -55,10 +65,11 @@ getGO<-function(genelist, target, ont, name) {
 				annot = annFUN.gene2GO, 
 				gene2GO = gene2GO)
 	resultFisher<-runTest(GOdata, algorithm = "weight01", statistic = "fisher")
-	resultFisherSummary <- summary(attributes(resultFisher)$score <= 0.01)
-	nSigTerms<-0
-	if (length(resultFisherSummary) == 3) {
-		nSigTerms<-as.integer(resultFisherSummary[[3]])
+	nSigTerms<-sum(attributes(resultFisher)$score <= 0.01)
+	# GenTable gives a row even when it is asked for none
+	if (nSigTerms == 0) {
+		print(paste0("No enriched ", ont, " term for ", name))
+		return(invisible(NULL))
 	}
 	summary<-GenTable(GOdata, classicFisher = resultFisher, orderBy = "classicFisher", ranksOf = "classicFisher", topNodes = nSigTerms, numChar=1000)
 	tab<-summary %>%
@@ -76,17 +87,12 @@ getGO<-function(genelist, target, ont, name) {
 		merge(target, by="GID") %>%
 		arrange(GO) %>%
 		unique()
-	if (nrow(tab2) > 1) {
-		write.table(tab2,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GOs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
-	}
+	write.table(tab2,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GOs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	if (nrow(tab3) > 0) {
 		write.table(tab3,paste0(output_dir,"/RNA/GO/",go_prefix(name, ont),"_GIDs.txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 	}	
   
 	scores<-setNames(-log10(as.numeric(tab$classicFisher)), tab$GO.ID)
-	reducedTerms <- tab2 %>%
-			rename("go" = "GO.ID", "term" = "Term") %>%
-			mutate(parentTerm = term, score = scores)
   
 	if (nrow(tab) > 1 ) {
 		simMatrix<-calculateSimMatrix(tab$GO.ID,
@@ -107,8 +113,13 @@ getGO<-function(genelist, target, ont, name) {
 }
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
-	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID")
-	target<-read.delim(targetfile, header = TRUE)
+	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "", check.names = FALSE)
+	target<-read_gene_list(targetfile)
+
+	# every sample's, those without a unique DEG included (columns: <sample>__<replicate>)
+	for ( samp in unique(sub("__.*", "", colnames(genecount))) ) {
+		for ( deg in c("UP","DOWN") ) clearGO(paste0(deg,"_in_",samp))
+	}
 
 	genecount<-genecount[!grepl("^N_", rownames(genecount)), ]
 	keep.exprs<-rowSums(cpm(genecount)>1)>=2
@@ -138,13 +149,14 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 
 } else if (startsWith(backgroundfile, paste0(output_dir,"/combined/bedfiles/"))) {
 
-	ref_genes<-read.delim(backgroundfile, header = FALSE, col.names = c("Chr","Start","Stop","Name","Value","Strand"))
-	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = ".*ID=(gene:)?([^;]+).*", replacement = "\\2")) %>%
+	clearGO(targetname)
+	ref_genes<-read.delim(backgroundfile, header = FALSE, quote = "", col.names = c("Chr","Start","Stop","Name","Value","Strand"))
+	# the GFF's ID attribute, not one ending in it (sequence_ID=, copy_num_ID=)
+	ref_genes<-mutate(ref_genes, GID=str_replace(ref_genes$Name, pattern = "^(.*;)?ID=(gene:)?([^;]+).*", replacement = "\\3")) %>%
 				select(-Name, -Value)
-	ref_genes$GID<-str_remove_all(ref_genes$GID, pattern = "_.$")
 	allGenes<-unique(unlist(ref_genes$GID))
 	
-	target<-read.delim(targetfile, header = TRUE)
+	target<-read_gene_list(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes
@@ -161,10 +173,11 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	
 } else {
 
-	background<-read.delim(backgroundfile, header = TRUE)
+	clearGO(targetname)
+	background<-read_gene_list(backgroundfile)
 	allGenes<-unique(unlist(background$GID))
 	
-	target<-read.delim(targetfile, header = TRUE)
+	target<-read_gene_list(targetfile)
 	myInterestedGenes<-unique(unlist(target$GID))
 	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
 	names(geneList)<-allGenes

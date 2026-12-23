@@ -5,7 +5,7 @@ format (a stranded group, a 'nostrand' group, NaNs, an all-NaN row, tied
 rows, an empty group), with expected values computed in Python the way
 deeptools computes them (np.nanmean / np.nanmedian, numpy argsort reversed
 for 'descend'). Where deeptools' plotProfile and plotHeatmap are on PATH,
-group_means and sort_rows are also compared with what deeptools itself writes
+group_means and row_order are also compared with what deeptools itself writes
 for the same matrix.
 """
 
@@ -117,8 +117,20 @@ def expected_order(rows, groups, how, method):
     return out
 
 
+# A matrix with its rows in row_order()'s order.
+SORT_ROWS = """
+sort_rows <- function(m, ...) {
+  o <- row_order(m, ...)
+  m$regions <- m$regions[o, , drop = FALSE]
+  if (!is.null(m$values)) m$values <- m$values[o, , drop = FALSE]
+  if (!is.null(m$table)) m$table <- m$table[o]
+  m
+}
+"""
+
+
 def run_r(code):
-    prog = f'source("{MATRIX_IO}")\n{code}'
+    prog = f'source("{MATRIX_IO}")\n{SORT_ROWS}{code}'
     proc = subprocess.run(["Rscript", "-e", prog], capture_output=True, text=True)
     return proc
 
@@ -361,7 +373,7 @@ class TestTicks:
 @needs_r
 @needs_deeptools
 class TestAgainstDeeptools:
-    """group_means and sort_rows give what deeptools writes for the same matrix."""
+    """group_means and row_order give what deeptools writes for the same matrix."""
 
     @pytest.mark.parametrize("average", ["mean", "median"])
     def test_group_means_vs_plotProfile(self, matrix, tmp_path, average):

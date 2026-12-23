@@ -128,7 +128,7 @@ class TestPrefixSource:
         ("true", True), ("yes", True), ("1", True),
     ])
     def test_use_node_tmpdir_is_read_as_a_switch(self, value, expected):
-        """A quoted "false" must not turn node mode on, as bool() did."""
+        """A quoted "false" does not turn node mode on."""
         from scripts.config_validation import node_tmpdir
         cfg = {} if value is None else {"use_node_tmpdir": value}
         assert node_tmpdir(cfg) is expected

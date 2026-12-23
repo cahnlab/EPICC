@@ -162,8 +162,8 @@ class TestConfigMerge:
 
 
 # ---------------------------------------------------------------------------
-# `epicc output` (#121): a passthrough --config joins the one block too, so
-# the target's own wiring (input file, label, only_genome) survives it.
+# `epicc output`: a passthrough --config joins the one block too, so the
+# target's own wiring (input file, label, only_genome) survives it.
 # ---------------------------------------------------------------------------
 
 class TestOutputConfigMerge:
@@ -196,8 +196,6 @@ class TestOutputConfigMerge:
         cmd = self._run_output(tmp_path, monkeypatch, extra)
         assert _config_count(cmd) == 1
         vals = _config_values(cmd)
-        assert "browser_target_file_label=Fig2e" in vals
-        assert "only_genome=Spombe" in vals
         assert any(v.startswith("browser_target_file=") for v in vals)
         assert "browser_scales=type" in vals
         # other passthrough flags kept; the target is last, after --
@@ -208,7 +206,7 @@ class TestOutputConfigMerge:
     def test_no_passthrough(self, tmp_path, monkeypatch):
         cmd = self._run_output(tmp_path, monkeypatch, [])
         assert _config_count(cmd) == 1
-        assert "browser_target_file_label=Fig2e" in _config_values(cmd)
+        assert any(v.startswith("browser_target_file=") for v in _config_values(cmd))
 
 
 def test_split_passthrough_config():
@@ -216,3 +214,10 @@ def test_split_passthrough_config():
         ["-p", "--config", "a=1", "b=2", "--keep-going", "--config=c=3", "target.txt"])
     assert entries == ["a=1", "b=2", "c=3"]
     assert rest == ["-p", "--keep-going", "target.txt"]
+
+
+def test_split_passthrough_config_reads_the_short_form():
+    entries, rest = epicc._split_passthrough_config(
+        ["-C", "a=1", "b=2", "-p", "-Cc=3", "-C=d=4", "target.txt", "-C"])
+    assert entries == ["a=1", "b=2", "c=3", "d=4"]
+    assert rest == ["-p", "target.txt"]

@@ -1,11 +1,9 @@
 """`epicc validate` takes run's --target, --until, --forcerun and
 --no-rerun-incomplete, and its dry-run carries them to snakemake.
-
-They used to be on `run` only, so a run's command line could not be checked
-as it was, nor a dry-run of one target asked for.
 """
 
 import importlib.util
+import subprocess
 import sys
 import types
 from importlib.machinery import SourceFileLoader
@@ -70,6 +68,46 @@ def _validate_cmds(monkeypatch, tmp_path, extra_argv, build_envs=False):
     return [c for c in cmds if c and Path(c[0]).name.startswith("snakemake")]
 
 
+@pytest.mark.parametrize("extra", [[], ["--ref-genome", "ColCEN"]])
+def test_what_the_options_file_leaves_out_is_the_shipped_value(monkeypatch, tmp_path, capsys, extra):
+    """The summary and the checks are of the run's options: the user's file over
+    the shipped one."""
+    options, sheet = tmp_path / "o.yaml", tmp_path / "s.tsv"
+    options.write_text("analysis_name: mine\nfull_analysis:\n")
+    sheet.write_text("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\n"
+                     "ATAC\tColCEN\tgenotype:WT\trep1\tSRR1\tPE\n")
+    monkeypatch.setattr(epicc, "url_resolves", lambda url: (True, ""))
+    monkeypatch.setattr(epicc.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    args = epicc.build_parser().parse_args(
+        ["validate", "--samples", str(sheet), "--options", str(options), "--cores", "1", *extra])
+    assert epicc.cmd_validate(args, []) == 0
+    said = capsys.readouterr().err
+    assert "Analysis name: mine\n" in said and "Full analysis: True\n" in said
+    assert "Genomes:       ColCEN\n" in said
+
+
+def test_a_shipped_genome_the_run_is_not_on_is_not_checked(monkeypatch, tmp_path, capsys):
+    looked_up = []
+    monkeypatch.setattr(epicc, "url_resolves", lambda url: (looked_up.append(url), (True, ""))[1])
+    _validate_cmds(monkeypatch, tmp_path, [])
+    assert "Genomes:       Spombe\n" in capsys.readouterr().err
+    assert not [url for url in looked_up if "Col-CEN" in url]
+
+
+def test_register_takes_an_option_left_empty(tmp_path):
+    options, sheet, reads = tmp_path / "o.yaml", tmp_path / "s.tsv", tmp_path / "r.fq.gz"
+    options.write_text("uid_prefix_length:\nhash_local_inputs:\n")
+    reads.write_bytes(b"reads")
+    sheet.write_text("Assay\tGenome\tLevels\tReplicate_ID\tRead_files\tRead_layout\n"
+                     f"ATAC\tColCEN\tgenotype:WT\trep1\t{reads}\tSE\n")
+    proc = subprocess.run([sys.executable, str(_EPICC_SRC), "register", "--offline", "--samples", str(sheet),
+                           "--options", str(options), "--output-dir", str(tmp_path / "out")],
+                          capture_output=True, text=True, cwd=tmp_path, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "out" / ".epicc" / "manifest.json").exists()
+
+
 def test_dry_run_carries_the_options(monkeypatch, tmp_path):
     cmds = _validate_cmds(monkeypatch, tmp_path, RUN_OPTIONS, build_envs=True)
     assert len(cmds) == 2  # the dry-run, then --conda-create-envs-only
@@ -130,7 +168,7 @@ def test_quiet_leaves_the_target_alone(command, tmp_path, monkeypatch):
 @pytest.mark.parametrize("kind,flag", [("dag", "--dag"), ("rulegraph", "--rulegraph")])
 def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
     """--dag and --rulegraph draw the jobs of the run validate checks: its
-    target, --until and --forcerun (they drew `all` whatever was given)."""
+    target, --until and --forcerun."""
     monkeypatch.chdir(tmp_path)
     args = epicc.build_parser().parse_args(_base("validate") + RUN_OPTIONS + [f"--{kind}", "g.dot"])
     cmds = []
@@ -147,6 +185,25 @@ def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
     assert set(parsed.forcerun) == {"trim_reads_pe", "trim_reads_se"}
     assert getattr(parsed, kind) and parsed.quiet
     assert (tmp_path / "g.dot").read_text() == "digraph {}"
+
+
+def test_a_graph_is_drawn_by_graphviz(tmp_path, monkeypatch):
+    """Any file but .dot goes through `dot`; without it, a message says so."""
+    monkeypatch.setattr(epicc, "_prepare_options_file", lambda args: "o.yaml")
+    ran = []
+
+    def fake_run(cmd, **kwargs):
+        ran.append((cmd, kwargs.get("input")))
+        return types.SimpleNamespace(returncode=0, stdout="digraph {}", stderr="")
+
+    monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    args = epicc.build_parser().parse_args(["validate", "--samples", "s.tsv"])
+    monkeypatch.setattr(epicc.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.svg")) == 0
+    assert ran[-1] == (["dot", "-Tsvg", "-o", str(tmp_path / "g.svg")], "digraph {}")
+    monkeypatch.setattr(epicc.shutil, "which", lambda name: None)
+    with pytest.raises(SystemExit, match="graphviz 'dot' not found"):
+        epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.png"))
 
 
 def _graph_cmd(argv, extra, tmp_path, monkeypatch):

@@ -1,5 +1,5 @@
 """A changed uid_prefix_length renames the UID tree without rerunning
-anything (uid_rename.py, §11.2 of dev/docs/sample-uid-cache.md).
+anything (uid_rename.py).
 
 A small workflow shaped like the pipeline's: a cache job under
 sample_cache/<UID>/ whose params name the UID, a link job that links it into

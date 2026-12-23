@@ -33,7 +33,7 @@ epicc = _load_epicc()
 BASE = {
     "set-resources": {"map_srna": {"mem_mb": 32000, "runtime": "8h"},
                       "analyze_all_srna_samples_on_target_file": {"mem_mb": 16000, "runtime": "24h"}},
-    "set-threads": {"map_srna": 8, "bismark_map_pe": 12},
+    "set-threads": {"map_srna": 8, "align_bismark": 12},
     "retries": 0,
 }
 
@@ -70,12 +70,12 @@ class TestMerge:
     def test_user_keys_win_others_stay(self):
         user = {"set-resources": {"analyze_all_srna_samples_on_target_file":
                                   {"runtime": "4d", "slurm_partition": "nolimit"}},
-                "set-threads": {"bismark_map_pe": 24}}
+                "set-threads": {"align_bismark": 24}}
         m = epicc._merge_per_rule(BASE, user)
         assert m["set-resources"]["analyze_all_srna_samples_on_target_file"] == \
             {"mem_mb": 16000, "runtime": "4d", "slurm_partition": "nolimit"}
         assert m["set-resources"]["map_srna"] == BASE["set-resources"]["map_srna"]
-        assert m["set-threads"] == {"map_srna": 8, "bismark_map_pe": 24}
+        assert m["set-threads"] == {"map_srna": 8, "align_bismark": 24}
 
     def test_new_rule_is_added(self):
         m = epicc._merge_per_rule(BASE, {"set-resources": {"some_rule": {"mem_mb": 1}}})
@@ -109,84 +109,6 @@ class TestWorkflowProfile:
         assert merged["retries"] == 0               # the workflow profile's other keys stay
         assert "executor" not in merged             # the user profile's go on via --profile
 
-    def test_renamed_rule_stops_the_run(self, tmp_path, monkeypatch):
-        # STAR_map_pe's work is align_rna's since the sample cache; an entry
-        # for it would apply to nothing, so it stops the run, naming align_rna.
-        monkeypatch.chdir(tmp_path)
-        wp = _profile(tmp_path / "default", BASE)
-        user = _profile(tmp_path / "site", {
-            "set-resources": {"STAR_map_pe": {"mem_mb": 64000},
-                              "map_srna": {"mem_mb": 77000}},
-            "set-threads": {"filter_bam_pe": 16}})
-        with pytest.raises(SystemExit) as exc:
-            epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        msg = str(exc.value)
-        assert "rules that no longer exist" in msg
-        assert "  STAR_map_pe: now align_rna" in msg
-        assert "  filter_bam_pe: now align_chip" in msg
-        assert "map_srna" not in msg
-        assert not (tmp_path / ".snakemake" / "epicc").exists()
-
-    def test_renamed_rules_are_gone(self):
-        rules = {line.split()[1].rstrip(":")
-                 for f in (REPO / "workflow" / "rules").glob("*.smk")
-                 for line in f.read_text().splitlines()
-                 if line.startswith(("rule ", "checkpoint "))}
-        assert not set(epicc.RENAMED_RULES) & rules
-        new = {n for v in epicc.RENAMED_RULES.values()
-               for n in ((v,) if isinstance(v, str) else v)}
-        assert new <= rules
-
-    def test_removed_track_rule_stops_the_run(self, tmp_path, monkeypatch):
-        # make_mc_bigwig_files split into track_mc (replicates, in the sample
-        # cache) and track_merged_mc; an entry for it would tune neither
-        monkeypatch.chdir(tmp_path)
-        wp = _profile(tmp_path / "default", BASE)
-        user = _profile(tmp_path / "site", {
-            "set-resources": {"make_mc_bigwig_files": {"runtime": "12h"},
-                              "map_srna": {"mem_mb": 77000}},
-            "set-threads": ["make_coverage_atac=8"]})
-        with pytest.raises(SystemExit) as exc:
-            epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        msg = str(exc.value)
-        assert "rules that no longer exist" in msg
-        assert "make_mc_bigwig_files: now track_mc (replicate tracks); track_merged_mc (merged tracks)" in msg
-        assert "make_coverage_atac: now track_coverage (replicate coverage); track_merged_atac" in msg
-        assert "map_srna" not in msg
-        assert not (tmp_path / ".snakemake" / "epicc").exists()
-
-    def test_removed_track_rules_are_gone(self):
-        rules = {line.split()[1].rstrip(":")
-                 for f in (REPO / "workflow" / "rules").glob("*.smk")
-                 for line in f.read_text().splitlines()
-                 if line.startswith(("rule ", "checkpoint "))}
-        assert not set(epicc.REMOVED_TRACK_RULES) & rules
-        assert {n for v in epicc.REMOVED_TRACK_RULES.values() for n, _ in v} <= rules
-
-    def test_rule_with_several_successors_names_them_all(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        wp = _profile(tmp_path / "default", BASE)
-        user = _profile(tmp_path / "site", {
-            "set-resources": {"run_fastqc": {"mem_mb": 4000},
-                              "dispatch_srna_fastq": {"mem_mb": 1000}}})
-        with pytest.raises(SystemExit) as exc:
-            epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        msg = str(exc.value)
-        assert "run_fastqc: now fastqc_raw, fastqc_trimmed and fastqc_srna_reads" in msg
-        assert "dispatch_srna_fastq: nothing replaces it; remove the entry" in msg
-        assert "Rename each entry that has a successor" in msg
-
-    def test_rule_with_no_successor_asks_for_no_rename(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        wp = _profile(tmp_path / "default", BASE)
-        user = _profile(tmp_path / "site", {
-            "set-resources": {"dispatch_srna_fastq": {"mem_mb": 1000}}})
-        with pytest.raises(SystemExit) as exc:
-            epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        msg = str(exc.value)
-        assert "dispatch_srna_fastq: nothing replaces it; remove the entry" in msg
-        assert "Rename" not in msg
-
     @pytest.mark.parametrize("user_cfg", [{"executor": "slurm"}, {"set-resources": {}}, None])
     def test_unchanged_without_user_rules(self, tmp_path, monkeypatch, user_cfg):
         monkeypatch.chdir(tmp_path)
@@ -211,40 +133,50 @@ class TestWorkflowProfile:
         assert not old.exists()
 
 
+def test_every_cluster_rule_has_an_entry():
+    """A rule sent to the cluster without one gets the site's defaults."""
+    import re
+    profile = yaml.safe_load((REPO / "profiles" / "default" / "config.yaml").read_text())
+    missing = []
+    for path in [REPO / "workflow" / "Snakefile", *(REPO / "workflow" / "rules").glob("*.smk")]:
+        parts = re.split(r"^\s*(?:rule|checkpoint) (\w+):", path.read_text(), flags=re.M)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            local = re.search(r"^\s*localrule:\s*True", body, re.M)
+            missing += [f"{key}: {name}" for key in ("set-resources", "set-threads")
+                        if not local and name not in profile[key]]
+    assert missing == []
+
+
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
     assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]') == 2
 
 
 class TestUnknownRules:
-    """A per-rule entry naming no rule of the workflow (a typo) is ignored by
-    Snakemake without a word; epicc names it, for either profile."""
+    """A per-rule entry naming no rule of the workflow stops the run, naming
+    the profile file and the rules, for either profile."""
 
-    def test_user_profile_typo_is_named(self, tmp_path, monkeypatch, capsys):
+    def test_user_profile(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)
         user = _profile(tmp_path / "site", {
             "set-resources": {"map_srna": {"mem_mb": 77000},
                               "align_chipp": {"mem_mb": 9000}},
             "set-threads": ["trim_reeds_pe=8", "align_rna=8"]})
-        out = epicc._workflow_profile_with_user_rules(str(wp), str(user))
-        assert out != str(wp)  # the run goes on, the entries still merged
-        err = capsys.readouterr().err
-        line = next(l for l in err.splitlines() if "does not have" in l)
-        assert str(user / "config.yaml") in line
-        assert line.endswith(": align_chipp, trim_reeds_pe")
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), str(user))
+        msg = str(exc.value)
+        assert str(user / "config.yaml") in msg
+        assert "align_chipp" in msg and "trim_reeds_pe" in msg and "map_srna" not in msg
 
-    def test_workflow_profile_typo_is_named(self, tmp_path, monkeypatch, capsys):
-        # no --profile at all: the workflow profile is checked too
+    def test_workflow_profile(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", {**BASE, "set-threads": {"map_srnaa": 8}})
-        assert epicc._workflow_profile_with_user_rules(str(wp), None) == str(wp)
-        err = capsys.readouterr().err
-        assert "does not have" in err and err.rstrip().endswith(": map_srnaa")
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), None)
+        assert "map_srnaa" in str(exc.value)
 
-    def test_known_and_renamed_rules_are_not_listed(self, tmp_path, monkeypatch, capsys):
-        # BASE names bismark_map_pe, a rule the sample cache renamed: it is
-        # refused in a user profile, never reported as unknown
+    def test_known_rules_are_not_listed(self, tmp_path, monkeypatch, capsys):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)
         epicc._workflow_profile_with_user_rules(str(wp), None)
@@ -284,19 +216,9 @@ def test_shipped_workflow_profile_reservations():
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",
                  "trim_reads_se", "gather_gene_expression_rpkm"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "8h"}, rule
-    # grow with the data, measured at scale (PR #190 review): the mC tracks
-    # with the whole track, the DEG heatmap with the DEG count squared
+    # The mC tracks grow with the whole track, the DEG heatmap with the DEG
+    # count squared.
     for rule in ("track_mc", "track_merged_mc"):
         assert res[rule] == {"mem_mb": 16000, "runtime": "8h"}, rule
     for rule in ("call_all_DEGs", "call_all_differential_srna_clusters"):
         assert res[rule] == {"mem_mb": 32000, "runtime": "8h"}, rule
-
-
-def test_unknown_rules_warned_once_per_profile(tmp_path, monkeypatch, capsys):
-    # validate builds a snakemake call for the dry-run and another for
-    # --build-envs: the same profile is reported once
-    monkeypatch.chdir(tmp_path)
-    wp = _profile(tmp_path / "default", {**BASE, "set-threads": {"map_srnaa": 8}})
-    epicc._workflow_profile_with_user_rules(str(wp), None)
-    epicc._workflow_profile_with_user_rules(str(wp), None)
-    assert capsys.readouterr().err.count("does not have") == 1

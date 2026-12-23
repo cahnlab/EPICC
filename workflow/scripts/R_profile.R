@@ -7,12 +7,11 @@
 #                    <Profile__.pdf> <Profile_pergroup__.pdf>
 #                    <Profile_permark__.pdf> [theme.json]
 #
-# columns.tsv: the display table (read_display_table) per matrix column, in plot
-# order (matrix_sample_labels.py; plot_order), which the panels follow; a
-# column's --profile-plot-range (epicc output) replaces its y range. The y-limits are worked out here, with
-# plot_scales.R, from the very curves drawn (heatmaps_scales,
-# profiles_scale) -- the y values computing_matrix_scales writes for the
-# heatmaps.
+# columns.tsv: the display table (read_display_table), a row per matrix column in
+# plot order (matrix_sample_labels.py; plot_order), which the panels follow; a
+# column's --profile-plot-range (epicc output) replaces its y range. The y-limits
+# are worked out here, with plot_scales.R, from the very curves drawn
+# (heatmaps_scales, profiles_scale).
 
 args <- commandArgs(trailingOnly = TRUE)
 if (!length(args) %in% 9:10) {
@@ -51,8 +50,8 @@ epicc_save(p1$plot, args[7], p1$width, p1$height)
 p2 <- if (env %in% c("mC", "all")) {
   # A panel per mark (per context for mC): `all` mixes methylation (tens of
   # percent) with ChIP/RNA signal, which one shared range would flatten.
-  # heatmaps_scales: default left each context panel to autoscale before; keep
-  # that. shared puts every panel on one range.
+  # heatmaps_scales: default autoscales each panel, shared puts every panel on
+  # one range.
   plot_profile_by_context(m, display, th, limits, average, kind, ylab,
                           use_limits = mode != "default", data = d)
 } else {

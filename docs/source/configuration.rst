@@ -103,19 +103,20 @@ You can also prepare your sample file manually, without using EPICC builder. Pre
 
    Assay  Genome  Levels  Replicate_ID  Read_files  Read_layout  IP_target  Control  Peak_type  Comments
 
-The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Trailing whitespace on any field is stripped.
+The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments``) may be left blank or omitted from the right-hand end of a row for assays without IP targets (e.g. WGBS). Leave such a cell empty: ``NA`` or ``None`` is read as a name. Lines starting with ``#`` are skipped, so rows can be parked without deleting them. The builder keeps such commented rows: it shows them greyed out, leaves them out of its checks, and writes them back as they were. Its ``Comment Selected`` button comments or uncomments rows. An active row whose ``Control`` is a commented sample is an error. Spaces before or after a value are ignored.
 
 - **Assay**: The experimental method only. Must be one of: ``ChIP``, ``CUT_RUN``, ``CUT_TAG``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``WGBS``, ``WGBS_nd``, ``PBAT``, ``EMseq``, ``dmC``.
 
-- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file and must not contain ``__``. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
+- **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file, and follow :ref:`the rules for names <ref-names>`. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
-- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``). Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
+- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``), so two different samples must not give the same label: ``genotype:WT_a,tissue:b`` and ``genotype:WT,tissue:a_b`` stop the run. Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
 - **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same ``Levels`` stay two controls.
 
 - **Read_files**: Path to input data. Accepts:
 
   - SRA accession (downloaded automatically): ``SRR27821931``
+  - FASTQ files end in ``.fastq.gz``, ``.fq.gz``, ``.fastq`` or ``.fq``, BAM files in ``.bam`` and bedMethyl files in ``.bed.gz`` or ``.bedmethyl.gz``, in small letters or capitals.
   - Multiple inputs merged with ``+``: ``SRR27821931+SRR27821932``, or ``a.fq.gz+b.fq.gz``. ``+``-merge works for SRA accessions and FASTQ files (local or URL) and all components must be of the same type. For PE FASTQs, keep each pair together: ``a_R1.fq.gz,a_R2.fq.gz+b_R1.fq.gz,b_R2.fq.gz``. BAM and bedMethyl inputs cannot be merged this way; merge them upstream.
   - Local FASTQ path (SE): ``/archive/fastq/sample.fq.gz``
   - Local FASTQ paths (PE, comma-separated R1,R2): ``/archive/fastq/sample_R1.fq.gz,/archive/fastq/sample_R2.fq.gz``
@@ -123,7 +124,9 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
   - Public S3 URI: ``s3://bucket/key/sample.bam``. Only public (authentication-free) objects are supported: there is no request signing and no credentials. Requester-Pays buckets (including SRA's Original-Format ``s3://sra-pub-src-*`` buckets) do not work; use the plain SRA accession instead.
   - Local BAM path: a modBAM for ``dmC``, or a BAM for any other assay, aligned or not (see :ref:`BAM inputs <ref-bam-inputs>`). SAM files are not accepted; convert them with ``samtools view -b -o sample.bam sample.sam``.
 
-  Local paths must exist before the run starts, and the same file or accession must not appear in more than one sample.
+  A ``dmC`` row takes a modBAM or a bedMethyl file, never an SRA run or a FASTQ file; every other assay takes SRA runs, FASTQ files or a BAM.
+
+  Local paths must exist before the run starts, and the same file or accession must not appear twice in one row, nor in two samples.
 
   If a download fails, see :ref:`faq-download-failed`.
 
@@ -131,9 +134,9 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **IP_target**: Required for ``ChIP``, ``CUT_RUN`` and ``CUT_TAG``, including control rows. The antibody target (e.g. ``H3K9me2``, ``TB1``) for IP samples, or the control type (e.g. ``Input``, ``WCE``, ``IgG``) for control samples. Leave blank for other assays.
 
-- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling, and on ``RAMPAGE`` rows for TSS calling. Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling. On a ``RAMPAGE`` row, it names an RNA-seq sample (see :ref:`RAMPAGE <ref-rampage-control>` below). Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
 
-- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is fixed narrow type). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
+- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is an option, ``atac_callpeaks.peaktype``, ``narrow`` unless you change it). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
 
 - **Comments**: Optional free text for your own notes (e.g. ``resequenced 2026-03; higher duplication than rep2``). Never read by the pipeline and never part of analysis names or output paths. The column may be omitted entirely.
 
@@ -147,7 +150,7 @@ ChIP-seq — Histones and Transcription Factors
 
 - **Assay**: ``ChIP``.
 
-- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. Motifs analysis (when selected) are only performed on ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``.
+- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. The motif analysis (when it is on) is done only for ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``.
 
 - **IP_target**: Required for all ChIP samples including controls. The name of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``, ``WCE``, or ``IgG`` for controls).
 
@@ -222,12 +225,14 @@ RNA-seq
 - **IP_target**: Leave blank.
 - **Control**: Leave blank.
 
+.. _ref-rampage-control:
+
 RAMPAGE
 ^^^^^^^^
 
 - **Assay**: ``RAMPAGE``
 - **IP_target**: Leave blank.
-- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the corresponding RNAseq sample (used for normalization and TSS calling).
+- **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the RNA-seq sample that the transcription start sites (TSS) are called against, whatever its ``Levels``. Left blank, all the RNA-seq replicates with the same ``Levels`` are used. Without any, no TSS is called for the sample, which still gets its tracks.
 
 small RNA-seq
 ^^^^^^^^^^^^^^
@@ -260,10 +265,10 @@ Direct Methylation from Long-Read Sequencing (dmC)
 
 - **Read_files**: Path to input file. Supports:
 
-  - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy)
-  - **bedMethyl**: Pre-computed methylation calls in bedMethyl format (e.g. from ``modkit pileup``)
+  - **modBAM**: BAM files with MM/ML methylation tags from basecalling (e.g. Dorado, Guppy), aligned or not
+  - **bedMethyl**: methylation calls already made by ``modkit pileup``. The file must have modkit's 18 columns: EPICC reads the numbers of modified and unmodified calls (columns 12 and 13), which the 11-column bedMethyl files of other tools or databases do not have.
 
-  The pipeline automatically detects the format, from the file name and then from the content. modBAM files are aligned (or used as they are, if already aligned and sorted against the reference) and processed through ``modkit pileup``. Both formats are converted to Bismark's CX report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
+  The pipeline automatically detects the format, from the file name and then from the content. A modBAM already aligned to the genome is used as it is (sorted first if needed). One that is not aligned, or is aligned to another genome or another version of it (told by the names and lengths of the chromosomes), is aligned with mm2plus, its methylation tags kept. The calls are then counted with ``modkit pileup``. Both formats are converted to Bismark's CX report format for downstream analysis. BAM and bedMethyl inputs cannot be ``+``-merged.
 
 - **Read_layout**: Only ``SE`` is currently supported.
 - **IP_target**: Leave blank.
@@ -281,9 +286,17 @@ The sample file has no ``Sample_ID`` column; the builder only shows one, read-on
 
 ``Genome``, ``Peak_type``, ``Read_files``, ``Read_layout``, ``Control`` and ``Comments`` never contribute to the ``Sample_ID``.
 
-A sample file that still has a ``Sample_ID`` column (from an older EPICC) is refused. To convert it, delete the column and set each ``Control`` to the derived ID of its control row; the builder shows the derived IDs when it imports the file, and leaves the column out of its export.
+A column EPICC does not know stops the run, with a message naming it. A column without a name is ignored when it is empty (a tab left at the end of the lines), and stops the run when a row has something in it. The builder drops the columns that would stop the run when it imports a file, and names them.
 
-Level values, ``IP_target`` and ``Replicate_ID`` become part of file names. They must not contain whitespace, ``/`` or shell metacharacters, must not contain ``__``, and must not start or end with ``_``. Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
+You can edit the file in a spreadsheet program: save it as tab-delimited text, in UTF-8. The quotes such programs put around some cells, and the empty lines they leave under the table, are ignored.
+
+.. _ref-names:
+
+**Names.** Level values, ``IP_target``, ``Replicate_ID`` and ``Genome`` become part of file names. Use letters, digits, ``.``, ``-`` and ``_``, without spaces. A name must not contain ``__`` (EPICC puts it between the parts of a file name), and must not start or end with ``_``, nor start with ``-`` (write ``minusP`` rather than ``-P``). The ``analysis_name`` and the labels of target files, in the options file, follow the same rules. There, put a name that looks like a number or a date in quotes (``analysis_name: "2024.10"``): without them, YAML would read 2024.1, and EPICC stops to say so. The same goes for the name of a genome (``"38":``). On the command line and in the sample file, no quotes are needed.
+
+A message about the sample file gives the number of the row, counted from the first sample: the header, the lines that start with ``#`` and the empty lines are not counted.
+
+Two rows must not derive the same ID for the same genome: give different libraries different ``Replicate_ID`` values (or ``IP_target`` values), and list several sequencing runs of one library in one row with ``+``.
 
 .. _ref-multi-genome:
 
@@ -291,6 +304,8 @@ Mapping one sample to several genomes
 -------------------------------------
 
 A comma-separated ``Genome`` (e.g. ``B73,W22``) maps one sample to every listed reference. Reads are downloaded and trimmed once, and then aligned to each reference. From alignment onward every file name carries the genome as ``<Sample_ID>__<Genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__B73.bam``), so the analyses for different references never collide. Each genome needs its own entry under ``genomes:`` in the options file and may not appear twice in the list.
+
+A sample can also have one row per genome. These rows must have the same ``Read_files`` and the same ``Read_layout``. A ``Control`` must be mapped to every genome of the samples that name it.
 
 Analysis-level (merged-replicate) files use a derived name, ``{Assay}__{levels_label}__{IP_target}__{Genome}``, where ``Assay`` is combined with the peak type for pulldown assays (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``). This internal combined token appears in output paths; it is not a valid sample file value.
 
@@ -304,7 +319,11 @@ Summary
 
 The default options file is ``config/epicc-options.yaml``. It is commented inline, and every option is listed in the :ref:`Full list of options <ref-full-options>` below. Write your own options file, with the builder or from a copy of the default one, and pass it with ``epicc run --options my_options.yaml``. Your file only needs the options you change: any option it leaves out keeps its default value from ``config/epicc-options.yaml``. Blocks merge key by key, so a file with only ``deg_options: {fdr: 0.01}`` keeps the other ``deg_options`` keys at their defaults.
 
-An option that was renamed or removed (for example ``aligned_bams``, ``structural_rna_depletion`` or a top-level ``jaspar_db``) stops the run at startup, with a message naming what replaces it. The builder names such options when it imports a file, and leaves them out.
+An option left empty (``dmr_caller:`` with nothing after it) keeps its default value too, except in the entry of a genome, where an empty file or setting is one the genome doesn't have. An empty entry of ``browser_colors``, ``heatmap_colors`` or ``heatmap_interpolation`` stops the run: write hex colours in quotes (``"#1b9e77"``), since YAML reads what follows an unquoted ``#`` as a comment.
+
+An option EPICC does not know stops the run at startup, with a message naming it and where it was given (see :ref:`faq-unknown-options`). The builder names such options when it imports a file, and leaves them out.
+
+So does a value an option does not take, such as a misspelt word or a decimal comma (see :ref:`faq-refused-value`).
 
 A relative path (e.g. ``sample_file`` or ``output_dir``) is read from the EPICC folder in a clone of the repository, and from the folder you start ``epicc`` from in a conda install.
 
@@ -316,7 +335,7 @@ Repository folder
 Analysis name
 ^^^^^^^^^^^^^
 
-``analysis_name`` labels combined output files (e.g. matrices, plots, reports).
+``analysis_name`` labels combined output files (e.g. matrices, plots, reports). It follows :ref:`the rules for names <ref-names>`: no space, no ``__``.
 
 Sample file path
 ^^^^^^^^^^^^^^^^
@@ -332,6 +351,8 @@ Output folders
 
 ``genome_dir`` (default ``genomes``) is where it prepares and stores the reference files and indices. It is recommended not to change it, and to keep a single genome directory across multiple sessions of ``epicc`` to save computing resources, storage and time.
 
+The path of either folder must not hold spaces, quotes or characters such as ``(``, ``&`` or ``*``: the tools EPICC runs can't take them. A relative path must not start with ``-`` or have ``=`` in its first folder either (``q=0.05/results``): give the full path (``/home/me/q=0.05/results``), or choose another name.
+
 Analysis parameters
 ^^^^^^^^^^^^^^^^^^^
 
@@ -342,7 +363,7 @@ Full documentation is available in ``config/epicc-options.yaml`` (all options ar
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. The namespace is required; a missing ``genomes:`` block is a startup error. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name must not contain ``__``.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. The fields ``fasta_file``, ``gff_file``, ``gtf_file``, ``te_file``, ``gaf_file`` and ``gene_info_file`` accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name follows :ref:`the rules for names <ref-names>`.
 
 .. code-block:: yaml
 
@@ -361,11 +382,13 @@ For each reference genome name used in the ``Genome`` column of the sample file,
        #star_index: "--genomeSAindexNbases 12"  # optional; auto-computed if omitted
        #structural_rna_fafile: "<auto>"         # optional; auto-derived via Infernal/Rfam if omitted
 
-Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Any value provided explicitly in the options file overrides the computed value.
+Several fields are auto-derived at runtime and do not need to be specified: ``gtf_file`` (generated from GFF via gffread), ``genomesize`` (total non-N bases in FASTA), ``star_index`` parameters, ``structural_rna_fafile`` (fetched from Rfam via Infernal), and ``ncbi_taxid`` (looked up via the NCBI Datasets CLI). Leaving one out, leaving it empty and setting it to ``"<auto>"`` are the same. Any value provided explicitly in the options file overrides the computed value.
 
-The ``te_file`` field accepts ``.bed(.gz)`` (used as-is) or ``.gff3(.gz)`` (auto-converted to BED6 using the GFF3 ``ID=`` attribute as the name column). The name of each feature must be unique.
+The gene annotation (``gff_file``) must be of the same assembly as the FASTA, with the same chromosome names. Genes on a chromosome or contig that the FASTA does not have (often the plastid, or unplaced contigs) are left out, with a warning that names them; a GFF without any gene on the genome stops the run.
 
-The GO database for each genome is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when multiple genomes of the same species are configured (e.g. ColCEN and TAIR10).
+The ``te_file`` field accepts a BED (``.bed(.gz)``) or a GFF3 file (``.gff3(.gz)``), its columns separated by tabs. The name of each TE must be unique: it is the 4th column of the BED, or the ``ID=`` attribute of the GFF3. EPICC keeps the first six columns of a BED (chromosome, start, end, name, score, strand) and leaves out its header, comment and ``track`` lines; a score that is not a number becomes ``0``, and a missing strand ``.``.
+
+The GO database for each genome is auto-derived as ``org.<G><species>.eg.db`` (e.g. ``org.Athaliana.eg.db``) and installed into and loaded from ``genomes/<refgenome>/GO/`` to prevent collisions when multiple genomes of the same species are configured (e.g. ColCEN and TAIR10). It is an R package, so with ``GO: true`` the ``genus`` and ``species`` take only letters, digits and ``.`` (``ananassa`` rather than ``x-ananassa``).
 
 Three more genome fields are optional:
 
@@ -373,7 +396,7 @@ Three more genome fields are optional:
 - ``conversion_control_chroms`` lists chromosomes whose cytosines are unmethylated, such as the plastid or a lambda spike-in, named as in the FASTA. Their methylation is the ``False_positive_rate`` of the mC mapping stats. The default is ``[Pt, ChrC, chrC]``; ``[]`` means none. dmC samples get the rate only when the genome sets this field.
 - ``alt_te_file`` is a TE annotation used for one run in place of ``te_file``. It is usually set by ``epicc run --te-file``, and its outputs are kept apart from those of ``te_file``.
 
-Setting ``only_genome`` to one of genome names present in the sample and options files analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same). The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
+Setting ``only_genome`` to one of the genome names in the sample and options files analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same). The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
 
 .. _ref-output-options:
 
@@ -387,9 +410,9 @@ Main output options
 
 - ``full_analysis`` (default ``true``): runs the whole analysis. Each data type gets its own analyses (peak calling, differential expression, DMRs, ...), and the data types are then combined (UpSet plots, heatmaps, metaplots). When ``false``, EPICC stops after mapping and coverage tracks (bigwigs). On the command line: ``--full-analysis`` / ``--no-full-analysis``.
 
-- ``te_analysis`` (default ``false``): when ``true``, the combined analysis also draws heatmaps and metaplots over the transposable elements of the ``te_file`` annotation, in addition to the plots over genes. Every genome of the run needs a ``te_file`` (or ``--te-file``): a genome without one stops the run at startup. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. On the command line: ``--te-analysis`` / ``--no-te-analysis``.
+- ``te_analysis`` (default ``false``): when ``true``, EPICC also draws heatmaps and metaplots over the transposable elements of the ``te_file`` annotation, in addition to the plots over genes. With small RNA samples, it also runs ShortStack on the transposable elements and compares the samples there (differential clusters). The TE analysis is made even when ``full_analysis`` is ``false``. Every genome of the run needs a ``te_file`` (or ``--te-file``): a genome without one stops the run at startup. The feature name (4th column of BED, or ``ID=`` attribute for GFF3) must be unique. On the command line: ``--te-analysis`` / ``--no-te-analysis``.
 
-- ``GO`` (default ``false``): runs the Gene Ontology analysis on the differentially expressed genes. It is off by default because it needs two files that you prepare for each genome, ``gaf_file`` and ``gene_info_file`` (see :ref:`Reference genome files <ref-reference-genomes>`). EPICC then builds the GO database itself. :ref:`Gene Ontology analysis <ref-help-go-analysis>` explains how to make the two files. They are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN). The Maize B73 (v5) annotation file in ``data/`` is in the standard GAF layout, and must be converted first (Step 1 of that page). On the command line: ``--go`` / ``--no-go``.
+- ``GO`` (default ``false``): runs the Gene Ontology analysis on the differentially expressed genes. It is off by default because it needs two files that you prepare for each genome, ``gaf_file`` and ``gene_info_file`` (see :ref:`Reference genome files <ref-reference-genomes>`). EPICC then builds the GO database itself. :ref:`Gene Ontology analysis <ref-help-go-analysis>` explains how to make the two files. They are provided in the ``data/`` folder for Arabidopsis thaliana (TAIR10 / ColCEN). On the command line: ``--go`` / ``--no-go``.
 
 - ``plot_allreps``: When ``true``, all individual replicates are shown on heatmaps, metaplots, and browser shots. When ``false`` (default), each sample is represented by its merged replicates track.
 
@@ -497,7 +520,7 @@ Coverage tracks
 
 Each sample gets bigwig coverage tracks.
 
-- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools ``bamCoverage`` options (``params``). ChIP tracks are CPM-normalised with reads extended to 300 bp by default; ATAC tracks are CPM-normalised.
+- ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools options (``params``). For ChIP-seq, CUT&RUN and CUT&Tag these are the options of ``bamCompare``, which makes the log2FC tracks (IP over control). The coverage track of each replicate, which the PCA also reads, is made by ``bamCoverage`` with the same options, except the few that only ``bamCompare`` has. By default the tracks are CPM-normalised (counts per million mapped reads, so that samples sequenced to different depths can be compared), with reads extended to 300 bp. ATAC tracks are made by ``bamCoverage`` and are CPM-normalised by default.
 - ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``). The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE. ``file_order`` and ``param_bg`` are internal; leave them as they are.
 
 RNA-seq duplicates
@@ -562,7 +585,7 @@ Differential expression
 
 - ``qlf`` (default): quasi-likelihood F-test, then the fold-change cutoff.
 - ``treat``: tests against the fold-change cutoff itself, so the FDR already accounts for it. It gives fewer, firmer DEGs.
-- ``exact``: the classic ``exactTest``, the method EPICC used before.
+- ``exact``: edgeR's classic ``exactTest``.
 
 A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the tested fold change. Every test needs replicates: at least one sample group must have two libraries, since edgeR estimates its dispersions from them, and the run stops otherwise.
 
@@ -675,11 +698,15 @@ Target files
 
 Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them, from the file and label you give on the command line (``--input-file`` and ``--plot-label``, see :doc:`usage`). These replace the target files and labels below, so leave those as they are. A normal run (``epicc run``) uses none of them. Of the options below, ``epicc output`` reads only ``rnaseq_background_file``, when ``--background`` is not given. The files must exist before you start the command.
 
-- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. ``rnaseq_background_file`` is the GO background (``default``: all genes).
+They can be compressed (``.gz``), and hold comments (lines starting with ``#``) and empty lines. A label follows :ref:`the rules for names <ref-names>`, and can't be a name EPICC gives its own targets (``all_genes``, ``all_TEs``, ``combined_peaks``, ...).
+
+By default these options name small example files on the ColCEN genome, in the ``data/`` folder of EPICC. Use them as models for your own: ``example_target_genes.txt`` (a list of genes), ``example_target_genes.bed`` (the same genes as regions), ``example_target_loci.bed`` (regions for browser shots) and ``example_miRNAs.gff3`` (regions for the sRNA cluster analysis). The :ref:`epicc output <ref-additional-output>` section of the Usage page shows what each holds.
+
+- ``rnaseq_target_file`` and ``rnaseq_target_file_label``: genes for the expression plots and GO analysis. A tab-delimited file whose first column holds gene IDs, as in the GFF, and an optional second column holds labels. A header line is optional; its first column is then ``GID``. ``rnaseq_background_file`` is the GO background (``default``: all genes).
 - ``motif_target_file``, ``motif_target_file_label`` and ``motif_ref_genome``: a BED file of regions for motif analysis, and the genome it refers to.
-- ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file.
+- ``srna_target_file`` and ``srna_target_file_label``: regions for the sRNA cluster analysis (tab-delimited, BED or GFF3), used as the ShortStack loci file. Each region needs a name of its own.
 - ``heatmap_target_file`` and ``heatmap_target_file_label``: a BED file of regions for heatmaps and metaplots. A list of files makes each one a region group of the same plot, and ``heatmap_target_labels`` names the groups.
-- ``browser_target_file`` and ``browser_target_file_label``: a BED file of regions for browser shots, one page per region.
+- ``browser_target_file`` and ``browser_target_file_label``: a BED file of regions for browser shots, one page per region, each with its bin size.
 
 Plotting options
 ----------------
@@ -691,7 +718,7 @@ These options change only the plots: nothing upstream is recomputed when they ch
 Heatmaps and metaplots
 ^^^^^^^^^^^^^^^^^^^^^^
 
-- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns; ``sample`` gives each sample its own range, the same way. ``shared`` gives every column one range, set the same way as deeptools (from the 1st to the 98th percentile of its values); ``default`` gives each data type one range (all ChIP marks together), using deeptools calculations.
+- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns, or for methylation from 0 to ``heat_mcg``, ``heat_mchg`` or ``heat_mchh``; ``sample`` gives each sample its own range, the same way. ``shared`` gives every column one range, set the same way as deeptools (from the 1st to the 98th percentile of its values); ``default`` gives each data type one range (all ChIP marks together), using deeptools calculations.
 - ``heatmaps_sort_options`` (default ``mean``): regions are sorted by their ``mean`` or ``median`` signal, highest first, or kept in the order of the regions file with ``no``.
 - ``profiles_scale`` (default ``mean``): profile curves average the regions with their ``mean`` or ``median``.
 - ``stranded_heatmaps`` (default ``true``): stranded data (RNA-seq, sRNA) contribute the track of the region's own strand.
@@ -720,7 +747,7 @@ Plot appearance
 
 These settings apply to heatmaps, metaplots and browsers, in a full run and in ``epicc output``. They change only the plots: nothing is recomputed.
 
-**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE included) and ``Oranges`` for mC. Continuous tracks are smoothed (``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data type, or per mark, with ``plot_theme_overrides`` in the options file (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins over its data type's. RNA-seq and RAMPAGE are data types of their own, named as their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the other as it is. The old keys ``RNA`` and ``RNA_RAMPAGE`` stop the run, naming the new ones. A list whose colours are all white or nearly so is refused. For one run:
+**Colours.** The defaults are ``seismic`` for the non-mC data types (RAMPAGE included) and ``Oranges`` for mC. Continuous tracks are smoothed (``bilinear``) and mC is drawn as blocks (``nearest``). Change them per data type, or per mark, with ``plot_theme_overrides`` in the options file (``heatmap_colors``, ``heatmap_interpolation``, ``heatmap_missing_color``). A mark's entry (an IP target such as ``H3K9me2``, ``RAMPAGE``, ``sRNA_24nt``) wins over its data type's. RNA-seq and RAMPAGE are data types of their own, named as their marks (``RNAseq``, ``RAMPAGE``, like ``ATAC``), so changing one leaves the other as it is. A list whose colours are all white or nearly so is refused. For one run:
 
 .. code-block:: bash
 
@@ -827,7 +854,7 @@ To keep a site profile outside the repository (the usual choice for conda-instal
    epicc init-profile slurm my-cluster    # SLURM
    epicc init-profile uge my-cluster      # UGE/SGE
 
-This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``. The lines marked ``EDIT:`` are commented out: uncomment and fill in the ones your cluster needs (the SLURM account, if your cluster requires one), adjust per-rule resources if needed, and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing profile. A placeholder left in a commented line does nothing; ``epicc`` only stops, before submitting anything, if you uncomment a line without replacing its ``<your-...>`` value.
+This copies the template to ``~/.config/snakemake/my-cluster/config.yaml``. In the SLURM template, the lines marked ``EDIT:`` are commented out: uncomment and fill in the ones your cluster needs (the SLURM account, if your cluster requires one). In the UGE template, they say what to change in the ``qsub`` command (see below). Adjust per-rule resources if needed, and run with ``--profile my-cluster``. Use ``--force`` to overwrite an existing profile. A placeholder left in a commented line does nothing; ``epicc`` only stops, before submitting anything, if you uncomment a line without replacing its ``<your-...>`` value.
 
 The shipped SLURM profile sets:
 
@@ -836,7 +863,14 @@ The shipped SLURM profile sets:
 - ``slurm-requeue: true`` — leaves node failures and preemption to SLURM's requeue, so the plugin keeps tracking the job under its original ID. Without it, on a cluster with ``JobRequeue=1``, a ``NODE_FAIL`` is reported as a failure and ``retries`` submits a second copy while SLURM's requeued one runs; the two overwrite each other's outputs. Do not use ``slurm-no-requeue``: a preempted job is then cancelled and the plugin waits on it indefinitely.
 - ``default-resources: runtime="1h"`` — fallback wall time (60 minutes) for a rule that does not declare its own. Rules override it with their own ``runtime``; raise it, or add per-rule overrides under ``set-resources``, if your cluster has tighter limits or longer jobs.
 
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
+The shipped UGE profile sends each job with one ``qsub`` command, ``cluster-generic-submit-cmd``. Two names in it depend on the cluster:
+
+- ``-pe threads``: the parallel environment that gives a job several slots on one machine. ``qconf -spl`` lists those of your cluster.
+- ``-l m_mem_free``: the memory request, called ``mem_free`` or ``h_vmem`` on some clusters. Grid Engine counts it once per slot, so the command divides the memory of the job by its number of threads.
+
+If your cluster needs a run time, add ``-l h_rt=$(( {resources.runtime} * 60 ))`` to the command. The log of each job is in ``hpclogs/<step>/``, in the EPICC folder (with an installed EPICC, in the folder you start the run from).
+
+Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
 
 Run ``epicc run`` from a login or development node, not from inside an ``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm`` deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and on clusters where that variable is the only route to ``slurm.conf`` every submitted job then fails with ``srun: fatal: Could not establish a configuration source``. If submitting from within a job is unavoidable, restore the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the profile. A second, independent cause is ``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF`` inside the job wherever the run was launched. 0.6.2 fixes it, and ``config/epicc-env.txt`` excludes 0.6.1. If ``conda list -n epicc jobstep`` shows 0.6.1, update the plugin:
 
@@ -856,7 +890,7 @@ In-line customization
 
 .. _ref-named-overrides:
 
-Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that override the options file: ``--chip-aligner``, ``--atac-aligner``, ``--chip-mapping-strategy``, ``--atac-mapping-strategy``, ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``, ``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``, ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``, ``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``, ``--cut-narrow-caller``, ``--pseudorep-control``, ``--force-bam-realign``, ``--rfam-pin-release``, ``--analysis-name``, ``--ref-genome``, ``--te-file``, ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*`` equivalents, ``--heatmaps``, ``--profiles`` and ``--jaspar-db``. Nested settings (``dmr_thresholds.*``, ``chip_callpeaks.params``, ``cut_callpeaks.*``) are applied through a temporary merged options file, so sibling keys not given on the command line keep the values from the options file.
+Commonly tuned options have named ``epicc run`` / ``epicc validate`` flags that override the options file: ``--chip-aligner``, ``--atac-aligner``, ``--chip-mapping-strategy``, ``--atac-mapping-strategy``, ``--[no-]full-analysis``, ``--[no-]te-analysis``, ``--[no-]go``, ``--rna-deduplicate``, ``--methylation-contexts``, ``--dmr-caller``, ``--dmr-min-diff``, ``--dmr-min-cytosines``, ``--dmr-q-value``, ``--dmr-sigma-n``, ``--chip-callpeaks-params``, ``--cut-broad-caller``, ``--cut-narrow-caller``, ``--pseudorep-control``, ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, the ``--srna-deg-*`` equivalents, ``--heatmaps``, ``--profiles``, ``--heatmap-colors``, ``--browser-colors``, ``--heatmaps-scales``, ``--[no-]heatmap-profile``, ``--plot-group-by``, ``--sample-order``, ``--mark-order``, ``--jaspar-db``, ``--[no-]jaspar-pin-release``, ``--[no-]rfam-pin-release``, ``--[no-]force-bam-realign``, ``--registration``, ``--[no-]hash-local-inputs``, ``--keep-intermediates``, ``--use-node-tmpdir``, ``--analysis-name``, ``--ref-genome``, ``--te-file``, ``--samples``, ``--output-dir`` and ``--genome-dir``. :ref:`Running the pipeline <ref-running-pipeline>` says what each one takes. A flag for a setting inside a block (``dmr_thresholds``, ``deg_options``, ``cut_callpeaks``, ``plot_order``, ``browser_colors``, a genome's entry, ...) changes that setting alone: the others of the block keep the values of the options file.
 
 Any other configuration option can be overridden by passing it after ``--`` to ``epicc run``, using Snakemake's ``--config`` flag:
 
@@ -890,10 +924,10 @@ Run and sample file
    Default: not set (all genomes). Analyze only the samples mapped to this genome. Same as ``--ref-genome``.
 
 ``output_dir``
-   Default: ``results``. Not in ``config/epicc-options.yaml``. Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
+   Default: ``results``. Where EPICC writes its results. Same as ``--output-dir``. See `Output folders`_.
 
 ``genome_dir``
-   Default: ``genomes``. Not in ``config/epicc-options.yaml``. Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
+   Default: ``genomes``. Where EPICC prepares reference files and indices. Same as ``--genome-dir``.
 
 Reference genomes
 -----------------
@@ -901,7 +935,7 @@ Reference genomes
 See `Reference genome files`_.
 
 ``genomes.<GENOME>.genus`` and ``genomes.<GENOME>.species``
-   Default: none. The genus and species, used to name the GO database and to look up the taxonomy.
+   Default: none. The genus and species, used to name the GO database and to look up the taxonomy. With ``GO: true``, letters, digits and ``.`` only.
 
 ``genomes.<GENOME>.fasta_file``
    Default: none (required). The genome sequence: a local path or a URL, gzipped or not.
@@ -922,7 +956,7 @@ See `Reference genome files`_.
    Default: none. The two files the GO database is built from. Needed only with ``GO: true``.
 
 ``genomes.<GENOME>.structural_rna_fafile``
-   Default: derived with Infernal and Rfam. A FASTA file of structural RNAs to deplete from sRNA reads, used as given.
+   Default: derived with Infernal and Rfam. A FASTA file of structural RNAs to deplete from sRNA reads, used as given. It must be a file on your machine, not a URL.
 
 ``genomes.<GENOME>.ncbi_taxid``
    Default: looked up from the genus and species. The NCBI taxonomy ID.
@@ -946,7 +980,7 @@ Analyses run
    Default: ``true``. ``false`` stops after mapping and coverage tracks. See `Main output options`_.
 
 ``te_analysis``
-   Default: ``false``. Also draws heatmaps and metaplots over the TE annotation. See `Main output options`_.
+   Default: ``false``. Also draws heatmaps and metaplots over the TE annotation, and analyzes small RNAs on it. See `Main output options`_.
 
 ``plot_heatmaps`` and ``plot_profiles``
    Default: ``["regions", "tss", "tes"]``. The heatmaps and metaplots a full run draws; ``[]`` for none.
@@ -1023,7 +1057,7 @@ Each of these blocks has one entry per data type, and may add an entry for one a
    Default: ``0``. Bases cut from the start of each read (e.g. 10 for mC with the Pico kit).
 
 ``adapter1.<TYPE>`` and ``adapter2.<TYPE>``
-   Default: ``"auto"``; NextFlex adapters for sRNA, Nextera adapters for ATAC. The adapter sequences; ``auto`` lets fastp detect them.
+   Default: ``"auto"``; NextFlex adapters for sRNA, the Nextera adapter (``CTGTCTCTTATACACATCT``) for ATAC. The adapter sequences as they are read after a short insert, that is on the 3' side of the read; ``auto`` lets fastp detect them.
 
 ChIP-seq and ATAC-seq mapping
 -----------------------------
@@ -1047,7 +1081,7 @@ ChIP-seq and ATAC-seq mapping
    Default: none. Extra options for chromap, for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq alike.
 
 ``chip_tracks.binsize`` and ``chip_tracks.params``
-   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``. The bin size and ``bamCoverage`` options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
+   Default: ``1`` and ``"--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"``. The bin size and the deeptools options of ChIP-seq, CUT&RUN and CUT&Tag tracks. See `Coverage tracks`_.
 
 ``atac_tracks.binsize`` and ``atac_tracks.params``
    Default: ``1`` and ``"--normalizeUsing CPM"``. The bin size and ``bamCoverage`` options of ATAC-seq tracks.
@@ -1080,7 +1114,7 @@ Peaks
    Default: ``"matched"``. The control of the pseudo-replicate peak calls: ``matched``, ``halves`` or ``full``.
 
 ``atac_callpeaks.peaktype`` and ``atac_callpeaks.params``
-   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift 75 --extsize 150"``. The ATAC-seq peak type and MACS2 options.
+   Default: ``"narrow"`` and ``"--keep-dup all --nomodel --shift -75 --extsize 150"``. The ATAC-seq peak type and MACS2 options. The reads, single-end or paired-end, are first shifted onto the Tn5 cut sites (+4 bp on the plus strand, -5 bp on the minus strand); ``--shift`` set to minus half of ``--extsize`` then centres each read on its cut site.
 
 ``rampage_calltss.params``
    Default: ``"--keep-dup all --nomodel --extsize 100"``. The MACS2 options of RAMPAGE TSS calls.
@@ -1279,25 +1313,25 @@ Target regions and genes
 See `Target files`_.
 
 ``motif_target_file_label``, ``motif_target_file`` and ``motif_ref_genome``
-   Default: ``"target_motifs"``, ``"data/target_genes.bed"`` and ``"ColCEN"``. Regions for motif analysis, their label and their genome.
+   Default: ``"target_motifs"``, ``"data/example_target_genes.bed"`` and ``"ColCEN"``. Regions for motif analysis, their label and their genome.
 
 ``rnaseq_target_file_label`` and ``rnaseq_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.txt"``. Genes for the expression plots and GO analysis, and their label.
+   Default: ``"target_genes"`` and ``"data/example_target_genes.txt"``. Genes for the expression plots and GO analysis, and their label.
 
 ``rnaseq_background_file``
    Default: ``"default"`` (all genes). The GO enrichment background.
 
 ``srna_target_file_label`` and ``srna_target_file``
-   Default: ``"miRNAs"`` and ``"config/ath.gff3"``. Regions for the sRNA cluster analysis, and their label.
+   Default: ``"miRNAs"`` and ``"data/example_miRNAs.gff3"``. Regions for the sRNA cluster analysis, and their label.
 
 ``heatmap_target_file_label`` and ``heatmap_target_file``
-   Default: ``"target_genes"`` and ``"data/target_genes.bed"``. Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
+   Default: ``"target_genes"`` and ``"data/example_target_genes.bed"``. Regions for heatmaps and metaplots (one file, or a list of region groups), and their label.
 
 ``heatmap_target_labels``
    Default: each file's name. The names of the region groups, one per heatmap target file.
 
 ``browser_target_file_label`` and ``browser_target_file``
-   Default: ``"target_loci"`` and ``"data/target_loci.bed"``. Regions for browser shots, and their label.
+   Default: ``"target_loci"`` and ``"data/example_target_loci.bed"``. Regions for browser shots, and their label.
 
 Browser shots
 -------------

@@ -2,24 +2,25 @@
 """
 Validation script for direct methylation (dmC) inputs.
 
-Supports automatic detection and validation of:
+Validates, or tells apart by content:
 - modBAM files: BAM files with MM/ML methylation tags from ONT basecalling
 - bedMethyl files: pre-computed methylation calls in BED format
 
 Usage:
-    python validate_dmc_input.py <input_type> <input_file> [<chrom_sizes>]
-    python validate_dmc_input.py detect <input_file>
+    python validate_dmc_input.py modBAM <input_file>
+    python validate_dmc_input.py bedMethyl <input_file> [<chrom_sizes>]
+    python validate_dmc_input.py sniff <input_file>
 
 Arguments:
-    input_type: "modBAM", "bedMethyl", or "detect" (auto-detect type)
     input_file: Path to the input file
-    chrom_sizes: Path to chrom.sizes file (optional, for reference validation)
+    chrom_sizes: Path to the genome's chrom.sizes (optional): the bedMethyl must
+        have calls on its chromosomes, within their lengths
 
 Exit codes:
-    0: Validation passed (or detection succeeded)
-    1: Validation failed (or detection failed)
+    0: Validation passed
+    1: Validation failed
 
-When using "detect" mode, the detected type is printed to stdout.
+"sniff" prints modBAM, bedMethyl or unknown, from the content alone.
 """
 
 import sys
@@ -28,13 +29,13 @@ import gzip
 from pathlib import Path
 
 
-def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
+def validate_modbam(bam_path: str) -> tuple[bool, str]:
     """
-    Validate a modBAM file for MM/ML tags.
+    Validate a modBAM file for MM/ML tags. It may be unaligned, or aligned to
+    another genome: prepare_modbam then aligns it.
 
     Args:
         bam_path: Path to the BAM file
-        chrom_sizes: Optional path to chrom.sizes for reference validation
 
     Returns:
         Tuple of (is_valid, message)
@@ -86,7 +87,7 @@ def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
                 break
 
         if read_count == 0:
-            return False, "BAM file contains no aligned reads"
+            return False, "BAM file contains no reads"
 
         if not mm_found:
             return False, "No MM (methylation) tags found in BAM file. Ensure this is a modBAM with base modifications."
@@ -101,53 +102,17 @@ def validate_modbam(bam_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
     except Exception as e:
         return False, f"Error validating BAM file: {str(e)}"
 
-    # Check reference alignment if chrom.sizes provided
-    if chrom_sizes:
-        try:
-            # Get BAM header chromosomes
-            result = subprocess.run(
-                ["samtools", "view", "-H", str(bam_path)],
-                capture_output=True,
-                text=True
-            )
-            if result.returncode != 0:
-                return False, f"Failed to read BAM header: {result.stderr}"
-
-            bam_chroms = set()
-            for line in result.stdout.split('\n'):
-                if line.startswith('@SQ'):
-                    parts = line.split('\t')
-                    for part in parts:
-                        if part.startswith('SN:'):
-                            bam_chroms.add(part[3:])
-
-            # Get reference chromosomes
-            ref_chroms = set()
-            with open(chrom_sizes) as f:
-                for line in f:
-                    if line.strip():
-                        ref_chroms.add(line.split('\t')[0])
-
-            # Check overlap
-            overlap = bam_chroms & ref_chroms
-            if not overlap:
-                return False, f"No matching chromosomes between BAM and reference. BAM has: {list(bam_chroms)[:5]}..., Reference has: {list(ref_chroms)[:5]}..."
-
-            coverage = len(overlap) / len(ref_chroms) * 100
-            if coverage < 50:
-                return False, f"Only {coverage:.1f}% of reference chromosomes found in BAM. Realignment may be needed."
-
-        except Exception as e:
-            return False, f"Error checking reference alignment: {str(e)}"
-
     return True, f"Valid modBAM with MM/ML tags ({read_count}+ reads checked)"
 
 
 def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bool, str]:
     """
-    Validate a bedMethyl file format.
+    Validate the format of a bedMethyl file, as modkit pileup writes it (18
+    columns, the last nine separated by tabs or by spaces). The conversion to a
+    CX report reads columns 12 and 13, which the 11-column bedMethyl of other
+    tools doesn't have. The first 10,000 lines are checked, and more until one
+    is on a chromosome of the genome.
 
-    bedMethyl format (11 columns):
     1. chrom
     2. start (0-based)
     3. end
@@ -159,6 +124,9 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
     9. color
     10. coverage (Nvalid)
     11. percent modified
+    12. number of modified calls
+    13. number of unmodified calls
+    (then modkit's other counts)
 
     Args:
         bedmethyl_path: Path to the bedMethyl file
@@ -184,12 +152,11 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         except Exception as e:
             return False, f"Error reading chrom.sizes: {str(e)}"
 
-    # Open file (handle gzip)
+    # Open file, gzipped or not whatever its name says
     try:
-        if str(bedmethyl_path).endswith('.gz'):
-            fh = gzip.open(bedmethyl_path, 'rt')
-        else:
-            fh = open(bedmethyl_path, 'r')
+        with open(bedmethyl_path, 'rb') as f:
+            gzipped = f.read(2) == b"\x1f\x8b"
+        fh = gzip.open(bedmethyl_path, 'rt') if gzipped else open(bedmethyl_path, 'r')
     except Exception as e:
         return False, f"Error opening file: {str(e)}"
 
@@ -199,19 +166,20 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         chroms_found = set()
 
         for line in fh:
-            line_count += 1
-            if line_count > 10000:  # Sample first 10000 lines
+            if line_count >= 10000 and (not ref_chroms or chroms_found & ref_chroms.keys()):
                 break
+            line_count += 1
 
             line = line.strip()
             if not line or line.startswith('#') or line.startswith('track'):
                 continue
 
-            fields = line.split('\t')
+            fields = line.split()
 
-            # Check column count (bedMethyl should have at least 10-11 columns)
-            if len(fields) < 10:
-                return False, f"Line {line_count}: Expected at least 10 columns, got {len(fields)}"
+            if len(fields) < 13:
+                return False, (f"Line {line_count}: {len(fields)} columns, while EPICC needs the 18 columns of "
+                               "modkit pileup: the numbers of modified and unmodified calls are in columns "
+                               "12 and 13. Make the bedMethyl with modkit pileup, or give the modBAM.")
 
             chrom = fields[0]
             chroms_found.add(chrom)
@@ -241,19 +209,19 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
             except ValueError:
                 return False, f"Line {line_count}: Invalid coverage value '{fields[9]}'"
 
-            if len(fields) >= 11:
-                try:
-                    percent = float(fields[10])
-                    if percent < 0 or percent > 100:
-                        return False, f"Line {line_count}: Percent modified should be 0-100, got {percent}"
-                except ValueError:
-                    return False, f"Line {line_count}: Invalid percent modified value '{fields[10]}'"
+            try:
+                percent = float(fields[10])
+                if percent < 0 or percent > 100:
+                    return False, f"Line {line_count}: Percent modified should be 0-100, got {percent}"
+            except ValueError:
+                return False, f"Line {line_count}: Invalid percent modified value '{fields[10]}'"
 
-            # Check chromosome against reference
-            if ref_chroms and chrom not in ref_chroms:
-                # Only warn, don't fail - there might be valid reasons
-                pass
-            elif ref_chroms and end > ref_chroms.get(chrom, float('inf')):
+            if not (fields[11].isdigit() and fields[12].isdigit()):
+                return False, (f"Line {line_count}: Invalid numbers of modified and unmodified calls "
+                               f"'{fields[11]}' and '{fields[12]}' (columns 12 and 13)")
+
+            # Check positions against the reference
+            if end > ref_chroms.get(chrom, float('inf')):
                 return False, f"Line {line_count}: Position {end} exceeds chromosome {chrom} length {ref_chroms[chrom]}"
 
             valid_lines += 1
@@ -265,80 +233,14 @@ def validate_bedmethyl(bedmethyl_path: str, chrom_sizes: str = None) -> tuple[bo
         if ref_chroms:
             overlap = chroms_found & set(ref_chroms.keys())
             if not overlap:
-                return False, f"No matching chromosomes between bedMethyl and reference"
+                return False, ("No matching chromosomes between bedMethyl and reference: the file has "
+                               f"{', '.join(sorted(chroms_found)[:5])}, the genome "
+                               f"{', '.join(list(ref_chroms)[:5])}")
 
     finally:
         fh.close()
 
     return True, f"Valid bedMethyl format ({valid_lines} lines validated, {len(chroms_found)} chromosomes)"
-
-
-def detect_input_type(input_path: str) -> tuple[str, str]:
-    """
-    Automatically detect whether a file is modBAM or bedMethyl.
-
-    Detection logic:
-    1. Check file extension (.bam -> modBAM, .bed/.bedmethyl -> bedMethyl)
-    2. For ambiguous cases, peek at file content
-
-    Args:
-        input_path: Path to the input file
-
-    Returns:
-        Tuple of (detected_type, message) where detected_type is "modBAM", "bedMethyl", or "unknown"
-    """
-    input_path = Path(input_path)
-
-    if not input_path.exists():
-        return "unknown", f"File not found: {input_path}"
-
-    # Get the full name (handling .gz suffix)
-    name = input_path.name.lower()
-    if name.endswith('.gz'):
-        name = name[:-3]
-
-    # Check extension-based detection
-    if name.endswith('.bam'):
-        return "modBAM", "Detected modBAM from .bam extension"
-
-    if name.endswith('.bed') or name.endswith('.bedmethyl'):
-        return "bedMethyl", "Detected bedMethyl from .bed/.bedmethyl extension"
-
-    # For ambiguous extensions, try to peek at content
-    try:
-        # Try to read as BAM first (check for BAM magic number)
-        with open(input_path, 'rb') as f:
-            magic = f.read(4)
-            # BAM magic number is "BAM\1" (0x42414d01)
-            if magic[:3] == b'BAM':
-                return "modBAM", "Detected modBAM from BAM magic number"
-            # Check for gzip magic (0x1f8b) which could be gzipped BAM or bedMethyl
-            if magic[:2] == b'\x1f\x8b':
-                # Try to decompress and check content
-                f.seek(0)
-                try:
-                    with gzip.open(input_path, 'rt') as gz:
-                        first_line = gz.readline().strip()
-                        # bedMethyl is tab-separated text, BAM would fail to decode
-                        if first_line and ('\t' in first_line or first_line.startswith('#')):
-                            return "bedMethyl", "Detected bedMethyl from gzipped text content"
-                except (UnicodeDecodeError, gzip.BadGzipFile):
-                    # Likely a gzipped BAM
-                    return "modBAM", "Detected modBAM from gzipped binary content"
-
-        # Try reading as text (bedMethyl)
-        try:
-            with open(input_path, 'r') as f:
-                first_line = f.readline().strip()
-                if first_line and ('\t' in first_line or first_line.startswith('#')):
-                    return "bedMethyl", "Detected bedMethyl from text content"
-        except UnicodeDecodeError:
-            return "modBAM", "Detected modBAM from binary content"
-
-    except Exception as e:
-        return "unknown", f"Error detecting file type: {str(e)}"
-
-    return "unknown", "Could not determine file type from extension or content"
 
 
 def sniff_input_type(input_path: str) -> str:
@@ -372,34 +274,13 @@ def main():
         print(sniff_input_type(input_file))
         sys.exit(0)
 
-    # Handle detection mode
-    if input_type == "detect":
-        detected_type, message = detect_input_type(input_file)
-        if detected_type == "unknown":
-            print(f"FAIL: {message}", file=sys.stderr)
-            sys.exit(1)
-        else:
-            # Print just the type to stdout for easy parsing
-            print(detected_type)
-            print(f"INFO: {message}", file=sys.stderr)
-            sys.exit(0)
-
-    # Handle auto mode (detect then validate)
-    if input_type == "auto":
-        detected_type, detect_msg = detect_input_type(input_file)
-        if detected_type == "unknown":
-            print(f"FAIL: Could not detect file type - {detect_msg}")
-            sys.exit(1)
-        print(f"INFO: {detect_msg}", file=sys.stderr)
-        input_type = detected_type
-
     # Validate based on type
     if input_type == "modBAM":
-        is_valid, message = validate_modbam(input_file, chrom_sizes)
+        is_valid, message = validate_modbam(input_file)
     elif input_type == "bedMethyl":
         is_valid, message = validate_bedmethyl(input_file, chrom_sizes)
     else:
-        print(f"Unknown input type: {input_type}. Expected 'modBAM', 'bedMethyl', 'detect', or 'auto'")
+        print(f"Unknown input type: {input_type}. Expected 'modBAM', 'bedMethyl' or 'sniff'")
         sys.exit(1)
 
     if is_valid:

@@ -45,9 +45,7 @@ _OUTPUT_DIR = load_output_dir("test_options_ChIP.yaml")
 
 # Per-replicate bigwig targets (FC__final__{sample_name}.bw)
 BROAD_PE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep1__test_genome.bw"
-BROAD_PE_REP2_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K9me2_rep2__test_genome.bw"
 NARROW_SE_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__WT_ChIP_H3K4me3_rep1__test_genome.bw"
-MUTANT_BROAD_BIGWIG = f"{_OUTPUT_DIR}/ChIP/tracks/FC__final__mutant_ChIP_H3K9me2_rep1__test_genome.bw"
 
 # Per-replicate peak targets
 BROAD_PE_PEAKS = f"{_OUTPUT_DIR}/ChIP/peaks/peaks_pe__final__WT_ChIP_H3K9me2_rep1__test_genome_peaks.broadPeak"
@@ -192,6 +190,34 @@ class TestReplicateMerging:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(repo_root, test_options, NARROW_SELECTED_PEAKS)
         assert result.returncode == 0, f"Dry-run failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+
+    def test_idr_peaks_are_made_for_a_full_run(self, snakemake_available, repo_root, test_options):
+        """idr_peaks__<sample>.<type>Peak, from the IDR regions and the last
+        replicate's peaks, is one of the targets."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        result = run_snakemake_dryrun(repo_root, test_options, None, ["--printshellcmds"], timeout=300)
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        made = re.findall(r'bedtools intersect -a "(\S+)" -b "(\S+)" -u > "(\S+)"', output)
+        made = {tuple(p.rsplit("/", 1)[-1] for p in m) for m in made}
+        assert ("peaks_pe__final__WT_ChIP_H3K9me2_rep2__test_genome_peaks.broadPeak",
+                f"idr_peaks__{BROAD_WT_ANALYSIS}.bed", f"idr_peaks__{BROAD_WT_ANALYSIS}.broadPeak") in made
+        assert ("peaks_se__final__WT_ChIP_H3K4me3_rep2__test_genome_peaks.narrowPeak",
+                f"idr_peaks__{NARROW_WT_ANALYSIS}.bed", f"idr_peaks__{NARROW_WT_ANALYSIS}.narrowPeak") in made
+
+    @pytest.mark.parametrize("on", [True, False])
+    def test_peak_stats_with_and_without_fingerprints(self, snakemake_available, repo_root, test_options, on):
+        """The peak statistics gather the fingerprint's log only when
+        chip_fingerprint_plots makes one."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        result = run_snakemake_dryrun(
+            repo_root, test_options, f"{_OUTPUT_DIR}/ChIP/reports/summary_ChIP_peak_stats_{BROAD_WT_ANALYSIS}.txt",
+            ["--config", f"chip_fingerprint_plots={str(on).lower()}"])
+        output = result.stdout + result.stderr
+        assert result.returncode == 0, output
+        assert ("make_fingerprint_plot" in output) is on
 
 
 # ===========================================================================
@@ -355,12 +381,6 @@ class TestMotifs:
         assert result.returncode == 0, result.stderr[-3000:]
         assert "-meme-nmotifs 3 -streme-nmotifs 8" in result.stdout
 
-    def test_old_n_motifs_stops_the_run(self, repo_root, test_options):
-        result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
-                                      ["--config", "motif_params={'n_motifs': 10}"])
-        assert result.returncode != 0
-        assert "motif_params.n_motifs was replaced by" in result.stderr
-
     def test_bad_value_stops_the_run(self, repo_root, test_options):
         result = run_snakemake_dryrun(repo_root, test_options, self.TARGET,
                                       ["--config", "motif_params={'streme_nmotifs': -1}"])
@@ -368,13 +388,11 @@ class TestMotifs:
         assert "motif_params.streme_nmotifs must be a whole number" in result.stderr
 
     def test_allreps_plans(self, repo_root, test_options):
-        """motifs_allreps asks for a motif analysis per replicate, named after
-        its mapped_name; _motif_input took that name for an unknown one, so
-        the whole run stopped while building the DAG."""
+        """motifs_allreps plans a motif analysis per replicate, named after
+        its mapped_name."""
         result = run_snakemake_dryrun(repo_root, test_options, extra_args=[
             "--printshellcmds", "--config", "motifs=True", "motifs_allreps=True"])
         assert result.returncode == 0, result.stderr[-3000:]
-        assert "is unknown" not in result.stderr
         peaks = "peaks_se__final__WT_ChIP_H3K4me3_rep1__test_genome_peaks"
         # the motif job's own input line (find_motifs_in_file)
         assert re.search(rf'peakfile="[^"]*/ChIP/peaks/{re.escape(peaks)}\.narrowPeak"',
@@ -403,7 +421,7 @@ class TestChipCallerArgs:
             pytest.skip("Snakemake not installed")
         result = run_snakemake_dryrun(
             repo_root, test_options, None,
-            ["--printshellcmds", "--config", "cut_callpeaks={'seacr_norm':'CANARY'}"])
+            ["--printshellcmds", "--config", "cut_callpeaks={'epic2_params':'CANARY'}"])
         assert result.returncode == 0, f"Dry-run failed: {result.stderr}"
         out = result.stdout + result.stderr
         args = re.findall(r'macs_params="([^"]*)"', out)

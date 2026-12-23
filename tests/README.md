@@ -28,25 +28,20 @@ in `pytest.ini`), never as passing.
 tests/
 ├── README.md               # This file
 ├── conftest.py             # Shared pytest fixtures
-├── data/                   # Mock bedMethyl and chrom.sizes files (tests/data/README.md)
 ├── unit/                   # Unit tests, one file per module or feature
-│   ├── js/                 #   Builder test suites, run in node by test_builder_*.py
-│   │                       #   and test_plot_order_builder.py
-│   └── data/               #   plot_scales_golden.json (dev/gen_plot_scales_golden.py)
+│   └── js/                 #   Builder test suites, run in node by test_builder_*.py
+│                           #   and test_plot_order_builder.py
 └── integration/            # Snakemake dry-run, sample-cache and post-run tests
     ├── conftest.py         #   Shared fixtures (the dry-run harness, _run_planning)
-    ├── reports/            #   Performance notes of past test runs
     └── data/
         ├── test_samples_<assay>.tsv, test_options_<assay>.yaml
         │                   #   Mock sheets for the per-assay dry-runs
         │                   #   (ATAC, ChIP, CUT, RNA, sRNA, mC)
         ├── mock_inputs/    #   Mock genome (FASTA, GFF3, GTF, structural RNAs) and dmC
         │                   #   inputs (modBAMs, bedMethyl), committed; the FASTQs the
-        │                   #   sheets name are staged as empty placeholders by
-        │                   #   integration/conftest.py (gitignored)
-        ├── ath_*           #   A. thaliana miRNA, target-gene and target-locus examples
-        │                   #   (no test reads them)
-        ├── test_samples_pombe.tsv, test_options_pombe.yaml, test_options_pombe_bt2.yaml
+        │                   #   sheets name are staged by integration/conftest.py
+        │                   #   (gitignored), each holding its own path
+        ├── test_samples_pombe.tsv, test_options_pombe.yaml
         ├── Spombe/         #   S. pombe reference genome
         ├── pombe_design.md
         ├── test_samples_hg38_chr21.tsv, test_options_hg38_chr21.yaml
@@ -66,11 +61,14 @@ One line per file, grouped by area. Each file's docstring says more.
 |------|---------------|
 | `test_sample_sheet.py` | `sample_sheet.py`: parsing, analysis names, factors and levels, URL and accession detection |
 | `test_samplefile_validation.py` | `samplefile_validation.py`: existence checks of local Read_files and genome files |
-| `test_comments_column.py` | The free-text Comments column stays optional and inert (#52) |
-| `test_genome_split.py` | Multi-genome rows and `mapped_name`: one download and trim, one alignment per genome (#39) |
+| `test_comments_column.py` | The free-text Comments column stays optional and inert |
+| `test_genome_split.py` | Multi-genome rows and `mapped_name`: one download and trim, one alignment per genome |
 | `test_chip_targets.py` | ChIP peak targets: orphan controls and IPs without a Control are not peak-called |
 | `test_s3_read_files.py` | Public `s3://` Read_files translated to HTTPS at `get_seq_id_and_path` |
 | `test_config_param_quotes.py` | Quoted tool-parameter strings refused at startup |
+| `test_known_options.py` | An unknown option, sheet column or profile rule stops the run, named with where it was given; options left empty and blocks without their lines; sheets saved by a spreadsheet program; the list of options kept in step with the options file and the code; option values checked at startup |
+| `test_names_and_files.py` | Names that end up in file names (genomes, analysis, labels, folders), genome entries, what `Read_files` may hold for each assay, and rows that repeat reads, mix layouts or name a control on another genome, in the pipeline and in the builder alike |
+| `test_example_target_files.py` | The example target files of `data/` are valid for their options and right for ColCEN |
 
 ### `epicc` CLI
 
@@ -78,18 +76,21 @@ One line per file, grouped by area. Each file's docstring says more.
 |------|---------------|
 | `test_epicc_analysis_name.py` | `--analysis-name` on `run` / `validate`, carried to the unlock call |
 | `test_epicc_auto_unlock.py` | `run --auto-unlock`, and `validate` accepting the flag without unlocking |
-| `test_epicc_config_merge.py` | Passthrough `--config` merged into epicc's single `--config` block (#31) |
-| `test_epicc_cwd_paths.py` | Relative path arguments resolved against the caller's directory (#157) |
+| `test_epicc_config_merge.py` | Passthrough `--config` merged into epicc's single `--config` block |
+| `test_epicc_cwd_paths.py` | Relative path arguments resolved against the caller's directory |
 | `test_epicc_jaspar_options.py` | `--jaspar-db` and `--[no-]jaspar-pin-release` through the merged options file |
+| `test_epicc_local_memory.py` | The memory limit (`--resources mem_mb`) given to a run without a cluster profile |
 | `test_epicc_output.py` | `epicc output` helpers |
 | `test_epicc_placeholders.py` | The profile placeholder check skips commented-out examples |
 | `test_epicc_plot_cli.py` | Plot-range flags, `--[no-]heatmap-profile`, several `--input-file` BEDs as region groups |
 | `test_epicc_plot_options.py` | `--heatmap-colors` and `--heatmaps-scales` |
 | `test_epicc_tmp_reclaim.py` | `epicc clean --tmp` and its two safety gates |
 | `test_epicc_version_guard.py` | The Snakemake version guard |
-| `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force |
-| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile (#131); entries for unknown rules named in a warning |
-| `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` (#98) |
+| `test_epicc_validate_run_options.py` | `validate` taking `--target`, `--until`, `--forcerun`, `--no-rerun-incomplete` into its dry-run and `--build-envs`; targets after `--` not read as rules to force; what the options file leaves out is the shipped value in `validate` and `register` |
+| `test_profile_rule_resources.py` | A user profile's per-rule `set-resources` / `set-threads` merged into the workflow profile; an entry for an unknown rule |
+| `test_uge_profile.py` | The UGE/SGE profile's `qsub` command: a job is sent with its memory per slot, has its log folder, and runs |
+| `test_log_profiler.py` | The log profiler (`epicc perf`): every rule that does work has a phase, every phase a colour |
+| `test_browser_tracks_and_genome.py` | Browser extra tracks, `--te-file` and `--ref-genome` |
 
 ### Builder (`tools/epicc-builder.html`)
 
@@ -97,14 +98,15 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | File | What it tests |
 |------|---------------|
-| `test_builder_all_options.py` | Every option of `config/epicc-options.yaml` has a builder field with its default, or is listed as having none; import then export loses nothing |
-| `test_builder_commented_rows.py` | `#` sample lines imported as commented rows and exported unchanged (#65) |
+| `test_builder_all_options.py` | Every option of `config/epicc-options.yaml` has a builder field with its default, or is listed as having none; import then export loses nothing, and a value the pipeline refuses is named |
+| `test_builder_commented_rows.py` | `#` sample lines imported as commented rows and exported unchanged |
 | `test_builder_conversion_controls.py` | The conversion-control chromosome field, checked against `config_validation` |
 | `test_builder_genome_picker.py` | The multi-select Genome editor |
 | `test_builder_levels.py` | `=` refused in Levels, as `samplefile_validation.py` does |
-| `test_builder_options.py` | Options-form helpers (#128 and later) and assay-keyed fastp settings |
-| `test_builder_peaktype_and_order.py` | Peak_type optional on control-only rows; row order kept through import and export (#66) |
-| `test_builder_sample_id.py` | Sample_ID derived from the other columns, with builder parity on every shipped sheet (#91) |
+| `test_builder_options.py` | Options-form helpers and assay-keyed fastp settings |
+| `test_builder_peaktype_and_order.py` | Peak_type optional on control-only rows; row order kept through import and export |
+| `test_builder_sample_id.py` | Sample_ID derived from the other columns, with builder parity on every shipped sheet |
+| `test_builder_undo.py` | Ctrl+Z and Ctrl+Y: one step of the sample table, only while it is shown |
 | `test_plot_order_builder.py` | The Plot order block and its preview, against the pipeline's order |
 
 ### Sample registration, sample cache and rule shells
@@ -116,12 +118,15 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_sample_cache.py` | The UID tree's digests, the `epicc cache status` report, and `release_cached` (BAMs and CX reports released once no link points at them) |
 | `test_dmc_cache_rules.py` | dmC cache rules: no checkout path as param or input; `prepare_modbam` on synthetic BAMs |
 | `test_srna_cache_rules.py` | sRNA cache rules (`map_srna` with a stub ShortStack, NEXTflex deduplication, depletion of a genome without structural RNA) and the size stats |
-| `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the results-side rules they replace |
+| `test_track_cache_rules.py` | Per-replicate track rules give the same tracks as the rules for merged replicates |
+| `test_atac_shift.py` | `atac_shift.sh`: reads moved onto the Tn5 cut sites, single-end and pairs |
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
 | `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
 | `test_download_retries.py` | Download retries: `ena_download.sh` against a local server, and `CURL_RETRY` |
 | `test_rule_commands.py` | samtools pipelines of `align_chip` and `align_rna` on synthetic SAM data |
+| `test_aligned_input.py` | BAM inputs: `aligned_input.py`, the fetch and import rules' shells, their checks and stats |
+| `test_sort_memory.py` | `align_chip`'s sort threads and memory stay within what the aligner leaves |
 
 ### Reference genomes, annotations and motifs
 
@@ -131,26 +136,34 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_rfam_classes.py` | Rfam class selection for structural-RNA depletion |
 | `test_rfam_release.py` | `rfam_release.py`: the pinned or recorded Rfam release, and the rules that use it |
 | `test_cmscan_split.py` | `build_structural_rna_db`'s cmscan runs (stub cmscan): order, threads within memory and the job's cores, `cmscan_slots.awk`, merged hits |
+| `test_region_beds.py` | `region_beds.py`: the gene and TE BED files made from an annotation; the annotation of regions, those on a sequence without genes included |
 | `test_te_files.py` | `te_files.py`: an alternative TE annotation never shares files with `te_file` |
 | `test_motif_settings.py` | `motif_params` and the `motifs` / `motifs_allreps` switches |
 | `test_motif_target_file.py` | `define_chipseq_target_file`: a motif input known only by the names the pipeline gives |
+| `test_printf_formats.py` | No rule puts text a user gives (a path, a URL) in the format of `printf` |
+| `test_region_files.py` | Region files with comments, blank lines, a header, names with spaces or gzipped: the lines a browser is asked for, and the browser and motif shells that read them |
 
 ### ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq
 
 | File | What it tests |
 |------|---------------|
+| `test_min_mapq.py` | `min_mapq` of the mapping strategies |
+| `test_idr_peaks.py` | The two IDR rules: regions reproducible in every pair of replicates, after a stopped try too, and `select_idr_peaks`, the last replicate's peaks in them; the selected peaks, found in both pseudo-replicates |
 | `test_convert_peaks.py` | SEACR / epic2 output converted to broadPeak / narrowPeak |
-| `test_diffpeaks.py` | MAnorm on paired-end and mixed pairs, and the differential-peak summary (#123) |
+| `test_diffpeaks.py` | MAnorm on paired-end and mixed pairs, and the differential-peak summary |
+| `test_pseudorep_control.py` | `pseudorep_control`, its flag, and `match_control_depth.sh` |
+| `test_mapping_stats.py` | Mapping statistics of a ChIP or ATAC replicate, from bowtie2's or chromap's report, trimmed by EPICC or not |
 
 ### RNA-seq
 
 | File | What it tests |
 |------|---------------|
-| `test_deg_counts_naming.py` | Per-replicate count tables addressed by `mapped_name` (#71, #79) |
+| `test_deg_counts_naming.py` | Per-replicate count tables addressed by `mapped_name` |
 | `test_deg_inputs.py` | `count_rna`'s `counts.tab` (stub featureCounts) and `deg_inputs.py` |
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
-| `test_rna_dedup_mode.py` | `rna_deduplicate` modes, the old booleans and the flag |
+| `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
+| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run |
 
 ### Small RNA
 
@@ -165,11 +178,11 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 
 | File | What it tests |
 |------|---------------|
-| `test_mC_helpers.py` | `is_dmc_sample` and `parameters_for_mc` |
 | `test_validate_dmc_input.py` | `validate_dmc_input.py`: modBAM MM/ML tags and bedMethyl format |
 | `test_bedmethyl_to_cx_report.py` | A dmC sample with no call in a listed context stops at conversion |
 | `test_mc_stats.py` | `mc_stats.awk` and the conversion-control chromosomes |
 | `test_merge_cx_reports.py` | `merge_cx_reports.sh`: side-by-side sum and its sort + bedtools fallback |
+| `test_dmr_scripts.py` | The DMR scripts on made-up methylation: replicates with other cytosines, joined or pooled, chromosomes in other orders, a sweep with DMRs in one direction |
 | `test_cache_mc_context.py` | `R_cache_mc_replicate_for_context.R` writes `readBismark`'s object byte for byte |
 | `test_bedgraph_to_bigwig.py` | `bedgraph_to_bigwig.sh`: block ordering, sort fallback, zero padding |
 
@@ -183,7 +196,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_stranded_matrix_merge.py` | The matrix rules give the region groups the plots expect |
 | `test_matrix_io.py` | `matrix_io.R` against deeptools' summaries and row order |
 | `test_matrix_join_all.py` | `matrix_join_all.py`: the `all` matrix joined from `most` and mC |
-| `test_plot_toggles.py` | `plot_heatmaps` / `plot_profiles`: which heatmaps and profiles a run draws (#130) |
+| `test_plot_toggles.py` | `plot_heatmaps` / `plot_profiles`: which heatmaps and profiles a run draws |
 
 ### Plots
 
@@ -192,7 +205,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_heatmap.py` | `R_heatmap.R` / `plot_heatmap.R`: resampling, row order, z limits, region groups |
 | `test_heatmap_memory.py` | `heatmap_memory.py`: the heatmap rule's matrix-sized `mem_mb` |
 | `test_profile.py` | `R_profile.R` / `plot_profile.R`: panel ranges and lines of the profiles |
-| `test_plot_scales.py` | `plot_scales.R` against the old bash + deeptools scales |
+| `test_plot_scales.py` | `plot_scales.R`: heatmap and profile limits per column |
 | `test_config_validation_plot_ranges.py` | `plot_ranges_spec` and `range_for` |
 | `test_plot_theme.py` | `plot_theme.R` and `plot_theme_spec` |
 | `test_plot_labels.py` | Plot labels show a component only where it varies, and stay unique |
@@ -200,26 +213,27 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_plot_order.py` | `plot_order`: sort keys, the display table, and R's `order_samples` |
 | `test_plot_colours.py` | `plot_colours.py`: replicate shades under `plot_allreps` |
 | `test_browser_colors.py` | `browser_colors`: parsing, track colours, palettes, the flag and the builder's R colour table |
-| `test_browser_extra_tracks_render.py` | Extra browser tracks drawn on the plot's chromosome (#116) |
+| `test_browser_extra_tracks_render.py` | Extra browser tracks drawn on the plot's chromosome |
 | `test_upset_axes.py` | UpSet distance axis and one annotation row per region |
 | `test_upset_clusters_by_size.py` | sRNA UpSet pages by size class |
-| `test_upset_label_types.py` | UpSet columns assigned to their type by lookup, not regex |
-| `test_upset_memory.py` | UpSet memory bounded by the intersections drawn (#132) |
+| `test_upset_label_types.py` | UpSet columns assigned to their type by the label map |
+| `test_upset_memory.py` | UpSet memory bounded by the intersections drawn |
 
 ### Tools the unit tests look for
 
 | Tool | Tests that skip without it |
 |------|----------------------------|
-| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py` |
-| `node` | `test_builder_*.py`, `test_plot_order_builder.py` |
+| `samtools` | `test_rule_commands.py`, `test_dmc_cache_rules.py`, `test_srna_cache_rules.py`, `test_track_cache_rules.py`, `test_shortstack_min_depth.py`, `test_sort_temp_isolation.py`, `test_cmscan_split.py`, `test_aligned_input.py`, `test_atac_shift.py`, `test_pseudorep_control.py` |
+| `node` | `test_builder_*.py`, `test_plot_order_builder.py`, and parts of `test_names_and_files.py` and `test_aligned_input.py` |
 | `Rscript` with R packages | the heatmap, profile, matrix, scale, theme, label, order, UpSet, browser and DEG/RPKM tests |
-| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_plot_scales.py`, `test_rule_commands.py`, `test_track_cache_rules.py` |
-| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_browser_tracks_and_genome.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also the depletion tests of `test_srna_cache_rules.py` |
-| `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
+| deeptools (`computeMatrix`, `computeMatrixOperations`, `plotHeatmap`, `plotProfile`, `bamCoverage`, `multiBigwigSummary`) | the tests that run deeptools or compare with it: `test_stranded_matrix_merge.py` (whole file), and parts of `test_matrix_io.py`, `test_matrix_join_all.py`, `test_heatmap.py`, `test_region_files.py`, `test_rule_commands.py`, `test_track_cache_rules.py`; `alignmentSieve` also `test_atac_shift.py` |
+| `bedtools`, `pigz` | `test_merge_cx_reports.py`; `bedtools` also `test_atac_shift.py`, `test_browser_tracks_and_genome.py`, `test_idr_peaks.py`, `test_region_beds.py`, `test_region_files.py` and `test_cmscan_split.py::test_every_chunks_hits_are_merged`; `pigz` also `test_aligned_input.py`, `test_dmc_cache_rules.py`, `test_region_files.py` and the depletion tests of `test_srna_cache_rules.py` |
+| `curl` | the downloads of `test_aligned_input.py` and `test_region_files.py` |
+| `bedGraphToBigWig`, `bigWigToBedGraph` | `test_bedgraph_to_bigwig.py`, `test_matrix_join_all.py`, `test_region_files.py`, `test_stranded_matrix_merge.py`, `test_track_cache_rules.py` |
 | `STAR`, `ShortTracks`, `bedSort` | `test_track_cache_rules.py` (RNA and sRNA tracks) |
 | `seqkit` | `test_srna_cache_rules.py` (NEXTflex deduplication) |
 | a conda env with MAnorm under `.snakemake/conda/` | `test_diffpeaks.py::test_manorm_counts_paired_reads_only_with_pe` |
-| a conda env with DMRcaller and pigz under `.snakemake/conda/`, here or in the main checkout (`workflow/envs/epibutton_mc.yaml`) | `test_cache_mc_context.py` |
+| a conda env with DMRcaller and pigz under `.snakemake/conda/`, here or in the main checkout (`workflow/envs/epibutton_mc.yaml`) | `test_cache_mc_context.py`, `test_dmr_scripts.py` |
 
 ## Integration Tests
 
@@ -239,7 +253,7 @@ with `data/mock_inputs/`) or the pombe sheet, and reads back the planned jobs. T
 | `test_sRNA_dryrun.py` | sRNA SE: structural RNA depletion, ShortStack, size classes |
 | `test_mC_dryrun.py` | WGBS, WGBS_nd, PBAT, EMseq, dmC modBAM and bedMethyl |
 | `test_jaspar_dryrun.py` | One JASPAR database per genome, group downloads shared |
-| `test_per_sample_rules.py` | Per-sample rules on sheets mapped to two genomes (#39 follow-ups) |
+| `test_per_sample_rules.py` | Per-sample rules on sheets mapped to two genomes |
 
 ### Sample registration and sample cache
 
@@ -254,6 +268,14 @@ Each plans a test sheet with local inputs or with registration off, so no test n
 | `test_dmc_sample_cache.py` | dmC input fetched once per UID, then modBAM / bedMethyl, pileup and CX report per digest |
 | `test_srna_sample_cache.py` | sRNA deduplication, depletion and ShortStack in the cache |
 | `test_track_cache.py` | Per-replicate bigwigs in the cache, linked into `results/<env>/tracks/` |
+| `test_aligned_bams.py` | BAM inputs, used as they are or re-aligned (`force_bam_realign`), and the refusals |
+
+### Options
+
+| File | What it validates |
+|------|-------------------|
+| `test_unknown_options.py` | Raw `snakemake` runs stop on unknown options and values, wherever they were given; a switch set to `false` on the command line is off; an option left empty has its shipped value, a genome's setting left empty or `<auto>` is worked out by the jobs; a sheet without samples stops the run |
+| `test_odd_inputs.py` | `epicc` on sheets with stray spaces or errors, browser regions after comments, and GO on a genome without its settings: planned right, or stopped with the message alone |
 
 ### Shell
 
@@ -268,7 +290,7 @@ These need a completed run and skip without one.
 | File | What it validates |
 |------|-------------------|
 | `test_pombe_postrun.py` | Outputs of a pombe run: BAMs, bigwigs, peaks, DEG tables, reports (`-m slow`); the results folder is the pombe options' `output_dir`, or `EPICC_POMBE_RESULTS` for a run under another `--output-dir` |
-| `test_colcen_postrun.py` | The per-genome GO package of a ColCEN run (#33) |
+| `test_colcen_postrun.py` | The per-genome GO package of a ColCEN run |
 
 ## Test Data Sets
 
@@ -297,7 +319,8 @@ See `tests/integration/data/hg38_chr21_design.md` for the complete design ration
 **Data preparation** (one-time, requires SLURM and data prep tools — see `dev/docs/README.md`, "Environment setup"):
 
 ```bash
-# 1. Download full hg38 reference (~3 GB) and extract chr21
+# 1. Download the full hg38 reference (~3 GB), extract chr21, and download
+#    the known human miRNAs
 bash tests/integration/data/hg38_chr21/prepare_reference.sh
 
 # 2. Subset SRA data to chr21 (submits ~36 SLURM jobs)
@@ -327,9 +350,8 @@ epicc validate --options tests/integration/data/test_options_colcen.yaml
 ```
 
 This config sets `GO: true`, so a full run builds and installs the per-genome
-GO package `genomes_test_colcen/ColCEN/GO/org.Athaliana.eg.db` (the
-`create_GO_database` -> `makeOrgPackage` -> `install.packages` path — the only
-integration coverage of it; see issue #33). After a completed run, validate the
+GO package `genomes_test_colcen/ColCEN/GO/org.Athaliana.eg.db` (the only
+integration coverage of `create_GO_database`). After a completed run, validate the
 GO database with the post-run tests:
 
 ```bash

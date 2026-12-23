@@ -1,7 +1,6 @@
 # Test configuration for A. thaliana ColCEN integration test
-# Tests ChIP-seq (CenH3, H3K9me2), ATAC-seq, EMseq, and direct methylation (dmC)
-# Shimada et al. 2024 Nat Plants (GSE132005), Crisp et al. 2020 (ATAC, GSE155023),
-# Trasser et al. 2024 EMBO Reports (PRJNA1111825, EMseq)
+# Tests ChIP, CUT_RUN, ATAC, RNAseq, sRNA, WGBS, EMseq, PBAT and dmC samples
+# (datasets: colcen_design.md)
 
 analysis_name: "test_colcen"
 sample_file: "tests/integration/data/test_samples_colcen.tsv"
@@ -40,7 +39,6 @@ dmc_methylation:
     preset: "lr:hqae"
   pileup:
     combine_mods: true
-    min_coverage: 3
 
 # DMR calling
 custom_script_dmrs: false
@@ -64,12 +62,12 @@ trim_front:
 adapter1:
   ChIP: "auto"
   mC: "auto"
-  ATAC: "TCGTCGGCAGCGTCAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 adapter2:
   ChIP: "auto"
   mC: "auto"
-  ATAC: "GTCTCGTGGGCTCGGAGATGTGTATAAGAGACAG"
+  ATAC: "CTGTCTCTTATACACATCT"
 
 # Aligner
 chip_aligner: "bowtie2"
@@ -77,13 +75,8 @@ atac_aligner: "bowtie2"
 chip_mapping_strategy: "default"
 atac_mapping_strategy: "default"
 
-# Bismark mapping parameters (for non-dmC mC samples, not used here but required)
+# Bismark mapping parameters
 mC_mapping:
-  default:
-    map_pe: "--maxins 1000"
-    map_se: ""
-    process_pe: "--ignore_r2 2 --buffer_size 16G"
-    process_se: "--buffer_size 16G"
   EMseq:
     map_pe: "--maxins 1000"
     map_se: ""
@@ -94,8 +87,3 @@ mC_mapping:
     map_se: "--pbat"
     process_pe: "--buffer_size 16G"
     process_se: "--buffer_size 16G"
-  dmC:
-    map_pe: ""
-    map_se: ""
-    process_pe: ""
-    process_se: ""

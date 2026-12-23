@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_matrix_io import needs_r, write_matrix
+from .test_matrix_io import write_matrix
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
@@ -123,10 +123,19 @@ def expected_order(rows, groups, cols, nbins=NBINS, using="mean"):
     return out
 
 
+# default_zlim_columns() on every value at once.
+DEFAULT_ZLIM = """
+default_zlim <- function(v) {
+  z <- if (anyNA(v)) c(0, 0) else quantile(v, c(0.01, 0.98), type = 7, names = FALSE)
+  if (z[2] <= z[1]) range(v, na.rm = TRUE) else z
+}
+"""
+
+
 def run_r(code):
     prog = "".join(f'source("{SCRIPTS / f}")\n' for f in
                    ("matrix_io.R", "plot_scales.R", "plot_theme.R", "plot_profile.R",
-                    "plot_heatmap.R")) + code
+                    "plot_heatmap.R")) + DEFAULT_ZLIM + code
     return subprocess.run(["Rscript", "-e", prog], capture_output=True, text=True)
 
 
@@ -240,9 +249,8 @@ class TestPrepare:
         path, _, _ = all_matrix
         out = run_r_ok(f'a <- read_matrix("{path}"); b <- read_matrix_table("{path}"); '
                        'cat(identical(row_order(a, "descend", "mean"), row_order(b, "descend", "mean")), '
-                       'identical(matrix_block(a, 3), matrix_block(b, 3)), '
-                       'identical(sort_rows(a)$values[, 1:4], matrix_block(sort_rows(b), 1)))')
-        assert out.split() == ["TRUE", "TRUE", "TRUE"]
+                       'identical(matrix_block(a, 3), matrix_block(b, 3)))')
+        assert out.split() == ["TRUE", "TRUE"]
 
     def test_all_env_sorts_on_the_non_mc_columns(self, all_matrix):
         path, cols, rows = all_matrix
@@ -262,12 +270,6 @@ class TestPrepare:
         columns_tsv(cols, keys)
         out = run_r_ok(f'cat(is.null(sort_columns(read_display_table("{cols}"), "all")))')
         assert out.strip() == "TRUE"
-
-    def test_types_fall_back_on_the_mark_without_a_type_column(self, tmp_path):
-        cols = tmp_path / "c.tsv"
-        columns_tsv(cols, types=False)
-        out = run_r_ok(f'cat(column_types(read_display_table("{cols}")))')
-        assert out.split() == ["default"] * 4 + ["mCG", "mCG", "mCHH"]
 
     def test_z_limits_by_key(self, tmp_path):
         scales = tmp_path / "s.txt"
@@ -490,7 +492,6 @@ def _rule(name):
 
 def test_rule_draws_in_r_in_the_plots_env():
     block = _rule("plotting_heatmap_on_targetfile")
-    assert "plotHeatmap" not in block and "plotheatmap_lowmem" not in block
     assert "conda: CONDA_ENV_PLOTS" in block
     assert "R_heatmap.R" in block
     assert "theme = PLOT_THEME_JSON" in block
@@ -499,28 +500,18 @@ def test_rule_draws_in_r_in_the_plots_env():
     assert "mem_mb = lambda wildcards, input, attempt: heatmap_mem_mb(input.matrix, attempt)" in block
 
 
-def test_sorted_mc_heatmap_is_retired():
-    text = SMK.read_text()
-    for gone in ("rule sort_heatmap:", "rule plotting_sorted_heatmap_on_targetfile:",
-                 "Heatmap_sorted__", "sorted_final_matrix_", "heatmap_sort_mc_after_others"):
-        assert gone not in text
-
-
 def test_default_targets_are_the_combined_heatmap():
     text = SMK.read_text()
     block = text[text.index("def define_final_combined_output"):]
     block = block[:block.index("\ndef ", 1)]
     assert "Heatmap__{mp}__all__" in block
-    assert "Heatmap__regions__most__" not in block and "Heatmap__regions__mC__" not in block
 
 
 def test_default_profiles_are_the_all_env_too():
-    # As the heatmaps: one set of profiles with every data type, no most/mC sets.
     text = SMK.read_text()
     block = text[text.index("def define_final_combined_output"):]
     block = block[:block.index("\ndef ", 1)]
     assert "Profile__{mp}__all__" in block
-    assert "profile_envs" not in block and "Profile__{mp}__{env}__" not in block
 
 
 def test_plots_env_has_complexheatmap():

@@ -58,7 +58,21 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 3. Validate outputs
+# 4. Download the human mature miRNAs of miRBase (shortstack_params'
+#    --known_miRNAs in the test options)
+# ---------------------------------------------------------------------------
+if [[ ! -s mirbase_hsa_mature.fa ]]; then
+    echo "Downloading miRBase mature miRNAs ..."
+    curl -fsSL "https://www.mirbase.org/download/mature.fa" -o mature.fa
+    awk '/^>/ {keep = /^>hsa-/} keep' mature.fa > mirbase_hsa_mature.fa
+    rm -f mature.fa
+    echo "  Done: mirbase_hsa_mature.fa"
+else
+    echo "  mirbase_hsa_mature.fa already exists"
+fi
+
+# ---------------------------------------------------------------------------
+# 5. Validate outputs
 # ---------------------------------------------------------------------------
 echo ""
 echo "=== Validation ==="
@@ -68,9 +82,11 @@ echo -n "Chr21 FASTA: "; zcat hg38_chr21.fa.gz | grep -o '^>.*' || true
 echo -n "Chr21 FASTA size: "; du -h hg38_chr21.fa.gz | cut -f1
 echo -n "GFF3 features: "; zcat hg38_chr21.gff3.gz | grep -vc '^#' || true
 echo -n "GFF3 size: "; du -h hg38_chr21.gff3.gz | cut -f1
+echo -n "Human mature miRNAs: "; grep -c '^>' mirbase_hsa_mature.fa
 
 echo ""
 echo "=== Reference preparation complete ==="
 echo "Full genome (for alignment): ${OUTDIR}/hg38_full.fa"
 echo "Chr21 FASTA (pipeline test): ${OUTDIR}/hg38_chr21.fa.gz"
 echo "Chr21 GFF3 (pipeline test):  ${OUTDIR}/hg38_chr21.gff3.gz"
+echo "Known miRNAs (pipeline test): ${OUTDIR}/mirbase_hsa_mature.fa"

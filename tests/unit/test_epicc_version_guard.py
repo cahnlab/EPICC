@@ -93,6 +93,13 @@ def fake_snakemake(monkeypatch):
 
 
 class TestCheckSnakemakeVersion:
+    # the command of the README and the installation page, channels included
+    DOCUMENTED = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
+
+    @pytest.mark.parametrize("page", ["README.md", "docs/source/installation.rst"])
+    def test_the_command_is_the_documented_one(self, page):
+        assert self.DOCUMENTED in (Path(__file__).resolve().parents[2] / page).read_text()
+
     def test_current_version_passes(self, fake_snakemake):
         fake_snakemake("9.21.0")
         epicc.check_snakemake_version()   # must not raise
@@ -101,7 +108,7 @@ class TestCheckSnakemakeVersion:
         fake_snakemake("9.0.0")
         epicc.check_snakemake_version()
 
-    def test_jons_version_is_rejected(self, fake_snakemake):
+    def test_snakemake_7_is_rejected(self, fake_snakemake):
         fake_snakemake("7.32.4")
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
@@ -116,17 +123,19 @@ class TestCheckSnakemakeVersion:
             epicc.check_snakemake_version()
 
     def test_error_mentions_case_sensitivity(self, fake_snakemake):
-        # The EPICC/epicc collision is the trap this guard is meant to expose.
+        # 'EPICC' and 'epicc' are different environments; the message says so.
         fake_snakemake("7.32.4")
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
         assert "case-sensitive" in str(exc.value)
+        assert self.DOCUMENTED in str(exc.value)
 
     def test_missing_snakemake_exits_with_guidance(self, monkeypatch):
         monkeypatch.setattr(epicc.shutil, "which", lambda _cmd: None)
         with pytest.raises(SystemExit) as exc:
             epicc.check_snakemake_version()
         assert "not found on PATH" in str(exc.value)
+        assert self.DOCUMENTED in str(exc.value)
 
     def test_version_read_from_stderr(self, monkeypatch):
         # Some builds print the version to stderr.
@@ -173,9 +182,8 @@ class TestGuardScope:
     """The guard must not block subcommands that never call snakemake.
 
     `perf` runs dev/profile_snakemake_log.py under sys.executable, and
-    `clean` does filesystem work (only its --conda-envs branch needs
-    snakemake). Both have to keep working on a machine with no epicc
-    environment -- e.g. profiling a log fetched from a cluster.
+    `clean` does filesystem work. Both have to keep working on a machine with
+    no epicc environment -- e.g. profiling a log fetched from a cluster.
     """
 
     def test_guarded_commands(self):

@@ -44,7 +44,7 @@ def _desc_hooks_body(html):
     return m.group(1)
 
 
-class TestHeaderClickNoLongerSorts:
+class TestNoColumnSetsHeaderClick:
     def test_desc_hooks_has_no_header_click(self, html):
         assert "headerClick" not in _desc_hooks_body(html)
 
@@ -128,7 +128,7 @@ class TestPeakTypeRuleMatchesValidator:
             with pytest.raises(ValueError):
                 check_table(df)
 
-    def test_description_documents_the_relaxed_rule(self, html):
+    def test_description_documents_the_rule(self, html):
         m = re.search(r"Peak_type: \"Peak-calling type[^\"]*\"", html)
         assert m, "Peak_type column description not found"
         assert "Control" in m.group(0), \

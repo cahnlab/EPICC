@@ -149,7 +149,7 @@ def run_align_chip_se(sam_path, out_bam, metrics_dup, metrics_flag, tmpdir, thre
         assert result.returncode == 0, f"Command failed: {cmd}\nstderr: {result.stderr}"
 
 
-def run_filter_rna_se(sam_path, out_bam, metrics_flag, threads=1):
+def run_align_rna_se(sam_path, out_bam, metrics_flag, threads=1):
     """Execute align_rna's post-STAR steps (no dedup): sort → index → flagstat."""
     cmds = [
         f"samtools sort -@ {threads} {sam_path} -o {out_bam}",
@@ -209,7 +209,7 @@ def se_chip_outputs():
 
 @pytest.fixture(scope="class")
 def se_rna_outputs():
-    """Run filter_rna_se on synthetic SE SAM and return output paths."""
+    """Run align_rna's sort, index and flagstat on synthetic SE SAM and return output paths."""
     with tempfile.TemporaryDirectory() as tmpdir:
         tmpdir = Path(tmpdir)
         sam = tmpdir / "rna_input.sam"
@@ -217,7 +217,7 @@ def se_rna_outputs():
         metrics_flag = tmpdir / "flagstat.txt"
 
         _generate_se_sam(sam, n_reads=100, n_dups=10, seed=42)
-        run_filter_rna_se(sam, out_bam, metrics_flag)
+        run_align_rna_se(sam, out_bam, metrics_flag)
 
         yield {
             "bam": out_bam,
@@ -228,11 +228,11 @@ def se_rna_outputs():
 
 
 # ===========================================================================
-# TestFilterChipPE
+# TestAlignChipPE
 # ===========================================================================
 
 @pytest.mark.unit
-class TestFilterChipPE:
+class TestAlignChipPE:
     """Tests for align_chip's PE samtools stages."""
 
     def test_output_bam_exists(self, pe_chip_outputs):
@@ -263,11 +263,11 @@ class TestFilterChipPE:
 
 
 # ===========================================================================
-# TestFilterChipSE
+# TestAlignChipSE
 # ===========================================================================
 
 @pytest.mark.unit
-class TestFilterChipSE:
+class TestAlignChipSE:
     """Tests for align_chip's SE samtools stages."""
 
     def test_output_bam_exists(self, se_chip_outputs):
@@ -297,12 +297,12 @@ class TestFilterChipSE:
 
 
 # ===========================================================================
-# TestFilterRNASE
+# TestAlignRnaSE
 # ===========================================================================
 
 @pytest.mark.unit
-class TestFilterRNASE:
-    """Tests for align_rna's sort, index and flagstat (formerly filter_rna_se)."""
+class TestAlignRnaSE:
+    """Tests for align_rna's sort, index and flagstat."""
 
     def test_sorted_bam_exists(self, se_rna_outputs):
         """Sorted BAM file exists and is non-empty."""
@@ -331,11 +331,11 @@ class TestFilterRNASE:
 
 
 # ===========================================================================
-# TestMakeCoverageChip
+# TestBamCoverage
 # ===========================================================================
 
 @pytest.mark.unit
-class TestMakeCoverageChip:
+class TestBamCoverage:
     """Tests for bamCoverage (deeptools). Skipped if bamCoverage not in PATH."""
 
     @pytest.fixture(scope="class")

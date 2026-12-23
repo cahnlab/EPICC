@@ -44,7 +44,10 @@ def heatmap_target_labels():
         value = [v.strip() for v in value.split(",") if v.strip()]
     if not isinstance(value, (list, tuple)):
         sys.exit(f"ERROR: heatmap_target_labels must be a list of labels, got {value!r}")
-    return [str(v) for v in value]
+    if any(not isinstance(v, str) for v in value):
+        sys.exit("ERROR: heatmap_target_labels: put the labels in quotes in the options file; YAML takes "
+                 f"some names as numbers or dates, got {value!r}")
+    return list(value)
 
 def define_combined_target_files(wildcards):
     """The BED file(s) of a matrix target, one per region group, in order."""
@@ -103,26 +106,20 @@ def define_combined_target_file(wildcards):
     return file
 
 def get_heatmap_param(matrix, key):
-    override = config.get(key)
-    if override is not None:
-        return override
-
     return config['heatmaps'][matrix][key]
 
 def target_strand_classes(wildcards):
     """The strand classes is_stranded found in each file of a matrix target.
 
-    A strand check is reused when it is newer than its file and holds
-    classes; otherwise (a file edited since, or a check left by an older
-    is_stranded, which wrote a verdict such as 'stranded') the classes are
-    worked out again from the file, as is_stranded does."""
+    A strand check older than its file is out of date (the file was edited
+    since): the classes are then worked out from the file, as is_stranded
+    does."""
     classes = []
     for path in define_combined_target_files(wildcards):
         check = checkpoints.is_stranded.get(bedfile=path).output[0]
         with open(check) as f:
             found = f.read().split()
-        if (set(found) - {"plus", "minus", "nostrand"}
-                or os.path.getmtime(check) < os.path.getmtime(path)):
+        if os.path.getmtime(check) < os.path.getmtime(path):
             found = target_strand_classes_of(path, target_header_flag(path))
         classes.append(found)
     return classes
@@ -138,6 +135,12 @@ def get_matrix_inputs(wildcards):
     prefix = f"{RESULTS_DIR}/combined/matrix/matrix_{wildcards.matrix_param}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}__{wildcards.target_name}"
     return [f"{prefix}__{p}.gz" for p in target_matrix_passes(wildcards)]
 
+def rampage_samples_with_tss(ref_genome):
+    """The merged RAMPAGE samples of a genome that have an RNA-seq sample to
+    call their TSS against."""
+    rampage = analysis_samples[(analysis_samples['Assay'] == "RAMPAGE") & (analysis_samples['ref_genome'] == ref_genome)]
+    return rampage[[bool(rampage_control_bams(m, samples)) for m in rampage['sample_name']]].copy()
+
 def define_samples_for_upset(wildcards, string):
     # One entry per UpSet sample: its label components (build_plot_labels),
     # file and type. type is None for sRNA, whose plotted columns are the label
@@ -150,7 +153,7 @@ def define_samples_for_upset(wildcards, string):
     if globenv == "all_chip":
         filtered_analysis_samples = analysis_samples[ (analysis_samples['env'].isin(["ChIP","ATAC"])) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     elif globenv == "RAMPAGE":
-        filtered_analysis_samples = analysis_samples[ (analysis_samples['sample_type'] == "RAMPAGE") & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+        filtered_analysis_samples = rampage_samples_with_tss(ref_genome)
     else:
         filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == globenv) & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
@@ -158,14 +161,8 @@ def define_samples_for_upset(wildcards, string):
             if allreps:
                 for sid in get_replicate_sample_ids(row['sample_name'], samples):
                     peaktype = get_peaktype_for_env(row['sample_name'], row.env)
-                    paired = get_sample_info_from_name(row['sample_name'], analysis_samples, 'paired')
-                    if row.env == "ATAC":
-                        prefix = "peaks_atac"
-                    elif paired == "PE":
-                        prefix = "peaks_pe"
-                    else:
-                        prefix = "peaks_se"
-                    file = f"{RESULTS_DIR}/{row.env}/peaks/{prefix}__final__{sid}_peaks.{peaktype}Peak"
+                    file = (f"{RESULTS_DIR}/{row.env}/peaks/{_peak_prefix_for_sample(sid, row.env)}"
+                            f"__final__{sid}_peaks.{peaktype}Peak")
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
                                         sid=sid, file=file, type=row.sample_type, group=row['sample_name']))
@@ -178,6 +175,8 @@ def define_samples_for_upset(wildcards, string):
         elif globenv == "RAMPAGE":
             if allreps:
                 for sid in get_replicate_sample_ids(row['sample_name'], samples):
+                    if not rampage_control_bams(sid, samples):
+                        continue
                     file = f"{RESULTS_DIR}/RNA/TSS/TSS__final__{sid}_peaks.narrowPeak"
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
@@ -269,17 +268,13 @@ from scripts.plot_order import (
     colour_order as plot_colour_order,
 )
 
-# Matplotlib tab20 and Set2 palettes as hex — avoids runtime matplotlib dependency
+# Sample colours: matplotlib's tab20 palette, as hex
 _PALETTES = {
     "tab20": [
         "#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c",
         "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5",
         "#8c564b", "#c49c94", "#e377c2", "#f7b6d2", "#7f7f7f",
         "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5",
-    ],
-    "Set2": [
-        "#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854",
-        "#ffd92f", "#e5c494", "#b3b3b3",
     ],
 }
 
@@ -310,10 +305,10 @@ def define_key_for_plots(wildcards, string):
         # Display rows for the heatmap and profile plots, "key<TAB>label<TAB>
         # colour<TAB>track<TAB>series<TAB>type<TAB>row<TAB>colour_label<TAB>
         # dash_label<TAB>heatmap_min<TAB>heatmap_max<TAB>profile_min<TAB>
-        # profile_max" per matrix column (type: the
-        # data type that picks a heatmap column's colours and interpolation --
-        # ChIP, ATAC, RNA, sRNA, or the mC context; row: Profile__'s row of
-        # panels; colour_label / dash_label: the profile legends; heatmap_* /
+        # profile_max" per matrix column (type: the data type that picks a
+        # heatmap column's colours and interpolation -- ChIP, ATAC, RNAseq,
+        # RAMPAGE, sRNA, or the mC context; row: Profile__'s row of panels;
+        # colour_label / dash_label: the profile legends; heatmap_* /
         # profile_*: the epicc output --heatmap-plot-range / --profile-plot-range
         # of the column, blank for none), looked up by key at plot time
         # (matrix_sample_labels.py). The plot rules don't know whether the
@@ -366,11 +361,9 @@ def _plot_columns(wildcards):
     """Every per-column list of one plot, in column order, built in one pass:
     bigwigs, keys, labels, series, tracks (each column's mark: mCG, H3K9me2,
     RNAseq_plus, ...), colors (tab20 keyed on levels_label, the browser
-    backgrounds too, so a genotype keeps one colour everywhere -- deeptools 4's
-    default line colours sample a sequential colormap and leave consecutive
-    samples near-identical), and the browser's track/fill colours."""
+    backgrounds too, so a genotype keeps one colour everywhere), and the
+    browser's track/fill colours."""
     unique_chip = set()
-    unique_atac = set()
     unique_rna = set()
     unique_srna = set()
     unique_mc = set()
@@ -394,12 +387,10 @@ def _plot_columns(wildcards):
 
     def _data_type(row, mark):
         # The display table's type: picks a heatmap column's colours and
-        # interpolation (theme, looked up type, then family before '_', then
-        # default) and, under heatmaps_scales: default, the columns that share a
-        # colour range. The env, the context for mC, and for RNA the assay,
-        # RNAseq or RAMPAGE, each named as its mark, like ATAC: TSS-capture
-        # counts sit far below RNA-seq coverage, so a shared range would
-        # flatten them.
+        # interpolation (theme: looked up by mark, then type, then mC for a
+        # context, then default) and, under heatmaps_scales: default, the
+        # columns that share a colour range. The env, the context for mC, and
+        # for RNA the assay (RNAseq or RAMPAGE, whose signal ranges differ).
         if row.env == "mC":
             return mark
         if row.env == "RNA":
@@ -414,8 +405,7 @@ def _plot_columns(wildcards):
         track = track or mark
         # The key names a column in every data file (matrix, browser scratch
         # tracks) so they never depend on the label. Its last '__' field is the
-        # track, which computing_matrix_scales reads back, and a minus-strand
-        # key ends in '_minus', which prep_browser_on_region negates on.
+        # track, which computing_matrix_scales reads back.
         grouped[group].append({"bw": bw, "levels": row.Levels, "mark": mark,
                                "assay": row.Assay, "replicate": rep, "sid": sid,
                                "suffix": suffix, "track": track, "key": f"{sid}__{track}",
@@ -525,7 +515,6 @@ def _plot_columns(wildcards):
                         add(f"m{context}", row, sid, bw, f"m{context}", rep)
 
         elif row.env == "ATAC":
-            unique_atac.add("ATAC")
             if not plot_allreps:
                 bw = f"{RESULTS_DIR}/ATAC/tracks/coverage__merged__{row['mapped_name']}.bw" if len(rep_ids) >=2 else f"{RESULTS_DIR}/ATAC/tracks/coverage__final__{rep_ids[0]}.bw"
                 add("atac", row, name, bw, "ATAC")
@@ -649,29 +638,24 @@ def replicate_colours(ref_genome, types):
 def natural_key(text):
     return [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(text))]
 
-def define_individual_browser_plots(wildcards):
-    ref_genome = wildcards.ref_genome
-    analysis_name = wildcards.analysis_name    
-    env = wildcards.env
-    target_name = wildcards.target_name
-    target_file = define_combined_target_file(wildcards)
-    
-    checkpoints.is_stranded.get(bedfile=target_file)
-    
-    with open(target_file) as f:
-        first_line = f.readline().strip().split("\t")
-    try:
-        header = "no" if (int(first_line[1]) >=0 and int(first_line[2]) >=0) else "yes"
-    except (ValueError, IndexError):
-        header = "yes"
+def define_browser_target_file(wildcards):
+    """The regions of a browser plot. The browser's own file comes first: the
+    heatmap's may have the same label."""
+    if wildcards.target_name == config['browser_target_file_label']:
+        return config['browser_target_file']
+    return define_combined_target_file(wildcards)
 
-    regions = pd.read_csv(target_file, sep="\t", header=0 if header=="yes" else None)
-    
-    files = []
-    starter = 2 if header == "yes" else 1
-    for row_number, _ in enumerate(regions.itertuples(index=False),start=starter):
-        files.append(f"{RESULTS_DIR}/combined/plots/single_browser__{target_name}__line{row_number}__{env}__{analysis_name}__{ref_genome}.pdf")    
-    return files
+def define_individual_browser_plots(wildcards):
+    target_file = define_browser_target_file(wildcards)
+    if target_file != config['browser_target_file']:
+        # waits for a file the run makes
+        checkpoints.is_stranded.get(bedfile=target_file)
+    try:
+        lines = browser_region_lines(target_file)
+    except ValueError as e:
+        sys.exit(f"Error: {e}")
+    return [f"{RESULTS_DIR}/combined/plots/single_browser__{wildcards.target_name}__line{number}"
+            f"__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}.pdf" for number in lines]
 
 # User BED files drawn as extra annotation rows on every browser plot
 # (browser_extra_tracks; validated at startup by check_extra_output_files).
@@ -761,10 +745,8 @@ def define_final_combined_output(ref_genome):
     all_analysis_samples = analysis_samples[ analysis_samples['ref_genome'] == ref_genome ].copy()
     chip_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ChIP') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     atac_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    rna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'RNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
     srna_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'sRNA') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-    rampage_analysis_samples = analysis_samples[ (analysis_samples['data_type'] == 'RAMPAGE') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
-        
+
     if len(all_analysis_samples) >=1:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Browser_full_chromosomes__all__{analysis_name}__{ref_genome}.pdf")
     
@@ -781,7 +763,7 @@ def define_final_combined_output(ref_genome):
     if len(atac_analysis_samples) >=2:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Upset_combined_peaks__ATAC__{analysis_name}__{ref_genome}.pdf")
     
-    if len(rampage_analysis_samples) >=2:
+    if len(rampage_samples_with_tss(ref_genome)) >=2:
         plot_files.append(f"{RESULTS_DIR}/combined/plots/Upset_combined_TSS__RAMPAGE__{analysis_name}__{ref_genome}.pdf")
 
     # One heatmap and one set of profiles per matrix kind and target, with
@@ -1116,7 +1098,18 @@ rule get_annotations_for_bedfile:
             h=="yes" && !seen {{seen=1; next}}
             {{if ($4=="") $4=n"_"NR; print $1,$2,$3,$4}}' {input.bedfile} > {output.temp_bedfile}
         printf "Chr\tStart\tStop\tRegionID\tDistance\tGene_strand\tGID\tCategory\n" > {output.annotated_file}
-        bedtools closest -a {output.temp_bedfile} -b {input.region_file} -g {input.chrom_sizes} -D ref | awk -v OFS="\t" '{{if ($10=="+") print $1,$2,$3,$4,$11,$10,$8; else print $1,$2,$3,$4,-$11,$10,$8}}' | awk -F"[=;]" -v OFS="\t" '{{print $1,$2}}' | sed 's/gene://' | awk -v OFS="\t" '{{if ($5<-2000) {{d="Distal_downstream"}} else if ($5<0) {{d="Terminator"}} else if ($5==0) {{d="Gene_body"}} else if ($5>2000) {{d="Distal_upstream"}} else {{d="Promoter"}}; print $1,$2,$3,$4,$5,$6,$8,d}}' >> {output.annotated_file}
+        # Columns: 1-4 region, 5-10 gene (4: the GFF's attributes), 11 distance.
+        # A region on a sequence without genes gets "." and -1 from bedtools.
+        bedtools closest -a {output.temp_bedfile} -b {input.region_file} -g {input.chrom_sizes} -D ref | awk -F"\t" -v OFS="\t" '
+            $5=="." {{print $1,$2,$3,$4,"NA",".","NA","No_gene"; next}}
+            {{
+                gid = $8
+                sub(/^(.*;)?[ ]*ID=/, "", gid); sub(/;.*/, "", gid); sub(/^gene:/, "", gid)
+                d = ($10=="+" ? $11 : 0-$11)
+                if (d<-2000) c="Distal_downstream"; else if (d<0) c="Terminator"
+                else if (d==0) c="Gene_body"; else if (d>2000) c="Distal_upstream"; else c="Promoter"
+                print $1,$2,$3,$4,d,$10,gid,c
+            }}' >> {output.annotated_file}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1177,7 +1170,6 @@ rule making_stranded_matrix_on_targetfile:
     wildcard_constraints:
         strand = "plus|minus|nostrand|unstranded"
     params:
-        analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         env = lambda wildcards: wildcards.env,
         target_name = lambda wildcards: wildcards.target_name,
@@ -1230,7 +1222,6 @@ rule merging_matrix:
     output:
         f"{RESULTS_DIR}/combined/matrix/final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.gz"
     params:
-        analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         env = lambda wildcards: wildcards.env,
         target_name = lambda wildcards: wildcards.target_name,
@@ -1312,18 +1303,13 @@ rule computing_matrix_scales:
     input:
         matrix = f"{RESULTS_DIR}/combined/matrix/final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.gz"
     output:
-        params_heatmap = temp(f"{RESULTS_DIR}/combined/matrix/params_heatmap_final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.txt"),
-        params_profile = temp(f"{RESULTS_DIR}/combined/matrix/params_profile_final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.txt"),
-        params_regions = temp(f"{RESULTS_DIR}/combined/matrix/params_regions_final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.txt")
+        params_heatmap = temp(f"{RESULTS_DIR}/combined/matrix/params_heatmap_final_matrix_{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.txt")
     params:
-        analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         env = lambda wildcards: wildcards.env,
         target_name = lambda wildcards: wildcards.target_name,
         matrix = lambda wildcards: wildcards.matrix_param,
         scales = config['heatmaps_scales'],
-        profile = config['profiles_scale'],
-        labeller = os.path.join(REPO_FOLDER, "workflow", "scripts", "matrix_region_labels.py"),
         scales_script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_matrix_scales.R"),
         cg_scale = config['heat_mcg'],
         chg_scale = config['heat_mchg'],
@@ -1334,22 +1320,13 @@ rule computing_matrix_scales:
     shell:
         """
         {{
-        # One label per region group, counts taken from the matrix itself --
-        # a stranded target can carry a separate 'nostrand' group, and
-        # --skipZeros drops regions, so the target file cannot tell us either.
-        python3 "{params.labeller}" {input.matrix} > {output.params_regions}
-
-        # One --zMin/--zMax and --yMin/--yMax value per matrix column, in
-        # column order (heatmaps_scales: type = one range per mark, the key's
-        # last '__' field matched exactly; sample = one per column; default =
-        # empty files). Computed in R from the matrix (plot_scales.R): the
-        # 10th/90th percentiles dataRange gave, the heat_m* / 0.005 fallbacks,
-        # and y from the average profile (profiles_scale) padded by a tenth of
-        # its range -- the same averaging code the R profiles draw with.
+        # One --zMin/--zMax value per matrix column, in column order
+        # (heatmaps_scales: type = one range per mark; sample = one per column;
+        # default, shared = an empty file), from the matrix (plot_scales.R).
         printf "Getting scales ({params.scales}) for {params.matrix} matrix for {params.env} {params.target_name} on {params.ref_genome}\n"
-        Rscript "{params.scales_script}" {input.matrix} "{params.scales}" "{params.profile}" \
+        Rscript "{params.scales_script}" {input.matrix} "{params.scales}" \
             "{params.cg_scale}" "{params.chg_scale}" "{params.chh_scale}" \
-            {output.params_heatmap} {output.params_profile}
+            {output.params_heatmap}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1361,7 +1338,6 @@ rule plotting_heatmap_on_targetfile:
         plot = f"{RESULTS_DIR}/combined/plots/Heatmap__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf",
         sorted_regions = f"{RESULTS_DIR}/combined/matrix/Heatmap__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}_sorted_regions.bed"
     params:
-        analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
         matrix = lambda wildcards: wildcards.matrix_param,
@@ -1408,7 +1384,6 @@ rule plotting_profile_on_targetfile:
         plot2 = f"{RESULTS_DIR}/combined/plots/Profile_pergroup__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf",
         plot3 = f"{RESULTS_DIR}/combined/plots/Profile_permark__{{matrix_param}}__{{env}}__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf"
     params:
-        analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
         matrix = lambda wildcards: wildcards.matrix_param,
@@ -1436,10 +1411,9 @@ rule plotting_profile_on_targetfile:
         # Profile_pergroup__ (a panel per region group, colour = sample and
         # dash = mark; for mC and all a panel per group x mark) and
         # Profile_permark__ (a panel per mark, dash = region group), drawn
-        # from the matrix. The y-limits are computed from the curves drawn (plot_scales.R,
-        # the y half of what computing_matrix_scales does). heat_mcg & co. only
-        # set heatmap colour ranges, so this rule doesn't take them: changing
-        # one reruns no profile.
+        # from the matrix. The y-limits are computed from the curves drawn
+        # (plot_scales.R). heat_mcg & co. only set heatmap colour ranges, so
+        # this rule doesn't take them: changing one reruns no profile.
         Rscript "{params.profile_script}" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" "{params.scales}" "{params.average}" {output.plot1} {output.plot2} {output.plot3} "$TMPDIR/plot_theme.json"
         }} 2>&1 | tee -a "{log}"
         """
@@ -1459,14 +1433,14 @@ rule prep_chromosomes_for_browser:
     shell:
         """
         {{
-        awk -v OFS="\t" -v c={params.chromosome_bs} 'NR <= 50 {{if ($2/c > 1) b=c; else b=int($2/500); print $1,"1",$2,$1,b}}' {input.chrom_sizes} > {output.bedfile}
+        awk -v OFS="\t" -v c={params.chromosome_bs} 'NR <= 50 {{if ($2/c > 1) b=c; else b=int($2/500); if (b < 1) b=1; print $1,"1",$2,$1,b}}' {input.chrom_sizes} > {output.bedfile}
         }} 2>&1 | tee -a "{log}" 
         """
         
 rule prep_browser_on_region:
     input:
         bigwigs = lambda wildcards: define_key_for_plots(wildcards, "bigwigs"),
-        target_file = lambda wildcards: define_combined_target_file(wildcards),
+        target_file = lambda wildcards: define_browser_target_file(wildcards),
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{wildcards.ref_genome}/chrom.sizes",
         gff = lambda wildcards: f"{GENOMES_DIR}/{wildcards.ref_genome}/{wildcards.ref_genome}.gff",
         all_genes = lambda wildcards: f"{RESULTS_DIR}/combined/bedfiles/{wildcards.ref_genome}__all_genes.bed",
@@ -1485,8 +1459,6 @@ rule prep_browser_on_region:
         temparray = temp(f"{RESULTS_DIR}/combined/matrix/array__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.npz"),
         tempvalues = temp(f"{RESULTS_DIR}/combined/matrix/values__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.tab")
     params:
-        analysis_name = config['analysis_name'],
-        ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
         # Tracks are extracted under their stable keys; labels and colours are
         # joined on at plot time by make_single_loci_browser_plot.
@@ -1510,45 +1482,44 @@ rule prep_browser_on_region:
         """
         {{
         printf "Extracting values for {params.regionID}\n"
-        tmpregion="{params.regionID}"
-        line_nb=$(echo "${{tmpregion}}" | sed 's/line//')
-        chr=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $1}}')
-        start=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $2}}')
-        end=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $3}}')
-        printf "${{chr}}\t${{start}}\t${{end}}\n" > {output.templocus}
+        line_nb=$(echo "{params.regionID}" | sed 's/line//')
+        # a column of the region's line (the file may be gzipped)
+        field() {{
+            zcat -f "{input.target_file}" | awk -F"\t" -v r="${{line_nb}}" -v f="$1" 'NR==r {{sub(/\r$/, ""); print $f}}'
+        }}
+        chr=$(field 1)
+        start=$(field 2)
+        end=$(field 3)
+        printf "%s\t%s\t%s\n" "${{chr}}" "${{start}}" "${{end}}" > {output.templocus}
         region="${{chr}}:${{start}}:${{end}}"
-
-        regionID=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $4}}')
-        printf "${{regionID}}\n" > {output.name}
-        
-        binsize=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $5}}')
-        
-        htstart=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $6}}')
-        htwidth=$(cat {input.target_file} | awk -v r=${{line_nb}} 'NR==r {{print $7}}')
+        printf "%s\n" "$(field 4)" > {output.name}
+        binsize=$(field 5)
+        htstart=$(field 6)
+        htwidth=$(field 7)
         if [[ ${{htstart}} != "" ]]; then
-            printf "${{htstart}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htstart}"
-            printf "${{htwidth}}\n" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htwidth}"
+            printf "%s\n" "${{htstart}}" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htstart}"
+            printf "%s\n" "${{htwidth}}" | awk -F"," '{{for (i=1;i<=NF;i++) print $i}}' > "{output.htwidth}"
         else
             touch {output.htstart}
             touch {output.htwidth}
         fi
         
         ### To get genes in the region
-        bedtools intersect -a {input.all_genes} -b {output.templocus} | awk '{{print $4}}' > {output.tempgenes}
+        bedtools intersect -a {input.all_genes} -b {output.templocus} | cut -f4 > {output.tempgenes}
         if [[ "{params.target_name}" == "full_chromosomes" ]]; then
             printf "Do not include genes in whole chromosomes\n"
             touch {output.genes}
         elif [[ -s "{output.tempgenes}" ]]; then
             printf "Getting gene track\n"
-            bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
+            bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
         else
             printf "No genes in this region\n"
             touch {output.genes}
         fi
-        ### To get the bed files of TEs. For now relying on a bed file of TEs (only one, needing to match the species).
+        ### TEs in the region, from the genome's TE BED file.
         if [[ -n "{input.TE_file}" && -s "{input.TE_file}" && "{params.target_name}" != "full_chromosomes" ]]; then
             printf "Getting TE track\n"
-            bedtools intersect -a {input.TE_file} -b {output.templocus} | awk -v OFS="\t" '{{if ($6!="+" && $6!="-") $6="*"; print $0}}' > {output.tes}
+            bedtools intersect -a {input.TE_file} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($6!="+" && $6!="-") $6="*"; print $0}}' > {output.tes}
         else
             printf "No TE file to be included in browser\n"
             touch {output.tes}
@@ -1610,7 +1581,8 @@ rule prep_browser_on_region:
             path="{params.trackfolder}/${{key}}"
             printf "Making bw for ${{key}}\n"
             col=$(( col + 1 ))
-            if [[ "${{key}}" == *_minus ]]; then
+            # the reverse strand of a stranded track, drawn below the axis
+            if [[ "${{bw}}" == *__minus.bw ]]; then
                 awk -v OFS="\t" -v a=${{col}} 'NR>1 {{if ($a == "nan") b=0; else b=-$a; print $1,$2,$3,b}}' {output.tempvalues} | bedtools sort -g {input.chrom_sizes} > "${{path}}.bedGraph"
             else
                 awk -v OFS="\t" -v a=${{col}} 'NR>1 {{if ($a == "nan") b=0; else b=$a; print $1,$2,$3,b}}' {output.tempvalues} | bedtools sort -g {input.chrom_sizes} > "${{path}}.bedGraph"

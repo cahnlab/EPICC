@@ -65,10 +65,12 @@ RSCRIPT = _rscript_with_gviz()
 
 
 @pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
-@pytest.mark.parametrize("chrom", ["Chr1", "scaffold_1"])
-def test_extra_track_features_reach_the_plot(tmp_path, chrom):
+@pytest.mark.parametrize("chrom,track,extra", [
+    ("Chr1", "WT", "My peaks"), ("scaffold_1", "WT", "My peaks"), ("Chr1", "NA", "NA")])
+def test_extra_track_features_reach_the_plot(tmp_path, chrom, track, extra):
     """Plot a locus with one extra BED track and check, from the Gviz track
-    list the script draws, that its features are on the plotted chromosome."""
+    list the script draws, that its features are on the plotted chromosome.
+    A track may be named NA."""
     probe = tmp_path / "probe.R"
     probe.write_text(f"""
 suppressMessages(library(rtracklayer))
@@ -78,7 +80,8 @@ export.bw(gr, "{tmp_path}/s.bw")
 # Record what plotTracks is handed, then let it draw.
 orig <- Gviz::plotTracks
 assignInNamespace("plotTracks", function(trackList, ...) {{
-  ex <- Filter(function(t) names(t) == "My peaks", trackList)[[1]]
+  ex <- Filter(function(t) is(t, "AnnotationTrack") && names(t) == "{extra}", trackList)[[1]]
+  stopifnot(any(vapply(trackList, function(t) is(t, "DataTrack") && names(t) == "{track}", NA)))
   writeLines(c(as.character(unique(GenomicRanges::seqnames(ranges(ex)))), length(ranges(ex))),
              "{tmp_path}/probe.txt")
   orig(trackList, ...)
@@ -87,10 +90,10 @@ plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
 """)
     (tmp_path / "tracks.txt").write_text(
         "Name\tPath\tBackcolor\tTrackcolor\tFillcolorplus\tFillcolorminus\tYmin\tYmax\n"
-        f"WT\t{tmp_path}/s.bw\tblue\tblue\tblue\tblue\t0\t2\n")
+        f"{track}\t{tmp_path}/s.bw\tblue\tblue\tblue\tblue\t0\t2\n")
     (tmp_path / "tes.bed").write_text(f"{chrom}\t4000\t6000\tTE1\t0\t+\n")
     (tmp_path / "extra.bed").write_text(f"{chrom}\t2000\t3500\tpeakA\n{chrom}\t7000\t8000\tpeakB\n")
-    (tmp_path / "extras.txt").write_text(f"Label\tColor\tPath\nMy peaks\t#d62728\t{tmp_path}/extra.bed\n")
+    (tmp_path / "extras.txt").write_text(f"Label\tColor\tPath\n{extra}\t#d62728\t{tmp_path}/extra.bed\n")
     for f in ("genes.gff", "hs.txt", "hw.txt"):
         (tmp_path / f).write_text("")
     # Run the browser script after the probe, in one R session.

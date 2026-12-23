@@ -19,8 +19,7 @@ genecount<-genecount[!grepl("^N_", rownames(genecount)), , drop = FALSE]
 targets<-deg_read_targets(args[2])
 genecount<-deg_counts(genecount, targets)
 
-keep.exprs<-rowSums(cpm(genecount)>1)>=2
-filtered<-genecount[keep.exprs,]
+filtered<-deg_filter(genecount, "genes")
 
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
@@ -48,6 +47,10 @@ output_dir<-args[6]
 # Test and cutoffs from deg_options (args 7-10: test fdr min_log2fc prior_count)
 deg<-deg_settings_from_args(args, 7)
 cat(paste0("Calling DEGs with ", deg_describe(deg), "\n"))
+
+# Drawn from two DEGs on: those of an earlier run would stay without
+heatmap_pdf<-function(value) paste0(output_dir,"/combined/plots/Heatmap_RNAseq_",value,"__",analysisname,"__",refgenome,".pdf")
+unlink(heatmap_pdf(c("cpm","zscore")), expand=FALSE)
 
 # EdgeR analysis
 
@@ -102,13 +105,11 @@ for (sample1 in genotypes) {
 	tempUP<-filter(allDEG, (DEG=="UP" & firstsample==sample1) | (DEG=="DOWN" & secondsample==sample1)) %>%
 			mutate(Sample=sample1) %>%
 			select(GID, Sample)
-	tempUP
 	uniqueUP<-rbind(uniqueUP, tempUP)
 	tempDOWN<-filter(allDEG, (DEG=="UP" & secondsample==sample1) | (DEG=="DOWN" & firstsample==sample1)) %>%
 			mutate(Sample=sample1) %>%
 			select(GID, Sample)
 	uniqueDOWN<-rbind(uniqueDOWN, tempDOWN)
-	tempDOWN
 }
 
 uniqueUP<-unique(uniqueUP) %>%
@@ -153,14 +154,14 @@ if (length(keepDEG) >= 2) {
 	logcounts<-cpm(y, log=TRUE)
 	lcpm<-logcounts[keepDEG,]
 
-	pdf(paste0(output_dir,"/combined/plots/Heatmap_RNAseq_cpm__",analysisname,"__",refgenome,".pdf"),10,15)
+	pdf(heatmap_pdf("cpm"),10,15)
 	heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 			main=paste0("Differentially expressed genes in ",refgenome," from ",analysisname),
 			margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45,
 			lwid=c(1,5),lhei=c(0.5,5,0.1), key.title = "", key.xlab = "log(cpm)")
 	dev.off()
 
-	pdf(paste0(output_dir,"/combined/plots/Heatmap_RNAseq_zscore__",analysisname,"__",refgenome,".pdf"),10,15)
+	pdf(heatmap_pdf("zscore"),10,15)
 	heatmap.2(lcpm,trace="none",ColSideColors = color_samples,
 			main=paste0("Differentially expressed genes in ",refgenome," from ",analysisname),
 			margins=c(12,2),cexCol=1, labRow = "", col="bluered", srtCol=45, scale="row",

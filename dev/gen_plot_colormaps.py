@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Write workflow/scripts/plot_colormaps.json: matplotlib's colour maps as hex
-stops, so a theme (or a translated `--colorMap NAME` from the deprecated
-heatmaps_plot_params) can name a colour map the way deeptools took one.
+stops, so a theme can name a colour map.
 
 plot_theme.R resolves a one-element `heatmap_colors` entry through this table
 (a `_r` suffix reverses the map); config_validation.py checks names against it.

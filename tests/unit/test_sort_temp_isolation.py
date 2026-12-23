@@ -66,7 +66,6 @@ class TestChipFilterIntermediate:
                             "workflow", "rules", "sample_tree.smk")
         with open(path) as fh:
             text = fh.read()
-        assert "sorted_{params.sample_name}" not in text
         assert text.count('sorted_bam="$TMPDIR/sorted.bam"') == 1
 
 

@@ -3,9 +3,9 @@
 - plot_order.py: the option is checked and normalized, and the sort keys
   order samples and marks as documented.
 - _plot_columns (exec'd out of combined_analysis.smk, as in
-  test_plot_labels.py): the default order is the one plots always had, the
-  other settings reorder the display table, and data lists (bigwigs, keys,
-  the browser extraction table) never move.
+  test_plot_labels.py): the default order is the matrix's, the other settings
+  reorder the display table, and data lists (bigwigs, keys, the browser
+  extraction table) never move.
 - matrix_sample_labels.py prints the display rows in display order.
 - the R plots draw in display order (order_samples in matrix_io.R).
 """
@@ -187,9 +187,9 @@ def _display_keys(ns, wc):
 @pytest.mark.parametrize("allreps", [False, True])
 @pytest.mark.parametrize("env", ["all", "ChIP", "RNA", "sRNA", "mC", "ATAC"])
 @pytest.mark.parametrize("strand", ["unstranded", "plus"])
-def test_default_order_is_unchanged(env, strand, allreps):
+def test_default_order_is_the_matrix_order(env, strand, allreps):
     """Without plot_order the plots draw the columns in the order of the
-    matrix, as before."""
+    matrix."""
     ns, wc, c = _columns(env=env, strand=strand, allreps=allreps)
     assert [c["keys"][i] for i in c["plot_index"]] == c["keys"]
     shown = [k for k in _display_keys(ns, SimpleNamespace(ref_genome=wc.ref_genome, env=env))

@@ -3,7 +3,6 @@ and deg_inputs.py, which prep_files_for_DEGs and
 prep_files_for_differential_srna_clusters share."""
 
 import ast
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -171,14 +170,6 @@ def test_rna_tables_annotations_must_agree(tmp_path):
     paths = {"WT_RNA_rep1__G": a, "WT_RNA_rep2__G": b}
     with pytest.raises(ValueError, match="genes of WT__rep2 differ from those of WT__rep1"):
         rna_tables(samples, mapped, paths.get, "reverse")
-
-
-def test_rna_tables_old_counts_tab(tmp_path):
-    old = tmp_path / "old.tab"
-    old.write_text("N_unmapped\t0\t0\t0\ng1\t1\t2\t3\n")
-    samples, mapped = edger_samples(_rows(("WT", "rep1")))
-    with pytest.raises(ValueError, match="no gene annotation columns.*--forcerun count_rna"):
-        rna_tables(samples, mapped, lambda m: old, "reverse")
 
 
 def test_srna_counts_renames_to_replicates(tmp_path):

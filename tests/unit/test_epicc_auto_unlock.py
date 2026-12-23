@@ -110,7 +110,7 @@ def _validate_env(tmp_path, monkeypatch, *flags, locked=True):
         locks.mkdir(parents=True)
         (locks / "0.input.lock").write_text("")
     samples = tmp_path / "samples.tsv"
-    samples.write_text("")
+    samples.write_text("Assay\tGenome\nRNAseq\tG\n")
     options = tmp_path / "opts.yaml"
     options.write_text("analysis_name: t\ngenomes: {}\n")
     calls = []

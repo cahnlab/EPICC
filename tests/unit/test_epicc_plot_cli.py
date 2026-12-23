@@ -21,8 +21,8 @@ DATA = _REPO / "tests" / "integration" / "data"
 
 class TestParsePlotRanges:
     def test_values(self):
-        assert epicc._parse_plot_ranges("ATAC=0:1, RNA=-5:50,H3K9me2=0.5:2.5") == {
-            "ATAC": [0.0, 1.0], "RNA": [-5.0, 50.0], "H3K9me2": [0.5, 2.5]}
+        assert epicc._parse_plot_ranges("ATAC=0:1, RNAseq=-5:50,H3K9me2=0.5:2.5") == {
+            "ATAC": [0.0, 1.0], "RNAseq": [-5.0, 50.0], "H3K9me2": [0.5, 2.5]}
 
     @pytest.mark.parametrize("bad", ["ATAC", "ATAC=1", "ATAC=a:b", "=0:1", "ATAC=2:1",
                                      "ATAC=1:1", ",", "ATAC=0:inf", "ATAC=-inf:1",
@@ -44,17 +44,12 @@ class TestParsePlotRanges:
     def test_repeated_flags_add_up(self):
         args = epicc.build_parser().parse_args(
             ["output", "--plot-type", "metaplot", "--input-file", "/a.bed",
-             "--profile-plot-range", "ATAC=0:1", "--profile-plot-range", "RNA=0:5"])
-        assert args.profile_plot_range == {"ATAC": [0.0, 1.0], "RNA": [0.0, 5.0]}
+             "--profile-plot-range", "ATAC=0:1", "--profile-plot-range", "RNAseq=0:5"])
+        assert args.profile_plot_range == {"ATAC": [0.0, 1.0], "RNAseq": [0.0, 5.0]}
         with pytest.raises(SystemExit):
             epicc.build_parser().parse_args(
                 ["output", "--plot-type", "metaplot", "--input-file", "/a.bed",
                  "--profile-plot-range", "ATAC=0:1", "--profile-plot-range", "ATAC=0:2"])
-
-    def test_generic_flag_is_gone(self):
-        with pytest.raises(SystemExit):
-            epicc.build_parser().parse_args(["output", "--plot-type", "heatmap", "--input-file",
-                                             "/a.bed", "--plot-range", "ATAC=0:1"])
 
 
 @pytest.mark.parametrize("cmd", ["run", "validate", "output"])
@@ -116,7 +111,8 @@ class TestOutput:
         assert seen["config"]["heatmap_target_file"] == [str(a), str(b)]
         config_vals = seen["cmd"][seen["cmd"].index("--config") + 1:seen["cmd"].index("--")]
         assert not any(v.startswith("heatmap_target_file=") for v in config_vals)
-        assert "heatmap_target_file_label=up_down" in config_vals
+        assert seen["config"]["heatmap_target_file_label"] == "up_down"
+        assert seen["config"]["only_genome"] == "Spombe"
         assert "Heatmap__regions__ChIP__" in seen["cmd"][-1]
         assert seen["cmd"][-1].endswith("__Spombe__up_down.pdf")
 
@@ -151,9 +147,8 @@ class TestOutput:
             self._run(tmp_path, monkeypatch, "browser", [a], "--region-labels", "A")
 
     def test_plot_label_of_one_file_is_its_region_label(self, tmp_path, monkeypatch):
-        # it passed epicc and failed in snakemake's input function (Evan, #167)
         (a,) = self._beds(tmp_path, "up.bed")
-        with pytest.raises(SystemExit, match="--plot-label names the region group.*comma"):
+        with pytest.raises(SystemExit, match="--plot-label 'up,down' contains unsafe characters"):
             self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up,down")
         # with --region-labels the plot label only names the file
         seen = self._run(tmp_path, monkeypatch, "heatmap", [a], "--plot-label", "up_x",

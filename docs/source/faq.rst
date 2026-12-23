@@ -21,7 +21,7 @@ More details about how to use :ref:`the builder <ref-epicc-builder>` or how to f
 What are factors and levels, and how do they decide which samples are compared?
 -------------------------------------------------------------------------------
 
-Factors are the variables of your experimental design, such as genotype, tissue, treatment, or time-point. Levels are their values, such as WT and mut, leaf and root, DMSO and Ethanol, or 0, 5 and 10 days. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf,treatment:DMSO,time point:0d``). In the builder, each factor is a column, and you only type the level. Factor names can contain all characters except ``:``, ``,``, ``=`` and ``__``; Levels names cannot contain these characters, `` ``(spaces) nor leading or trailing ``_``. 
+Factors are the variables of your experimental design, such as genotype, tissue, treatment, or time-point. Levels are their values, such as WT and mut, leaf and root, DMSO and Ethanol, or 0, 5 and 10 days. In the sample file, each row lists its levels in the ``Levels`` column as ``factor:level`` pairs (``genotype:WT,tissue:leaf,treatment:DMSO,time point:0d``). In the builder, each factor is a column, and you only type the level. Levels become part of file names: use letters, digits, ``.``, ``-`` and ``_`` only, without spaces (see :ref:`the rules for names <ref-names>`). Factor names are freer, but can't contain ``:``, ``,`` or ``=``.
 
 Samples with the same levels and different ``Replicate_ID`` values are replicates of one another. Pairwise analyses, such as differential expression or differentially methylated regions, compare every combination of levels. With 2 genotypes and 2 tissues, that makes 6 pairs.
 
@@ -73,7 +73,7 @@ It depends on where the path is written.
 
 - **On the command line** (``--options``, ``--samples``, ``--output-dir``, ``--genome-dir``, ``--te-file``, ``--extra-tracks``, and the ``--input-file`` and ``--background`` of ``epicc output``): from the folder you type the command in.
 - **Inside the options file** (``sample_file``, ``output_dir``, ``genome_dir``, the genome ``*_file`` fields, the target files) **and inside the sample file** (local paths in ``Read_files``): from the EPICC folder when you run EPICC from a clone of its repository, and from the folder you start ``epicc`` from when EPICC is installed with conda.
-- **Defaults** (``config/epicc-options.yaml``, ``results``, ``genomes``): from the EPICC folder in a clone.
+- **Defaults** (``config/epicc-options.yaml``, ``results``, ``genomes``): from the EPICC folder in a clone. With conda, ``results`` and ``genomes`` are made in the folder you start ``epicc`` from, and the default options file is the one that comes with EPICC, unless that folder has a ``config/epicc-options.yaml``.
 - **Profiles**: ``--profile`` is passed on as given, since it can be a profile name; in a clone, a relative profile folder such as ``profiles/slurm`` is read from the EPICC folder.
 
 When in doubt, use absolute paths.
@@ -120,12 +120,48 @@ My compute nodes have no internet access. What can I do?
 Prepare from a node that has internet access, then run without it:
 
 1. Register the samples: ``epicc register --samples my_samples.tsv``.
-2. Build the conda environments: ``epicc validate --build-envs``.
+2. Build the conda environments: ``epicc validate --build-envs --samples my_samples.tsv``.
 3. Run with ``epicc run --samples my_samples.tsv --registration offline``.
+
+Add ``--options my_options.yaml`` to the three commands if you have an options file.
 
 Jobs still download what they need from the internet: SRA runs and URLs in ``Read_files``, genome files given as URLs, and reference data such as Rfam, JASPAR and the NCBI taxonomy. Without network on the nodes, download these first and give local paths.
 
 See :ref:`Sample registration <ref-sample-registration>` and :ref:`Installing the software before a run <ref-build-envs>`.
+
+.. _faq-unknown-options:
+
+EPICC says ``Unknown option`` and stops. What should I do?
+----------------------------------------------------------
+
+EPICC checks the names of all options before it starts, so that a typo cannot silently leave a setting at its default. The message names every option it does not know, and where you gave it:
+
+.. code-block:: text
+
+   Unknown options given in /home/me/my_options.yaml: genomes.ColCEN.te_fil, motif. Remove them and start a new run.
+   Unknown option given on the command line: --motif. Remove it and start a new run.
+
+A name with dots shows where the option is: ``genomes.ColCEN.te_fil`` is the line ``te_fil`` under ``ColCEN`` under ``genomes``. Correct the name if it is a typo (here ``te_file`` and ``motifs``), or remove the line; the :ref:`Full list of options <ref-full-options>` has every name. Names must be exact, except that a long command-line option may be shortened as long as only one option starts that way (``--analysis-n``).
+
+``Options without `option: value` lines`` is a similar message, for an option that groups others and has none under it (``genomes.B73:`` with nothing below, or ``deg_options: exact``). Write the options under it, one per line and indented, or remove it.
+
+The same goes for a step name in a profile (``Unknown rule ... in <profile>``), often a typo or a step of another version of EPICC, and for a column of the sample file (``Unknown column ... in <sample file>``). A column without a name and with nothing in it is ignored. ``no. 11 (without a name)`` is the 11th column: some row has a cell beyond the last named column, often a note or a tab too many.
+
+The :ref:`EPICC builder <ref-epicc-builder>` does not stop: it drops the options and columns it does not know when it imports a file, and names them.
+
+.. _faq-refused-value:
+
+EPICC says that an option ``must be`` something and stops. What should I do?
+----------------------------------------------------------------------------
+
+EPICC checks the values of the options before it starts. The message names each option with a value it does not take, what it takes, and what it got:
+
+.. code-block:: text
+
+   ERROR: chip_aligner must be one of bowtie2, chromap, got 'Chromap'
+   ERROR: dmr_thresholds.q_value must be a number above 0 and below 1, got '0,01'
+
+Correct these values in your options file, or on the command line if you gave them there. Words are written exactly as in the message, lower case included, and decimal numbers with a point (``0.01``). A name that looks like a number or a date needs quotes in the options file (``analysis_name: "2024.10"``). The :ref:`Full list of options <ref-full-options>` explains each option.
 
 .. _faq-download-failed:
 

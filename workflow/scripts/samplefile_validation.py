@@ -1,43 +1,43 @@
-"""Validation for new-format sample sheets.
+"""Validation of sample sheets.
 
 Implements the rules defined in dev/docs/sample-sheet-spec.md.
 """
 
 import difflib
+import gzip
 import os
 import re
+import zlib
+
+import pandas as pd
+
+from scripts.aligned_input import bare_path
 from scripts.browser_extra_tracks import normalize_extra_tracks
+from scripts.config_validation import go_name_problem, name_problem
 from scripts.rfam_classes import depletion_enabled
 from scripts.sample_sheet import (
     VALID_ASSAYS, ASSAY_TO_ENV, IP_PEAK_ASSAYS,
-    PEAK_TYPE_ASSAYS, VALID_PEAK_TYPES, sample_id_parts,
+    PEAK_TYPE_ASSAYS, VALID_PEAK_TYPES, _strip_version_suffix, sample_id_parts,
 )
 
-# Characters that are unsafe for filesystem use in Sample_ID, and so in every
-# field it is derived from (level values, IP_target, Replicate_ID).
-_UNSAFE_CHARS = re.compile(r'[/\\\s\'\";&|<>$`!{}()\[\]?*~#]')
-_DOUBLE_UNDERSCORE = re.compile(r'__')
 _SRA_REGEX = re.compile(r'^[SDE]RR\d+$')
 
 
-def _merge_component_kind(comp):
-    """Classify one '+'-merge component for merge-compatibility checks.
-
-    Returns 'sra', 'fastq', 'bam', 'bedmethyl', or 'other'. SRA accessions
-    and FASTQ files can be '+'-merged (concatenated after download); BAM
-    (needs samtools merge) and bedMethyl (counts must be summed) cannot.
-    """
-    first = comp.split(",")[0].strip()
-    base = first.split("?")[0].split("#")[0].lower()
-    if _SRA_REGEX.match(first):
+def _file_kind(name):
+    """'sra', 'fastq', 'bam', 'sam', 'bedmethyl' or 'other', from the name."""
+    base = _strip_version_suffix(bare_path(name)).lower()
+    if _SRA_REGEX.match(name):
         return "sra"
     if base.endswith(".bam"):
         return "bam"
-    if base.endswith(".bed.gz") or base.endswith(".bedmethyl.gz"):
+    if base.endswith(".sam"):
+        return "sam"
+    if base.endswith((".bed.gz", ".bedmethyl.gz")):
         return "bedmethyl"
-    if any(base.endswith(e) for e in (".fastq.gz", ".fq.gz", ".fastq", ".fq")):
+    if base.endswith((".fastq.gz", ".fq.gz", ".fastq", ".fq")):
         return "fastq"
     return "other"
+
 
 # Assays that may declare a Control sample. RAMPAGE is normalized against
 # an RNA-seq Control rather than an IP-style Input/IgG, but the Control
@@ -101,8 +101,26 @@ def _is_local_path(token):
     return True
 
 
+def _cell(row, column):
+    """The text of a cell, "" when it is empty."""
+    value = row.get(column, "")
+    return "" if pd.isna(value) else str(value).strip()
+
+
+def _not_one_of(column, value, allowed):
+    words = ", ".join(allowed)
+    return f"{column} is empty; it must be one of {words}" if not value else \
+        f"{column} must be one of {words}, got '{value}'"
+
+
+def _reads_of(read_files):
+    """The reads of a Read_files cell, whatever its spaces and the order of its
+    '+'-joined runs."""
+    return sorted(tuple(f.strip() for f in comp.split(",")) for comp in read_files.split("+"))
+
+
 def check_table(tab, check_paths=True):
-    """Validate a new-format sample sheet DataFrame.
+    """Validate a sample sheet DataFrame.
 
     When ``check_paths`` is True (default), local Read_files paths are checked
     for existence on disk. Pass ``check_paths=False`` for dry-run-style
@@ -112,6 +130,11 @@ def check_table(tab, check_paths=True):
     """
     errors = []
     warnings = []
+    # (number, row): a row's place in the sheet, from 1. read_sample_sheet sorts
+    # the rows, and repeats one that lists several genomes.
+    rows = [(int(row["sheet_row"]) + 1 if "sheet_row" in tab else i, row)
+            for i, (_, row) in enumerate(tab.iterrows(), start=1)]
+    rows.sort(key=lambda numbered: numbered[0])
 
     # --- Sample_ID: derived, unique, filesystem-safe ---
     # read_sample_sheet derives Sample_ID from Levels/Assay/IP_target/
@@ -120,9 +143,10 @@ def check_table(tab, check_paths=True):
     # The checks on the joined ID stay as a backstop for frames built in code.
     sample_ids = set()
     first_row_for = {}  # (Sample_ID, Genome) -> row number
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        sid = str(row.get("Sample_ID", "")).strip()
-        if not sid or sid == "nan":
+    first_row = {}  # Sample_ID -> (row number, row)
+    for i, row in rows:
+        sid = _cell(row, "Sample_ID")
+        if not sid:
             errors.append(
                 f"[X] Row #{i}: Sample_ID could not be derived — it needs "
                 f"Levels, Replicate_ID, a known Assay and, for "
@@ -131,28 +155,17 @@ def check_table(tab, check_paths=True):
             continue
         part_errors = []
         for col, val in sample_id_parts(row) or []:
-            if _UNSAFE_CHARS.search(val):
-                part_errors.append(
-                    f"[X] Row #{i} '{sid}': {col} value '{val}' contains unsafe "
-                    f"characters (it becomes part of the Sample_ID)"
-                )
-            elif "__" in val or val.startswith("_") or val.endswith("_"):
-                part_errors.append(
-                    f"[X] Row #{i} '{sid}': {col} value '{val}' must not contain "
-                    f"'__' or start/end with '_' (parts of the Sample_ID are "
-                    f"joined with '_', and '__' is a reserved delimiter)"
-                )
+            problem = name_problem(val)
+            if problem:
+                part_errors.append(f"[X] Row #{i} '{sid}': {col} value '{val}' {problem}")
         errors.extend(part_errors)
-        if not part_errors:
-            if _UNSAFE_CHARS.search(sid):
-                errors.append(f"[X] Row #{i} '{sid}': Sample_ID contains unsafe characters")
-            if _DOUBLE_UNDERSCORE.search(sid):
-                errors.append(f"[X] Row #{i} '{sid}': Sample_ID must not contain '__'")
+        if not part_errors and name_problem(sid):
+            errors.append(f"[X] Row #{i} '{sid}': Sample_ID {name_problem(sid)}")
         # Keyed on (Sample_ID, Genome): one sheet row mapped to several
         # references is exploded into one row per reference upstream, and those
         # legitimately share a Sample_ID. Two rows with the same ID AND the same
         # genome are still a genuine duplicate.
-        genome_key = str(row.get("Genome", "")).strip()
+        genome_key = _cell(row, "Genome")
         if (sid, genome_key) in first_row_for:
             errors.append(
                 f"[X] Row #{i} '{sid}': same Sample_ID as row "
@@ -164,26 +177,36 @@ def check_table(tab, check_paths=True):
             )
         else:
             first_row_for[(sid, genome_key)] = i
+            # The reads are downloaded and trimmed once for every genome.
+            j, other = first_row.setdefault(sid, (i, row))
+            for column, reads in (("Read_files", _reads_of), ("Read_layout", str)):
+                mine, theirs = _cell(row, column), _cell(other, column)
+                if mine and theirs and reads(mine) != reads(theirs):
+                    errors.append(
+                        f"[X] Row #{i} '{sid}': {column} '{mine}' is not that of row "
+                        f"#{j}, the same sample on another genome. A sample has the "
+                        f"same reads on every genome; other reads need another "
+                        f"Replicate_ID."
+                    )
         sample_ids.add(sid)
 
     # --- Assay: controlled vocabulary ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        assay = str(row.get("Assay", "")).strip()
+    for i, row in rows:
+        assay = _cell(row, "Assay")
         if assay not in VALID_ASSAYS:
             errors.append(
-                f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
-                f"Assay '{assay}' not in {VALID_ASSAYS}"
+                f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
+                f"{_not_one_of('Assay', assay, sorted(VALID_ASSAYS))}"
             )
 
     # --- Genome: required; may be a comma-separated list of references ---
     # A sample mapped to several genomes is one row with one set of reads, so
-    # the reads are fetched and trimmed once. Each name must be free of '__':
-    # post-alignment paths are '{Sample_ID}__{Genome}' and are split on the last
-    # '__', which only parses if neither half contains the delimiter.
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        raw = str(row.get("Genome", "")).strip()
-        sid = row.get("Sample_ID", "")
-        if not raw or raw == "nan":
+    # the reads are fetched and trimmed once. Each name becomes part of file
+    # names, '{Sample_ID}__{Genome}', which are split on the last '__'.
+    for i, row in rows:
+        raw = _cell(row, "Genome")
+        sid = _cell(row, "Sample_ID")
+        if not raw:
             errors.append(f"[X] Row #{i} '{sid}': Genome is required")
             continue
         names = [g.strip() for g in raw.split(",") if g.strip()]
@@ -195,18 +218,17 @@ def check_table(tab, check_paths=True):
         # built directly, e.g. in tests. Duplicates are caught in
         # explode_genomes, the only place that sees the unexploded list.
         for g in names:
-            if _DOUBLE_UNDERSCORE.search(g):
-                errors.append(
-                    f"[X] Row #{i} '{sid}': Genome '{g}' must not contain '__' "
-                    f"(reserved as a delimiter in output filenames)"
-                )
+            problem = name_problem(g)
+            if problem:
+                errors.append(f"[X] Row #{i} '{sid}': Genome '{g}' {problem}")
 
     # --- Levels: required, consistent factors ---
     all_factors = []
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        levels = str(row.get("Levels", "")).strip()
-        if not levels or levels == "nan":
-            errors.append(f"[X] Row #{i} '{row.get('Sample_ID', '')}': Levels is required")
+    first_of_label = {}  # the levels joined with '_' -> (row number, levels)
+    for i, row in rows:
+        levels = _cell(row, "Levels")
+        if not levels:
+            errors.append(f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': Levels is required")
             continue
         pairs = levels.split(",")
         factor_names = []
@@ -214,24 +236,34 @@ def check_table(tab, check_paths=True):
             pair = pair.strip()
             if ":" not in pair:
                 errors.append(
-                    f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
+                    f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
                     f"Levels entry '{pair}' must be 'factor:level' format"
                 )
             else:
                 factor, level = pair.split(":", 1)
                 if not factor.strip() or not level.strip():
                     errors.append(
-                        f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
+                        f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
                         f"empty factor name or level in Levels"
                     )
                 # Labels built from levels reach the UpSet scripts as
                 # label=type pairs, so '=' is reserved.
                 if "=" in pair:
                     errors.append(
-                        f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
+                        f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
                         f"Levels entry '{pair}' must not contain '='"
                     )
                 factor_names.append(factor.strip())
+        # Samples with one label are replicates of one another, in every file
+        # name and plot
+        values = [p.split(":", 1)[1].strip() for p in pairs if ":" in p]
+        first, same_label = first_of_label.setdefault("_".join(values), (i, values))
+        if values != same_label:
+            errors.append(
+                f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': its Levels ({', '.join(values)}) and "
+                f"those of row #{first} ({', '.join(same_label)}) give one name, "
+                f"'{'_'.join(values)}', so the two samples would be merged; change a level"
+            )
         # Store the sheet row number alongside the factors: rows with blank
         # Levels are skipped above, so a positional index would misreport
         # which row mismatched.
@@ -253,34 +285,35 @@ def check_table(tab, check_paths=True):
                 )
 
     # --- Replicate_ID: required ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        rep = str(row.get("Replicate_ID", "")).strip()
-        if not rep or rep == "nan":
-            errors.append(f"[X] Row #{i} '{row.get('Sample_ID', '')}': Replicate_ID is required")
+    for i, row in rows:
+        rep = _cell(row, "Replicate_ID")
+        if not rep:
+            errors.append(f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': Replicate_ID is required")
 
     # --- Read_layout: SE or PE ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        layout = str(row.get("Read_layout", "")).strip()
+    for i, row in rows:
+        layout = _cell(row, "Read_layout")
         if layout not in ("SE", "PE"):
             errors.append(
-                f"[X] Row #{i} '{row.get('Sample_ID', '')}': "
-                f"Read_layout must be 'SE' or 'PE', got '{layout}'"
+                f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
+                f"{_not_one_of('Read_layout', layout, ('SE', 'PE'))}"
             )
-        elif layout == "PE" and str(row.get("Assay", "")).strip() == "sRNA":
+        elif layout == "PE" and _cell(row, "Assay") == "sRNA":
             # The sRNA steps take one read file (trim__R0): a pair would be
             # downloaded and trimmed as single-end, keeping R1 alone.
             errors.append(
-                f"[X] Row #{i} '{row.get('Sample_ID', '')}': Small RNA libraries "
+                f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': Small RNA libraries "
                 "are single-end by nature (inserts are shorter than a single read), "
                 "so paired-end is not supported; set Read_layout to SE"
             )
 
     # --- Read_files: required, SRA or paths ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        read_files = str(row.get("Read_files", "")).strip()
-        layout = str(row.get("Read_layout", "")).strip()
-        sid = str(row.get("Sample_ID", "")).strip()
-        if not read_files or read_files == "nan":
+    for i, row in rows:
+        read_files = _cell(row, "Read_files")
+        layout = _cell(row, "Read_layout")
+        assay = _cell(row, "Assay")
+        sid = _cell(row, "Sample_ID")
+        if not read_files:
             errors.append(f"[X] Row #{i} '{sid}': Read_files is required")
             continue
 
@@ -290,7 +323,7 @@ def check_table(tab, check_paths=True):
             # SRA accessions and FASTQ files; BAM (needs samtools merge) and
             # bedMethyl (counts must be summed, not concatenated) are not, and
             # components of different types may not be mixed.
-            kinds = {_merge_component_kind(c) for c in components}
+            kinds = {_file_kind(c.split(",")[0].strip()) for c in components}
             unmergeable = kinds & {"bam", "bedmethyl", "other"}
             if len(kinds) > 1:
                 errors.append(
@@ -303,62 +336,68 @@ def check_table(tab, check_paths=True):
                     f"[X] Row #{i} '{sid}': '+'-merge is not supported for {bad} "
                     f"inputs (only SRA accessions and FASTQ files); merge upstream instead"
                 )
+        takes = ("bam", "bedmethyl") if assay == "dmC" else ("sra", "fastq", "bam")
         for comp in components:
-            # Each component is either an SRA ID or file path(s)
+            # Each component is an SRA run, or a file or a pair of files
             files_in_comp = [f.strip() for f in comp.split(",")]
-            first = files_in_comp[0]
-            if any(f.split("?")[0].split("#")[0].lower().endswith(".sam") for f in files_in_comp):
+            # s3:// URIs must name both a bucket and a key. Caught here so a
+            # typo reports as a validation error rather than raising from
+            # s3_uri_to_https midway through DAG construction.
+            malformed = [f for f in files_in_comp if _is_s3_uri(f)
+                         and not all(f[len("s3://"):].partition("/"))]
+            if malformed:
+                errors.append(f"[X] Row #{i} '{sid}': malformed S3 URI '{malformed[0]}' — "
+                              f"expected 's3://bucket/key'")
+                continue
+            kinds = [_file_kind(f) for f in files_in_comp]
+            if "sam" in kinds:
                 # Alignments come as BAM only (any assay; dmC's modBAM)
                 errors.append(
                     f"[X] Row #{i} '{sid}': SAM files are not accepted; convert "
                     f"to BAM (samtools view -b -o file.bam file.sam)"
                 )
                 continue
-            if _SRA_REGEX.match(first):
-                # SRA: all parts should be SRA IDs
-                for f in files_in_comp:
-                    if not _SRA_REGEX.match(f):
-                        errors.append(
-                            f"[X] Row #{i} '{sid}': mixed SRA/path in Read_files component"
-                        )
-            else:
-                # Local paths: validate PE has comma-separated pair
-                if layout == "PE" and len(files_in_comp) == 1 and _merge_component_kind(first) != "bam":
-                    errors.append(
-                        f"[X] Row #{i} '{sid}': Read_layout is PE but Read_files "
-                        f"has only one path (expected comma-separated pair)"
-                    )
-                if layout == "SE" and len(files_in_comp) > 1:
-                    errors.append(
-                        f"[X] Row #{i} '{sid}': Read_layout is SE but Read_files "
-                        f"has multiple comma-separated paths"
-                    )
-                # s3:// URIs must name both a bucket and a key. Caught here so a
-                # typo reports as a validation error rather than raising from
-                # s3_uri_to_https midway through DAG construction.
-                for f in files_in_comp:
-                    if not _is_s3_uri(f):
-                        continue
-                    bucket, sep, key = f[len("s3://"):].partition("/")
-                    if not (bucket and sep and key):
-                        errors.append(
-                            f"[X] Row #{i} '{sid}': malformed S3 URI '{f}' — "
-                            f"expected 's3://bucket/key'"
-                        )
+            if any(kind not in takes for kind in kinds):
+                wanted = ("a BAM with modified bases (.bam) or a bedMethyl file (.bed.gz, .bedmethyl.gz)"
+                          if assay == "dmC" else
+                          "an SRA run, FASTQ files (.fastq.gz, .fq.gz, .fastq, .fq) or a BAM (.bam)")
+                errors.append(f"[X] Row #{i} '{sid}': Read_files '{comp}' must be {wanted}")
+                continue
+            if len(set(kinds)) > 1:
+                errors.append(f"[X] Row #{i} '{sid}': Read_files '{comp}' mixes files of different types")
+            elif kinds[0] == "sra" and len(kinds) > 1:
+                errors.append(f"[X] Row #{i} '{sid}': Read_files '{comp}': join the SRA runs of one "
+                              f"library with '+', not ','")
+            elif kinds[0] == "fastq" and layout == "PE" and len(kinds) == 1:
+                errors.append(
+                    f"[X] Row #{i} '{sid}': Read_layout is PE but Read_files "
+                    f"has only one path (expected comma-separated pair)"
+                )
+            elif kinds[0] == "fastq" and layout == "PE" and len(kinds) > 2:
+                errors.append(f"[X] Row #{i} '{sid}': Read_layout is PE but Read_files '{comp}' "
+                              f"has {len(kinds)} comma-separated paths (expected R1,R2)")
+            elif len(kinds) > 1 and (layout == "SE" or assay == "dmC"):
+                errors.append(
+                    f"[X] Row #{i} '{sid}': "
+                    + ("dmC takes a single file but" if assay == "dmC" else "Read_layout is SE but")
+                    + " Read_files has multiple comma-separated paths"
+                )
 
-    # --- Read_files: cross-row duplicate check ---
+    # --- Read_files: each run or file once ---
     seen_inputs = {}  # path/accession -> Sample_ID
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        read_files = str(row.get("Read_files", "")).strip()
-        sid = str(row.get("Sample_ID", "")).strip()
-        if not read_files or read_files == "nan":
+    for i, row in rows:
+        read_files = _cell(row, "Read_files")
+        sid = _cell(row, "Sample_ID")
+        if not read_files:
             continue
-        components = [c.strip() for c in read_files.split("+")]
-        for comp in components:
-            files_in_comp = [f.strip() for f in comp.split(",")]
-            for f in files_in_comp:
-                if not f:
-                    continue
+        entries = [f.strip() for comp in read_files.split("+") for f in comp.split(",")]
+        for f in dict.fromkeys(entries):
+            if f and entries.count(f) > 1:
+                errors.append(
+                    f"[X] Row #{i} '{sid}': Read_files names '{f}' more than once; "
+                    f"give each run or file once"
+                )
+            if f:
                 if f in seen_inputs and seen_inputs[f] != sid:
                     errors.append(
                         f"[X] Row #{i} '{sid}': Read_files entry '{f}' is also "
@@ -373,10 +412,10 @@ def check_table(tab, check_paths=True):
     # For SRA accessions and HTTP(S) URLs we can't (or won't) probe ahead of
     # time; for local paths, fail fast if they don't exist on disk.
     if check_paths:
-        for i, (_, row) in enumerate(tab.iterrows(), start=1):
-            read_files = str(row.get("Read_files", "")).strip()
-            sid = str(row.get("Sample_ID", "")).strip()
-            if not read_files or read_files == "nan":
+        for i, row in rows:
+            read_files = _cell(row, "Read_files")
+            sid = _cell(row, "Sample_ID")
+            if not read_files:
                 continue
             for comp in (c.strip() for c in read_files.split("+")):
                 for f in (x.strip() for x in comp.split(",")):
@@ -386,12 +425,10 @@ def check_table(tab, check_paths=True):
                         )
 
     # --- IP_target: required for ChIP, blank for others ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        assay = str(row.get("Assay", "")).strip()
-        ip_target = str(row.get("IP_target", "")).strip()
-        sid = str(row.get("Sample_ID", "")).strip()
-        if ip_target == "nan":
-            ip_target = ""
+    for i, row in rows:
+        assay = _cell(row, "Assay")
+        ip_target = _cell(row, "IP_target")
+        sid = _cell(row, "Sample_ID")
         if assay in IP_PEAK_ASSAYS:
             if not ip_target:
                 errors.append(
@@ -407,14 +444,14 @@ def check_table(tab, check_paths=True):
     # Peak calling needs a control, so such a sample is silently dropped from
     # the peak-target set (see is_peak_call_target). Control rows themselves
     # (Input/WCE/IgG) legitimately have no Control, so they are not flagged.
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        assay = str(row.get("Assay", "")).strip()
+    for i, row in rows:
+        assay = _cell(row, "Assay")
         if assay not in IP_PEAK_ASSAYS:
             continue
-        ip_target = str(row.get("IP_target", "")).strip()
-        control = str(row.get("Control", "")).strip()
-        sid = str(row.get("Sample_ID", "")).strip()
-        if control in ("", "nan") and ip_target.lower() not in _CONTROL_IP_TARGETS:
+        ip_target = _cell(row, "IP_target")
+        control = _cell(row, "Control")
+        sid = _cell(row, "Sample_ID")
+        if not control and ip_target.lower() not in _CONTROL_IP_TARGETS:
             warnings.append(
                 f"[!] Row #{i} '{sid}': {assay} sample with IP_target "
                 f"'{ip_target}' has no Control — it will not be peak-called. "
@@ -423,12 +460,10 @@ def check_table(tab, check_paths=True):
             )
 
     # --- Control: reference validation ---
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        assay = str(row.get("Assay", "")).strip()
-        control = str(row.get("Control", "")).strip()
-        sid = str(row.get("Sample_ID", "")).strip()
-        if control == "nan":
-            control = ""
+    for i, row in rows:
+        assay = _cell(row, "Assay")
+        control = _cell(row, "Control")
+        sid = _cell(row, "Sample_ID")
         if control:
             if assay not in _CONTROL_ASSAYS:
                 errors.append(
@@ -443,6 +478,17 @@ def check_table(tab, check_paths=True):
                     f"any Sample_ID in the sheet{hint} (Sample_IDs are derived: "
                     f"'{{level values}}_ChIP_{{IP_target}}_{{Replicate_ID}}' for ChIP)"
                 )
+            else:
+                # Peaks and TSS are called against the control's BAM on the
+                # sample's own genome.
+                genome = _cell(row, "Genome")
+                if genome and (control, genome) not in first_row_for:
+                    errors.append(
+                        f"[X] Row #{i} '{sid}': Control '{control}' (row "
+                        f"#{first_row[control][0]}) is not mapped to genome "
+                        f"'{genome}'; add '{genome}' to its Genome, or choose "
+                        f"another Control"
+                    )
             # A sample cannot be its own control.
             if control == sid:
                 errors.append(
@@ -459,12 +505,12 @@ def check_table(tab, check_paths=True):
             # grandparent-with-a-Control and trips this check.
             ctrl_row = tab[tab["Sample_ID"] == control]
             if not ctrl_row.empty:
-                ctrl_ctrl = str(ctrl_row["Control"].iloc[0]).strip()
-                if ctrl_ctrl and ctrl_ctrl != "nan":
+                ctrl_ctrl = _cell(ctrl_row.iloc[0], "Control")
+                if ctrl_ctrl:
                     gp_row = tab[tab["Sample_ID"] == ctrl_ctrl]
                     if not gp_row.empty:
-                        gp_ctrl = str(gp_row["Control"].iloc[0]).strip()
-                        if gp_ctrl and gp_ctrl != "nan":
+                        gp_ctrl = _cell(gp_row.iloc[0], "Control")
+                        if gp_ctrl:
                             errors.append(
                                 f"[X] Row #{i} '{sid}': control chain is too "
                                 f"deep — '{control}' -> '{ctrl_ctrl}' -> "
@@ -473,20 +519,14 @@ def check_table(tab, check_paths=True):
                             )
 
     # --- Peak_type: analytical parameter (broad/narrow) ---
-    # Required only where peaks are actually called: a pulldown row with a
-    # Control (the same test as is_peak_call_target). A control-only row calls
-    # no peaks and its Peak_type reaches no output path, so blank is valid
-    # there — though a valid value is still accepted, keeping existing sheets
-    # working. Blank stays mandatory for non-pulldown assays.
-    for i, (_, row) in enumerate(tab.iterrows(), start=1):
-        assay = str(row.get("Assay", "")).strip()
-        peak_type = str(row.get("Peak_type", "")).strip()
-        if peak_type == "nan":
-            peak_type = ""
-        control = str(row.get("Control", "")).strip()
-        if control == "nan":
-            control = ""
-        sid = str(row.get("Sample_ID", "")).strip()
+    # Required only where peaks are called: a pulldown row with a Control (the
+    # same test as is_peak_call_target). Optional on a control-only row, which
+    # calls no peaks. Blank for every other assay.
+    for i, row in rows:
+        assay = _cell(row, "Assay")
+        peak_type = _cell(row, "Peak_type")
+        control = _cell(row, "Control")
+        sid = _cell(row, "Sample_ID")
         if assay in PEAK_TYPE_ASSAYS:
             if peak_type and peak_type not in VALID_PEAK_TYPES:
                 errors.append(
@@ -505,20 +545,16 @@ def check_table(tab, check_paths=True):
                 f"[X] Row #{i} '{sid}': Peak_type must be blank for {assay}"
             )
 
-    # --- Print warnings ---
-    for w in warnings:
+    # A row that lists several genomes repeats what it is told.
+    for w in dict.fromkeys(warnings):
         print(w)
 
     if errors:
-        full_message = "\n".join(errors)
+        full_message = "\n".join(dict.fromkeys(errors))
         raise ValueError(
-            f"[X] Validation failed — please fix the errors below in your "
-            f"samplefile and rerun.\n{full_message}\n\n"
+            f"The sample sheet has errors. Fix them and run again (rows are numbered "
+            f"without the header and comment lines).\n{full_message}"
         )
-
-
-# Envs that previously required genomesize — now auto-computed from FASTA
-# (kept for reference; genomesize and star_index are no longer validated as required)
 
 
 def check_genome_config(tab, config, check_paths=True, repo_folder=None):
@@ -527,7 +563,8 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     When ``check_paths`` is True (default), local genome-config file paths
     (``fasta_file``, ``gff_file``, ``gtf_file``, ``te_file``,
     ``structural_rna_fafile``, ``gaf_file``, ``gene_info_file``) are checked
-    for existence on disk. URLs and the ``<auto>`` sentinel are skipped.
+    for existence on disk. URLs are skipped, except that
+    ``structural_rna_fafile`` can't be one.
     ``repo_folder``, when given, lets relative paths resolve against the
     install tree (bundled data) the same way the workflow resolves them at
     run time — so installed-mode defaults like ``data/...`` validate correctly.
@@ -535,7 +572,6 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     Raises ValueError with all collected error messages if validation fails.
     """
     errors = []
-    warnings = []
     genomes_cfg = config.get("genomes", {})
 
     # Collect which envs are used per genome
@@ -544,7 +580,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
         genome = str(row.get("Genome", "")).strip()
         assay = str(row.get("Assay", "")).strip()
         env = ASSAY_TO_ENV.get(assay)
-        if genome and genome != "nan":
+        if genome:
             genome_envs.setdefault(genome, set())
             if env:
                 genome_envs[genome].add(env)
@@ -561,31 +597,30 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
 
         # Always required
         for field in ("fasta_file", "gff_file"):
-            if field not in gcfg:
+            if not gcfg.get(field):
                 errors.append(f"[X] Genome '{genome}': missing required field '{field}'")
 
-        # Local path existence checks (URLs and "<auto>" sentinels are skipped).
-        # gtf_file is optional and defaults to "<auto>" (derived from gff_file).
-        # te_file and alt_te_file (epicc --te-file) are optional. fasta_file
-        # and gff_file are required above.
+        # Local path existence checks (URLs are skipped). gtf_file (derived
+        # from gff_file), te_file and alt_te_file (epicc --te-file) are
+        # optional. fasta_file and gff_file are required above.
         if check_paths:
             for field in ("fasta_file", "gff_file", "gtf_file", "te_file", "alt_te_file"):
                 val = gcfg.get(field)
-                if val and val != "<auto>" and not _is_url(val) \
+                if val and not _is_url(val) \
                         and not os.path.exists(resolve_data_path(val, repo_folder)):
                     errors.append(
                         f"[X] Genome '{genome}': {field} '{val}' does not exist"
                     )
 
-        # genomesize and star_index are auto-computed from the reference FASTA;
-        # user-provided values in the options file are optional overrides
-
-        # structural_rna_fafile is optional: auto-derived via Infernal when absent or "<auto>"
+        # structural_rna_fafile is optional: auto-derived via Infernal when absent
         if check_paths and "sRNA" in envs and depletion_enabled(config):
-            srna_fa = gcfg.get("structural_rna_fafile", "<auto>")
-            if (srna_fa and srna_fa != "<auto>"
-                    and not _is_url(srna_fa)
-                    and not os.path.exists(resolve_data_path(srna_fa, repo_folder))):
+            srna_fa = gcfg.get("structural_rna_fafile")
+            if srna_fa and _is_url(srna_fa):
+                errors.append(
+                    f"[X] Genome '{genome}': structural_rna_fafile '{srna_fa}' "
+                    f"must be a file on this machine: download it first"
+                )
+            elif srna_fa and not os.path.exists(resolve_data_path(srna_fa, repo_folder)):
                 errors.append(
                     f"[X] Genome '{genome}': structural_rna_fafile '{srna_fa}' "
                     f"does not exist"
@@ -594,10 +629,13 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
         # GO fields when GO: true
         if config.get("GO", False) and "RNA" in envs:
             for field in ("genus", "species", "gaf_file", "gene_info_file"):
-                if field not in gcfg:
+                if not gcfg.get(field):
                     errors.append(
                         f"[X] Genome '{genome}': missing '{field}' (required when GO: true)"
                     )
+                elif field in ("genus", "species") and go_name_problem(str(gcfg[field])):
+                    errors.append(f"[X] Genome '{genome}': {field} '{gcfg[field]}' "
+                                  f"{go_name_problem(str(gcfg[field]))}")
             # Existence check for the GO annotation files
             if check_paths:
                 for field in ("gaf_file", "gene_info_file"):
@@ -609,8 +647,7 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
                         )
 
         # te_analysis builds TE heatmaps/profiles for every genome (and sRNA
-        # counts on TEs), so each one needs a TE annotation. Without this the
-        # run dies in check_te_file's params with a bare KeyError.
+        # counts on TEs), so each one needs a TE annotation.
         if config.get("te_analysis", False) \
                 and not gcfg.get("te_file") and not gcfg.get("alt_te_file"):
             errors.append(
@@ -629,15 +666,10 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
                 f"[X] motif_ref_genome '{motif_genome}' not found in config['genomes']"
             )
 
-    # --- Print warnings ---
-    for w in warnings:
-        print(w)
-
     if errors:
         full_message = "\n".join(errors)
         raise ValueError(
-            f"[X] Genome config validation failed — please fix the errors below "
-            f"in your options file and rerun.\n{full_message}\n\n"
+            f"The genomes of the options file have errors. Fix them and run again.\n{full_message}"
         )
 
 
@@ -645,26 +677,23 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
 # Extra output target file format validation (Snakefile-driven analyses)
 # ---------------------------------------------------------------------------
 
-def _open_maybe_gzip(path):
-    """Open a text file, transparently decompressing if it's gzipped."""
-    import gzip
-    if str(path).endswith(".gz"):
-        return gzip.open(path, "rt")
-    return open(path, "rt")
-
-
 def _iter_data_lines(path):
-    """Yield (line_number, columns) for non-comment, non-blank rows in a TSV.
+    """Yield (line_number, columns) for non-comment, non-blank rows in a TSV,
+    gzipped or not.
 
     The first non-blank line is yielded even if it looks like a header — the
     caller decides whether to treat it as one based on column-1 content.
+    Raises ValueError on a file that can't be read as text.
     """
-    with _open_maybe_gzip(path) as fh:
-        for i, line in enumerate(fh, start=1):
-            line = line.rstrip("\n")
-            if not line or line.startswith("#"):
-                continue
-            yield i, line.split("\t")
+    try:
+        with (gzip.open if str(path).endswith(".gz") else open)(path, "rt") as fh:
+            for i, line in enumerate(fh, start=1):
+                line = line.rstrip("\n")
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                yield i, line.split("\t")
+    except (OSError, EOFError, UnicodeDecodeError, zlib.error) as e:
+        raise ValueError(f"can't read {path} as text ({e})") from None
 
 
 def _looks_like_header(cols):
@@ -678,6 +707,18 @@ def _looks_like_header(cols):
         return True
 
 
+def browser_region_lines(path):
+    """The line numbers of the regions of a browser target file: its lines
+    without the comments, the blank ones and a header. Raises ValueError on a
+    file with errors."""
+    errors = []
+    _validate_browser_target_file(path, errors)
+    if errors:
+        raise ValueError("\n".join(errors))
+    lines = list(_iter_data_lines(path))
+    return [number for number, cols in (lines[1:] if lines and _looks_like_header(lines[0][1]) else lines)]
+
+
 def _validate_browser_target_file(path, errors):
     """Validate the browser_target_file's extended-BED schema.
 
@@ -689,10 +730,10 @@ def _validate_browser_target_file(path, errors):
     optional htstart/htwidth columns are comma-separated coordinates and
     widths. The first row may be a header (column 2/3 non-integer).
     """
-    saw_data = False
+    first, saw_data = True, False
     for lineno, cols in _iter_data_lines(path):
-        if not saw_data and _looks_like_header(cols):
-            saw_data = True
+        header, first = first and _looks_like_header(cols), False
+        if header:
             continue
         saw_data = True
         if len(cols) < 5:
@@ -728,6 +769,11 @@ def _validate_browser_target_file(path, errors):
                     f"[X] browser_target_file '{path}' line {lineno}: "
                     f"binsize must be >= 1, got {bs}"
                 )
+            elif start_s.isdigit() and end_s.isdigit() and bs > int(end_s) - int(start_s) > 0:
+                errors.append(
+                    f"[X] browser_target_file '{path}' line {lineno}: the bin size "
+                    f"({bs}) is larger than the region ({int(end_s) - int(start_s)} bp)"
+                )
         except ValueError:
             errors.append(
                 f"[X] browser_target_file '{path}' line {lineno}: binsize "
@@ -760,15 +806,66 @@ def _validate_browser_target_file(path, errors):
         )
 
 
+def _srna_region(ext, number, cols):
+    """(name, place) of the region a line of srna_target_file gives, as
+    ShortStack reads it (the format told by the file's extension), or None for
+    a line it leaves out. Raises ValueError with what is wrong."""
+    if ext == ".bed":
+        if len(cols) < 3 or not (cols[1].isdigit() and cols[2].strip().isdigit()):
+            raise ValueError("a BED line needs at least three columns separated by tabs, with whole "
+                             "numbers in columns 2 and 3 (start a header with '#')")
+        name = cols[3] if len(cols) > 3 else None
+        place = f"{cols[0]}:{int(cols[1]) + 1}-{cols[2].strip()}"
+    elif ext in (".gff", ".gff3"):
+        if len(cols) != 9:
+            raise ValueError(f"a GFF line needs nine columns separated by tabs, got {len(cols)}")
+        found = re.search("ID=([^;]+)", cols[8]) or re.search("Name=([^;]+)", cols[8])
+        name, place = found.group(1) if found else None, f"{cols[0]}:{cols[3]}-{cols[4]}"
+    else:
+        place = cols[0].strip()
+        if not re.fullmatch(r"\S+:\d+-\d+", place):
+            return None
+        name = cols[1] if len(cols) > 1 else None
+    return (f"User_locus_{number}" if name is None else name), place
+
+
+def _validate_srna_target_file(path, errors):
+    """The regions of srna_target_file, which ShortStack reads: at least one,
+    each with a name of its own, which its counts are kept under."""
+    ext = os.path.splitext(path[:-3] if path.endswith(".gz") else path)[1]
+    named = {}   # name -> (line number, place)
+    number = 0
+    for lineno, cols in _iter_data_lines(path):
+        if cols[0].split(None, 1)[0:1] in (["track"], ["browser"]):
+            continue
+        number += 1
+        try:
+            region = _srna_region(ext, number, cols)
+        except ValueError as e:
+            errors.append(f"[X] srna_target_file '{path}' line {lineno}: {e}")
+            continue
+        if region is None:
+            continue
+        name, place = region
+        first, same = named.setdefault(name, (lineno, place))
+        if place != same:
+            errors.append(f"[X] srna_target_file '{path}' line {lineno}: the name {name!r} is "
+                          f"also on line {first}; each region needs a name of its own")
+    if not named and not errors:
+        errors.append(f"[X] srna_target_file '{path}' has no region: ShortStack reads BED (.bed), "
+                      "GFF3 (.gff3) or, with any other extension, chromosome:start-stop in column 1 "
+                      "and a name in column 2")
+
+
 def _validate_bed_target_file(path, key, errors):
     """Validate a BED-format target file (chrom, start, end[, name[, score, strand]])."""
-    saw_data = False
+    first, saw_data = True, False
     for lineno, cols in _iter_data_lines(path):
         # UCSC 'track' / 'browser' lines are comments to EPICC, as '#' ones.
         if cols[0].split(None, 1)[0:1] in (["track"], ["browser"]):
             continue
-        if not saw_data and _looks_like_header(cols):
-            saw_data = True
+        header, first = first and _looks_like_header(cols), False
+        if header:
             continue
         saw_data = True
         if len(cols) < 3:
@@ -822,6 +919,12 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
     """
     errors = []
 
+    def check(key, validator, path):
+        try:
+            validator(path, errors)
+        except ValueError as e:
+            errors.append(f"[X] {key}: {e}")
+
     full_analysis = config.get("full_analysis", False)
     motifs_on = config.get("motifs", False)
     go_on = config.get("GO", False)
@@ -832,7 +935,7 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
         ("heatmap_target_file", full_analysis, lambda p, e: _validate_bed_target_file(p, "heatmap_target_file", e)),
         ("motif_target_file", motifs_on, lambda p, e: _validate_bed_target_file(p, "motif_target_file", e)),
         ("rnaseq_target_file", True, lambda p, e: _validate_geneid_target_file(p, "rnaseq_target_file", e)),
-        ("srna_target_file", True, None),  # ShortStack accepts gff/bed/tab; existence only
+        ("srna_target_file", True, _validate_srna_target_file),
     ]
 
     entries = []
@@ -854,35 +957,22 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
             continue
         rpath = resolve_data_path(val, repo_folder)
         if not os.path.exists(rpath):
-            # Skip default placeholder paths that the user clearly hasn't
-            # touched; warn loudly otherwise. The default values shipped
-            # in epicc-options.yaml all live under "data/" and end with
-            # the well-known stub names, so we only flag when the path
-            # has been customized away from those defaults.
-            default_stubs = {
-                "browser_target_file": "data/target_loci.bed",
-                "heatmap_target_file": "data/target_genes.bed",
-                "motif_target_file": "data/target_genes.bed",
-                "rnaseq_target_file": "data/target_genes.txt",
-                "srna_target_file": "config/ath.gff3",
-            }
-            if val == default_stubs.get(key):
-                continue
             errors.append(f"[X] {key}: '{val}' does not exist")
             continue
-        if validator is not None:
-            validator(rpath, errors)
+        check(key, validator, rpath)
 
     # Background file for GO enrichment is optional; "default" is a sentinel
     if go_on:
         bg = config.get("rnaseq_background_file", "")
         if bg and bg != "default":
-            if check_paths and not os.path.exists(resolve_data_path(bg, repo_folder)):
+            rpath = resolve_data_path(bg, repo_folder)
+            if check_paths and not os.path.exists(rpath):
                 errors.append(
                     f"[X] rnaseq_background_file: '{bg}' does not exist"
                 )
             elif check_paths:
-                _validate_geneid_target_file(bg, "rnaseq_background_file", errors)
+                check("rnaseq_background_file",
+                      lambda p, e: _validate_geneid_target_file(p, "rnaseq_background_file", e), rpath)
 
     # Extra BED tracks for browser plots. The structure (labels, colours) is
     # checked whatever the analysis flags say: a bad entry is a config error
@@ -899,12 +989,10 @@ def check_extra_output_files(config, check_paths=True, repo_folder=None):
             if not os.path.exists(rpath):
                 errors.append(f"[X] {key}: '{track['file']}' does not exist")
             else:
-                _validate_bed_target_file(rpath, key, errors)
+                check(key, lambda p, e: _validate_bed_target_file(p, key, e), rpath)
 
     if errors:
         full_message = "\n".join(errors)
         raise ValueError(
-            f"[X] Extra output target-file validation failed — please fix "
-            f"the errors below in your options file and rerun.\n"
-            f"{full_message}\n\n"
+            f"The target files of the options file have errors. Fix them and run again.\n{full_message}"
         )

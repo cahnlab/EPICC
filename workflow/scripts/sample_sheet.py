@@ -1,10 +1,8 @@
-"""Centralized sample-sheet parsing and metadata utilities.
-
-Replaces the scattered parsing logic from the Snakefile (lines 62-193)
-with a single importable module. All sample-sheet column names, assay
-vocabularies, environment mappings, and helper functions live here.
+"""Sample-sheet parsing and metadata: column names, assay vocabulary,
+environment mappings and the helper functions that use them.
 """
 
+import csv
 import io
 import os
 import re
@@ -15,13 +13,10 @@ import pandas as pd
 # Constants
 # ---------------------------------------------------------------------------
 
-# The columns a sample sheet carries. Sample_ID is NOT one of them: it is
-# derived from Levels, Assay, IP_target and Replicate_ID (derive_sample_id), so
-# a sheet cannot hold a name that disagrees with its own metadata (#91).
-# Peak_type sits late: it applies to only three assays, so it stays out of the
-# way of the fields every row needs. Column lookup is by header name (pandas
-# reads by header), so the order is ergonomic only — but keep it in step with
-# COLUMNS in tools/epicc-builder.html, which is what the builder exports.
+# The columns a sample sheet carries. Sample_ID is not one of them: it is
+# derived from Levels, Assay, IP_target and Replicate_ID (derive_sample_id).
+# Columns are read by header name; keep the order in step with COLUMNS in
+# tools/epicc-builder.html, which is what the builder exports.
 SHEET_COLNAMES = [
     "Assay", "Genome", "Levels", "Replicate_ID",
     "Read_files", "Read_layout", "IP_target", "Control", "Peak_type",
@@ -30,17 +25,14 @@ SHEET_COLNAMES = [
 
 # Columns of the parsed sample frame: the sheet's own, plus the derived
 # Sample_ID every downstream lookup keys on.
-NEW_COLNAMES = ["Sample_ID", *SHEET_COLNAMES]
+SAMPLE_COLNAMES = ["Sample_ID", *SHEET_COLNAMES]
 
-# Columns that may be absent from a sheet; filled with "" when missing. Comments
-# is a free-text user annotation the pipeline never reads, so it is optional
-# both ways: old sheets lack it, new sheets may leave it blank.
+# Columns that may be absent from a sheet; filled with "" when missing.
+# Comments is the user's free text, which the pipeline never reads.
 OPTIONAL_COLNAMES = ("Peak_type", "IP_target", "Control", "Comments")
 
-# Assay is the *experimental method*; the peak-calling type (broad/narrow) is a
-# separate analytical parameter carried in the Peak_type column, NOT baked into
-# the assay name. These three pulldown assays take a Peak_type. ATAC has peaks
-# but a fixed (narrow) type and no pulldown, so it carries no Peak_type.
+# Assays that take a Peak_type (broad or narrow), a column of its own: the
+# pulldown ones. ATAC's is an option (atac_callpeaks.peaktype).
 PEAK_TYPE_ASSAYS = {"ChIP", "CUT_RUN", "CUT_TAG"}
 VALID_PEAK_TYPES = {"broad", "narrow"}
 
@@ -384,7 +376,6 @@ def _resolve_remote_parts(parts):
 
 def _url_basename(url):
     """Extract the filename from a URL, stripping query parameters."""
-    import os
     path_part = url.split("?")[0].split("#")[0]
     return os.path.basename(path_part)
 
@@ -413,15 +404,13 @@ def get_seq_id_and_path(read_files_str, read_layout):
         # SRA: seq_id is the comma-joined accessions, path is "SRA"
         return ",".join(parts), "SRA"
     else:
-        import os
-        first_file = parts[0].split(",")[0]  # first mate for PE
+        first_file = parts[0].split(",")[0].strip()  # first mate for PE
         # Strip query params for extension checks on remote inputs (URLs and
         # s3:// URIs alike — an S3 key can carry a query string too), then drop
         # any SRA version suffix so the real extension is visible.
         check_name = _url_basename(first_file) if _is_remote(first_file) else first_file
         check_name = _strip_version_suffix(check_name)
-        # BAM and bedMethyl names in any case, as the BAM route
-        # (aligned_input.is_bam) and the dmC route (dmc_input_kind) read them
+        # The extension in any case, as aligned_input.is_bam reads it
         lower = check_name.lower()
         if lower.endswith(".bam"):
             # BAM input (local path or URL): path IS the file/URL
@@ -435,15 +424,10 @@ def get_seq_id_and_path(read_files_str, read_layout):
                     seq_id = base[:-len(suffix)]
                     break
             return seq_id, _resolve_remote(first_file)
-        elif any(check_name.endswith(ext) for ext in _FASTQ_EXTENSIONS):
+        elif lower.endswith(_FASTQ_EXTENSIONS):
             # Carry ALL '+'-components so the download rules can merge them
             # (each component is one SE file or a comma-separated R1,R2 pair).
-            if _is_remote(first_file):
-                # FASTQ URL(s): use "URL" sentinel so download rules can dispatch
-                return "URL", _resolve_remote_parts(parts)
-            else:
-                # Explicit FASTQ path(s): pass through the full Read_files string
-                return "EXPLICIT", "+".join(parts)
+            return ("URL" if _is_remote(first_file) else "EXPLICIT"), _resolve_remote_parts(parts)
         else:
             raise ValueError(
                 f"Unrecognized Read_files format: '{read_files_str}'. "
@@ -457,27 +441,67 @@ def get_seq_id_and_path(read_files_str, read_layout):
 # Sample sheet I/O
 # ---------------------------------------------------------------------------
 
-def read_sample_sheet(filepath):
-    """Read and validate a new-format sample sheet TSV.
+# A cell in the quotes a spreadsheet program puts around one that holds a comma,
+# a quote (doubled) or a line break: the quotes are first and last in the cell.
+# A tab never sits in a cell, so a lone quote can't reach into the next one.
+_QUOTED_CELL = re.compile(r'(^|\t)"((?:[^"\t]|"")*)"(?=\t|$)', re.MULTILINE)
 
-    Full-line comments (lines whose first non-whitespace character is '#')
-    are skipped — useful for parking samples without deleting their rows.
-    A '#' *within* a field (e.g. a URL fragment or a path) is preserved.
+
+def sheet_cells(filepath):
+    """A sample sheet as (column names, rows), every row a list of texts as long
+    as the names, without the spaces around them.
+
+    Lines whose first non-blank character is '#' are comments; a '#' within a
+    cell (a URL fragment, a path) is kept. Lines without content are skipped.
+    Rows longer than the header give it nameless columns. Raises ValueError on
+    a file that is not UTF-8 text or has no header.
+    """
+    try:
+        with open(filepath, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except UnicodeDecodeError:
+        raise ValueError(f"{filepath} is not UTF-8 text. Save it as tab-delimited text "
+                         "in UTF-8.") from None
+    text = _QUOTED_CELL.sub(
+        lambda m: m[1] + " ".join(m[2].replace('""', '"').split("\n")), text)
+    rows = [line.split("\t") for line in text.split("\n")
+            if line.strip() and not line.lstrip().startswith("#")]
+    if not rows:
+        raise ValueError(f"No header line in {filepath}: every line is blank or starts with '#'.")
+    width = max(map(len, rows))
+    header, *rows = [[cell.strip() for cell in row] + [""] * (width - len(row)) for row in rows]
+    return header, rows
+
+
+def read_sample_sheet(filepath):
+    """Read and validate a sample sheet TSV (`sheet_cells`).
 
     Sample_ID is derived from each row's metadata (derive_sample_id), never
-    read from the sheet. A sheet that still has a Sample_ID column is
-    rejected: its names could disagree with the derived ones its Controls are
-    checked against (#91).
+    read from the sheet. A column that is not in SHEET_COLNAMES is an error,
+    but for an empty one without a name (a trailing tab).
 
     Returns a DataFrame sorted by [Genome, Assay, Levels, Sample_ID].
     """
-    # Drop full-line comments before parsing. Note: we deliberately do NOT
-    # use pandas' comment="#", which truncates every line at the first '#'
-    # and would corrupt any Read_files URL/path containing one.
-    with open(filepath) as fh:
-        lines = [ln for ln in fh if not ln.lstrip().startswith("#")]
-    df = pd.read_csv(io.StringIO("".join(lines)), sep="\t", header=0, dtype=str)
-    df.columns = df.columns.str.strip()
+    header, rows = sheet_cells(filepath)
+    keep = [i for i, name in enumerate(header) if name or any(row[i] for row in rows)]
+    names = [header[i] for i in keep]
+    # read_csv only turns the empty cells into NaN here; NA or None is a text.
+    df = pd.read_csv(io.StringIO("".join("\t".join(row) + "\n" for row in rows)), sep="\t",
+                     header=None, names=range(len(header)), index_col=False, dtype=str,
+                     quoting=csv.QUOTE_NONE, keep_default_na=False, na_values=[""])[keep]
+    df.columns = names
+    unknown = list(dict.fromkeys(name or f"no. {i + 1} (without a name)"
+                                 for i, name in zip(keep, names) if name not in SHEET_COLNAMES))
+    if unknown:
+        many = len(unknown) > 1
+        raise ValueError(
+            f"Unknown column{'s' if many else ''} {', '.join(unknown)} in {filepath}. "
+            f"Remove {'them or correct their names' if many else 'it or correct its name'}.")
+    repeated = list(dict.fromkeys(name for name in names if names.count(name) > 1))
+    if repeated:
+        raise ValueError(
+            f"Column{'s' if len(repeated) > 1 else ''} {', '.join(repeated)} given more than once "
+            f"in {filepath}. Keep one of each name.")
 
     # Fill optional columns with empty strings: Peak_type applies to only the
     # three pulldown assays and Comments to none, so a sheet may omit either
@@ -488,20 +512,15 @@ def read_sample_sheet(filepath):
                 df[col] = ""
             else:
                 raise ValueError(f"Required column '{col}' missing from sample sheet")
+    if df.empty:
+        raise ValueError(f"No sample in {filepath}: every line under its header is blank "
+                         "or starts with '#'.")
 
     # Normalize NaN to empty string for optional columns
     for col in OPTIONAL_COLNAMES:
         df[col] = df[col].fillna("")
 
-    if "Sample_ID" in df.columns:
-        raise ValueError(
-            "The sample sheet has a Sample_ID column. Sample_ID is now derived "
-            "from Levels, Assay, IP_target and Replicate_ID, so remove the "
-            "column and set each Control to the derived name of its control "
-            "row (tools/epicc-builder.html shows the derived names)."
-        )
-    df.insert(0, "Sample_ID", _row_apply(df, derive_sample_id).astype(str)
-              if len(df) else pd.Series(dtype=str))
+    df.insert(0, "Sample_ID", _row_apply(df, derive_sample_id).astype(str))
     # The row's place in the sheet, before the sort below: `plot_order:
     # samples: sheet` and `marks: sheet` order plots by it (plot_order.py).
     df["sheet_row"] = range(len(df))
@@ -728,6 +747,40 @@ def analysis_control_group(analysis_name, df):
     return _named_controls_owner(analysis_name, set(named), df) + NAMED_CONTROLS_SUFFIX
 
 
+def rampage_control_bams(name, df):
+    """The RNA-seq BAMs the TSS of a RAMPAGE sample are called against, as
+    their file names (``final__<mapped_name>``, ``merged__<analysis name>``);
+    [] when it has none. ``name`` is a replicate's mapped name or an analysis
+    name.
+
+    A replicate's RNA-seq sample is the one its Control names or, without
+    a Control, every RNA-seq replicate of its Levels and genome. A merged
+    sample has those of its replicates. All the replicates of one RNA-seq
+    sample are given as its merged BAM. Raises ValueError when a Control has
+    no RNA-seq row for the genome.
+    """
+    names = get_replicate_sample_ids(name, df) or [name]
+    rnaseq = df[df["Assay"] == "RNAseq"]
+    found = []
+    for _, row in df[df["mapped_name"].isin(names)].iterrows():
+        control = get_control_sample_id(row["mapped_name"], df)
+        if control:
+            match = match_sample_rows(rnaseq, control)
+            if match.empty:
+                raise ValueError(
+                    f"The control of {row['mapped_name']}, {control}, has no RNA-seq row in the "
+                    f"sample sheet; map the control to every genome its samples are mapped to.")
+        else:
+            match = rnaseq[(rnaseq["Genome"] == row["Genome"])
+                           & (rnaseq["Levels"].map(levels_to_label) == levels_to_label(row["Levels"]))]
+        found += [m for m in match["mapped_name"] if m not in found]
+    if len(found) > 1:
+        group = build_analysis_name(match_sample_rows(rnaseq, found[0]).iloc[0])
+        if set(get_replicate_sample_ids(group, df)) == set(found):
+            return [f"merged__{group}"]
+    return [f"final__{m}" for m in found]
+
+
 def _named_controls_owner(analysis_name, named, df):
     """First, in name order, of the pulldown samples whose replicates name
     exactly the controls ``named`` (``analysis_name`` among them)."""
@@ -895,7 +948,7 @@ def get_control_sample_id(sample_id, df):
         return None
     row = match.iloc[0]
     control = str(row["Control"]).strip()
-    if not control or control == "nan":
+    if not control:
         return None
     # Qualify the control iff the caller used a qualified name.
     if "mapped_name" in df.columns and sample_id == row.get("mapped_name"):
@@ -912,8 +965,9 @@ def get_analysis_samples(df):
 
     Deduplicated by analysis key (one row per unique analysis group).
     When an analysis group has mixed PE/SE replicates, the analysis-level
-    Read_layout is forced to SE and a warning is printed (PE reads are
-    treated as SE for merged peak calling to avoid MACS2 errors).
+    Read_layout is forced to SE, and a warning is printed for the assays
+    whose peaks are called (PE reads are treated as SE for merged peak calling
+    to avoid MACS2 errors).
     """
     import sys
 
@@ -949,6 +1003,8 @@ def get_analysis_samples(df):
         for key, name, sids in mixed_groups:
             mask = deduped["_analysis_key"] == key
             deduped.loc[mask, "Read_layout"] = "SE"
+            if ASSAY_TO_ENV.get(key[0]) not in ("ChIP", "ATAC"):
+                continue
             sid_list = ", ".join(sids)
             print(
                 f"WARNING: Analysis group '{name}' has mixed PE/SE "
@@ -975,16 +1031,8 @@ def get_sample_field(sample_id, df, field):
 
 
 # ---------------------------------------------------------------------------
-# Environment and peak type
+# Sets of libraries and trimming settings
 # ---------------------------------------------------------------------------
-
-def get_env(assay):
-    """Map an Assay value to its pipeline environment folder name."""
-    env = ASSAY_TO_ENV.get(assay)
-    if env is None:
-        raise ValueError(f"Unknown assay '{assay}' — not in ASSAY_TO_ENV")
-    return env
-
 
 def sample_set_digest(names):
     """A short, stable name for a set of libraries: the first 10 hex digits of
@@ -999,9 +1047,6 @@ def sample_set_digest(names):
     import hashlib
     text = "\n".join(sorted(set(str(n) for n in names)))
     return hashlib.sha1(text.encode()).hexdigest()[:10]
-
-
-TRIMMING_KEYS = ("quality_threshold", "min_read_length", "trim_front", "adapter1", "adapter2")
 
 
 def trimming_setting(config, key, assay, env):
@@ -1019,25 +1064,6 @@ def trimming_setting(config, key, assay, env):
     if base and base != env and base in block and block[base] is not None:
         return block[base]
     return block[env]
-
-
-def get_peaktype(assay, config_override=None):
-    """Get peak type (broad/narrow) for a given Assay.
-
-    If config_override is provided (a dict mapping assay→peaktype),
-    it takes precedence.
-    """
-    if config_override and assay in config_override:
-        return config_override[assay]
-    pt = ASSAY_TO_PEAKTYPE.get(assay)
-    if pt is None:
-        raise ValueError(
-            f"No peak type defined for assay '{assay}'. "
-            "Peak types are only defined for ChIP_broad, ChIP_narrow, "
-            "CUT_RUN_broad, CUT_RUN_narrow, CUT_TAG_broad, "
-            "CUT_TAG_narrow, and ATAC."
-        )
-    return pt
 
 
 # ---------------------------------------------------------------------------
@@ -1235,10 +1261,8 @@ def add_derived_columns(df):
     # name, and env/peaktype lookup keys on. check_table runs on the separated
     # form BEFORE this, so bad Peak_type values are reported there rather than
     # silently combined here.
-    if "Peak_type" not in df.columns:
-        df["Peak_type"] = ""
     df["Assay"] = _row_apply(
-        df, lambda r: combine_assay_peaktype(r["Assay"], r.get("Peak_type", ""))
+        df, lambda r: combine_assay_peaktype(r["Assay"], r["Peak_type"])
     ) if len(df) else df["Assay"]
 
     # Direct mappings
@@ -1266,11 +1290,10 @@ def add_derived_columns(df):
     df["env"] = df["Assay"].map(ASSAY_TO_ENV)
     df["sample_name"] = df["Sample_ID"]
 
-    # Post-alignment identity: pre-alignment paths keep the bare sample_name
-    # (one download+trim serves every reference), while alignment onward uses
-    # mapped_name so two genomes cannot collide on one filename (#39). '__' is
-    # the reserved delimiter and both halves are validated to exclude it, so
-    # rsplit('__', 1) recovers the pair unambiguously.
+    # Pre-alignment paths use the bare sample_name (one download and trim
+    # serves every reference); alignment onward uses mapped_name, so two
+    # genomes never share a file name. Neither half may hold '__', so
+    # rsplit('__', 1) gives the pair back.
     df["mapped_name"] = df["Sample_ID"].astype(str) + "__" + df["ref_genome"].astype(str)
 
     return df

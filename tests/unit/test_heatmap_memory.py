@@ -90,14 +90,8 @@ def _rule_block(name):
 @pytest.mark.parametrize("rule", HEATMAP_RULES)
 def test_rules_draw_in_r_with_sized_memory(rule):
     block = _rule_block(rule)
-    assert "plotHeatmap" not in block and "plotheatmap_lowmem.py" not in block
     assert "R_heatmap.R" in block
     assert "mem_mb = lambda wildcards, input, attempt: heatmap_mem_mb(input.matrix, attempt)" in block
-
-
-def test_wrapper_is_gone():
-    assert not (SCRIPTS / "plotheatmap_lowmem.py").exists()
-    assert "plotheatmap_lowmem" not in SMK.read_text()
 
 
 @pytest.mark.parametrize("rule", HEATMAP_RULES)

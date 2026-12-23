@@ -57,7 +57,7 @@ rule check_fasta:
         {{
         fasta_src="{params.fasta}"
         if [[ "$fasta_src" == http://* || "$fasta_src" == https://* ]]; then
-            printf "\nDownloading fasta from URL: $fasta_src\n"
+            printf "\nDownloading fasta from URL: %s\n" "$fasta_src"
             tmpfile=$(mktemp --suffix=.fasta.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
@@ -67,23 +67,23 @@ rule check_fasta:
             if [[ "$url_path" == *.fa.gz || "$url_path" == *.fna.gz || "$url_path" == *.fasta.gz ]]; then
                 pigz -p {threads} -dc "$tmpfile" > {output.fasta}
             elif [[ "$url_path" == *.fa || "$url_path" == *.fna || "$url_path" == *.fasta ]]; then
-                mv "$tmpfile" {output.fasta}
+                cat "$tmpfile" > {output.fasta}
             else
-                printf "\nExtension of downloaded fasta unknown: $fasta_src\n"
+                printf "\nExtension of downloaded fasta unknown: %s\n" "$fasta_src"
                 exit 1
             fi
             rm -f "$tmpfile"
         elif [[ ! -s "$fasta_src" ]]; then
-            printf "\nFasta file for {params.ref_genome} does not exist:\n$fasta_src\n"
+            printf "\nFasta file for {params.ref_genome} does not exist:\n%s\n" "$fasta_src"
             exit 1
         elif [[ "$fasta_src" == *.fa.gz || "$fasta_src" == *.fna.gz || "$fasta_src" == *.fasta.gz ]]; then
-            printf "\nGzipped fasta file found: $fasta_src\n"
+            printf "\nGzipped fasta file found: %s\n" "$fasta_src"
             pigz -p {threads} -dc "$fasta_src" > {output.fasta}
         elif [[ "$fasta_src" == *.fa || "$fasta_src" == *.fna || "$fasta_src" == *.fasta ]]; then
-            printf "\nUnzipped fasta file found: $fasta_src\n"
+            printf "\nUnzipped fasta file found: %s\n" "$fasta_src"
             cp "$fasta_src" {output.fasta}
         else
-            printf "\nExtension of fasta file unknown, should be .fasta(.gz) or .fa(.gz):\n $fasta_src\n"
+            printf "\nExtension of fasta file unknown, should be .fasta(.gz) or .fa(.gz):\n %s\n" "$fasta_src"
             exit 1
         fi
         }} 2>&1 | tee -a "{log}"
@@ -103,7 +103,7 @@ rule check_gff:
         {{
         gff_src="{params.gff}"
         if [[ "$gff_src" == http://* || "$gff_src" == https://* ]]; then
-            printf "\nDownloading GFF from URL: $gff_src\n"
+            printf "\nDownloading GFF from URL: %s\n" "$gff_src"
             tmpfile=$(mktemp --suffix=.gff.dl)
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
@@ -113,23 +113,23 @@ rule check_gff:
             if [[ "$url_path" == *.gff*.gz ]]; then
                 pigz -p {threads} -dc "$tmpfile" > {output.gff}
             elif [[ "$url_path" == *.gff* ]]; then
-                mv "$tmpfile" {output.gff}
+                cat "$tmpfile" > {output.gff}
             else
-                printf "\nExtension of downloaded GFF unknown: $gff_src\n"
+                printf "\nExtension of downloaded GFF unknown: %s\n" "$gff_src"
                 exit 1
             fi
             rm -f "$tmpfile"
         elif [[ ! -s "$gff_src" ]]; then
-            printf "\nGFF file for {params.ref_genome} does not exist:\n$gff_src\n"
+            printf "\nGFF file for {params.ref_genome} does not exist:\n%s\n" "$gff_src"
             exit 1
         elif [[ "$gff_src" == *.gff*.gz ]]; then
-            printf "\nGzipped gff file found: $gff_src\n"
+            printf "\nGzipped gff file found: %s\n" "$gff_src"
             pigz -p {threads} -dc "$gff_src" > {output.gff}
         elif [[ "$gff_src" == *.gff* ]]; then
-            printf "\nUnzipped gff file found: $gff_src\n"
+            printf "\nUnzipped gff file found: %s\n" "$gff_src"
             cp "$gff_src" {output.gff}
         else
-            printf "\nExtension of gff file unknown, should be .gff*(.gz):\n $gff_src\n"
+            printf "\nExtension of gff file unknown, should be .gff*(.gz):\n %s\n" "$gff_src"
             exit 1
         fi
         }} 2>&1 | tee -a "{log}"
@@ -141,7 +141,7 @@ rule check_gtf:
     output:
         gtf = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.gtf"
     params:
-        gtf = lambda wildcards: config["genomes"][wildcards.ref_genome].get('gtf_file', '<auto>'),
+        gtf = lambda wildcards: config["genomes"][wildcards.ref_genome].get('gtf_file', ''),
         ref_genome = lambda wildcards: wildcards.ref_genome
     log:
         temp(return_log_env("{ref_genome}", "gtf"))
@@ -150,18 +150,34 @@ rule check_gtf:
         """
         {{
         override="{params.gtf}"
-        if [[ "$override" != "<auto>" && -n "$override" ]]; then
+        if [[ "$override" == http://* || "$override" == https://* ]]; then
+            printf "\nDownloading GTF from URL: %s\n" "$override"
+            tmpfile=$(mktemp --suffix=.gtf.dl)
+            trap 'rm -f "$tmpfile"' EXIT
+            curl --fail --silent --show-error --location --max-redirs 5 \
+                 {CURL_RETRY} --connect-timeout 30 \
+                 --proto '=https,http' -o "$tmpfile" "$override"
+            url_path="${{override%%\\?*}}"
+            if [[ "$url_path" == *.gtf.gz ]]; then
+                pigz -p {threads} -dc "$tmpfile" > {output.gtf}
+            elif [[ "$url_path" == *.gtf ]]; then
+                cat "$tmpfile" > {output.gtf}
+            else
+                printf "\nExtension of downloaded GTF unknown, should be .gtf(.gz): %s\n" "$override"
+                exit 1
+            fi
+        elif [[ -n "$override" ]]; then
             if [[ ! -s "$override" ]]; then
-                printf "\nGTF file for {params.ref_genome} does not exist:\n$override\n"
+                printf "\nGTF file for {params.ref_genome} does not exist:\n%s\n" "$override"
                 exit 1
             elif [[ "$override" == *.gtf.gz ]]; then
-                printf "\nGzipped gtf file found: $override\n"
+                printf "\nGzipped gtf file found: %s\n" "$override"
                 pigz -p {threads} -dc "$override" > {output.gtf}
             elif [[ "$override" == *.gtf ]]; then
-                printf "\nUnzipped gtf file found: $override\n"
+                printf "\nUnzipped gtf file found: %s\n" "$override"
                 cp "$override" {output.gtf}
             else
-                printf "\nExtension of gtf file unknown, should be .gtf(.gz):\n $override\n"
+                printf "\nExtension of gtf file unknown, should be .gtf(.gz):\n %s\n" "$override"
                 exit 1
             fi
         else
@@ -233,23 +249,27 @@ rule resolve_taxid:
         """
         {{
         override="{params.override}"
-        if [[ -n "$override" && "$override" != "<auto>" ]]; then
+        if [[ -n "$override" ]]; then
             printf "Using user-provided NCBI TaxId: %s\n" "$override"
             printf '{{"ncbi_taxid":"%s"}}\n' "$override" > {output.taxid_file}
         else
-            printf "Looking up NCBI TaxId for {params.genus} {params.species}\n"
+            printf "Looking up NCBI TaxId for %s\n" "{params.genus} {params.species}"
             taxid=$(datasets summary taxonomy taxon "{params.genus} {params.species}" \
                 | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['reports'][0]['taxonomy']['tax_id'])" 2>/dev/null) || true
             if [[ -n "$taxid" ]]; then
                 printf "Resolved NCBI TaxId: %s\n" "$taxid"
                 printf '{{"ncbi_taxid":"%s"}}\n' "$taxid" > {output.taxid_file}
             else
-                printf "WARNING: Could not resolve NCBI TaxId for {params.genus} {params.species}. GO analysis requiring TaxId may fail.\n" >&2
+                printf "WARNING: Could not resolve NCBI TaxId for %s. GO analysis requiring TaxId may fail.\n" "{params.genus} {params.species}" >&2
                 printf '{{"ncbi_taxid":null}}\n' > {output.taxid_file}
             fi
         fi
         }} 2>&1 | tee -a "{log}"
         """
+
+# The BED files of genes and TEs, from the user's annotation; named in the
+# shell text, so a moved checkout reruns nothing.
+REGION_BEDS_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "region_beds.py")
 
 rule prep_region_file:
     input:
@@ -259,17 +279,15 @@ rule prep_region_file:
         region_file1 = f"{RESULTS_DIR}/combined/bedfiles/{{ref_genome}}__protein_coding_genes.bed",
         region_file2 = f"{RESULTS_DIR}/combined/bedfiles/{{ref_genome}}__all_genes.bed"
     params:
-        ref_genome = lambda wildcards: wildcards.ref_genome,
-        to_ascii   = os.path.join(REPO_FOLDER, "workflow", "scripts", "to_ascii.py")
+        ref_genome = lambda wildcards: wildcards.ref_genome
     log:
         temp(return_log_env("{ref_genome}", "region_file"))
     conda: CONDA_ENV
     shell:
         """
         {{
-        printf "\nMaking a bed file with gene coordinates from {params.ref_genome}\n" >> {log} 2>&1
-        awk -v OFS="\t" '$3=="gene" {{print $1,$4-1,$5,$9,".",$7}}' {input.gff} | python {params.to_ascii} | bedtools sort -g {input.chrom_sizes} > {output.region_file1}
-        awk -v OFS="\t" '$3~"gene" {{print $1,$4-1,$5,$9,".",$7}}' {input.gff} | python {params.to_ascii} | bedtools sort -g {input.chrom_sizes} > {output.region_file2}
+        printf "\nMaking a bed file with gene coordinates from {params.ref_genome}\n"
+        python3 "{REGION_BEDS_SCRIPT}" genes {input.gff} {input.chrom_sizes} {output.region_file1} {output.region_file2}
         }} 2>&1 | tee -a "{log}"
         """
         
@@ -297,8 +315,7 @@ from scripts import rfam_release as _rfam_release
 
 def _structural_rnas_from_rfam(genome):
     """True unless the genome gives its own structural_rna_fafile."""
-    override = config["genomes"].get(genome, {}).get("structural_rna_fafile", "<auto>")
-    return not override or override == "<auto>"
+    return not config["genomes"].get(genome, {}).get("structural_rna_fafile")
 
 
 _rfam_needed = STRUCTURAL_RNA_DEPLETION and any(
@@ -447,11 +464,7 @@ rule build_structural_rna_db:
         fi
         # Up to {threads} cmscan run at once, the largest chunks first, each
         # with as many threads as memory allows, up to {threads}: a chunk that
-        # finishes leaves its cores to the larger ones still running. An even
-        # split of the threads idled them, as chunks differ in size (a
-        # chromosome against a 1 Mb bin), and gave one thread to every
-        # chunk, the largest chromosome's included, once there were more
-        # chunks than threads.
+        # finishes leaves its cores to the larger ones still running.
         # Chunks listed by find, as counted above (a glob skips dot-named
         # files), with their sizes, largest first.
         find "$chroms_dir" -name '*.fa' | while IFS= read -r chunk; do
@@ -572,13 +585,10 @@ rule build_structural_rna_db:
         }} 2>&1 | tee -a "{log}"
         """
 
-# build_structural_rna_db above annotates every Rfam family (its FASTA holds
-# all hits and is no longer what sRNA depletion uses). Its shell is edited
-# only when a change needs it: each edit trips Snakemake's code
-# rerun-trigger and re-runs cmscan, the slow step, for every genome. The
-# class selection lives in its own cheap rule below, so changing
-# structural_rna_classes reruns only this, the bowtie2 index and the sRNA
-# steps downstream of it.
+# build_structural_rna_db above annotates every Rfam family with cmscan, the
+# slow step; the classes are selected in a rule of its own, so a change of
+# structural_rna_classes reruns only that rule, the bowtie2 index and the
+# sRNA steps downstream.
 
 rule download_rfam_family_table:
     output:
@@ -643,76 +653,35 @@ def alt_te_source(wildcards):
         )
     return config["genomes"][g][ALT_TE_KEY]
 
-# The TE-preparation shell is shared by the options-file annotation and an
-# alternative one given for a run (alt_te_file, `epicc --te-file`). It is kept
-# as a string, byte-identical to what check_te_file always ran, so moving it
-# here does not trip Snakemake's code rerun-trigger on existing TE files.
+# The TE-preparation shell, shared by the options-file annotation
+# (check_te_file) and an alternative one given for a run (check_alt_te_file:
+# alt_te_file, `epicc --te-file`).
 TE_PREP_SHELL = """
         {{
         te_src="{params.te_file}"
 
         # If URL, download first to a temp file, then treat as local
         if [[ "$te_src" == http://* || "$te_src" == https://* ]]; then
-            printf "\nDownloading TE file from URL: $te_src\n"
-            url_path="${{te_src%%\\?*}}"
-            dl_ext="${{url_path##*/}}"
-            tmpfile=$(mktemp --suffix=".$dl_ext")
+            printf "\nDownloading TE file from URL: %s\n" "$te_src"
+            tmpfile=$(mktemp --suffix=".TEs.dl")
             trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
                  --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 1800 \
                  --proto '=https,http' -o "$tmpfile" "$te_src"
             te_src="$tmpfile"
-        fi
-
-        # Determine format and convert to BED6
-        if [[ "$te_src" == *.gff3.gz || "$te_src" == *.gff.gz ]]; then
-            printf "\nGFF3 TE annotation found, converting to BED6: $te_src\n"
-            pigz -p {threads} -dc "$te_src" | awk -F'\t' 'BEGIN{{OFS="\t"}} /^[^#]/ && NF>=9 {{
-                id = ""
-                n = split($9, attrs, ";")
-                for (i=1; i<=n; i++) {{
-                    if (attrs[i] ~ /^ID=/) {{ sub(/^ID=/, "", attrs[i]); id = attrs[i] }}
-                }}
-                if (id == "") id = "TE_" NR
-                score = ($6 == "." ? "0" : $6)
-                print $1, $4-1, $5, id, score, $7
-            }}' > {output.te_file}
-        elif [[ "$te_src" == *.gff3 || "$te_src" == *.gff ]]; then
-            printf "\nUncompressed GFF3 TE annotation found, converting to BED6: $te_src\n"
-            awk -F'\t' 'BEGIN{{OFS="\t"}} /^[^#]/ && NF>=9 {{
-                id = ""
-                n = split($9, attrs, ";")
-                for (i=1; i<=n; i++) {{
-                    if (attrs[i] ~ /^ID=/) {{ sub(/^ID=/, "", attrs[i]); id = attrs[i] }}
-                }}
-                if (id == "") id = "TE_" NR
-                score = ($6 == "." ? "0" : $6)
-                print $1, $4-1, $5, id, score, $7
-            }}' "$te_src" > {output.te_file}
         elif [[ ! -s "$te_src" ]]; then
-            printf "\nThe TE file for {wildcards.ref_genome} does not exist:\n $te_src\n"
-            exit 1
-        elif [[ "$te_src" == *.bed.gz ]]; then
-            printf "\nGzipped TE file found: $te_src\n"
-            pigz -p {threads} -dc "$te_src" > {output.te_file}
-        elif [[ "$te_src" == *.bed ]]; then
-            printf "\nUnzipped TE file found: $te_src\n"
-            cp "$te_src" {output.te_file}
-        else
-            printf "\nExtension of TE file unknown, should be .bed(.gz) or .gff3(.gz):\n $te_src\n"
+            printf "\nThe TE file for {wildcards.ref_genome} does not exist:\n %s\n" "$te_src"
             exit 1
         fi
 
-        # Transliterate non-ASCII characters (e.g. Greek letters in TE names)
-        # to avoid deeptools computeMatrix assertion errors on region files.
-        python {params.to_ascii} < {output.te_file} > {output.te_file}.tmp \
-            && mv {output.te_file}.tmp {output.te_file}
+        # To BED6, whatever the file holds (BED or GFF3, gzipped or not)
+        printf "\nPreparing the TE annotation: %s\n" "{params.te_file}"
+        python3 "{REGION_BEDS_SCRIPT}" tes "$te_src" {output.te_file}
 
         # Validate uniqueness of TE names (column 4)
-        tot=$(cat {output.te_file} | wc -l)
-        unique=$(cat {output.te_file} | cut -f4 | sort -u | wc -l)
-        if [[ ${{unique}} -ne ${{tot}} ]]; then
-            printf "\nNot all the names of TEs are unique. This is required for follow-up. Remove redundant rows or add unique identifiers.\n"
+        repeated=$(cut -f4 {output.te_file} | sort | uniq -d | awk 'NR <= 5')
+        if [[ -n "$repeated" ]]; then
+            printf "\nNot all the names of TEs are unique, as the next steps need. Remove redundant rows or add unique identifiers. Repeated names, for example:\n%s\n" "$repeated"
             exit 1
         fi
         }} 2>&1 | tee -a "{log}"
@@ -722,9 +691,7 @@ rule check_te_file:
     output:
         te_file = f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}__TE_file.bed"
     params:
-        te_file    = lambda wildcards: config["genomes"][wildcards.ref_genome]['te_file'],
-        ref_genome = lambda wildcards: wildcards.ref_genome,
-        to_ascii   = os.path.join(REPO_FOLDER, "workflow", "scripts", "to_ascii.py")
+        te_file    = lambda wildcards: config["genomes"][wildcards.ref_genome]['te_file']
     log:
         temp(return_log_env("{ref_genome}", "TEs"))
     conda: CONDA_ENV
@@ -741,9 +708,7 @@ rule check_alt_te_file:
     wildcard_constraints:
         te_tag = r"[A-Za-z0-9_-]+"
     params:
-        te_file    = lambda wildcards: alt_te_source(wildcards),
-        ref_genome = lambda wildcards: wildcards.ref_genome,
-        to_ascii   = os.path.join(REPO_FOLDER, "workflow", "scripts", "to_ascii.py")
+        te_file    = lambda wildcards: alt_te_source(wildcards)
     log:
         temp(return_log_env("{ref_genome}", "TEs_{te_tag}"))
     conda: CONDA_ENV
