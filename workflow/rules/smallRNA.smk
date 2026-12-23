@@ -1,6 +1,5 @@
-import csv
 import shutil
-from scripts.deg_inputs import clear_comparison, comparable, edger_samples, srna_counts
+from scripts.deg_inputs import clear_comparison, comparable, edger_samples, srna_counts, write_table
 
 def return_log_smallrna(sample_name, step, size):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
@@ -562,9 +561,8 @@ rule prep_files_for_differential_srna_clusters:
         # ('{Sample_ID}__{Genome}'); they are renamed to the Replicate names.
         filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['Genome'] == params.ref_genome) ]
         sRNA_samples, mapped = edger_samples(filtered_samples)
-        sRNA_samples.to_csv(output.srna_samples, sep="\t", index=False)
-        srna_counts(input.count_file, sRNA_samples, mapped).to_csv(output.srna_counts, sep="\t", index=False,
-                                                                   quoting=csv.QUOTE_NONE)
+        write_table(sRNA_samples, output.srna_samples)
+        write_table(srna_counts(input.count_file, sRNA_samples, mapped), output.srna_counts)
 
 rule call_all_differential_srna_clusters:
     input:

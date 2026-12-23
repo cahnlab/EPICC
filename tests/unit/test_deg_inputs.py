@@ -5,6 +5,7 @@ prep_files_for_differential_srna_clusters share."""
 import ast
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -15,7 +16,8 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "workflow" / "scripts"))
 
 from deg_inputs import (  # noqa: E402
-    COUNTS_TAB_COLUMNS, clear_comparison, edger_samples, read_counts_tab, rna_tables, srna_counts,
+    COUNTS_TAB_COLUMNS, clear_comparison, comparable, edger_samples, read_counts_tab, rna_tables, srna_counts,
+    write_table,
 )
 
 TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
@@ -230,3 +232,36 @@ def test_read_counts_tab_keeps_ids_as_text(tmp_path):
     f.write_text("N_unmapped\t0\t0\t0\t.\t.\t.\t.\t.\n001\t1\t2\t3\tchr1\t0\t10\t+\t10\n"
                  "NA\t1\t2\t3\tchr1\t0\t10\t+\t10\nnull\t1\t2\t3\tchr1\t0\t10\t+\t10\n")
     assert list(read_counts_tab(f)["GID"]) == ["N_unmapped", "001", "NA", "null"]
+
+
+IDS = ["001", "NA", 'a"b', '"c', '"d"', "e'f"]
+
+
+@pytest.mark.parametrize("rules,rule", [("RNAseq.smk", "prep_files_for_DEGs"),
+                                        ("smallRNA.smk", "prep_files_for_differential_srna_clusters")])
+def test_ids_are_written_as_they_are(tmp_path, rules, rule):
+    """The rule's own run: block, on IDs that a table writer would put in
+    quotes: the R scripts read these tables without looking for any."""
+    libs = _rows(("WT", "rep1"), ("WT", "rep2"), ("mut", "rep1")).assign(env="sRNA", Assay="RNAseq", Genome="G")
+    counts = tmp_path / "Counts.txt"
+    counts.write_text("Name\t" + "\t".join(f"clean__{m}_condensed" for m in libs["mapped_name"]) + "\n"
+                      + "".join(f"{i}\t1\t2\t3\n" for i in IDS))
+    (tmp_path / "RNA" / "DEG").mkdir(parents=True)
+    for m in libs["mapped_name"]:
+        (tmp_path / "RNA" / "DEG" / f"counts__{m}.tab").write_text(
+            "N_unmapped\t0\t0\t0\t.\t.\t.\t.\t.\n" + "".join(f"{i}\t1\t2\t3\tchr1\t0\t9\t+\t9\n" for i in IDS))
+    text = (REPO / "workflow" / "rules" / rules).read_text()
+    body = text[text.index(f"rule {rule}:"):]
+    body = body[body.index("    run:\n") + len("    run:\n"):]
+    out = {k: str(tmp_path / k) for k in ("rna_samples", "rna_counts", "genes", "srna_samples", "srna_counts")}
+    exec(textwrap.dedent(body[:body.index("\nrule ")]), {
+        "samples": libs, "RESULTS_DIR": str(tmp_path), "params": SimpleNamespace(ref_genome="G", strand="reverse"),
+        "input": SimpleNamespace(count_file=str(counts)), "output": SimpleNamespace(**out),
+        "wildcards": SimpleNamespace(analysis_name="an", ref_genome="G"), "clear_comparison": clear_comparison,
+        "comparable": comparable, "edger_samples": edger_samples, "rna_tables": rna_tables,
+        "srna_counts": srna_counts, "write_table": write_table})
+    written = [Path(out[k]) for k in ("rna_counts", "genes", "srna_counts") if Path(out[k]).exists()]
+    assert len(written) == (2 if rules == "RNAseq.smk" else 1)
+    for table in written:
+        ids = [line.split("\t")[0] for line in table.read_text().splitlines()[1:]]
+        assert [i for i in ids if not i.startswith("N_")] == IDS, table.name

@@ -88,10 +88,10 @@ def clear_comparison(output_dir, analysis, genome, target=None):
 
 
 def read_counts_tab(path):
-    # No NA parsing: a gene ID such as NA or null is an ID.
+    # A gene ID is text, whatever it holds: NA, null, a quote.
     return pd.read_csv(path, sep="\t", header=None, names=COUNTS_TAB_COLUMNS,
                        dtype={"GID": str, "Chr": str, "Strand": str},
-                       keep_default_na=False, na_values={})
+                       keep_default_na=False, na_values={}, quoting=csv.QUOTE_NONE)
 
 
 def rna_tables(samples, mapped, path_of, strandedness):
@@ -145,3 +145,9 @@ def srna_counts(count_file, samples, mapped):
     out = tab[["Name", *wanted]]
     out.columns = ["Name", *samples["Replicate"]]
     return out
+
+
+def write_table(table, path):
+    """Write a table for the R scripts, which read an ID as it is written: a
+    quote in one is neither doubled nor put in quotes."""
+    table.to_csv(path, sep="\t", index=False, quoting=csv.QUOTE_NONE)

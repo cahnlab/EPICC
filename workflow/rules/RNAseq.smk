@@ -1,4 +1,4 @@
-from scripts.deg_inputs import clear_comparison, comparable, edger_samples, rna_tables
+from scripts.deg_inputs import clear_comparison, comparable, edger_samples, rna_tables, write_table
 
 _NO_REPLICATES = set()
 
@@ -442,9 +442,9 @@ rule prep_files_for_DEGs:
         rna_counts, genes = rna_tables(rna_samples, mapped,
                                        lambda mname: f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab",
                                        params.strand)
-        rna_samples.to_csv(output.rna_samples, sep="\t", index=False)
-        rna_counts.to_csv(output.rna_counts, sep="\t", index=False)
-        genes.to_csv(output.genes, sep="\t", index=False)
+        write_table(rna_samples, output.rna_samples)
+        write_table(rna_counts, output.rna_counts)
+        write_table(genes, output.genes)
 
 rule call_all_DEGs:
     input:
