@@ -258,7 +258,7 @@ with `data/mock_inputs/`) or the pombe sheet, and reads back the planned jobs. T
 | `test_ChIP_dryrun.py` | ChIP broad PE and narrow SE: controls, merging, IDR, differential peaks, caller arguments |
 | `test_CUT_dryrun.py` | CUT&RUN / CUT&Tag broad and narrow: default callers (epic2, SEACR) and the MACS2 override |
 | `test_ATAC_dryrun.py` | ATAC PE: Tn5 shift, peak calling, merging, differential peaks |
-| `test_RNA_dryrun.py` | RNA-seq and RAMPAGE: alignment, stranded tracks, DEGs, TSS calling |
+| `test_RNA_dryrun.py` | RNA-seq and RAMPAGE: alignment, stranded tracks, DEGs, TSS calling; no comparison, RNA or sRNA, without a replicate |
 | `test_sRNA_dryrun.py` | sRNA SE: structural RNA depletion, ShortStack, size classes |
 | `test_mC_dryrun.py` | WGBS, WGBS_nd, PBAT, EMseq, dmC modBAM and bedMethyl |
 | `test_jaspar_dryrun.py` | One JASPAR database per genome, group downloads shared |

@@ -2293,7 +2293,7 @@ def cmd_output(args, extra_args):
         default_label = derive_label_from_filename(input_files[0])
     names = _load_workflow_module("config_validation")
     label = args.plot_label or names.label_from(default_label)
-    problem = names.label_problem(label)
+    problem = names.label_problem(label, ("rnaseq_target_file_label", "label") in spec["inputs"])
     if problem:
         sys.exit(f"Error: --plot-label {label!r} {problem}" if args.plot_label else
                  f"Error: the label {label!r}, from the input file's name, {problem} with --plot-label")

@@ -426,6 +426,14 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 **Alternatives considered**: stop on a gene outside the genome (every annotation with a plastid would need editing); the gene ID alone in column 4 (shorter names in the sRNA and heatmap tables, but a change of their content nobody asked for).
 
+### A gene with a CDS is protein-coding, whatever its type (#195)
+
+**Decision**: `<G>__protein_coding_genes.bed` holds the genes with a CDS line under them, whatever their type, pseudogenes aside. An annotation that gives no gene a CDS falls back on the types `gene` and `protein_coding_gene`, with a warning.
+
+**Rationale**: Annotations don't agree on what `gene` means. Some keep it for protein-coding genes (Ensembl, beside `ncRNA_gene`), some write `protein_coding_gene`, which gave an empty file, and some use it for every gene: PomBase has 12,685 of them, 5,165 with a CDS. Every one of them writes CDS lines. On ColCEN the rule finds 27,476 genes, the number its gene table calls `protein_coding_gene`. All the parents of a CDS are followed, since TAIR10 gives it two, the transcript and a protein that isn't always in the file.
+
+**Alternatives considered**: (1) The two types only: PomBase, GENCODE and RefSeq would keep their non-coding genes. (2) A biotype attribute (`biotype`, `gene_type`, `locus_type`, `Note`): a name and a vocabulary per provider, and none in PomBase.
+
 ---
 
 ## Data Acquisition
@@ -749,6 +757,14 @@ So STAR cannot mark single-end reads. Real data then ruled out `samtools markdup
 **Rationale**: The script reported `mean count × 1000 / gene span` under the name RPKM: no depth normalisation, so a sample's values scaled with its sequencing depth, and a span that includes introns while the reads were counted on exons only. featureCounts' `Length` is the length the reads were counted on, computed by the tool itself, so nothing reimplements the exon merge or parses the GTF again. The summed gene counts are the reads (fragments for paired-end) the table counts, after duplicate marking and strand choice, which is edgeR's own `lib.size`; mapped reads would include duplicates, multi-mappers and reads outside genes. Normalising each library before averaging keeps the deepest library from setting the mean. TMM is left to the DEG tests and the CPM plots, so the column is RPKM by its usual definition. The FC/DEG tables took their coordinates from the gene BED, joined on an ID parsed out of the GFF's `ID=` attribute with a trailing `_.` stripped; genes whose parsed ID did not match the counts' `gene_id` (`gene_1` … `gene_9` all became `gene`) silently left the tables. The RPKM script matched samples by pattern, so `WT` took `WT_leaf`'s libraries. The RNA prep merged per-library files while the sRNA prep selected columns by name with a clear error, and the R scripts relied on the column order; one module and one R helper make the two the same, and the sRNA prep's named error is kept for both.
 
 **Alternatives considered**: (1) The exon union computed in R from the GTF. Rejected: it reimplements what featureCounts reports and has to parse `gene_id` exactly as featureCounts does (anchoring, quoting, `#` in attributes, coordinates past 2^31). (2) Mapped reads as the depth (from `flagstat`). Rejected, as above. (3) TMM-normalised library sizes (`edgeR::rpkm` after `calcNormFactors`). Rejected to keep the standard definition; the DEG step's CPM is TMM-normalised already. (4) Mean of the counts, then one division. Rejected: it weights libraries by depth. (5) A separate annotation file beside `counts.tab` in the sample cache. Rejected: it needs its own link into the results tree for the same information. (6) The annotation columns in the analysis counts file. Rejected: the GO step reads every column of that file but `GID` as a library.
+
+### Samples without replicates are not compared (#195)
+
+**Decision**: When no sample has a replicate, the differential analysis of genes and of sRNA clusters is skipped with a warning, and the run finishes. A full run asks for no DEG, none of their plots and no GO of them. `epicc output` on a list of genes or loci gives what needs no comparison: the expression plots, the counts. There is no option to call DEGs anyway.
+
+**Rationale**: edgeR learns the dispersion from replicates, and every test stops without. A failed job in the middle of a run looks like a fault of the pipeline, when the design is what lacks something, and the tracks, counts and expression table are right without it.
+
+**Alternatives considered**: (1) Stop the run at the start: it would refuse data that everything else can use. (2) An option giving edgeR an assumed biological variation (BCV), its results marked as exploratory. Tried on simulated counts (600 of 12,000 genes changed 4-fold, FDR 0.05): the calls follow the guess, not the data. With a true BCV of 0.4, assuming 0.1 called 2,934 genes, 479 of them true, and assuming 0.4, edgeR's advice for human samples, called 14. The default test, `qlf`, can't run at all.
 
 ---
 

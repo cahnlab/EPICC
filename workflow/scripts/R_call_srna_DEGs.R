@@ -61,6 +61,7 @@ y<-calcNormFactors(y)
 
 deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"), color_samples, reps, "region")
 
+if (!deg_comparable(samples, "clusters")) quit(save="no")
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
 

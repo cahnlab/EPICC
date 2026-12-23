@@ -44,6 +44,14 @@ def edger_samples(rows):
     return df[["Replicate", "Sample", "Color"]], dict(zip(df["Replicate"], df["mapped_name"]))
 
 
+def comparable(rows):
+    """Whether edgeR can compare these libraries (one row each, with
+    ``levels_label``), as deg_comparable (deg_common.R): two samples, and a
+    replicate of at least one."""
+    libraries = rows["levels_label"].value_counts()
+    return len(libraries) >= 2 and int(libraries.max()) >= 2
+
+
 def read_counts_tab(path):
     # No NA parsing: a gene ID such as NA or null is an ID.
     return pd.read_csv(path, sep="\t", header=None, names=COUNTS_TAB_COLUMNS,

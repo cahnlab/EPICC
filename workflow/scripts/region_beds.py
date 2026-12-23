@@ -4,11 +4,13 @@
     region_beds.py genes GFF CHROM_SIZES PROTEIN_CODING_OUT ALL_OUT
     region_beds.py tes SOURCE OUT
 
-genes: the genes of the GFF, column 4 holding its attributes: features `gene`
-(protein coding) and every type with "gene" in it (all), in the order of
-chrom.sizes. Genes on a sequence the genome doesn't have are left out, with a
-warning, as bedtools and deeptools refuse them; an annotation with no gene on
-the genome is an error.
+genes: the genes of the GFF, column 4 holding its attributes, in the order of
+chrom.sizes. All: every type with "gene" in it. Protein coding: those with a
+coding sequence (a CDS line under them), whatever their type, pseudogenes
+aside; in an annotation that gives no gene a CDS, those of type `gene` or
+`protein_coding_gene`. Genes on a sequence the genome doesn't have are left
+out, with a warning, as bedtools and deeptools refuse them; an annotation with
+no gene on the genome is an error.
 
 tes: a BED or GFF3 file (gzipped or not, told by its content) as BED6. Of a
 BED, the first six columns, without comment, track and header lines, 0 for a
@@ -26,6 +28,9 @@ import sys
 from to_ascii import to_ascii
 
 BED_SKIPPED = re.compile(r"\s*(#|$)|(track|browser)(\s|$)")
+# types with "gene" in them that are no protein-coding gene, even with a CDS
+# (a V_gene_segment is under its gene, which is one)
+NOT_CODING = re.compile(r"pseudogen|gene_group|gene_segment")
 
 
 def lines_of(path):
@@ -54,18 +59,39 @@ def feature(cols):
     return (cols[0], start, end, cols[6] if cols[6] in ("+", "-") else ".") if start < end else None
 
 
+def with_a_cds(parents, cds_parents):
+    """The IDs of every feature above a CDS. A CDS may name several parents,
+    some of them not in the file (TAIR10: a transcript and its protein)."""
+    above, todo = set(), list(cds_parents)
+    while todo:
+        name = todo.pop()
+        if name not in above:
+            above.add(name)
+            todo.extend(parents.get(name, ()))
+    return above
+
+
 def genes(gff, sizes):
-    """(rows, missing): rows (chrom, start, end, attributes, strand, type) of
-    the genes on the genome, sorted; missing, {sequence: number of genes} of
-    those it lacks. Lines with the same attributes get ";copy=2", ";copy=3",
-    since steps downstream need the regions to have different names."""
+    """(rows, missing, coding): rows (chrom, start, end, attributes, strand,
+    type, ID) of the genes on the genome, sorted; missing, {sequence: number
+    of genes} of those it lacks; coding, the IDs of the features with a CDS.
+    Lines with the same attributes get ";copy=2", ";copy=3", since steps
+    downstream need the regions to have different names."""
     rank = {line.split("\t")[0]: i for i, line in enumerate(lines_of(sizes)) if line.strip()}
     rows, missing, copies = [], {}, {}
+    parents, cds_parents = {}, set()
     for line in lines_of(gff):
         if line.startswith("#"):
             continue
         cols = line.split("\t")
-        if len(cols) < 9 or "gene" not in cols[2]:
+        if len(cols) < 9 or cols[2] == "exon":     # exons have nothing under them
+            continue
+        above = attribute(cols[8], "Parent")
+        if above and cols[2] == "CDS":
+            cds_parents.update(above.split(","))
+        elif above and (name := attribute(cols[8], "ID")):
+            parents.setdefault(name, set()).update(above.split(","))
+        if "gene" not in cols[2]:
             continue
         place = feature(cols)
         if place is None:
@@ -76,13 +102,14 @@ def genes(gff, sizes):
             continue
         name = to_ascii(cols[8].strip())
         copies[name] = n = copies.get(name, 0) + 1
-        rows.append((chrom, start, end, f"{name.rstrip(';')};copy={n}" if n > 1 else name, strand, cols[2]))
+        rows.append((chrom, start, end, f"{name.rstrip(';')};copy={n}" if n > 1 else name, strand, cols[2],
+                     attribute(cols[8], "ID")))
     rows.sort(key=lambda r: (rank[r[0]], r[1], r[2]))
-    return rows, missing
+    return rows, missing, with_a_cds(parents, cds_parents)
 
 
 def write_genes(gff, sizes, coding_out, all_out):
-    rows, missing = genes(gff, sizes)
+    rows, missing, with_cds = genes(gff, sizes)
     if not rows:
         have = ", ".join(line.split("\t")[0] for _, line in zip(range(3), lines_of(sizes)))
         if missing:
@@ -94,9 +121,14 @@ def write_genes(gff, sizes, coding_out, all_out):
         names = ", ".join(list(missing)[:10]) + (", ..." if len(missing) > 10 else "")
         print(f"WARNING: {sum(missing.values())} genes are left out: they are on {len(missing)} "
               f"sequences that the FASTA doesn't have ({names}).")
-    for path, kept in ((coding_out, [r for r in rows if r[5] == "gene"]), (all_out, rows)):
+    coding = [r for r in rows if r[6] in with_cds and not NOT_CODING.search(r[5])]
+    if not coding:
+        print("WARNING: the annotation gives no gene a coding sequence (CDS): the protein-coding genes "
+              "are those of type gene or protein_coding_gene.")
+        coding = [r for r in rows if r[5] in ("gene", "protein_coding_gene")]
+    for path, kept in ((coding_out, coding), (all_out, rows)):
         with open(path, "w") as out:
-            for chrom, start, end, name, strand, _ in kept:
+            for chrom, start, end, name, strand, *_ in kept:
                 out.write(f"{chrom}\t{start}\t{end}\t{name}\t.\t{strand}\n")
         print(f"{len(kept)} genes in {path}")
 

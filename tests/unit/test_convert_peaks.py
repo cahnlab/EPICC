@@ -131,11 +131,16 @@ class TestConvertEpic2:
         rows = _read_rows(out_path)
         assert all(r[0] != "Chromosome" for r in rows)
 
-    def test_zero_or_missing_pvalue_uses_minus_one(self):
-        path = _write("chr1\t10\t20\t0\t5\t.\t100\t10\t0\t1.0\n")
+    def test_the_strongest_peaks_rank_first(self):
+        """A p-value of 0 is one too small to hold: above any other (324, when
+        the smallest number gives 323.3). -1, the format's "not provided", is
+        for a peak without one."""
+        path = _write("chr1\t10\t20\t0\t5\t.\t100\t10\t0\t1.0\n"
+                      "chr1\t30\t40\t5e-324\t5\t.\t100\t10\t5e-324\t1.0\n"
+                      "chr1\t50\t60\tnan\t5\t.\t100\t10\tnan\t1.0\n"
+                      "chr1\t70\t80\t1\t5\t.\t100\t10\t1\t1.0\n")
         out = path + ".broadPeak"
         convert_epic2(path, out)
         rows = _read_rows(out)
-        # log10(0) is undefined → sentinel -1
-        assert float(rows[0][7]) == -1.0
-        assert float(rows[0][8]) == -1.0
+        for column in (7, 8):
+            assert [float(r[column]) for r in rows] == [324, pytest.approx(323.306), -1, 0]

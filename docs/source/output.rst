@@ -89,6 +89,8 @@ Output tree
 	├── reports/	# QC reports (fastp, FastQC) and summary of mapping statistics and peak statistics
 	└── tracks/	# Bigwigs: coverage of each replicate (coverage__<Sample_ID>__<ref_genome>.bw), and log2FC of IP/Input for each replicate and merged if at least 2 biological replicates
 
+The peak files have the standard columns of the ``narrowPeak`` and ``broadPeak`` formats. Columns 8 and 9 are the p-value and the q-value as -log10: the higher, the more significant. ``-1`` means that the peak caller gives none, as SEACR. ``324`` marks the strongest epic2 peaks, whose p-value is too small to be told from 0.
+
 
 Mapping metrics
 +++++++++++++++
@@ -280,7 +282,7 @@ Mapping metrics
 Differential Expression analysis
 ++++++++++++++++++++++++++++++++
 
-Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`).
+Counts from featureCounts (run on the final BAM, after duplicate marking when ``rna_deduplicate`` is set); analysis performed with edgeR. The test and cutoffs are set by ``deg_options`` (see :ref:`Configuration <configuration>`). When no sample has a replicate, samples can't be compared: only the counts and the ``genes_rpkm`` table below are made.
 
 - Count data for each RNAseq sample::
 
@@ -509,7 +511,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/DEG_<levels_label_1>_vs_<levels_label_2>.txt # only differentially regulated clusters between each pair of samples
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/unique_DEGs.txt # list of clusters uniquely regulated in each sample
 
-  As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
+  When no sample has a replicate, only the counts are made. As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated, and the heatmaps only with two differential clusters or more.
 
 - For each differential analysis (e.g. on new clusters), output similar to that of the RNAseq DEGs is generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters``. It includes::
 	
@@ -681,6 +683,7 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 - Each sample is labelled with what tells it apart from the other samples of the plot: its ``Levels`` values, the mark (e.g. ``mCG``), and, where they differ, the assay and the replicate (e.g. ``seedling_mCG_WGBS``). A part that is the same for every sample in the plot is left off. Colours stay keyed on ``Levels``, so samples that differ only in assay share a colour but not a name.
 
 - Heatmaps and metaplots are made on all genes in the reference genome, and on all TEs in the TE file if the optional TE analysis is selected.
+- The genes are in ``results/combined/bedfiles/<ref_genome>__all_genes.bed``. The protein-coding ones are also in ``<ref_genome>__protein_coding_genes.bed``, in the same folder, a file you can give to ``epicc output --input-file``. A gene is protein-coding when the annotation gives it a coding sequence (a ``CDS`` line); in an annotation without any, the genes of type ``gene`` and ``protein_coding_gene`` are taken.
 - By default, three sets are made with a corresponding prefix, aligning all regions on their Transcription Start Sites (*tss*), Transcription End sites (*tes*) and scaling all regions to the same length (*regions*) (used for examples below). ``plot_heatmaps`` and ``plot_profiles`` choose which of the three a full run draws.
 - The ``all`` figures hold every data type. DNA methylation columns are drawn as blocks and the others smoothed.
 

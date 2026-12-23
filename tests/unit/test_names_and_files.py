@@ -37,6 +37,7 @@ GO_NAMES = {"thaliana": True, "Zea": True, "sp.1": True, "x-ananassa": False, "v
 FOLDER_PATHS = ["results", "/data/run_1.0", "/data/my run", "a%b", "q=0.05/r", "-r", "runs/q=0.05", "../-r"]
 OWN = ["all_genes", "protein_coding_genes", "unique_DEGs", "new_clusters", "full_chromosomes",
        "all_TEs", "all_TEs_mine", "combined_peaks", "combined_TSS"]
+GENE_LISTS = ["UP_in_WT", "DOWN_in_WT", "UP_in", "up_in_WT", "my_UP_in_WT", "unique_DEGs", "a b"]
 
 
 # --- names -------------------------------------------------------------------
@@ -55,6 +56,16 @@ def test_bad_names(name):
 def test_a_label_is_none_of_the_pipelines_own_targets(name):
     assert name_problem(name) is None
     assert "own targets" in label_problem(name)
+
+
+@pytest.mark.parametrize("name", ["UP_in_WT", "DOWN_in_WT_root"])
+def test_a_gene_list_has_no_name_of_the_go_files_of_the_degs(name):
+    """topGO__..__UP_in_WT__BP_GOs.txt is the GO of WT's unique DEGs. Regions
+    may be called so: they make no such file."""
+    assert "UP_in_ or DOWN_in_" in label_problem(name, gene_list=True)
+    assert label_problem(name) is None and label_problem(f"my_{name}", gene_list=True) is None
+    assert [e for label in LABELS for e in value_errors({label: name}, {})] == [
+        f"rnaseq_target_file_label {name!r} {label_problem(name, gene_list=True)}"]
 
 
 @pytest.mark.parametrize("name,label", [
@@ -230,7 +241,9 @@ def test_the_builder_agrees(tmp_path):
     script.write_text(code + f"""
 const names = {json.dumps(names)}, files = {json.dumps(list(ALL_FILES))};
 console.log(JSON.stringify({{
-  name: names.map(nameProblem), go: {json.dumps(list(GO_NAMES))}.map(goNameProblem), label: names.map(labelProblem),
+  name: names.map(nameProblem), go: {json.dumps(list(GO_NAMES))}.map(goNameProblem), label: names.map(n => labelProblem(n)),
+  list: {json.dumps(GENE_LISTS)}.map(n => labelProblem(n, true)),
+  lists: nameErrors({{rnaseq_target_file_label: "UP_in_WT", heatmap_target_file_label: "UP_in_WT"}}),
   kind: files.map(f => readFileKind(f.split(",")[0])),
   rna: files.map(f => readFilesProblem(f, "RNAseq", "SE")), dmc: files.map(f => readFilesProblem(f, "dmC", "SE")),
   form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c%",
@@ -243,6 +256,8 @@ console.log(JSON.stringify({{
     assert got["name"] == [name_problem(n) or "" for n in names]
     assert got["go"] == [go_name_problem(n) or "" for n in GO_NAMES]
     assert got["label"] == [label_problem(n) or "" for n in names]
+    assert got["list"] == [label_problem(n, gene_list=True) or "" for n in GENE_LISTS]
+    assert [line.split(" ")[0] for line in got["lists"]] == ["rnaseq_target_file_label"]
     assert got["kind"] == [v[0] for v in ALL_FILES.values()]
     assert got["rna"] == [sheet_errors_of_files(tmp_path, "RNAseq", f) for f in ALL_FILES]
     assert got["dmc"] == [sheet_errors_of_files(tmp_path, "dmC", f) for f in ALL_FILES]

@@ -587,9 +587,10 @@ Differential expression
 - ``treat``: tests against the fold-change cutoff itself, so the FDR already accounts for it. It gives fewer, firmer DEGs.
 - ``exact``: edgeR's classic ``exactTest``.
 
-A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the tested fold change. Every test needs replicates: at least one sample group must have two libraries, since edgeR estimates its dispersions from them, and the run stops otherwise.
+A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold change is at least ``min_log2fc``. Each comparison also gets a volcano plot. Its x axis is the log2 fold change shrunk with ``prior_count``; the tables keep the tested fold change. 
+edgeR learns how much libraries vary from replicates, so at least one sample needs two of them. When no sample has a replicate, the run says so at the start and skips the comparison: you still get the tracks, the counts and the table of gene expression, but no DEGs, none of their plots, and no GO analysis of them. To have them, add a second replicate of at least one sample.
 
-``srna_deg_options`` takes the same keys for differential sRNA clusters. Any key it leaves out follows ``deg_options``. On the command line (``epicc run``, ``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``.
+``srna_deg_options`` takes the same keys for differential sRNA clusters, which need replicates too. Any key it leaves out follows ``deg_options``. On the command line (``epicc run``, ``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``.
 
 .. _ref-srna-processing:
 
@@ -698,7 +699,7 @@ Target files
 
 Some analyses run on a list of regions or genes of your choice. ``epicc output`` makes them, from the file and label you give on the command line (``--input-file`` and ``--plot-label``, see :doc:`usage`). These replace the target files and labels below, so leave those as they are. A normal run (``epicc run``) uses none of them. Of the options below, ``epicc output`` reads only ``rnaseq_background_file``, when ``--background`` is not given. The files must exist before you start the command.
 
-They can be compressed (``.gz``), and hold comments (lines starting with ``#``) and empty lines. A label follows :ref:`the rules for names <ref-names>`, and can't be a name EPICC gives its own targets (``all_genes``, ``all_TEs``, ``combined_peaks``, ...).
+They can be compressed (``.gz``), and hold comments (lines starting with ``#``) and empty lines. A label follows :ref:`the rules for names <ref-names>`, and can't be a name EPICC gives its own targets (``all_genes``, ``all_TEs``, ``combined_peaks``, ...). The label of a list of genes can't start with ``UP_in_`` or ``DOWN_in_`` either: EPICC names the GO results of its own DEGs so.
 
 By default these options name small example files on the ColCEN genome, in the ``data/`` folder of EPICC. Use them as models for your own: ``example_target_genes.txt`` (a list of genes), ``example_target_genes.bed`` (the same genes as regions), ``example_target_loci.bed`` (regions for browser shots) and ``example_miRNAs.gff3`` (regions for the sRNA cluster analysis). The :ref:`epicc output <ref-additional-output>` section of the Usage page shows what each holds.
 

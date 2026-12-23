@@ -31,8 +31,7 @@ deg_sample_colors <- function(index) {
 # with points, then with replicate labels, then dimensions 2 and 3 the same
 # two ways. Dimension 3 needs at least four libraries; with three, only the
 # first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
-# columns of data"), so two libraries get one page saying so (deg_prepare
-# then stops: no test can run without a replicate). It needs three features
+# columns of data"), so two libraries get one page saying so. It needs three features
 # too, which a short region file may not have; `what` names one ("gene",
 # "region"). Returns the number of pages.
 deg_mds_pages <- function(y, file, col, labels, what) {
@@ -115,19 +114,24 @@ deg_describe <- function(s) {
          s$min_log2fc)
 }
 
-# Dispersions (and the QL fit) for every pair at once. `y` is a normalised
+# Whether edgeR can compare the samples: it takes two, and learns how much
+# libraries vary from the replicates of at least one of them. Says why when it
+# can't; the scripts then call no differential feature (`what`).
+deg_comparable <- function(samples, what) {
+  why <- if (length(unique(samples)) < 2) "there is only one sample"
+         else if (anyDuplicated(samples) == 0) "no sample has a replicate"
+  if (is.null(why)) return(TRUE)
+  cat("WARNING: ", why, ", and edgeR needs two samples and a replicate of at least one: ",
+      "the samples are not compared, and no differential ", what, " are called.\n", sep = "")
+  FALSE
+}
+
+# Dispersions (and the QL fit) for every pair at once, for samples that are
+# deg_comparable. `y` is a normalised
 # DGEList whose group is `samples`.
 deg_prepare <- function(y, samples, s) {
   design <- model.matrix(~ 0 + samples)
   colnames(design) <- levels(samples)
-  # Every test estimates its dispersions from replicates: with one library
-  # per group, estimateDisp and estimateCommonDisp give none (exactTest then
-  # stops on "NA dispersions not allowed").
-  if (ncol(y) <= ncol(design)) {
-    stop("edgeR needs replicates to call differential features (", ncol(y),
-         " libraries in ", ncol(design), " groups, so none has a replicate); ",
-         "add a replicate to at least one sample")
-  }
   if (s$test == "exact") {
     y <- estimateCommonDisp(y, verbose = TRUE)
     y <- estimateTagwiseDisp(y)

@@ -1,4 +1,20 @@
-from scripts.deg_inputs import edger_samples, rna_tables
+from scripts.deg_inputs import comparable, edger_samples, rna_tables
+
+_NO_REPLICATES = set()
+
+def compared(rows, ref_genome, assay, skipped):
+    """Whether the samples of `rows`, the libraries of one assay on one genome,
+    are compared with edgeR in a full run. Several samples without a replicate
+    are not, and the run says so once."""
+    if comparable(rows):
+        return True
+    if (rows['levels_label'].nunique() >= 2 and workflow.is_main_process
+            and (assay, ref_genome) not in _NO_REPLICATES):
+        _NO_REPLICATES.add((assay, ref_genome))
+        print(f"WARNING: no {assay} sample on {ref_genome} has a replicate, and edgeR needs one to compare "
+              f"samples: {skipped}. To have them, add a second replicate of at least one sample: a row with "
+              "the same Levels and another Replicate_ID.", file=sys.stderr)
+    return False
 
 def return_log_rna(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
@@ -102,18 +118,15 @@ def define_final_rna_output(ref_genome):
                 bigwig_files.append(f"{RESULTS_DIR}/RNA/tracks/{aname}__minus.bw")
 
     filtered_samples2 = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == ref_genome)].copy()
-    # Grouped by the full factor-level combination (all factors).
-    filtered_samples2['Sample'] = filtered_samples2['levels_label']
-    if len(filtered_samples2['Sample'].drop_duplicates()) >= 2:
-        deg_files.append(f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{analysis_name}__{ref_genome}.done")
+    if len(filtered_samples2):
         deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
+    if analysis and compared(filtered_samples2, ref_genome, "RNAseq",
+                             "the differentially expressed genes, their plots and their GO analysis are skipped"):
+        deg_files.append(f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{analysis_name}__{ref_genome}.done")
         deg_files.append(f"{RESULTS_DIR}/RNA/plots/plot_expression__{analysis_name}__{ref_genome}__unique_DEGs.pdf")
 
         if go_analysis:
             deg_files.append(f"{RESULTS_DIR}/RNA/GO/TopGO__{analysis_name}__{ref_genome}__unique_DEGs.done")
-
-    elif len(filtered_samples2['Sample'].drop_duplicates()) == 1:
-        deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
 
     results = map_files + bigwig_files
 

@@ -104,7 +104,8 @@ def define_final_srna_output(ref_genome):
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__plus.bw")
                 bigwig_files.append(f"{RESULTS_DIR}/sRNA/tracks/{row['mapped_name']}__{size}nt__minus.bw")
     
-    if len(filtered_analysis_samples) >= 2 and any(len(get_replicate_sample_ids(row['mapped_name'], samples)) >= 2 for _, row in filtered_analysis_samples.iterrows()):
+    if (analysis or te_analysis) and compared(
+            filtered_rep_samples, ref_genome, "sRNA", "the differential sRNA clusters are skipped"):
         analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_new_clusters.done")
         analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_all_genes.done")
         te_analysis_files.append(f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{analysis_name}__{ref_genome}__on_{te_target}.done")

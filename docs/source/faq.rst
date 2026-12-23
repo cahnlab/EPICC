@@ -25,6 +25,8 @@ Factors are the variables of your experimental design, such as genotype, tissue,
 
 Samples with the same levels and different ``Replicate_ID`` values are replicates of one another. Pairwise analyses, such as differential expression or differentially methylated regions, compare every combination of levels. With 2 genotypes and 2 tissues, that makes 6 pairs.
 
+Differential expression needs at least one sample with two replicates. Without any, EPICC skips it with a warning and does the rest (see :ref:`Configuration <configuration>`).
+
 See :ref:`"Samples" <ref-builder-samples>` and the ``Levels`` column in :ref:`Sample file <ref-sample-file>`.
 
 .. _faq-options-to-change:

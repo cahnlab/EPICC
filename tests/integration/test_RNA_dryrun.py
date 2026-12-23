@@ -385,3 +385,46 @@ class TestErrorHandling:
         target = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__INVALID.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode != 0, "Should fail for invalid strand suffix"
+
+
+# ===========================================================================
+# TestNoReplicates
+# ===========================================================================
+
+@pytest.mark.parametrize("env,edger,instead,skipped", [
+    ("RNA", "call_all_DEGs", "gather_gene_expression_rpkm", "the differentially expressed genes"),
+    ("sRNA", "call_all_differential_srna_clusters", "collect_srna_target_results", "the differential sRNA clusters")])
+class TestNoReplicates:
+    """Without a replicate edgeR can't compare samples: a run plans the rest,
+    and says so. One replicate of one sample is enough."""
+
+    def _plan(self, repo_root, tmp_path, env, keep):
+        data = repo_root / "tests" / "integration" / "data"
+        header, *rows = (data / f"test_samples_{env}.tsv").read_text().splitlines()
+        sheet = tmp_path / "samples.tsv"
+        sheet.write_text("\n".join([header, *(r for r in rows if keep(r.split("\t")))]) + "\n")
+        result = run_snakemake_dryrun(repo_root, str(data / f"test_options_{env}.yaml"), None,
+                                      ["--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout + result.stderr
+
+    def test_no_replicate(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[3] == "rep1" and r[0] != "RAMPAGE")
+        assert edger not in said and "unique_DEGs" not in said and instead in said
+        assert len(re.findall("WARNING: no (RNAseq|sRNA) sample on test_genome has a replicate", said)) == 1
+        assert skipped in said
+
+    def test_a_replicate_of_one_sample(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[3] == "rep1" or r[2] == "genotype:WT")
+        assert edger in said and instead in said and "has a replicate" not in said
+
+    def test_one_sample(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        """Nothing to compare, so nothing to say."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[2] == "genotype:WT" and r[3] == "rep1" and r[0] != "RAMPAGE")
+        assert edger not in said and instead in said and "has a replicate" not in said

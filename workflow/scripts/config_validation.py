@@ -978,6 +978,9 @@ _OPTION_LIKE_PATH = re.compile(r"-|[^/]*=")
 _OWN_TARGETS = re.compile(r"all_genes|protein_coding_genes|unique_DEGs|new_clusters|full_chromosomes"
                           r"|all_TEs(_.*)?|combined_(peaks|clusters|TSS)")
 
+# The gene lists of a GO analysis of the unique DEGs (R_GO_analysis.R).
+_OWN_GENE_LISTS = re.compile(r"(UP|DOWN)_in_")
+
 
 def name_problem(name):
     """Why `name` can't be a field of the output file names, which '__'
@@ -1001,11 +1004,15 @@ def go_name_problem(name):
             "name of the GO database, an R package")
 
 
-def label_problem(label):
+def label_problem(label, gene_list=False):
     """name_problem for a target file's label, which can't be the name of one
-    of the pipeline's own targets either: its files would be taken instead."""
+    of the pipeline's own targets either: its files would be taken instead.
+    Nor can a gene list's (rnaseq_target_file_label) start as the names of the
+    GO files of each sample's unique DEGs do."""
     if _OWN_TARGETS.fullmatch(label):
         return "is the name of one of EPICC's own targets; choose another"
+    if gene_list and _OWN_GENE_LISTS.match(label):
+        return "starts with UP_in_ or DOWN_in_, as EPICC names the GO files of its own DEGs; choose another"
     return name_problem(label)
 
 
@@ -1174,7 +1181,8 @@ def value_errors(config, shipped):
                 continue
             if path in GENOME_NAMES:
                 continue
-            problem = (label_problem if path in LABELS else name_problem)(block[key])
+            problem = (label_problem(block[key], path == "rnaseq_target_file_label") if path in LABELS
+                       else name_problem(block[key]))
             if problem:
                 errors.append(f"{at} {block[key]!r} {problem}")
     for path in FOLDERS:

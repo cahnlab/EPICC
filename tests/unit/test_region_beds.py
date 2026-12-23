@@ -40,7 +40,7 @@ def genes(tmp_path, gff):
 
 def test_genes_in_the_order_of_the_genome(tmp_path):
     proc, coding, every = genes(tmp_path, GFF)
-    assert proc.returncode == 0 and "WARNING" not in proc.stdout
+    assert proc.returncode == 0 and "left out" not in proc.stdout
     assert every.read_text().splitlines() == [
         "Chr2\t10\t20\tID=g3\t.\t-",
         "Chr1\t50\t90\tID=g2;Name=beta-tubulin\t.\t.",
@@ -48,6 +48,42 @@ def test_genes_in_the_order_of_the_genome(tmp_path):
         "Chr1\t700\t800\tID=g4\t.\t+",
         "Chr1\t900\t990\tID=g4;copy=2\t.\t+"]
     assert [line.split("\t")[3][:5] for line in coding.read_text().splitlines()] == ["ID=g3", "ID=g1", "ID=g4", "ID=g4"]
+
+
+def _gff(*features):
+    return "".join(f"Chr1\tx\t{t}\t{n * 10 + 1}\t{n * 10 + 9}\t.\t+\t.\t{attributes}\n"
+                   for n, (t, attributes) in enumerate(features))
+
+
+CODING = {
+    # name: (features, IDs of the protein-coding genes, whether the types were used)
+    "a CDS under a transcript": ([("gene", "ID=a"), ("mRNA", "ID=a.1;Parent=a"), ("CDS", "ID=c;Parent=a.1"),
+                                  ("gene", "ID=b"), ("ncRNA", "ID=b.1;Parent=b"), ("exon", "Parent=b.1")], ["a"], False),
+    "a CDS right under its gene": ([("gene", "ID=a"), ("CDS", "Parent=a"), ("gene", "ID=b")], ["a"], False),
+    "any type of gene": ([("protein_coding_gene", "ID=a"), ("mRNA", "ID=a.1;Parent=a"), ("CDS", "Parent=a.1"),
+                          ("ncRNA_gene", "ID=b"), ("lnc_RNA", "ID=b.1;Parent=b")], ["a"], False),
+    # TAIR10: the protein is a feature of its own, or is not in the file
+    "a CDS of a transcript and a protein": ([("gene", "ID=a"), ("mRNA", "ID=a.1;Parent=a"), ("protein", "ID=a.1-P"),
+                                             ("CDS", "Parent=a.1,a.1-P"), ("gene", "ID=b")], ["a"], False),
+    "lines in any order": ([("CDS", "Parent=a.1"), ("mRNA", "ID=a.1;Parent=a"), ("gene", "ID=b"), ("gene", "ID=a")],
+                           ["a"], False),
+    "pseudogenes, segments and groups": (
+        [("gene_group", "ID=g"), ("gene", "ID=a;Parent=g"), ("V_gene_segment", "ID=a.1;Parent=a"), ("CDS", "Parent=a.1"),
+         ("pseudogene", "ID=p"), ("CDS", "Parent=p")], ["a"], False),
+    "no CDS": ([("gene", "ID=a"), ("protein_coding_gene", "ID=b"), ("tRNA_gene", "ID=c"), ("pseudogene", "ID=d")],
+               ["a", "b"], True),
+    "a CDS of no gene": ([("gene", "ID=a"), ("CDS", "Parent=elsewhere")], ["a"], True),
+}
+
+
+@pytest.mark.parametrize("name", CODING)
+def test_protein_coding_genes(tmp_path, name):
+    features, want, by_type = CODING[name]
+    proc, coding, every = genes(tmp_path, _gff(*features))
+    assert proc.returncode == 0, proc.stderr
+    assert [line.split("\t")[3].split(";")[0][3:] for line in coding.read_text().splitlines()] == want
+    assert len(every.read_text().splitlines()) == sum("gene" in t for t, _ in features)
+    assert ("gives no gene a coding sequence (CDS)" in proc.stdout) == by_type
 
 
 def test_genes_the_genome_does_not_have_are_left_out(tmp_path):

@@ -44,6 +44,7 @@ Changes since 0.9.0.
 - Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
 - SEACR normalises the control by default.
 - When another program calls the CUT&RUN or CUT&Tag peaks, the extra files MACS2 wrote beside the earlier ones are removed.
+- The strongest epic2 peaks (a p-value of 0) are written as the most significant, not as peaks without a p-value.
 - ATAC-seq peaks follow the peak type set in the options.
 - ATAC-seq peaks are centred on the open sites (`--shift -75`), and its adapters are the ones found in the reads.
 - Single-end ATAC-seq samples give peaks and tracks.
@@ -60,6 +61,7 @@ Changes since 0.9.0.
 - Duplicate removal is `none`, `pe` or `all`, single-end reads included.
 - Choice of the edgeR test and cutoffs (`deg_options`), and a volcano plot for each pair.
 - Gene RPKM values are normalised by library size.
+- When no sample has a replicate, the differential analysis (small RNA too) is skipped with a warning, and the run finishes.
 - MDS plots are pages of one file.
 - Every sample has its own colour in the MDS plots and DEG heatmaps, past 74 samples too.
 - GO results are named after the analysis and the genome.
@@ -117,6 +119,7 @@ Changes since 0.9.0.
 - `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
 - A sample sheet or options file that is missing, or a folder given for one, stops every subcommand with a one-line message.
 - `epicc output --background` sets the background genes of a GO analysis.
+- A list of genes can't be labelled `UP_in_...` or `DOWN_in_...`, the names of the GO files of EPICC's own DEGs.
 - `epicc output` takes every option of `epicc run` that changes how data is computed.
 - An unknown option, or a rule EPICC doesn't have in a cluster profile, stops the run; the message names it and says which file to edit.
 - An options file with nothing set gives the default values, and a file that isn't UTF-8 text is named.
@@ -152,6 +155,7 @@ Changes since 0.9.0.
 - GO works with a genome folder given as a full path.
 - GO files can be given as URLs, and genome files can end in `.fna`.
 - Genes on a chromosome the FASTA doesn't have are left out with a warning, and annotations with spaces in a column are read whole.
+- The file of protein-coding genes holds the genes with a coding sequence, whatever the annotation calls them.
 - TE files in BED format can have extra columns, text scores and header lines.
 
 ### Clusters, profiles and tests
