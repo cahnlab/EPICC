@@ -13,7 +13,7 @@ source(file.path(script_dir, "dmr_common.R"))
 args = commandArgs(trailingOnly=TRUE)
 
 threads<-as.numeric(args[1])
-chromsizes<-read.table(args[2], col.names = c("chr", "length"))
+chromsizes<-read.table(args[2], col.names = c("chr", "length"), colClasses = c("character", "numeric"))
 contexts<-strsplit(args[3], ",")[[1]]            # e.g. "CG,CHG,CHH" or "CG"
 sample1<-args[4]
 sample2<-args[5]

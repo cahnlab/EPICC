@@ -454,8 +454,12 @@ def sheet_cells(filepath):
     Lines whose first non-blank character is '#' are comments; a '#' within a
     cell (a URL fragment, a path) is kept. Lines without content are skipped.
     Rows longer than the header give it nameless columns. Raises ValueError on
-    a file that is not UTF-8 text or has no header.
+    a file that isn't there, is a folder, is not UTF-8 text or has no header.
     """
+    if os.path.isdir(filepath):
+        raise ValueError(f"Sample file {filepath} is a folder, not a file.")
+    if not os.path.exists(filepath):
+        raise ValueError(f"Sample file not found: {filepath}")
     try:
         with open(filepath, encoding="utf-8-sig") as fh:
             text = fh.read()
@@ -580,7 +584,8 @@ def restrict_to_genome(df, genome):
 
     Runs on the exploded sheet, so a multi-genome row (``B73,W22``) keeps its
     ``B73`` copy and drops the rest. Controls are per-genome rows too, so every
-    kept pulldown still finds its control. An empty ``genome`` keeps all rows.
+    kept pulldown still finds its control, or check_table, given the whole
+    sheet, says it is on other genomes. An empty ``genome`` keeps all rows.
 
     Raises ValueError when no row is mapped to ``genome``: a typo there would
     otherwise yield an empty sheet and a run that silently does nothing.
@@ -952,7 +957,7 @@ def get_control_sample_id(sample_id, df):
         return None
     # Qualify the control iff the caller used a qualified name.
     if "mapped_name" in df.columns and sample_id == row.get("mapped_name"):
-        return f"{control}__{row['ref_genome']}"
+        return f"{control}__{row['Genome']}"
     return control
 
 
@@ -1248,10 +1253,9 @@ def source_present(path):
 def add_derived_columns(df):
     """Fold Peak_type into Assay and add the columns the rules key on.
 
-    Assay becomes the combined token (``ChIP_broad``); adds data_type,
-    ref_genome, replicate, paired, line (the first Levels value, the Group
-    column of the stats tables), sample_type (the mark: IP_target for a
-    pulldown, else the Assay), levels_label, env, sample_name and
+    Assay becomes the combined token (``ChIP_broad``); adds line (the first
+    Levels value, the Group column of the stats tables), sample_type (the mark:
+    IP_target for a pulldown, else the Assay), levels_label, env and
     mapped_name.
     """
     df = df.copy()
@@ -1264,12 +1268,6 @@ def add_derived_columns(df):
     df["Assay"] = _row_apply(
         df, lambda r: combine_assay_peaktype(r["Assay"], r["Peak_type"])
     ) if len(df) else df["Assay"]
-
-    # Direct mappings
-    df["data_type"] = df["Assay"]
-    df["ref_genome"] = df["Genome"]
-    df["replicate"] = df["Replicate_ID"]
-    df["paired"] = df["Read_layout"]
 
     # line: the first Levels value
     def _first_level(levels_str):
@@ -1288,12 +1286,11 @@ def add_derived_columns(df):
 
     df["levels_label"] = df["Levels"].apply(levels_to_label)
     df["env"] = df["Assay"].map(ASSAY_TO_ENV)
-    df["sample_name"] = df["Sample_ID"]
 
-    # Pre-alignment paths use the bare sample_name (one download and trim
+    # Pre-alignment paths use the bare Sample_ID (one download and trim
     # serves every reference); alignment onward uses mapped_name, so two
     # genomes never share a file name. Neither half may hold '__', so
     # rsplit('__', 1) gives the pair back.
-    df["mapped_name"] = df["Sample_ID"].astype(str) + "__" + df["ref_genome"].astype(str)
+    df["mapped_name"] = df["Sample_ID"].astype(str) + "__" + df["Genome"].astype(str)
 
     return df

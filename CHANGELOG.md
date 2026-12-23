@@ -21,6 +21,8 @@ Changes since 0.9.0.
 - Two different samples whose levels give one name (`WT_a` + `b`, `WT` + `a_b`) stop the run instead of being merged.
 - Names take letters, digits, `.`, `-` and `_` only, and can't start with `-`.
 - The Control of a RAMPAGE sample can be an RNA-seq sample with other levels.
+- With `--ref-genome`, a Control that is only on other genomes is named as such, not as missing from the sheet.
+- Levels, samples and genes named like a number or a logical (`01`, `1.10`, `T`) keep their name in every plot and table.
 - A run or file given twice in one row, other reads for the same sample on another genome, and a Control that isn't mapped to its sample's genome stop the run at the start.
 
 ### Reads and per-sample cache
@@ -41,6 +43,8 @@ Changes since 0.9.0.
 - Differential peaks work on paired-end data, with a summary table of all pairs.
 - Mapping strategies have a `min_mapq` value, and a `custom` strategy takes your own Bowtie2 options.
 - SEACR normalises the control by default.
+- When another program calls the CUT&RUN or CUT&Tag peaks, the extra files MACS2 wrote beside the earlier ones are removed.
+- The strongest epic2 peaks (a p-value of 0) are written as the most significant, not as peaks without a p-value.
 - ATAC-seq peaks follow the peak type set in the options.
 - ATAC-seq peaks are centred on the open sites (`--shift -75`), and its adapters are the ones found in the reads.
 - Single-end ATAC-seq samples give peaks and tracks.
@@ -57,10 +61,12 @@ Changes since 0.9.0.
 - Duplicate removal is `none`, `pe` or `all`, single-end reads included.
 - Choice of the edgeR test and cutoffs (`deg_options`), and a volcano plot for each pair.
 - Gene RPKM values are normalised by library size.
+- When no sample has a replicate, the differential analysis (small RNA too) is skipped with a warning, and the run finishes.
 - MDS plots are pages of one file.
+- Every sample has its own colour in the MDS plots and DEG heatmaps, past 74 samples too.
 - GO results are named after the analysis and the genome.
 - GO enrichment uses every GO term of a gene, and GO tables are written only when a term is enriched.
-- A new run that finds no DEG or GO term leaves no table or heatmap of the run before it.
+- A new run that finds no DEG or GO term, or has no replicates left, leaves no table or plot of the run before it.
 - GO gene lists can be plain lists, with or without a header, and gene names ending in `_1` are kept whole.
 
 ### Small RNA
@@ -111,7 +117,9 @@ Changes since 0.9.0.
 - `--ref-genome`, `--analysis-name` and `--te-file` for a run.
 - Relative paths are read from the folder the command is run in.
 - `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
+- A sample sheet or options file that is missing, or a folder given for one, stops every subcommand with a one-line message.
 - `epicc output --background` sets the background genes of a GO analysis.
+- A list of genes can't be labelled `UP_in_...` or `DOWN_in_...`, the names of the GO files of EPICC's own DEGs.
 - `epicc output` takes every option of `epicc run` that changes how data is computed.
 - An unknown option, or a rule EPICC doesn't have in a cluster profile, stops the run; the message names it and says which file to edit.
 - An options file with nothing set gives the default values, and a file that isn't UTF-8 text is named.
@@ -147,6 +155,7 @@ Changes since 0.9.0.
 - GO works with a genome folder given as a full path.
 - GO files can be given as URLs, and genome files can end in `.fna`.
 - Genes on a chromosome the FASTA doesn't have are left out with a warning, and annotations with spaces in a column are read whole.
+- The file of protein-coding genes holds the genes with a coding sequence, whatever the annotation calls them.
 - TE files in BED format can have extra columns, text scores and header lines.
 
 ### Clusters, profiles and tests

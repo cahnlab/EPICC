@@ -5,8 +5,9 @@ library(dplyr)
 
 args = commandArgs(trailingOnly=TRUE)
 
-gaf<-read.delim(args[1], header=FALSE, quote="")
-genes<-read.delim(args[2], header=TRUE, quote="") %>%
+# gene IDs and chromosome names are text: 007 is not 7
+gaf<-read.delim(args[1], header=FALSE, quote="", colClasses=c(V1="character"))
+genes<-read.delim(args[2], header=TRUE, quote="", colClasses=c(GID="character", Chr="character")) %>%
  rowwise() %>%
  mutate(desc=ifelse(Description=="protein_coding",Type,Description),
         typ=ifelse(Description=="protein_coding",Description,Type)) %>%

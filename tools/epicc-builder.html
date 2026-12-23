@@ -1069,8 +1069,12 @@ function goNameProblem(name) {
 }
 
 // The same for the label of a target file, which can't be the name of one of
-// the pipeline's own targets either (label_problem).
-function labelProblem(label) {
+// the pipeline's own targets either (label_problem). geneList: the file is a list
+// of genes, whose label can't start as the GO files of the unique DEGs do.
+function labelProblem(label, geneList) {
+  if (geneList && /^(UP|DOWN)_in_/.test(label)) {
+    return "starts with UP_in_ or DOWN_in_, as EPICC names the GO files of its own DEGs; choose another";
+  }
   return /^(all_genes|protein_coding_genes|unique_DEGs|new_clusters|full_chromosomes|all_TEs(_.*)?|combined_(peaks|clusters|TSS))$/.test(label)
     ? "is the name of one of EPICC's own targets; choose another" : nameProblem(label);
 }
@@ -1093,7 +1097,7 @@ function nameErrors(state) {
     if (why) lines.push(path + " '" + value + "' " + why);
   }
   add("analysis_name", nameProblem);
-  ["rnaseq", "motif", "srna", "heatmap", "browser"].forEach(function(k) { add(k + "_target_file_label", labelProblem); });
+  ["rnaseq", "motif", "srna", "heatmap", "browser"].forEach(function(k) { add(k + "_target_file_label", function(v) { return labelProblem(v, k === "rnaseq"); }); });
   ["output_dir", "genome_dir"].forEach(function(k) { add(k, folderProblem); });
   if (state.GO) {
     for (var g in state.genomes || {}) {
@@ -5123,7 +5127,7 @@ function buildConfigForm() {
   rnaBody.appendChild(buildSelectRow("Test:", "deg_test", ["qlf", "treat", "exact"],
     "\"qlf\" (default): quasi-likelihood F-test, then the fold-change cutoff. \"treat\": glmTreat, "
     + "which tests against the fold-change cutoff itself, so the FDR accounts for it (fewer, firmer "
-    + "DEGs). \"exact\": exactTest. Every test needs at least one sample with replicates."));
+    + "DEGs). \"exact\": exactTest. At least one sample needs two replicates; without, the comparison is skipped."));
   rnaBody.appendChild(buildNumberRow("FDR cutoff:", "deg_fdr", 0, 1, "any"));
   rnaBody.appendChild(buildNumberRow("Min |log2 fold change|:", "deg_min_log2fc", 0, 20, "any",
     "1 = 2-fold. Genes must pass both cutoffs."));
@@ -8042,7 +8046,7 @@ function refusedValue(path, v) {
   if (listOptions().indexOf(path) < 0 && typeof v === "object") return "one value is needed";
   if (["analysis_name", "only_genome", "motif_ref_genome"].indexOf(path) >= 0 || /_target_file_label$/.test(path)) {
     if (typeof v !== "string") return inQuotes;
-    return path === "analysis_name" ? nameProblem(text) : /_label$/.test(path) ? labelProblem(text) : "";
+    return path === "analysis_name" ? nameProblem(text) : /_label$/.test(path) ? labelProblem(text, path === "rnaseq_target_file_label") : "";
   }
   if (path === "output_dir") return folderProblem(text);
   if (path === "rna_deduplicate") return rnaDedupFromConfig(v) === null ? "one of none, pe, all" : "";

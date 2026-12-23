@@ -59,7 +59,7 @@ ANALYSIS_NAME = _OPTIONS["analysis_name"]
 SAMPLES = add_derived_columns(
     read_sample_sheet(REPO_ROOT / _OPTIONS["sample_file"])
 )
-_GENOMES = sorted(SAMPLES["ref_genome"].unique())
+_GENOMES = sorted(SAMPLES["Genome"].unique())
 assert len(_GENOMES) == 1, f"pombe postrun expects one genome, got {_GENOMES}"
 GENOME = _GENOMES[0]
 

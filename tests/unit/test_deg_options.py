@@ -11,6 +11,7 @@ import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -18,6 +19,7 @@ REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / "workflow" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+from deg_inputs import clear_comparison, comparable  # noqa: E402
 from deg_options import DEG_DEFAULTS, deg_args, deg_settings  # noqa: E402
 
 
@@ -274,21 +276,22 @@ def test_edger_helpers(tmp_path):
 
 
 @needs_edger
-@pytest.mark.parametrize("test", ["qlf", "treat", "exact"])
-def test_no_replicates_stops_with_the_reason(tmp_path, test):
-    """With one library per group no test can estimate a dispersion: each stops
-    asking for a replicate."""
-    script = tmp_path / "norep.R"
+@pytest.mark.parametrize("groups,why", [
+    ("WT mut", "no sample has a replicate"), ("WT WT", "there is only one sample"), ("WT WT mut", None)])
+def test_what_can_be_compared(tmp_path, groups, why):
+    """Two samples and a replicate of at least one, as deg_inputs.comparable,
+    which plans the run, has it."""
+    script = tmp_path / "comparable.R"
     script.write_text(r"""
 args <- commandArgs(trailingOnly = TRUE)
 source(file.path(args[1], "deg_common.R"))
-grp <- factor(c("WT", "mut"))
-y <- calcNormFactors(DGEList(matrix(rpois(200, 50), ncol = 2), group = grp))
-deg_prepare(y, grp, deg_settings_from_args(c(args[2], "0.05", "1", "2"), 1))
+cat(deg_comparable(factor(strsplit(args[2], " ")[[1]]), "genes"), "\n")
 """)
-    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), test], capture_output=True, text=True)
-    assert proc.returncode != 0
-    assert "needs replicates" in proc.stderr and "add a replicate" in proc.stderr
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), groups], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.split()[-1] == ("FALSE" if why else "TRUE")
+    assert (f"WARNING: {why}" in proc.stdout) if why else ("WARNING" not in proc.stdout)
+    assert comparable(pd.DataFrame({"levels_label": groups.split()})) == (why is None)
 
 
 R_MDS = r"""
@@ -300,7 +303,7 @@ for (n in c(6, 3, 2)) {
   counts <- matrix(rnbinom(500 * n, mu = 50, size = 5), ncol = n)
   y <- calcNormFactors(DGEList(counts, group = grp))
   cat(n, deg_mds_pages(y, file.path(args[2], paste0("mds_", n, ".pdf")),
-                       c("red", "blue")[as.integer(grp)], paste0("rep", seq_len(n))), "\n")
+                       c("red", "blue")[as.integer(grp)], paste0("rep", seq_len(n)), "gene"), "\n")
 }
 """
 
@@ -341,24 +344,26 @@ kept <- deg_filter(counts, "regions")
 cat("kept", rownames(kept), "\n")
 for (n in seq_len(nrow(kept))) {
   y <- calcNormFactors(DGEList(kept[seq_len(n), , drop = FALSE], group = factor(c("WT", "WT", "mut", "mut"))))
-  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept)), "\n")
+  cat("pages", deg_mds_pages(y, file.path(args[2], "few.pdf"), rep("red", 4), names(kept), args[4]), "\n")
 }
 """
 
 
 @needs_edger
+@pytest.mark.parametrize("feature", ["gene", "region"])
 @pytest.mark.parametrize("what,said", [
     ("few regions", None), ("empty library", "mut1"), ("nothing left", "none of the 4 regions")])
-def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said):
+def test_one_or_two_regions_and_empty_libraries(tmp_path, what, said, feature):
     script = tmp_path / "few.R"
     script.write_text(R_FEW)
-    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what], capture_output=True, text=True)
+    proc = subprocess.run([RSCRIPT, str(script), str(SCRIPTS), str(tmp_path), what, feature],
+                          capture_output=True, text=True)
     if said:
         assert proc.returncode != 0 and said in proc.stderr, proc.stderr
         return
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "kept a b \n" in proc.stdout and proc.stdout.count("pages 1 ") == 2
-    assert "No MDS plot" in proc.stdout
+    assert f"No MDS plot: 1 {feature} (" in proc.stdout and f"No MDS plot: 2 {feature}s (" in proc.stdout
 
 
 def test_rules_declare_one_mds_pdf():
@@ -456,6 +461,8 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
         assert len(deg_lines) == 1 and len(summary_lines) == 1
         assert not any(path.exists() for path in optional)
     assert not any(path.exists() and path.read_bytes() == b"old" for path in optional)
+    clear_comparison(out, "an", "G", "tgt")    # knows every file the script writes
+    assert [p for p in out.rglob("*") if p.is_file()] == []
 
 
 @needs_deg_r
@@ -489,3 +496,51 @@ def test_rna_deg_table_and_summary_always_written(tmp_path, differential, wt):
         assert len(deg) > 2 and all(path.read_bytes().startswith(b"%PDF") for path in heatmaps)
     else:
         assert len(deg) == 1 and len(summary) == 1 and not any(path.exists() for path in heatmaps)
+    clear_comparison(out, "an", "G")    # knows every file the script writes
+    assert [p for p in out.rglob("*") if p.is_file()] == []
+
+
+@needs_deg_r
+@pytest.mark.parametrize("samples", [("WT", "mut", "mut2"), ("WT", "mut")])
+def test_rna_without_replicates(tmp_path, samples):
+    """No gene is compared, and the expression of a list of genes can still
+    be plotted."""
+    out = tmp_path / "results"
+    for folder in ("RNA/DEG", "RNA/plots", "combined/plots"):
+        (out / folder).mkdir(parents=True)
+    counts, table, genes, wanted = (tmp_path / n for n in ("counts.txt", "samples.txt", "genes.txt", "list.txt"))
+    counts.write_text("GID\t" + "\t".join(f"{s}__rep1" for s in samples) + "\n" + "".join(
+        f"g{i}\t" + "\t".join(str(50 + 7 * i + 90 * j) for j in range(len(samples))) + "\n" for i in range(50)))
+    table.write_text("Replicate\tSample\tColor\n" + "".join(
+        f"{s}__rep1\t{s}\t{j}\n" for j, s in enumerate(samples, 1)))
+    genes.write_text("GID\tChr\tStart\tStop\tStrand\tLength\n" + "".join(
+        f"g{i}\tI\t{i}\t{i + 1}\t+\t1\n" for i in range(50)))
+    wanted.write_text("g3\ng7\tmine\n")
+    calls = [["R_call_DEGs.R", counts, table, "an", "G", genes, out, "qlf", "0.05", "1", "2"],
+             ["R_plot_expression_level.R", "an", "G", wanted, "list", out]]
+    said = ""
+    for script, *args in calls:
+        proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / script), *map(str, args)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr[-3000:]
+        said += proc.stdout
+    assert said.count("WARNING: no sample has a replicate") == 1
+    made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+    assert made == {"RNA/DEG/unique_DEGs__an__G.txt", "RNA/DEG/ReadyToPlot__an__G.RData",
+                    "combined/plots/MDS_RNAseq_an_G.pdf", "RNA/plots/plot_expression__an__G__list.pdf"}
+    assert (out / "RNA/DEG/unique_DEGs__an__G.txt").read_text() == "GID\tSample\tDEG\n"
+
+
+@needs_deg_r
+def test_srna_without_replicates(tmp_path):
+    out = tmp_path / "results"
+    (out / "combined" / "plots").mkdir(parents=True)
+    counts, table, regions = (tmp_path / n for n in ("counts.txt", "samples.txt", "regions.txt"))
+    counts.write_text("Name\tWT__rep1\tmut__rep1\n" + "".join(f"r{i}\t{50 + i}\t{90 - i}\n" for i in range(9)))
+    table.write_text("Replicate\tSample\tColor\nWT__rep1\tWT\t1\nmut__rep1\tmut\t2\n")
+    regions.write_text("Chr\tStart\tStop\tName\n" + "".join(f"I\t{i}\t{i + 1}\tr{i}\n" for i in range(9)))
+    proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts), str(table), "an", "G", "tgt",
+                           str(regions), str(out), str(tmp_path), "qlf", "0.05", "1", "2"], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert "WARNING: no sample has a replicate" in proc.stdout and "no differential clusters" in proc.stdout
+    made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
+    assert made == {"combined/plots/MDS_sRNA_an_G__on_tgt.pdf"}

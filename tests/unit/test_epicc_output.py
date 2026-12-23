@@ -286,6 +286,14 @@ class TestLabelAndInput:
             self._run(tmp_path, monkeypatch, "all_genes.bed")
         assert self._run(tmp_path, monkeypatch, "all_genes.bed", "--plot-label", "mine") == "Browser_mine"
 
+    def test_a_gene_list_named_as_the_go_files_of_the_degs(self, tmp_path, monkeypatch):
+        """Refused for the plots of a gene list, whose GO files these are; a
+        region file may be called so."""
+        assert self._run(tmp_path, monkeypatch, "UP_in_WT.bed") == "Browser_UP_in_WT"
+        for plot in ("go", "rnaseq-histogram"):
+            with pytest.raises(SystemExit, match="'UP_in_WT', from the input file's name.*UP_in_.*with --plot-label"):
+                self._run(tmp_path, monkeypatch, "UP_in_WT.txt", "--plot-type", plot, content=b"SPAC1\n")
+
     @pytest.mark.parametrize("name,content", [
         ("regions.xlsx", b"PK\x03\x04\xff\xfe\x00"), ("r.bed.gz", b"not gzip"), ("cut.bed.gz", b"\x1f\x8b\x08\x00")])
     def test_a_file_that_is_no_text_is_named(self, tmp_path, monkeypatch, name, content):

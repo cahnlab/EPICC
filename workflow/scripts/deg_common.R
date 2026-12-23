@@ -13,20 +13,32 @@
 suppressPackageStartupMessages({
   library(edgeR)
   library(ggplot2)
+  library(RColorBrewer)
 })
+
+# One colour per sample, `index` numbering the samples from 1 (Color of the
+# samples table): ColorBrewer's qualitative palettes, then, past their last
+# colour, the hues of a colour wheel.
+deg_sample_colors <- function(index) {
+  p <- brewer.pal.info[brewer.pal.info$category == "qual", ]
+  colors <- unique(unlist(mapply(brewer.pal, p$maxcolors, rownames(p))))
+  more <- max(index) - length(colors)
+  if (more > 0) colors <- c(colors, hsv((seq_len(more) - 1) / more, 0.85, 0.7))
+  colors[index]
+}
 
 # MDS plot of a normalised DGEList, as pages of one PDF: dimensions 1 and 2
 # with points, then with replicate labels, then dimensions 2 and 3 the same
 # two ways. Dimension 3 needs at least four libraries; with three, only the
 # first two pages are drawn. plotMDS needs three (it stops on two: "Only 2
-# columns of data"), so two libraries get one page saying so (deg_prepare
-# then stops: no test can run without a replicate). It needs three features
-# too, which a short region file may not have. Returns the number of pages.
-deg_mds_pages <- function(y, file, col, labels) {
+# columns of data"), so two libraries get one page saying so. It needs three
+# features too, which a short region file may not have; `what` names one
+# ("gene", "region"). Returns the number of pages.
+deg_mds_pages <- function(y, file, col, labels, what) {
   pdf(file, 10, 8)
   on.exit(dev.off())
   few <- c(if (ncol(y) < 3) paste(ncol(y), if (ncol(y) == 1) "library" else "libraries"),
-           if (nrow(y) < 3) paste(nrow(y), if (nrow(y) == 1) "region" else "regions"))
+           if (nrow(y) < 3) paste0(nrow(y), " ", what, if (nrow(y) != 1) "s"))
   if (length(few) > 0) {
     msg <- paste0("No MDS plot: ", paste(few, collapse = " and "), " (an MDS plot needs at least 3)")
     cat(msg, "\n")
@@ -102,19 +114,23 @@ deg_describe <- function(s) {
          s$min_log2fc)
 }
 
-# Dispersions (and the QL fit) for every pair at once. `y` is a normalised
-# DGEList whose group is `samples`.
+# Whether edgeR can compare the samples: it takes two, and learns how much
+# libraries vary from the replicates of at least one of them. Says why when it
+# can't; the scripts then call no differential feature (`what`).
+deg_comparable <- function(samples, what) {
+  why <- if (length(unique(samples)) < 2) "there is only one sample"
+         else if (anyDuplicated(samples) == 0) "no sample has a replicate"
+  if (is.null(why)) return(TRUE)
+  cat("WARNING: ", why, ", and edgeR needs two samples and a replicate of at least one: ",
+      "the samples are not compared, and no differential ", what, " are called.\n", sep = "")
+  FALSE
+}
+
+# Dispersions (and the QL fit) for every pair at once, for samples that are
+# deg_comparable. `y` is a normalised DGEList whose group is `samples`.
 deg_prepare <- function(y, samples, s) {
   design <- model.matrix(~ 0 + samples)
   colnames(design) <- levels(samples)
-  # Every test estimates its dispersions from replicates: with one library
-  # per group, estimateDisp and estimateCommonDisp give none (exactTest then
-  # stops on "NA dispersions not allowed").
-  if (ncol(y) <= ncol(design)) {
-    stop("edgeR needs replicates to call differential features (", ncol(y),
-         " libraries in ", ncol(design), " groups, so none has a replicate); ",
-         "add a replicate to at least one sample")
-  }
   if (s$test == "exact") {
     y <- estimateCommonDisp(y, verbose = TRUE)
     y <- estimateTagwiseDisp(y)

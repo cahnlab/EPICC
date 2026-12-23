@@ -17,12 +17,11 @@ def define_final_atac_output(ref_genome):
     motif_files = []
     allrep_files = []
 
-    filtered_rep_samples = samples[ (samples['env'] == 'ATAC') & (samples['ref_genome'] == ref_genome) ].copy()
+    filtered_rep_samples = samples[ (samples['env'] == 'ATAC') & (samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
-        paired = get_sample_info_from_name(sname, samples, 'paired')
+        paired = row['Read_layout']
         # mapping stats come from the trimming and alignment reports, which
         # an aligned BAM has none of
         if not bam_input(row):
@@ -32,17 +31,15 @@ def define_final_atac_output(ref_genome):
     # ATAC has no Input samples to filter out
     peaktype = config["atac_callpeaks"]["peaktype"]
     for _, row in filtered_rep_samples.iterrows():
-        sname = row['sample_name']
         mname = row['mapped_name']
-        paired = get_sample_info_from_name(sname, samples, 'paired')
         bigwig_files.append(f"{RESULTS_DIR}/ATAC/tracks/coverage__final__{mname}.bw")
         peak_files.append(f"{RESULTS_DIR}/ATAC/peaks/peaks_atac__final__{mname}_peaks.{peaktype}Peak")
 
-    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['ref_genome'] == ref_genome) ].copy()
+    filtered_analysis_samples = analysis_samples[ (analysis_samples['env'] == 'ATAC') & (analysis_samples['Genome'] == ref_genome) ].copy()
     for _, row in filtered_analysis_samples.iterrows():
-        spname = row['sample_name']
+        spname = row['mapped_name']
         peak_files.append(f"{RESULTS_DIR}/ATAC/peaks/selected_peaks__{spname}.bedPeak")
-        reps = get_replicate_sample_ids(row['sample_name'], samples)
+        reps = get_replicate_sample_ids(spname, samples)
         if len(reps) >= 2:
             bigwig_files.append(f"{RESULTS_DIR}/ATAC/tracks/coverage__merged__{row['mapped_name']}.bw")
             stat_files.append(f"{RESULTS_DIR}/ATAC/chkpts/idr__{spname}.done")
@@ -56,12 +53,11 @@ def define_final_atac_output(ref_genome):
     # shared find_motifs_in_file rule (ChIPseq.smk) handles env=ATAC.
     if peaktype == "narrow":
         for _, row in filtered_analysis_samples.iterrows():
-            spname = row['sample_name']
+            spname = row['mapped_name']
             motif_files.append(f"{RESULTS_DIR}/ATAC/chkpts/motifs__selected_peaks__{spname}.done")
             if len(get_replicate_sample_ids(spname, samples)) >= 2:
                 motif_files.append(f"{RESULTS_DIR}/ATAC/chkpts/motifs__idr_peaks__{spname}.done")
         for _, row in filtered_rep_samples.iterrows():
-            sname = row['sample_name']
             mname = row['mapped_name']
             allrep_files.append(f"{RESULTS_DIR}/ATAC/chkpts/motifs__peaks_atac__final__{mname}_peaks.done")
 
@@ -133,7 +129,7 @@ rule atac_bam_to_bed:
 rule calling_peaks_atac:
     input:
         bedfile = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bed.gz",
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json"
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json"
     output:
         peakfile = f"{RESULTS_DIR}/ATAC/peaks/peaks_atac__{{file_type}}__{{sample_name}}_peaks.{{peaktype}}Peak"
     wildcard_constraints:
@@ -146,7 +142,7 @@ rule calling_peaks_atac:
         peaktype = lambda wildcards: _checked_peaktype(
             wildcards.sample_name, "ATAC", wildcards.peaktype),
         broad_flag = lambda wildcards: "--broad" if wildcards.peaktype == "broad" else "",
-        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
+        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['Genome']].get('genomesize', '')
     log:
         temp(return_log_chip("ATAC","{sample_name}", "{file_type}__{peaktype}peak_calling", ""))
     conda: CONDA_ENV_ATAC

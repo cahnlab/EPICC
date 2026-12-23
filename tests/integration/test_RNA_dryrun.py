@@ -17,6 +17,7 @@ Test samples (from test_samples_RNA.tsv):
 
 import os
 import re
+import subprocess
 
 import pytest
 from pathlib import Path
@@ -24,6 +25,7 @@ from pathlib import Path
 from tests.integration.conftest import (
     load_output_dir, run_snakemake_dryrun, run_snakemake_dag,
 )
+from workflow.scripts.sample_sheet import sample_set_digest
 
 
 # Mark all tests in this module as integration tests
@@ -385,3 +387,85 @@ class TestErrorHandling:
         target = f"{_OUTPUT_DIR}/RNA/tracks/WT_RNA_rep1__INVALID.bw"
         result = run_snakemake_dryrun(repo_root, test_options, target)
         assert result.returncode != 0, "Should fail for invalid strand suffix"
+
+
+# ===========================================================================
+# TestNoReplicates
+# ===========================================================================
+
+@pytest.mark.parametrize("env,edger,instead,skipped", [
+    ("RNA", "call_all_DEGs", "gather_gene_expression_rpkm", "the differentially expressed genes"),
+    ("sRNA", "call_all_differential_srna_clusters", "collect_srna_target_results", "the differential sRNA clusters")])
+class TestNoReplicates:
+    """Without a replicate edgeR can't compare samples: a run plans the rest,
+    and says so. One replicate of one sample is enough."""
+
+    def _plan(self, repo_root, tmp_path, env, keep):
+        data = repo_root / "tests" / "integration" / "data"
+        header, *rows = (data / f"test_samples_{env}.tsv").read_text().splitlines()
+        sheet = tmp_path / "samples.tsv"
+        sheet.write_text("\n".join([header, *(r for r in rows if keep(r.split("\t")))]) + "\n")
+        result = run_snakemake_dryrun(repo_root, str(data / f"test_options_{env}.yaml"), None,
+                                      ["--config", f"sample_file={sheet}"])
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout + result.stderr
+
+    def test_no_replicate(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[3] == "rep1" and r[0] != "RAMPAGE")
+        assert edger not in said and "unique_DEGs" not in said and instead in said
+        assert len(re.findall("WARNING: no (RNAseq|sRNA) sample on test_genome has a replicate", said)) == 1
+        assert skipped in said
+
+    def test_a_replicate_of_one_sample(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[3] == "rep1" or r[2] == "genotype:WT")
+        assert edger in said and instead in said and "has a replicate" not in said
+
+    def test_one_sample(self, snakemake_available, repo_root, tmp_path, env, edger, instead, skipped):
+        """Nothing to compare, so nothing to say."""
+        if not snakemake_available:
+            pytest.skip("Snakemake not installed")
+        said = self._plan(repo_root, tmp_path, env, lambda r: r[2] == "genotype:WT" and r[3] == "rep1" and r[0] != "RAMPAGE")
+        assert edger not in said and instead in said and "has a replicate" not in said
+
+
+@pytest.mark.parametrize("env,kept", [("RNA", False), ("sRNA", False), ("RNA", True), ("sRNA", True)])
+def test_an_earlier_comparison_goes_with_the_replicates(snakemake_available, repo_root, tmp_path, env, kept):
+    """The step that gathers the counts, which every run with other libraries
+    has, removes the comparison of an earlier run when there is no replicate
+    left (run for real, on counts made here), and only then."""
+    if not snakemake_available:
+        pytest.skip("Snakemake not installed")
+    data, out = repo_root / "tests" / "integration" / "data", tmp_path / "results"
+    header, *rows = (data / f"test_samples_{env}.tsv").read_text().splitlines()
+    rows = [r for r in rows if r.split("\t")[0] != "RAMPAGE" and (kept or r.split("\t")[3] == "rep1")]
+    sheet = tmp_path / "samples.tsv"
+    sheet.write_text("\n".join([header, *rows]) + "\n")
+    names = [f"{level.split(':')[1]}_{env}_{rep}__test_genome" for _, _, level, rep, *_ in (r.split("\t") for r in rows)]
+    name = f"test_{env}__test_genome"
+    if env == "RNA":
+        rule, made = "prep_files_for_DEGs", f"RNA/DEG/samples__{name}.txt"
+        inputs = {f"RNA/DEG/counts__{n}.tab": "g1\t5\t5\t5\tI\t0\t9\t+\t9\n" for n in names}
+        old = [f"RNA/DEG/DEG_{name}__WT_vs_mutant.txt", f"RNA/GO/topGO__{name}__UP_in_WT__BP_GOs.txt"]
+    else:
+        rule, folder = "collect_srna_target_results", f"sRNA/clusters/{name}__on_new_clusters"
+        made = f"{folder}/Counts.txt"
+        shared = f"sRNA/shortstack/test_genome__on_new_clusters__{sample_set_digest(names)}"
+        inputs = {f"{shared}/{f}.txt": f"{f}\n" for f in ("Counts", "Results")}
+        old = [f"{folder}/DEG_WT_vs_mutant.txt", f"sRNA/plots/Volcano__{name}__on_new_clusters__WT_vs_mutant.pdf"]
+    for file, text in [*inputs.items(), *((f, "old") for f in old)]:
+        (out / file).parent.mkdir(parents=True, exist_ok=True)
+        (out / file).write_text(text)
+    run = subprocess.run(
+        ["snakemake", "--snakefile", str(repo_root / "workflow" / "Snakefile"), "--nolock", "--cores", "1",
+         "--configfile", str(data / f"test_options_{env}.yaml"), "--allowed-rules", rule,
+         "--config", f"output_dir={out}", f"genome_dir={tmp_path}/genomes", "sample_registration=off",
+         f"sample_file={sheet}", "--", str(out / made)], cwd=repo_root, capture_output=True, text=True, timeout=300)
+    assert run.returncode == 0, run.stderr[-3000:]
+    assert (out / made).exists()
+    if env == "sRNA":
+        assert [(out / folder / f"{f}.txt").read_text() for f in ("Counts", "Results")] == ["Counts\n", "Results\n"]
+    assert [(out / f).exists() for f in old] == [kept, kept]

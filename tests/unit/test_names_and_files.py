@@ -22,7 +22,7 @@ from scripts.config_validation import (  # noqa: E402
     FOLDERS, LABELS, go_name_problem, label_from, label_problem, name_problem, plot_theme_spec, value_errors,
 )
 from scripts.sample_sheet import (  # noqa: E402
-    get_analysis_samples, get_seq_id_and_path, read_sample_sheet, sheet_cells,
+    get_analysis_samples, get_seq_id_and_path, read_sample_sheet, restrict_to_genome, sheet_cells,
 )
 from scripts.samplefile_validation import check_genome_config, check_table  # noqa: E402
 
@@ -37,6 +37,7 @@ GO_NAMES = {"thaliana": True, "Zea": True, "sp.1": True, "x-ananassa": False, "v
 FOLDER_PATHS = ["results", "/data/run_1.0", "/data/my run", "a%b", "q=0.05/r", "-r", "runs/q=0.05", "../-r"]
 OWN = ["all_genes", "protein_coding_genes", "unique_DEGs", "new_clusters", "full_chromosomes",
        "all_TEs", "all_TEs_mine", "combined_peaks", "combined_TSS"]
+GENE_LISTS = ["UP_in_WT", "DOWN_in_WT", "UP_in", "up_in_WT", "my_UP_in_WT", "unique_DEGs", "a b"]
 
 
 # --- names -------------------------------------------------------------------
@@ -55,6 +56,16 @@ def test_bad_names(name):
 def test_a_label_is_none_of_the_pipelines_own_targets(name):
     assert name_problem(name) is None
     assert "own targets" in label_problem(name)
+
+
+@pytest.mark.parametrize("name", ["UP_in_WT", "DOWN_in_WT_root"])
+def test_a_gene_list_has_no_name_of_the_go_files_of_the_degs(name):
+    """topGO__..__UP_in_WT__BP_GOs.txt is the GO of WT's unique DEGs. Regions
+    may be called so: they make no such file."""
+    assert "UP_in_ or DOWN_in_" in label_problem(name, gene_list=True)
+    assert label_problem(name) is None and label_problem(f"my_{name}", gene_list=True) is None
+    assert [e for label in LABELS for e in value_errors({label: name}, {})] == [
+        f"rnaseq_target_file_label {name!r} {label_problem(name, gene_list=True)}"]
 
 
 @pytest.mark.parametrize("name,label", [
@@ -230,7 +241,9 @@ def test_the_builder_agrees(tmp_path):
     script.write_text(code + f"""
 const names = {json.dumps(names)}, files = {json.dumps(list(ALL_FILES))};
 console.log(JSON.stringify({{
-  name: names.map(nameProblem), go: {json.dumps(list(GO_NAMES))}.map(goNameProblem), label: names.map(labelProblem),
+  name: names.map(nameProblem), go: {json.dumps(list(GO_NAMES))}.map(goNameProblem), label: names.map(n => labelProblem(n)),
+  list: {json.dumps(GENE_LISTS)}.map(n => labelProblem(n, true)),
+  lists: nameErrors({{rnaseq_target_file_label: "UP_in_WT", heatmap_target_file_label: "UP_in_WT"}}),
   kind: files.map(f => readFileKind(f.split(",")[0])),
   rna: files.map(f => readFilesProblem(f, "RNAseq", "SE")), dmc: files.map(f => readFilesProblem(f, "dmC", "SE")),
   form: nameErrors({{analysis_name: "my run", srna_target_file_label: "all_genes", output_dir: "/a b/c", genome_dir: "/ab/c%",
@@ -243,6 +256,8 @@ console.log(JSON.stringify({{
     assert got["name"] == [name_problem(n) or "" for n in names]
     assert got["go"] == [go_name_problem(n) or "" for n in GO_NAMES]
     assert got["label"] == [label_problem(n) or "" for n in names]
+    assert got["list"] == [label_problem(n, gene_list=True) or "" for n in GENE_LISTS]
+    assert [line.split(" ")[0] for line in got["lists"]] == ["rnaseq_target_file_label"]
     assert got["kind"] == [v[0] for v in ALL_FILES.values()]
     assert got["rna"] == [sheet_errors_of_files(tmp_path, "RNAseq", f) for f in ALL_FILES]
     assert got["dmc"] == [sheet_errors_of_files(tmp_path, "dmC", f) for f in ALL_FILES]
@@ -358,6 +373,26 @@ def test_the_builder_says_what_the_pipeline_says(tmp_path, capsys, name):
     builder, pipeline = _both_say(tmp_path, capsys, rows)
     assert len(pipeline[0]) == len(errors) and all(e in said for e, said in zip(errors, pipeline[0])), pipeline[0]
     assert builder[0] == pipeline[0]
+
+
+@pytest.mark.parametrize("genomes,only,errors", [
+    # row #2 names a control of genome A
+    (("A", "A,B"), "B", ["Control 'WT_ChIP_Input_rep1' (row #1) is not mapped to genome 'B'; add 'B' to its Genome"]),
+    (("A,B", "A,B"), "B", []), (("A", "A,B"), "A", [])])
+def test_a_control_left_out_by_the_genome_of_the_run(tmp_path, genomes, only, errors):
+    """With --ref-genome a control on other genomes is said to be so, as
+    without it, and not to be missing from the sheet."""
+    path = sheet(tmp_path, *("\t".join(row.get(c, "") for c in HEADER.rstrip().split("\t")) for row in (
+        _row("ChIP", "genotype:WT", "rep1", "SRR1", genome=genomes[0], IP_target="Input"),
+        _row("ChIP", "genotype:WT", "rep1", "SRR2", genome=genomes[1], **K9))))
+    whole = read_sample_sheet(path)
+    kept = restrict_to_genome(whole, only)
+    if not errors:
+        check_table(kept, check_paths=False, sheet=whole)
+        return
+    with pytest.raises(ValueError) as said:
+        check_table(kept, check_paths=False, sheet=whole)
+    assert all(e in str(said.value) for e in errors) and "does not match" not in str(said.value)
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not on PATH")

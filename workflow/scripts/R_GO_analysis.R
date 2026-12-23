@@ -34,7 +34,9 @@ if (!requireNamespace(dbname, quietly = TRUE)) {
 	            ". Run epicc with GO: true so the create_GO_database rule builds it first."))
 }
 library(dbname, character.only = TRUE)
-info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE, quote="")
+# gene IDs are text, here and below: 007 is not 7, and NA is a name
+info<-read.delim(file.path(godir, paste0(dbname,"_gaf_file.tab")), header=FALSE, quote="",
+                 colClasses=c(V1="character"), na.strings=character(0))
 
 fGO<-info[,c(1,6,10)]
 colnames(fGO)<-c("GID","GO","EVIDENCE")
@@ -113,7 +115,8 @@ getGO<-function(genelist, target, ont, name) {
 }
 
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
-	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "", check.names = FALSE)
+	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "", check.names = FALSE,
+	                      colClasses = c(GID = "character"), na.strings = character(0))
 	target<-read_gene_list(targetfile)
 
 	# every sample's, those without a unique DEG included (columns: <sample>__<replicate>)

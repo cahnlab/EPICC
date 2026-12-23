@@ -19,9 +19,12 @@ import sys
 
 
 def _safe_neg_log10(p):
-    if p is None or p <= 0:
+    """-log10 of a p-value. 324 for 0, one too small for the caller to hold
+    (the smallest number above 0 gives 323.3), so the strongest peaks rank
+    first; -1, the format's "not provided", only without a value."""
+    if p is None or math.isnan(p) or p < 0:
         return -1.0
-    return -math.log10(p)
+    return -math.log10(p) if p > 0 else 324.0
 
 
 def _scale_score(value, max_seen):
