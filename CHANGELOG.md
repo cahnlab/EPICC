@@ -153,6 +153,7 @@ Changes since 0.9.0.
 - The GTF file of a genome can be a URL, as its other files.
 - Another transposon file can be used for one run without replacing the first one's results.
 - GO works with a genome folder given as a full path.
+- A GO analysis of a gene list none of whose genes is in the background stops with a message, instead of ending without a result.
 - GO files can be given as URLs, and genome files can end in `.fna`.
 - Genes on a chromosome the FASTA doesn't have are left out with a warning, and annotations with spaces in a column are read whole.
 - The file of protein-coding genes holds the genes with a coding sequence, whatever the annotation calls them.
@@ -172,6 +173,7 @@ Changes since 0.9.0.
 
 - The user documentation is part of this repository, and is updated with each change.
 - Shorter README, a FAQ, and a page for contributors.
+- New figures from a full ColCEN run, one for each kind of plot, and examples of the plot options.
 - The repository moved to `cahnlab/EPICC`.
 
 ## 0.9.0

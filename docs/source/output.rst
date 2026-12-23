@@ -111,11 +111,11 @@ Mapping metrics
 
 - Example:
 
-.. figure:: images/mapping_stats_epicc_ChIP.png
-   :alt: mapping_stats_epicc_ChIP
+.. figure:: images/mapping_stats_suvhs_ChIP.png
+   :alt: mapping_stats_suvhs_ChIP
    :align: center
 
-   Histogram of mapping metrics
+   Mapping metrics of the ChIP-seq samples of a run: the share of reads mapped uniquely, mapped to several places, unmapped and filtered out (top), and their numbers in millions (bottom), one bar per replicate
 
 (the actual output is in pdf format)
 
@@ -139,11 +139,11 @@ Peak metrics
 
 - Example:
 
-.. figure:: images/peak_stats_epicc_TF.png
-   :alt: peak_stats_epicc_ChIP
+.. figure:: images/peak_stats_suvhs_ChIP.png
+   :alt: peak_stats_suvhs_ChIP
    :align: center
 
-   Histogram of peak metrics
+   Peak metrics of the ChIP-seq samples of a run
 
 (the actual output is in pdf format)
 
@@ -161,8 +161,8 @@ Performed with deeptools.
 
 - Example:
 
-.. figure:: images/Fingerprint__final__TF_SUVH1__Col0__suvh1.1__IP__Rep1__ColCEN.png
-   :alt: Fingerprint__final__TF_SUVH1__Col0__suvh1.1__IP__Rep1__ColCEN
+.. figure:: images/Fingerprint__final__WT_ChIP_SUVH1_Rep1__ColCEN.png
+   :alt: Fingerprint__final__WT_ChIP_SUVH1_Rep1__ColCEN
    :align: center
 
    Fingerprint plot comparing an IP to its control
@@ -186,8 +186,8 @@ Performed with IDR.
 
 - Example:
 
-.. figure:: images/idr_se__TF_SUVH1__Col0__suvh1.1__IP__Rep1_vs_Rep2__ColCEN_peaks.narrowPeak.png
-   :alt: idr_se__TF_SUVH1__Col0__suvh1.1__IP__Rep1_vs_Rep2__ColCEN_peaks.narrowPeak
+.. figure:: images/idr_peaks_se__ChIP_narrow__WT__SUVH1__ColCEN__WT_ChIP_SUVH1_Rep1__ColCEN_vs_WT_ChIP_SUVH1_Rep2__ColCEN_peaks.narrowPeak.png
+   :alt: idr_peaks_se__ChIP_narrow__WT__SUVH1__ColCEN__WT_ChIP_SUVH1_Rep1__ColCEN_vs_WT_ChIP_SUVH1_Rep2__ColCEN_peaks.narrowPeak
    :align: center
 
    Plot of Irreproducible Discovery Rate for two biological replicates
@@ -237,7 +237,17 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__ChIP__<analysis_name>__<ref_genome>.pdf
 
-(see :ref:`Combined Output <fig-upset-peaks>` for an example)
+.. _fig-upset-peaks:
+
+- Example:
+
+.. figure:: images/Upset_combined_peaks__ChIP__suvhs__ColCEN.png
+   :alt: Upset_combined_peaks__ChIP__suvhs__ColCEN
+   :align: center
+
+   UpSet plot of the peaks of the ChIP-seq samples of a run. Each column is a set of peaks found in the samples whose dots are joined below it, and in no other. The bars give their number and where they lie from the closest gene, and the violins above their distance to it.
+
+(the actual output is in pdf format)
 
 
 RNA-seq
@@ -323,17 +333,17 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Examples:
 
-.. figure:: images/BCV_RNAseq_epicc_ColCEN.png
-   :alt: BCV_RNAseq_epicc_ColCEN
+.. figure:: images/BCV_RNAseq_suvhs_ColCEN.png
+   :alt: BCV_RNAseq_suvhs_ColCEN
    :align: center
 
    BCV plot for all genes
 
-.. figure:: images/MDS2.png
-   :alt: MDS2
+.. figure:: images/MDS_RNAseq_suvhs_ColCEN.png
+   :alt: MDS_RNAseq_suvhs_ColCEN
    :align: center
 
-   MDS plot for all RNA-seq samples
+   MDS plot of the RNA-seq libraries of two samples, three replicates each (second page: dimensions 1 and 2, replicates labelled)
 
 - Volcano plot for each pairwise comparison::
 
@@ -342,6 +352,17 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
   The x axis is the log2 fold change shrunk with ``deg_options.prior_count``;
   the tables keep the tested fold change.
 
+- Example:
+
+.. figure:: images/Volcano__suvhs__ColCEN__WT_vs_suvh1_3.png
+   :alt: Volcano__suvhs__ColCEN__WT_vs_suvh1_3
+   :align: center
+   :width: 70%
+
+   Volcano plot of one pair of samples: each dot is a gene, coloured when it is differentially expressed (higher in the first sample, ``up``, or lower, ``down``). The dashed lines are the cutoffs of ``deg_options``.
+
+(the actual output is in pdf format)
+
 - Heatmap of all DEGs across all samples::
 	
 	results/combined/plots/Heatmap_RNAseq_cpm__<analysis_name>__<ref_genome>.pdf # all gene expression normalized by count per million
@@ -349,8 +370,9 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Example:
 
-.. figure:: images/Heatmap_RNAseq_cpm__epicc__ColCEN.png
-   :alt: Heatmap_RNAseq_cpm__epicc__ColCEN
+.. figure:: images/Heatmap_RNAseq_cpm__suvhs__ColCEN.png
+   :alt: Heatmap_RNAseq_cpm__suvhs__ColCEN
+   :width: 60%
    :align: center
 
    Heatmap of expression (CPM) in all samples for all the differentially expressed genes in this analysis
@@ -365,11 +387,12 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Example:
 
-.. figure:: images/RNAseq_expression.png
-   :alt: RNAseq_expression
+.. figure:: images/plot_expression__suvhs__ColCEN__usecase_genes.png
+   :alt: plot_expression__suvhs__ColCEN__usecase_genes
    :align: center
+   :width: 60%
 
-   Histogram of gene expression (CPM) in the different samples (dots = biological replicates, bar = mean) for one differentially expressed gene
+   Expression of one gene (ROS1) in counts per million (CPM) in each sample: one cross per biological replicate, the bar at their mean. The colour says whether the gene is differentially expressed in that sample.
 
 .. _ref-go-analysis:
 
@@ -400,11 +423,12 @@ The tables are written only when at least one term is enriched (p-value of 0.01 
 
 - Example:
 
-.. figure:: images/topGO_DOWN_in_Col0__suvh13_BP_treemap.png
-   :alt: topGO_DOWN_in_Col0__suvh13_BP_treemap
+.. figure:: images/topGO__suvhs__ColCEN__DOWN_in_suvh1_3__BP_treemap.png
+   :alt: topGO__suvhs__ColCEN__DOWN_in_suvh1_3__BP_treemap
    :align: center
+   :width: 70%
 
-   Treemap of the enriched Gene Ontology term of the Biological Process class in unique Down-regulated genes of this sample 
+   Treemap of the Gene Ontology terms of the Biological Process class enriched in the genes found only DOWN-regulated in one sample. Similar terms share a colour, and each box is sized by its score.
 
 (the actual output is in pdf format)
 
@@ -464,11 +488,17 @@ Mapping statistics
 
 - Example:
 
-.. figure:: images/srna_sizes_stats_epicc_sRNA.png
-   :alt: srna_sizes_stats_epicc_sRNA
+.. figure:: images/srna_sizes_stats_suvhs_sRNA.png
+   :alt: srna_sizes_stats_suvhs_sRNA
    :align: center
 
-   Histogram of size distribution in small RNA samples
+   Number of reads of each size in each small RNA library, after trimming: those removed as structural RNAs (rRNA, tRNA, ...), those not mapped, and those mapped
+
+.. figure:: images/srna_sizes_stats_zoom_suvhs_sRNA.png
+   :alt: srna_sizes_stats_zoom_suvhs_sRNA
+   :align: center
+
+   The same, zoomed on the sizes of the tracks (21 to 24 nt by default)
 
 .. _ref-cluster-diff-expression:
 
@@ -543,11 +573,11 @@ Performed with ComplexUpset.
 
 - Example:
 
-.. figure:: images/Upset_combined_clusters__sRNA__epicc__ColCEN.png
-   :alt: Upset_combined_clusters__sRNA__epicc__ColCEN
+.. figure:: images/Upset_combined_clusters__sRNA__suvhs__ColCEN.png
+   :alt: Upset_combined_clusters__sRNA__suvhs__ColCEN
    :align: center
 
-   Upset plot of small RNA clusters
+   UpSet plot of small RNA clusters, first page (every size class together)
 
 The sRNA plot is a multi-page PDF:
 
@@ -645,15 +675,7 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__all_chip__<analysis_name>__<ref_genome>.pdf
 
-.. _fig-upset-peaks:
-
-- Example:
-
-.. figure:: images/Upset_combined_peaks__all_chip__epicc__ColCEN.png
-   :alt: Upset_combined_peaks__all_chip__epicc__ColCEN
-   :align: center
-
-   Upset plot of peaks in all ChIP-seq and ATAC-seq samples
+It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`.
 
 The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
@@ -671,6 +693,17 @@ PCA
   its depth alone. mC uses the methylation level of each context as it is.
   ``PCA__all_chip__`` (ChIP and ATAC together) is made only when the genome has
   both.
+
+- Example:
+
+.. figure:: images/PCA__mCG__suvhs__ColCEN.png
+   :alt: PCA__mCG__suvhs__ColCEN
+   :align: center
+   :width: 80%
+
+   PCA of the CG methylation of four samples (top), and the share of the variation each component explains (bottom)
+
+(the actual output is in pdf format)
 
 
 .. _ref-output-heatmaps:
@@ -709,13 +742,13 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
 .. _fig-heatmap:
 
-- Example (the figure was drawn by an earlier version; the layout is similar but not identical):
+- Example:
 
-.. figure:: images/Heatmap__regions__most__epicc__ColCEN__all_genes.png
-   :alt: Heatmap__regions__most__epicc__ColCEN__all_genes
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__all_genes.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Heatmap of scaled regions for all samples but mC at all genes
+   Heatmap of all genes, scaled to one length, for every data type of a run (ChIP-seq, RNA-seq, sRNA-seq by size and strand, and DNA methylation by context). Each column is a sample, each row a gene, sorted by the mean of the non-mC columns. Above each column, the profile of its mean; below, its colour scale. Open the image on its own to zoom in.
 
 - Metaplots::
 
@@ -735,19 +768,26 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
 .. _fig-metaplot:
 
-- Examples (drawn by an earlier version; the layout is similar but not identical):
+- Examples:
 
-.. figure:: images/Profile__tss__mC__epicc__ColCEN__all_genes.png
-   :alt: Profile__tss__mC__epicc__ColCEN__all_genes
+.. figure:: images/Profile__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile__tss__all__suvhs__ColCEN__all_genes
+   :align: center
+   :width: 70%
+
+   ``Profile__``: all genes aligned on their TSS, one panel per sample and one row of panels per mark
+
+.. figure:: images/Profile_pergroup__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile_pergroup__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Metaplot of all genes aligned on their TSS for mC samples
+   ``Profile_pergroup__``: the same, one panel per mark with every sample in it; the colour names the sample and the dash pattern tells apart samples that share a colour
 
-.. figure:: images/Profile_pergroup__tss__mC__epicc__ColCEN__all_genes.png
-   :alt: Profile_pergroup__tss__mC__epicc__ColCEN__all_genes
+.. figure:: images/Profile_permark__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile_permark__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Metaplot of all genes aligned on their TSS for mC samples, one panel per context
+   ``Profile_permark__``: the same, one panel per mark, a line per sample (with several region groups, one dash pattern per group)
 
 (the actual outputs are in pdf format)
 
@@ -759,29 +799,31 @@ Performed with Gviz.
 
 - Browser shot over whole chromosomes::
 
-	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromosomes
+	results/combined/plots/Browser_full_chromosomes__all__<analysis_name>__<ref_genome>.pdf # Browser of all the samples on full-length chromosomes, one page per chromosome
 
 - Example:
 
-.. figure:: images/Browser_full_chromosomes__all__epicc__ColCEN.png
-   :alt: Browser_full_chromosomes__all__epicc__ColCEN
+.. figure:: images/Browser_full_chromosomes__all__suvhs__ColCEN.png
+   :alt: Browser_full_chromosomes__all__suvhs__ColCEN
    :align: center
+   :width: 70%
 
-   Browser shot of full-length chromosome1 (binsize 50kb)
+   Browser shot of the whole of chromosome 1 (bins of 50 kb): ChIP-seq, RNA-seq and sRNA-seq by strand, then DNA methylation by context
 
 - Browser shot over target regions::
 
-	results/combined/plots/Browser_interesting_genes__all__epicc__ColCEN.pdf # Browser of all the samples at the target loci (as ``data/example_target_loci.bed``)
+	results/combined/plots/Browser_<label>__all__<analysis_name>__<ref_genome>.pdf # Browser of all the samples at the target loci (as ``data/example_target_loci.bed``), one page per region
 
 .. _fig-browser-plot:
 
 - Example:
 
-.. figure:: images/Browser_DDM1.png
-   :alt: Browser_DDM1
+.. figure:: images/Browser_loci__all__suvhs__ColCEN.png
+   :alt: Browser_loci__all__suvhs__ColCEN
    :align: center
+   :width: 70%
 
-   Browser shot around a target loci, here the region surrounding the DDM1 gene (binsize 1bp)
+   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted (a SUVH1 peak and, inside it, a CHH DMR)
 
 
 (the actual output is in pdf format)

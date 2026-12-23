@@ -778,6 +778,22 @@ A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``, ``RAMPA
    epicc output --plot-type browser ... \
      --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
 
+For example, the browser of the :ref:`Output page <fig-browser-plot>` with the ``tab10`` palette, H3K9me2 in dark red, two BED files as extra tracks and the mCHH tracks from 0 to 40 %:
+
+.. code-block:: bash
+
+   epicc output --plot-type browser ... \
+     --browser-colors default=tab10,H3K9me2=darkred,genes=black:grey80,TEs=darkolivegreen3 \
+     --extra-tracks h3k9me2_gain.bed,chh_hyper.bed \
+     --extra-tracks-labels "H3K9me2 gain,CHH hyper-DMR" \
+     --extra-tracks-colors "#b2182b,#2166ac" \
+     --browser-plot-range mCHH=0:40
+
+.. figure:: images/Browser_loci_custom__all__suvhs__ColCEN.png
+   :alt: Browser_loci_custom__all__suvhs__ColCEN
+   :align: center
+   :width: 70%
+
 In the builder, the "Plotting Options" section has a "Browser colors" block: the palette, genes and TEs, then, folded, a row per data type and per mark of the sample file, each with a drawing of the track. Two buttons, ``Push to browser colors`` and ``Push to heatmap colors``, copy colours between the heatmap and browser blocks: a heatmap's top colour (or the first one below it that shows) becomes a browser line, and a browser line (or its fill) a ``white:<colour>`` heatmap ramp.
 
 **Column order.** By default, heatmap and profile columns and browser tracks are grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC), with samples in alphabetical order. ``plot_order`` in the options file changes that:
@@ -794,6 +810,21 @@ In the builder, the "Plotting Options" section has a "Browser colors" block: the
 - ``marks`` is ``default``, ``sheet``, or a list of marks or families (``ChIP``, ``RNA``, ``sRNA``, ``mC``). Marks you leave out follow in the default order, and marks no sample has are ignored.
 
 For one run: ``--plot-group-by sample --sample-order genotype=WT:met1 --mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or booleans (``"01"``, ``"yes"``).
+
+For example, a heatmap with a colour map per ChIP mark and for RNA-seq, its columns grouped by sample, wild type first:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap ... \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,SUVH1=Greens,SUVH3=Purples,RNAseq=white:darkgreen \
+     --plot-group-by sample \
+     --sample-order genotype=WT:suvh1_3:ros1:rdd:polIV:polV
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase_colors.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase_colors
+   :align: center
+
+   Open the image on its own to zoom in.
 
 **Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 

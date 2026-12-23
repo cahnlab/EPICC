@@ -318,6 +318,23 @@ The file is a BED file: chromosome, start, end, and optionally a name, a score a
 - Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as groups of rows in one heatmap, in the order given (the first on top), each sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to those names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused.
 - In the BED file, comment lines (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
 
+For example, two groups of regions found by a run comparing a mutant with the wild type: those that gain H3K9me2 in the mutant, and those that gain CHH methylation:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels H3K9me2_gain,CHH_hyper_DMRs \
+     --plot-label usecase \
+     --ref-genome ColCEN \
+     --env all
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase
+   :align: center
+
+   Heatmap of two groups of regions (111 and 78 rows), every data type of the run. Open the image on its own to zoom in.
+
 With ``--env all``, every sample sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed; methylation columns are drawn as blocks, with cytosines without coverage in grey. Rows are sorted on the non-methylation columns, so methylation is read against the other marks; to sort on methylation itself, make the methylation heatmap with ``--env mC``. A full run makes these heatmaps of every data type, one per kind of matrix (``regions``, ``tss`` and ``tes``), on all genes, and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
 Above each column, the average profile of each group of rows is drawn. ``--no-heatmap-profile`` leaves it out.
@@ -331,6 +348,19 @@ Above each column, the average profile of each group of rows is drawn. ``--no-he
 
 
 To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The option can be repeated, each key once. A key matching no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns. Plot ranges are given only on the ``epicc output`` command line, one plot at a time; an options file that sets ``plot_ranges`` is refused.
+
+The same heatmap as above, with one scale per sample, the mCHH columns from 0 to 20 %, and no profile above the columns:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap ... \
+     --heatmaps-scales sample \
+     --heatmap-plot-range mCHH=0:20 \
+     --no-heatmap-profile
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase_scales.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase_scales
+   :align: center
 
 **Row order.** Rows are sorted by their mean signal (``heatmaps_sort_options: "mean"``); ``"median"`` sorts by median, and ``"no"`` keeps the order of the BED file.
 
@@ -362,6 +392,24 @@ It makes three PDF files (:ref:`examples <fig-metaplot>`):
 A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
 Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median). ``heatmaps_scales`` also sets their y axes: one range per mark under ``"type"``, per sample under ``"sample"``, and one for every panel under ``"shared"``, set the same way as deeptools' ``plotProfile`` (fitted to all the curves, with a 5% margin). Under ``"default"``, each panel fits its own curves, using the same calculation (except ``Profile_pergroup__`` outside ``--env all`` and ``mC``, whose panels fit all their curves together). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
+
+``Profile_permark__`` of the two groups of regions of the heatmap example above:
+
+.. figure:: images/Profile_permark__regions__all__suvhs__ColCEN__usecase.png
+   :alt: Profile_permark__regions__all__suvhs__ColCEN__usecase
+   :align: center
+
+The same with the ``presentation`` theme, a band of one standard error around each curve, every replicate drawn (each a shade of its sample's colour), and the H3K9me2 panel fixed from -1 to 2:
+
+.. code-block:: bash
+
+   epicc output --plot-type metaplot ... \
+     --profile-plot-range H3K9me2=-1:2 \
+     -- --config plot_theme=presentation "plot_theme_overrides={profile_type: se}" plot_allreps=True
+
+.. figure:: images/Profile_permark__regions__all__suvhs__ColCEN__usecase_style.png
+   :alt: Profile_permark__regions__all__suvhs__ColCEN__usecase_style
+   :align: center
 
 
 Plotting browser screenshots on target regions
