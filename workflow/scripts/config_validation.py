@@ -63,23 +63,30 @@ def _keys(names):
     return dict.fromkeys(names.split())
 
 
+_ABOVE_0 = {"above": 0}
+_COUNT = {"whole": True, "min": 1}
+
 # Theme keys plot_theme_overrides may replace (plot_theme.R holds the themes),
-# with what each takes: a number, a switch, a text, "texts" (one or a list), a
-# tuple of choices, or a map from data type or mark to a value.
+# with what each takes: a number and its bounds (as in NUMBERS), a switch, a
+# text, a colour, line types (one or a list), a tuple of choices, or a map from
+# data type or mark to a value.
 THEME_KEYS = {
-    "base_size": "number", "base_family": "text", "line_width": "number",
-    "profile_type": ("lines", "fill", "se", "std"), "dash_cycle": "texts",
-    "grid_minor": "switch", "panel_spacing": "number", "strip_fill": "text",
-    "strip_face": "text", "legend_position": ("right", "bottom", "top", "left", "none"),
-    "legend_key_width": "number", "legend_max_rows": "number",
-    "legend_row_height": "number", "legend_char_width": "number",
-    "heatmap_colors": "map", "heatmap_missing_color": "text",
-    "heatmap_interpolation": "map", "heatmap_raster_dpi": "number",
-    "heatmap_profile": "switch", "profile_panels_per_row": "number",
-    "panel_width": "number", "panel_height": "number",
-    "heatmap_column_width": "number", "heatmap_height": "number",
-    "profile_strip_height": "number",
+    "base_size": _ABOVE_0, "base_family": "text", "line_width": _ABOVE_0,
+    "profile_type": ("lines", "fill", "se", "std"), "dash_cycle": "line types",
+    "grid_minor": "switch", "panel_spacing": {"min": 0}, "strip_fill": "colour",
+    "strip_face": ("plain", "bold", "italic", "bold.italic"),
+    "legend_position": ("right", "bottom", "top", "left", "none"),
+    "legend_key_width": _ABOVE_0, "legend_max_rows": _COUNT,
+    "legend_row_height": _ABOVE_0, "legend_char_width": _ABOVE_0,
+    "heatmap_colors": "map", "heatmap_missing_color": "colour",
+    "heatmap_interpolation": "map", "heatmap_raster_dpi": _COUNT,
+    "heatmap_profile": "switch", "profile_panels_per_row": _COUNT,
+    "panel_width": _ABOVE_0, "panel_height": _ABOVE_0,
+    "heatmap_column_width": _ABOVE_0, "heatmap_height": _ABOVE_0,
+    "profile_strip_height": _ABOVE_0,
 }
+# R's line types: a name, or the lengths of dashes and gaps in hex digits.
+_LINE_TYPE = re.compile(r"solid|dashed|dotted|dotdash|longdash|twodash|([1-9A-Fa-f]{2}){1,4}")
 PLOT_THEMES = ("default", "presentation")
 
 _TRIMMED = _keys("ChIP RNA mC sRNA ATAC CUT_RUN CUT_TAG RNAseq RAMPAGE WGBS WGBS_nd PBAT EMseq")
@@ -332,8 +339,7 @@ def _known_colormap(name, names):
 
 def _check_type_maps(overrides):
     """Refuse a malformed heatmap_colors / heatmap_interpolation entry at
-    startup rather than when the first heatmap is drawn. Colour names in a
-    list are left to R, which knows them."""
+    startup rather than when the first heatmap is drawn."""
     names = None
     for key in _TYPE_MAPS:
         for entry, v in overrides.get(key, {}).items():
@@ -352,6 +358,9 @@ def _check_type_maps(overrides):
                         f"Known maps: {', '.join(sorted(names))}")
             elif not (isinstance(v, list) and len(v) >= 2 and all(isinstance(c, str) for c in v)):
                 raise ValueError(f"{at} must be a colour-map name or a list of at least two colours")
+            elif not all(map(r_colour_hex, v)):
+                wrong = next(c for c in v if not r_colour_hex(c))
+                raise ValueError(f"{at}: {wrong!r} is not a hex colour (#RRGGBB) or an R colour name")
             elif not any(is_visible(c) for c in v):
                 raise ValueError(f"{at}: every colour is white or nearly so, so the heatmap "
                                  "would be blank; end the list on a darker colour (white:darkgreen)")
@@ -377,10 +386,9 @@ def colour_luminance(hex_colour):
 
 
 def is_visible(colour):
-    """Whether `colour` shows on white (luminance at most VISIBLE_LUMINANCE).
-    An unknown colour counts as visible: R, not this check, refuses it."""
-    h = r_colour_hex(colour)
-    return h is None or colour_luminance(h) <= VISIBLE_LUMINANCE
+    """Whether `colour`, one R knows, shows on white (luminance at most
+    VISIBLE_LUMINANCE)."""
+    return colour_luminance(r_colour_hex(colour)) <= VISIBLE_LUMINANCE
 
 
 def plot_theme_spec(config):
@@ -419,17 +427,20 @@ def _theme_value(key, value):
         return value
     if kind == "switch":
         return _flag({at: value}, at, None)
-    if kind == "number":
-        number = _number(value, {})
+    if isinstance(kind, dict):
+        number = _number(value, kind)
         if number is None:
-            raise ValueError(f"{at} must be a number, got {value!r}")
+            raise ValueError(f"{at} must be {_number_wanted(kind)}, got {value!r}")
         return number
     texts = value if isinstance(value, list) and value else [value]
     ok = {"text": isinstance(value, str),
-          "texts": all(isinstance(v, str) for v in texts),
+          "colour": r_colour_hex(value) is not None,
+          "line types": all(isinstance(v, str) and _LINE_TYPE.fullmatch(v) for v in texts),
           "map": isinstance(value, dict)}[kind]
     if not ok:
-        want = {"text": "a text", "texts": "a list of texts",
+        want = {"text": "a text", "colour": "a hex colour (\"#RRGGBB\") or an R colour name",
+                "line types": "a list of R line types (solid, dashed, dotted, dotdash, longdash, twodash, "
+                              "or dash and gap lengths in quotes, as \"1343\")",
                 "map": "a mapping of data types or marks to values"}
         raise ValueError(f"{at} must be {want[kind]}, got {value!r}")
     return value

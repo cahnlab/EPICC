@@ -73,7 +73,12 @@ class TestNormalizeExtraTracks:
         with pytest.raises(ValueError, match="label"):
             normalize_extra_tracks([{"file": "a.bed", "label": label}])
 
-    @pytest.mark.parametrize("color", ["#12345", "red;rm", "#GGGGGG", "1red"])
+    @pytest.mark.parametrize("color", ["#c00", "#11223344", "dark green", "DarkOrange"])
+    def test_every_colour_r_reads(self, color):
+        (t,) = normalize_extra_tracks([{"file": "a.bed", "color": color}])
+        assert t["color"] == color
+
+    @pytest.mark.parametrize("color", ["#12345", "red;rm", "#GGGGGG", "1red", "blu"])
     def test_bad_colour_rejected(self, color):
         with pytest.raises(ValueError, match="color"):
             normalize_extra_tracks([{"file": "a.bed", "color": color}])

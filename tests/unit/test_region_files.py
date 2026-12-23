@@ -5,12 +5,15 @@ The regions a browser is asked for (browser_region_lines) and the shells that
 read them (prep_browser_on_region, find_motifs_in_file) must agree on the lines."""
 
 import ast
+import functools
 import gzip
+import http.server
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,6 +140,32 @@ def test_browser_values_of_each_region(tmp_path, name):
 
 
 @pytest.mark.skipif(shutil.which("bedtools") is None, reason="bedtools not on PATH")
+def test_gtf_from_a_url(tmp_path):
+    served = tmp_path / "srv"
+    served.mkdir()
+    gtf = 'chr1\tsrc\texon\t1\t90\t.\t+\t.\tgene_id "g1";\n'
+    write(served / "g.gtf", gtf)
+    write(served / "z.gtf.gz", gtf)
+    write(served / "g.txt", gtf)
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(served))
+    handler.log_message = lambda *a: None
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for name, ok in (("g.gtf", True), ("z.gtf.gz?download=1", True), ("g.txt", False)):
+            script = shell_of("environment_setup.smk", "check_gtf", input=SimpleNamespace(gff="g.gff"),
+                              output=SimpleNamespace(gtf="out.gtf"), threads=1, log="log", CURL_RETRY="--retry 0",
+                              params=SimpleNamespace(gtf=f"http://127.0.0.1:{server.server_address[1]}/{name}",
+                                                     ref_genome="G"))
+            proc = run(script, tmp_path)
+            assert (proc.returncode == 0) == ok, proc.stdout + proc.stderr
+            if ok:
+                assert (tmp_path / "out.gtf").read_text() == gtf
+            assert not list(tmp_path.glob("*.gtf.dl")), "the download is left behind"
+    finally:
+        server.shutdown()
+
+
 @pytest.mark.parametrize("name,text,want", [
     ("r.bed", "# mine\nchrom\tstart\tend\tname\nchr1\t100\t200\tmy gene\nchr1\t100\t900\tB\n",
      ["my gene\t100\t200", "B\t300\t700"]),
@@ -146,16 +175,20 @@ def test_browser_values_of_each_region(tmp_path, name):
     ("nosummit.narrowPeak", "chr1\t100\t900\tP\t10\t.\t5\t5\t5\t-1\n", ["P\t300\t700"]),
     ("nosummit.bedPeak", "chr1\t100\t900\tP\t10\t.\t5\t5\t5\t-1\n", ["P\t300\t700"]),
     ("p.broadPeak", "chr1\t100\t900\tP 1\t10\t.\t5\t5\t5\n", ["P 1\t300\t700"]),
+    # cut at the ends of the chromosome (1 kb)
+    ("ends.narrowPeak", "chr1\t0\t20\tA\t10\t.\t5\t5\t5\t10\nchr1\t900\t980\tB\t10\t.\t5\t5\t5\t40\n",
+     ["A\t0\t210", "B\t740\t1000"]),
 ])
 def test_motif_regions(tmp_path, name, text, want):
     write(tmp_path / name, text)
     (tmp_path / "g.fa").write_text(">chr1\n" + "ACGT" * 250 + "\n")
+    (tmp_path / "chrom.sizes").write_text("chr1\t1000\n")
     bindir = tmp_path / "bin"
     bindir.mkdir()
     for tool in ("meme", "meme-chip"):
         (bindir / tool).write_text("#!/bin/sh\nexit 0\n")
         (bindir / tool).chmod(0o755)
-    script = shell_of("ChIPseq.smk", "find_motifs_in_file", input=[str(tmp_path / name), "g.fa"],
+    script = shell_of("ChIPseq.smk", "find_motifs_in_file", input=[str(tmp_path / name), "g.fa", "chrom.sizes"],
                       output=SimpleNamespace(temp_bed="t.bed", temp_fa="t.fa", touch="done"),
                       params=SimpleNamespace(env="ChIP", peak_file="mine", min_region_size=20, meme_nmotifs=5,
                                              streme_cap="", min_width=5, max_width=20),

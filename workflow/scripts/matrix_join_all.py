@@ -60,7 +60,6 @@ LAYOUT_PARAMS = ("upstream", "downstream", "body", "unscaled 5 prime",
 COMPRESSLEVEL = 6
 
 
-
 def read_keys(path):
     """(header, [[key, ...] per group]) -- the BED columns only."""
     with gzip.open(path, "rt") as fh:

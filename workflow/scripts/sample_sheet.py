@@ -32,7 +32,7 @@ SAMPLE_COLNAMES = ["Sample_ID", *SHEET_COLNAMES]
 OPTIONAL_COLNAMES = ("Peak_type", "IP_target", "Control", "Comments")
 
 # Assays that take a Peak_type (broad or narrow), a column of its own: the
-# pulldown ones. ATAC's peaks are always narrow, so it takes none.
+# pulldown ones. ATAC's is an option (atac_callpeaks.peaktype).
 PEAK_TYPE_ASSAYS = {"ChIP", "CUT_RUN", "CUT_TAG"}
 VALID_PEAK_TYPES = {"broad", "narrow"}
 

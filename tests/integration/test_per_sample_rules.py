@@ -9,7 +9,8 @@ makes which file from which inputs, and the shell it would run.
   * sRNA structural-RNA depletion runs once per genome, and the size stats
     take the step reports as declared inputs;
   * the stats rules read their logs from the sample cache and delete none;
-  * the RNA dispatch declares the final BAM's index.
+  * the RNA dispatch declares the final BAM's index;
+  * a replicate's peaks are called for its own layout.
 """
 
 import os
@@ -238,6 +239,22 @@ class TestStatsLogs:
         opts, _ = _multi_genome_setup(tmp_path, "ChIP")
         rules = {j["rule"] for j in _plan(repo_root, opts, "map_only")}
         assert {"fastqc_raw", "fastqc_trimmed"} <= rules
+
+
+class TestMixedLayouts:
+    def test_upset_takes_each_replicates_own_peaks(self, repo_root, tmp_path):
+        """A paired-end replicate beside a single-end one: its peaks are called
+        once, as paired-end, for the UpSet plot too."""
+        def pair(rows):
+            return [r.replace("tests/integration/data/mock_inputs/chip_narrow_wt_rep2_R0.fq.gz\tSE",
+                              "SRR1\tPE") for r in rows]
+        opts, res = _multi_genome_setup(tmp_path, "ChIP", pair, upset_allreps=True)
+        jobs = _plan(repo_root, opts, f"{res}/combined/plots/Upset_combined_peaks__ChIP__test_ChIP__{G1}.pdf")
+        calls = {n for j in jobs for n in _names(j["output"]) if n.startswith("peaks_")}
+        assert f"peaks_se__final__WT_ChIP_H3K4me3_rep1__{G1}_peaks.narrowPeak" in calls
+        assert f"peaks_pe__final__WT_ChIP_H3K4me3_rep2__{G1}_peaks.narrowPeak" in calls
+        assert f"peaks_se__final__WT_ChIP_H3K4me3_rep2__{G1}_peaks.narrowPeak" not in calls
+
 
 class TestRnaIndex:
     def test_dispatch_declares_the_bai(self, repo_root, tmp_path):

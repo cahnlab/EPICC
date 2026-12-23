@@ -9,7 +9,6 @@ Tests the validation functions for dmC (direct methylation) inputs:
 import pytest
 import gzip
 import subprocess
-from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 # Import the validation functions

@@ -182,9 +182,8 @@ class TestGuardScope:
     """The guard must not block subcommands that never call snakemake.
 
     `perf` runs dev/profile_snakemake_log.py under sys.executable, and
-    `clean` does filesystem work (only its --conda-envs branch needs
-    snakemake). Both have to keep working on a machine with no epicc
-    environment -- e.g. profiling a log fetched from a cluster.
+    `clean` does filesystem work. Both have to keep working on a machine with
+    no epicc environment -- e.g. profiling a log fetched from a cluster.
     """
 
     def test_guarded_commands(self):

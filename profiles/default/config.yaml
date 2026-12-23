@@ -27,7 +27,7 @@ intermediate_resources: &intermediate
   mem_mb: 8000
   runtime: "4h"
   
-# fetch_reads_* and fetch_aligned_input. Measured 2026-12-21 on SRR4421756
+# fetch_reads_*, fetch_aligned_input and fetch_dmc_input. Measured 2026-12-21 on SRR4421756
 # (paired-end RNA-seq, 74.8 M pairs, 12.2 GB compressed): the fasterq-dump
 # fallback (-e 8) peaked at 789 MB, as on S. pombe runs (its buffers are per
 # thread, not per file size), and the ENA path (curl to disk) under 85 MB.
@@ -98,11 +98,14 @@ set-resources:
   resolve_taxid: *light
   prep_region_file: *low
   download_rfam: *standard
+  download_rfam_family_table: *light
   resolve_jaspar_group: *light
   download_jaspar_group: *light
   download_jaspar_url: *light
   build_structural_rna_db: *max
+  select_structural_rna_classes: *light
   check_te_file: *standard
+  check_alt_te_file: *standard
   # sample_tree
   fetch_reads_pe: *download
   fetch_reads_se: *download
@@ -162,7 +165,7 @@ set-resources:
   call_DMRs_for_pair_context: *dmr
   call_DMRs_pairwise: *dmr  # only with custom_script_dmrs: true
   # dmC
-  fetch_dmc_input: *standard
+  fetch_dmc_input: *download
   import_bedmethyl: *low
   prepare_modbam: *max
   make_mc_stats_dmc: *heavy
@@ -214,6 +217,7 @@ set-resources:
   analyze_all_srna_samples_on_target_file:
     <<: *heavy
     runtime: "24h"
+  collect_srna_target_results: *low
   prep_files_for_differential_srna_clusters: *light
   # combined_analysis
   prepping_mapping_stats: *low
@@ -250,11 +254,14 @@ set-threads:
   resolve_taxid: 1
   prep_region_file: 1
   download_rfam: 4
+  download_rfam_family_table: 1
   resolve_jaspar_group: 1
   download_jaspar_group: 1
   download_jaspar_url: 1
   build_structural_rna_db: 16
+  select_structural_rna_classes: 1
   check_te_file: 4
+  check_alt_te_file: 4
   # sample_tree
   fetch_reads_pe: 8
   fetch_reads_se: 8
@@ -360,6 +367,7 @@ set-threads:
   track_merged_srna: 4
   track_srna: 4
   analyze_all_srna_samples_on_target_file: 4
+  collect_srna_target_results: 1
   prep_files_for_differential_srna_clusters: 1
   # combined_analysis
   prepping_mapping_stats: 1

@@ -344,3 +344,52 @@ class TestCleanOutputDir:
         args = epicc.build_parser().parse_args(
             ["clean", "--logs", "--options", "missing.yaml"])
         assert epicc.cmd_clean(args, []) in (0, None)
+
+
+class TestCleanCondaEnvs:
+    """`epicc clean --conda-envs` removes the environments that no file of
+    workflow/envs/ gives any more, and no other."""
+
+    def _env(self, conda, name, text):
+        (conda / name / "bin").mkdir(parents=True)
+        (conda / f"{name}.yaml").write_bytes(text)
+        (conda / f"{name}.env_setup_done").touch()
+
+    def test_unused_only(self, monkeypatch, tmp_path):
+        conda = tmp_path / ".snakemake" / "conda"
+        repo = Path(epicc.__file__).resolve().parent
+        for f in (repo / "workflow" / "envs").glob("*.yaml"):
+            self._env(conda, f"{f.stem}_", f.read_bytes())
+            assert f.read_text().startswith("name: epibutton"), "unused_conda_envs goes by it"
+        in_use = sorted(p.name for p in conda.iterdir())
+        self._env(conda, "0ld_", b"name: epibutton_old\n")
+        (conda / "made-by-hand" / "bin").mkdir(parents=True)
+        self._env(conda, "0ther_", b"name: another_workflow\n")
+        in_use += ["made-by-hand", *(p.name for p in conda.glob("0ther_*"))]
+        # a removal that was stopped after the folder went
+        (conda / "ha1f_.yaml").write_text("name: epibutton_older\n")
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        monkeypatch.setattr(epicc.subprocess, "run", None)  # no snakemake
+        args = epicc.build_parser().parse_args(["clean", "--conda-envs"])
+        assert epicc.cmd_clean(args, []) == 0
+        assert sorted(p.name for p in conda.iterdir()) == sorted(in_use)
+
+    def test_not_during_a_run(self, monkeypatch, tmp_path, capsys):
+        """It may have started before the environments' files changed."""
+        conda = tmp_path / ".snakemake" / "conda"
+        self._env(conda, "0ld_", b"name: epibutton_old\n")
+        (tmp_path / ".snakemake" / "locks").mkdir()
+        (tmp_path / ".snakemake" / "locks" / "0.input.lock").touch()
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        args = epicc.build_parser().parse_args(["clean", "--conda-envs"])
+        assert epicc.cmd_clean(args, []) == 0
+        assert (conda / "0ld_").exists() and "epicc unlock" in capsys.readouterr().err
+
+    def test_nothing_to_remove(self, monkeypatch, tmp_path, capsys):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: True)
+        args = epicc.build_parser().parse_args(["clean", "--conda-envs"])
+        assert epicc.cmd_clean(args, []) == 0
+        assert "No unused conda environments" in capsys.readouterr().err

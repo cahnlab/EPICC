@@ -307,6 +307,8 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 ### Conda package tarball cleanup in SLURM profile
 
+**Status**: current. The manual step is `epicc clean --conda-envs`, which removes the environments made from a file that `workflow/envs/` no longer holds; Snakemake's `--conda-cleanup-envs` removes those of the jobs it plans instead.
+
 **Decision**: `conda-cleanup-pkgs: tarballs` is set in `profiles/slurm/config.yaml`. Orphaned environment cleanup (`--conda-cleanup-envs`) is documented as a manual maintenance step, not automated inside pipeline runs.
 
 **Rationale**: Cleanup of orphaned environments changes which environments Snakemake considers valid and cannot be safely run concurrently with an active pipeline execution. Tarball cleanup is safe to automate because it only removes cached source archives after installation is complete.

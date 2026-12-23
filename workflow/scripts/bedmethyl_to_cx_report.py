@@ -39,7 +39,7 @@ CX_report format (Bismark):
     6: trinucleotide sequence
 
 Usage:
-    python bedmethyl_to_cx_report.py input.bed.gz reference.fa output.CX_report.txt.gz [required_contexts sample_name]
+    python bedmethyl_to_cx_report.py input.bed.gz reference.fa output.CX_report.txt.gz required_contexts sample_name
 
     required_contexts ("CG|CHG|CHH", from methylation_contexts): each must have
     at least one covered call, or the script exits 1 naming the fix.

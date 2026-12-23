@@ -68,6 +68,7 @@ def _load_define_samples_for_upset(allreps):
         "parse_sample_name": lambda sid: {"replicate": sid.rsplit("_", 1)[1]},
         "get_peaktype_for_env": lambda name, env: "broad",
         "get_sample_info_from_name": lambda name, df, field: "PE",
+        "_peak_prefix_for_sample": lambda sid, env: "peaks_atac" if env == "ATAC" else "peaks_pe",
         "build_plot_labels": build_plot_labels,
         "check_unique_labels": check_unique_labels,
     }

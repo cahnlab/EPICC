@@ -136,7 +136,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **Control**: :ref:`Derived Sample_ID <ref-derived-sample-id>` of the control sample for this IP (e.g. ``WT_leaf_ChIP_Input_rep1``). Required on ``ChIP``/``CUT_RUN``/``CUT_TAG`` IP rows for peak calling. On a ``RAMPAGE`` row, it names an RNA-seq sample (see :ref:`RAMPAGE <ref-rampage-control>` below). Leave blank for plain control samples and other assays. Several IP samples can share one control. A control may itself declare a ``Control`` (a *dual-role* sample, see :ref:`ChIP-seq <ref-chip-dual-role>` below), but a chain can be at most two levels deep. A pulldown row with no ``Control`` is not peak-callable and is dropped from the peak and analysis targets.
 
-- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is fixed narrow type). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
+- **Peak_type**: ``broad`` or ``narrow``, the peak-calling type. Required on ``ChIP``, ``CUT_RUN`` and ``CUT_TAG`` rows that call peaks, that is, rows with a ``Control``. Optional on a control-only row, which calls no peaks. Must be blank for every other assay (ATAC's peak type is an option, ``atac_callpeaks.peaktype``, ``narrow`` unless you change it). It is an analytical choice kept separate from the assay, so the same libraries can be re-analyzed under the other peak type by editing this one column.
 
 - **Comments**: Optional free text for your own notes (e.g. ``resequenced 2026-03; higher duplication than rep2``). Never read by the pipeline and never part of analysis names or output paths. The column may be omitted entirely.
 
@@ -150,7 +150,7 @@ ChIP-seq — Histones and Transcription Factors
 
 - **Assay**: ``ChIP``.
 
-- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. Motifs analysis (when selected) are only performed on ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``.
+- **Peak_type**: ``broad`` for histone marks with broad peaks (e.g. H3K9me2, H3K27me3) or ``narrow`` for marks with narrow peaks (e.g. H3K4me3) and transcription factors. The motif analysis (when it is on) is done only for ``narrow`` samples. The `ENCODE histone ChIP-seq target categorization <https://www.encodeproject.org/chip-seq/histone/>`__ is a good starting point: broad-domain marks (H3K27me3, H3K36me3, H3K9me1/2, H3K79me2/3, H4K20me1, H3K4me1) use ``broad``; localized marks and TFs (H3K4me2/3, H3K27ac, H3K9ac, H2AFZ) use ``narrow``.
 
 - **IP_target**: Required for all ChIP samples including controls. The name of what was pulled down (e.g. ``H3K9me2`` or ``TB1`` for IPs; ``Input``, ``WCE``, or ``IgG`` for controls).
 
@@ -361,7 +361,7 @@ Full documentation is available in ``config/epicc-options.yaml`` (all options ar
 Reference genome files
 ----------------------
 
-For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. All ``*_file`` fields (``fasta_file``, ``gff_file``, ``te_file``, ``gaf_file``, ``gene_info_file``) accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name follows :ref:`the rules for names <ref-names>`.
+For each reference genome name used in the ``Genome`` column of the sample file, add an entry under the ``genomes:`` namespace in the options file. A genome of the sample file without an entry stops the run at startup, and so does an entry with nothing under it. The fields ``fasta_file``, ``gff_file``, ``gtf_file``, ``te_file``, ``gaf_file`` and ``gene_info_file`` accept local paths (absolute paths are recommended) or HTTP(S) URLs, which are downloaded automatically when the rule runs; gzipped inputs are handled transparently. A genome name follows :ref:`the rules for names <ref-names>`.
 
 .. code-block:: yaml
 
@@ -394,7 +394,7 @@ Three more genome fields are optional:
 - ``conversion_control_chroms`` lists chromosomes whose cytosines are unmethylated, such as the plastid or a lambda spike-in, named as in the FASTA. Their methylation is the ``False_positive_rate`` of the mC mapping stats. The default is ``[Pt, ChrC, chrC]``; ``[]`` means none. dmC samples get the rate only when the genome sets this field.
 - ``alt_te_file`` is a TE annotation used for one run in place of ``te_file``. It is usually set by ``epicc run --te-file``, and its outputs are kept apart from those of ``te_file``.
 
-Setting ``only_genome`` to one of genome names present in the sample and options files analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same). The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
+Setting ``only_genome`` to one of the genome names in the sample and options files analyzes only the samples mapped to one genome (``epicc run --ref-genome GENOME`` does the same). The rows of a multi-genome sheet for other genomes are skipped, and those genomes need no entry under ``genomes:``.
 
 .. _ref-output-options:
 
@@ -716,7 +716,7 @@ These options change only the plots: nothing upstream is recomputed when they ch
 Heatmaps and metaplots
 ^^^^^^^^^^^^^^^^^^^^^^
 
-- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns; ``sample`` gives each sample its own range, the same way. ``shared`` gives every column one range, set the same way as deeptools (from the 1st to the 98th percentile of its values); ``default`` gives each data type one range (all ChIP marks together), using deeptools calculations.
+- ``heatmaps_scales`` (default ``type``): which heatmap columns share a colour range, and which profiles share a y axis. ``type`` gives each mark its own range (each ChIP mark, ATAC, RNA-seq, RAMPAGE, each sRNA size, each mC context), from the 10th to the 90th percentile of its columns, or for methylation from 0 to ``heat_mcg``, ``heat_mchg`` or ``heat_mchh``; ``sample`` gives each sample its own range, the same way. ``shared`` gives every column one range, set the same way as deeptools (from the 1st to the 98th percentile of its values); ``default`` gives each data type one range (all ChIP marks together), using deeptools calculations.
 - ``heatmaps_sort_options`` (default ``mean``): regions are sorted by their ``mean`` or ``median`` signal, highest first, or kept in the order of the regions file with ``no``.
 - ``profiles_scale`` (default ``mean``): profile curves average the regions with their ``mean`` or ``median``.
 - ``stranded_heatmaps`` (default ``true``): stranded data (RNA-seq, sRNA) contribute the track of the region's own strand.
@@ -954,7 +954,7 @@ See `Reference genome files`_.
    Default: none. The two files the GO database is built from. Needed only with ``GO: true``.
 
 ``genomes.<GENOME>.structural_rna_fafile``
-   Default: derived with Infernal and Rfam. A FASTA file of structural RNAs to deplete from sRNA reads, used as given.
+   Default: derived with Infernal and Rfam. A FASTA file of structural RNAs to deplete from sRNA reads, used as given. It must be a file on your machine, not a URL.
 
 ``genomes.<GENOME>.ncbi_taxid``
    Default: looked up from the genus and species. The NCBI taxonomy ID.

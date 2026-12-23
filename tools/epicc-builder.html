@@ -969,7 +969,7 @@ const IP_PEAK_ASSAYS = new Set([
   ...CHIP_ASSAYS, ...CUT_RUN_ASSAYS, ...CUT_TAG_ASSAYS
 ]);
 // Assays for which the Peak_type column applies (user-chosen broad/narrow).
-// ATAC has peaks but a fixed type and no pulldown, so it is not included.
+// ATAC's is an option (atac_callpeaks.peaktype), so it is not included.
 const PEAK_TYPE_ASSAYS = new Set([...IP_PEAK_ASSAYS]);
 const CONTROL_ASSAYS = new Set([...IP_PEAK_ASSAYS, "RAMPAGE"]);
 
@@ -989,11 +989,22 @@ function isFieldEditableForAssay(field, assay) {
   return allowed.has((assay || "").trim());
 }
 
+// The fields of a row that its assay doesn't take but that hold a value.
+function fieldsToClear(rowData) {
+  return Object.keys(ASSAY_GATED_FIELDS).filter(function(f) {
+    return !isFieldEditableForAssay(f, rowData.Assay) && String(rowData[f] || "").trim() !== "";
+  });
+}
+
+// A cell that doesn't apply to its row can still be edited while it holds a
+// value (from an imported sheet), so that it can be emptied.
+function isCellEditable(field, rowData) {
+  return isFieldEditableForAssay(field, rowData.Assay) || fieldsToClear(rowData).indexOf(field) >= 0;
+}
+
 // Tabulator `editable` callback for an assay-gated column.
 function assayGatedEditable(field) {
-  return function(cell) {
-    return isFieldEditableForAssay(field, cell.getRow().getData().Assay);
-  };
+  return function(cell) { return isCellEditable(field, cell.getRow().getData()); };
 }
 
 // Which assays can provide a control for each control-bearing assay.
@@ -1109,7 +1120,7 @@ const COLUMN_DESCRIPTIONS = {
   Read_layout: "Sequencing layout: SE (single-end) or PE (paired-end).",
   IP_target: "What was immunoprecipitated. Required for ChIP and CUT&RUN/CUT&Tag assays (e.g. H3K9me2, Input, WCE, IgG). Must be blank for non-IP assays.",
   Control: "Derived Sample_ID of the control sample, picked from the list (e.g. Input/WCE for ChIP, IgG for CUT&RUN/CUT&Tag, RNAseq for RAMPAGE). The referenced control may declare its own Control (dual-role case), but that one must not. If the control row is edited so its Sample_ID changes, Controls that pointed at it follow.",
-  Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG with no Control of its own), and on all non-pulldown assays (ATAC's type is fixed; the rest have no peaks).",
+  Peak_type: "Peak-calling type for pulldown assays (ChIP / CUT_RUN / CUT_TAG): 'broad' for histone-domain marks (H3K9me2, H3K27me3, ...), 'narrow' for TFs and sharp marks (H3K4me3, H3K27ac, ...). Required only on rows that call peaks, i.e. those with a Control set; leave it blank on a control-only row (an Input/WCE/IgG with no Control of its own), and on all non-pulldown assays (ATAC's is the ATAC peak type of the options file; the rest have no peaks).",
   Comments: "Free-text notes for your own use — batch, library prep, sequencing run, anything. Optional, unconstrained, and completely ignored by the pipeline: it never affects analysis names or outputs. Tabs and newlines are stripped on export so the TSV stays intact."
 };
 
@@ -1637,6 +1648,11 @@ function genomeMultiEditor(cell, onRendered, success, cancel) {
     function addTyped() {
       var name = addInput.value.trim();
       if (!name) return;
+      var why = genomeNameProblem(name);
+      if (why) {
+        alert("Genome name '" + name + "' " + why + ".");
+        return;
+      }
       // Register it so other rows and the Reference Genomes tab see it too.
       if (definedGenomes.indexOf(name) < 0) definedGenomes.push(name);
       toggle(name, true);
@@ -1699,6 +1715,11 @@ function genomeMultiEditor(cell, onRendered, success, cancel) {
   return input;
 }
 
+// Why `name` can't be a genome's name (one, not a list), or "".
+function genomeNameProblem(name) {
+  return name.includes(",") ? "must not contain a comma" : nameProblem(name);
+}
+
 function addGenomeFromInput() {
   var input = document.getElementById("genome-input");
   var name = (input.value || "").trim();
@@ -1707,7 +1728,7 @@ function addGenomeFromInput() {
     input.value = "";
     return;
   }
-  var why = name.includes(",") ? "must not contain a comma" : nameProblem(name);
+  var why = genomeNameProblem(name);
   if (why) {
     alert("Genome name '" + name + "' " + why + ".");
     return;
@@ -1885,6 +1906,7 @@ function buildColumnDefs() {
       editorParams: function(cell) {
         return {
           values: controlListValues(cell), autocomplete: true, listOnEmpty: true, freetext: false,
+          allowEmpty: true,
           itemFormatter: function(label, value, item, element) {
             if (element) element.setAttribute("data-control-sid", value || "");
             return controlItemLabel(value) || label;
@@ -1898,7 +1920,8 @@ function buildColumnDefs() {
     Object.assign({
       title: "Peak type", field: "Peak_type", width: 100,
       editor: "list",
-      editorParams: { values: VALID_PEAK_TYPES, autocomplete: true, listOnEmpty: true, freetext: false },
+      editorParams: { values: VALID_PEAK_TYPES, autocomplete: true, listOnEmpty: true, freetext: false,
+                      allowEmpty: true },
       editable: assayGatedEditable("Peak_type"),
     }, descHooks("Peak_type")),
     // Free-text annotation, always last. Deliberately NOT in ASSAY_GATED_FIELDS:
@@ -2766,19 +2789,19 @@ function importTSV(text) {
   sheetPreamble = raw.slice(0, headerIdx);
   sheetTrailer = pendingNotes;
 
-  // Extract factors from the Levels column and set up factor columns. Active
-  // rows define the sheet's factors; a commented row is only consulted when no
-  // active row has Levels, since it may be a leftover from an older design.
+  // Extract factors from the Levels column and set up factor columns: those of
+  // every active row, so a row that lacks one gets an empty cell, reported as
+  // an error. A commented row is only consulted when no active row has Levels,
+  // since it may be a leftover from an older design.
   var importedFactors = [];
   var factorPasses = [false, true];
   for (var fp = 0; fp < factorPasses.length && !importedFactors.length; fp++) {
     for (var i = 0; i < rows.length; i++) {
       if (!!rows[i]._commented !== factorPasses[fp]) continue;
-      var parsed = parseLevels(rows[i].Levels || "");
-      if (parsed && parsed.length > 0) {
-        importedFactors = parsed.map(function(p) { return p.factor; });
-        break;
-      }
+      (parseLevels(rows[i].Levels || "") || []).forEach(function(p) {
+        if (importedFactors.indexOf(p.factor) < 0) importedFactors.push(p.factor);
+      });
+      if (factorPasses[fp] && importedFactors.length) break;
     }
   }
 
@@ -2813,8 +2836,9 @@ function sanitizeCell(v) {
 
 // Prepare the export matrix shared by exportTSV and the code-block export:
 // reconstruct Levels from the factor columns and sanitize every value.
-// Sample_ID is not exported: the pipeline derives it, as the builder does. Returns { header, rows } where
-// rows is an array of sanitized string arrays aligned to COLUMNS.
+// Sample_ID is not exported: the pipeline derives it, as the builder does.
+// Returns { header, rows } where rows is an array of sanitized string arrays
+// aligned to COLUMNS.
 //
 // Operates on per-row COPIES: table.getData() returns references to the live
 // row objects, so writing Levels back onto them would mutate the
@@ -3107,12 +3131,12 @@ function applyDisabledCellStyles() {
   var rows = table.getRows();
   var gated = Object.keys(ASSAY_GATED_FIELDS);
   for (var ri = 0; ri < rows.length; ri++) {
-    var assay = rows[ri].getData().Assay;
+    var data = rows[ri].getData();
     for (var gi = 0; gi < gated.length; gi++) {
       var cell = rows[ri].getCell(gated[gi]);
       if (!cell) continue;
       cell.getElement().classList.toggle(
-        "cell-disabled", !isFieldEditableForAssay(gated[gi], assay)
+        "cell-disabled", !isCellEditable(gated[gi], data)
       );
     }
   }
@@ -3282,12 +3306,11 @@ table.on("cellEdited", function(cell) {
   }
   _editingExampleStash = null;
 
-  // When Assay changes, clear IP_target for non-IP-peak assays
+  // When Assay changes, clear the fields the new one doesn't take
   if (field === "Assay") {
-    var assay = (cell.getValue() || "").trim();
-    if (!IP_PEAK_ASSAYS.has(assay)) {
-      row.update({ IP_target: "" });
-    }
+    var cleared = {};
+    fieldsToClear(data).forEach(function(f) { cleared[f] = ""; });
+    row.update(cleared);
   }
   scheduleValidation();
 });
@@ -3956,26 +3979,15 @@ function buildExtraTracksBlock() {
   return block;
 }
 
-
-function buildNumberRow(label, key, min, max) {
-  var row = el("div", { className: "cfg-row" });
-  row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
-  var inp = el("input", {
-    type: "number", id: "cfg-" + key, min: String(min), max: String(max),
-    value: String(configState[key] || 0),
-    oninput: function() { configState[key] = parseFloat(this.value) || 0; }
-  });
-  row.appendChild(inp);
-  return row;
-}
-
-function buildNumberInputRow(label, key, min, max, step, help) {
+// A number field. The state keeps the text as typed: an emptied field is
+// reported by the check before export, not exported with another value.
+function buildNumberRow(label, key, min, max, step, help) {
   var row = el("div", { className: "cfg-row" });
   row.appendChild(el("label", { htmlFor: "cfg-" + key, textContent: label }));
   row.appendChild(el("input", {
-    type: "number", id: "cfg-" + key, min: String(min), max: String(max), step: step || "any",
+    type: "number", id: "cfg-" + key, min: String(min), max: String(max), step: step || "1",
     value: String(configState[key]),
-    oninput: function() { var v = parseFloat(this.value); if (!isNaN(v)) configState[key] = v; }
+    oninput: function() { configState[key] = typedText(this); }
   }));
   if (help) row.appendChild(el("div", { className: "cfg-help", textContent: help }));
   return row;
@@ -5075,10 +5087,10 @@ function buildConfigForm() {
     "\"qlf\" (default): quasi-likelihood F-test, then the fold-change cutoff. \"treat\": glmTreat, "
     + "which tests against the fold-change cutoff itself, so the FDR accounts for it (fewer, firmer "
     + "DEGs). \"exact\": exactTest. Every test needs at least one sample with replicates."));
-  rnaBody.appendChild(buildNumberInputRow("FDR cutoff:", "deg_fdr", 0, 1, "any"));
-  rnaBody.appendChild(buildNumberInputRow("Min |log2 fold change|:", "deg_min_log2fc", 0, 20, "any",
+  rnaBody.appendChild(buildNumberRow("FDR cutoff:", "deg_fdr", 0, 1, "any"));
+  rnaBody.appendChild(buildNumberRow("Min |log2 fold change|:", "deg_min_log2fc", 0, 20, "any",
     "1 = 2-fold. Genes must pass both cutoffs."));
-  rnaBody.appendChild(buildNumberInputRow("Volcano shrinkage (prior count):", "deg_prior_count", 0, 100, "any",
+  rnaBody.appendChild(buildNumberRow("Volcano shrinkage (prior count):", "deg_prior_count", 0, 100, "any",
     "Shrinks the log2 fold changes drawn on the volcano plots only; the tables keep the tested values."));
   rnaDet.appendChild(rnaBody);
   container.appendChild(rnaDet);
@@ -5640,12 +5652,11 @@ function trimmingToConfig(state) {
   var out = {};
   keys.forEach(function(key) {
     var block = {};
-    envs.forEach(function(env) { block[env] = state[key + "_" + env]; });
-    assays.forEach(function(a) {
+    envs.concat(assays).forEach(function(a) {
       var raw = state[key + "_" + a];
       var v = String(raw == null ? "" : raw).trim();
-      if (v === "") return;
-      block[a] = numeric[key] && !isNaN(Number(v)) ? Number(v) : v;
+      if (v === "" && assays.indexOf(a) >= 0) return;
+      block[a] = numeric[key] && v !== "" && !isNaN(Number(v)) ? Number(v) : v;
     });
     out[key] = block;
   });
@@ -6237,7 +6248,7 @@ function extraTrackLabel(path) {
   }
 }
 
-// As normalize_extra_tracks checks them, plus a color name R knows.
+// As normalize_extra_tracks checks them.
 function extraTracksErrors(tracks, table) {
   var lines = [];
   (tracks || []).forEach(function(t, i) {
@@ -6250,7 +6261,7 @@ function extraTracksErrors(tracks, table) {
     if (/[\t\n\r"$`\\]/.test(label || extraTrackLabel(file))) {
       lines.push(at + "the label can't hold a tab, quote, '$', backtick or backslash");
     }
-    if (color && (!/^(#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?|[A-Za-z][A-Za-z0-9]*)$/.test(color) || !rColorHex(color, table))) {
+    if (color && !rColorHex(color, table)) {
       lines.push(at + "'" + color + "' is not a color as #RRGGBB or an R color name");
     }
   });
@@ -6494,6 +6505,8 @@ function parseHeatmapColorSpec(spec, names) {
     if (parts.length < 2 || parts.some(function(x) { return x === ""; })) {
       return { value: null, error: "give two or more colors separated by ':' (e.g. white:darkgreen)" };
     }
+    var table = rColorTable(), wrong = parts.filter(function(x) { return !rColorHex(x, table); });
+    if (wrong.length) return { value: null, error: "'" + wrong[0] + "' is not a hex color or an R color name" };
     if (!parts.some(isVisibleColor)) {
       return { value: null, error: "every color is white or nearly so, so the heatmap would be blank; end on a darker color (white:darkgreen)" };
     }
@@ -7343,7 +7356,6 @@ function heatmapSrnaSizeMarks(text, min, max) {
   return srnaHeatmapSizes(text, min, max).sizes.map(function(n) { return "sRNA_" + n + "nt"; });
 }
 
-
 // The valid heatmap sizes of the form as it stands.
 function srnaFormHeatmapSizes() {
   var b = srnaSizeBounds(configState);
@@ -7778,8 +7790,8 @@ function configStateToYAML() {
   releasePinToConfig(cfg, "rfam_pin_release", configState.rfam_pin_release);
   cfg.shortstack_params = configState.shortstack_params;
   cfg.shortstack_dn_mirna = configState.shortstack_dn_mirna;
-  cfg.srna_min_size = configState.srna_min_size;
-  cfg.srna_max_size = configState.srna_max_size;
+  cfg.srna_min_size = Number(configState.srna_min_size);
+  cfg.srna_max_size = Number(configState.srna_max_size);
   // exportYAML has refused an invalid entry or track range first.
   cfg.srna_heatmap_sizes = srnaFormHeatmapSizes();
 

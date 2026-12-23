@@ -532,7 +532,8 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
     When ``check_paths`` is True (default), local genome-config file paths
     (``fasta_file``, ``gff_file``, ``gtf_file``, ``te_file``,
     ``structural_rna_fafile``, ``gaf_file``, ``gene_info_file``) are checked
-    for existence on disk. URLs are skipped.
+    for existence on disk. URLs are skipped, except that
+    ``structural_rna_fafile`` can't be one.
     ``repo_folder``, when given, lets relative paths resolve against the
     install tree (bundled data) the same way the workflow resolves them at
     run time — so installed-mode defaults like ``data/...`` validate correctly.
@@ -583,8 +584,12 @@ def check_genome_config(tab, config, check_paths=True, repo_folder=None):
         # structural_rna_fafile is optional: auto-derived via Infernal when absent
         if check_paths and "sRNA" in envs and depletion_enabled(config):
             srna_fa = gcfg.get("structural_rna_fafile")
-            if (srna_fa and not _is_url(srna_fa)
-                    and not os.path.exists(resolve_data_path(srna_fa, repo_folder))):
+            if srna_fa and _is_url(srna_fa):
+                errors.append(
+                    f"[X] Genome '{genome}': structural_rna_fafile '{srna_fa}' "
+                    f"must be a file on this machine: download it first"
+                )
+            elif srna_fa and not os.path.exists(resolve_data_path(srna_fa, repo_folder)):
                 errors.append(
                     f"[X] Genome '{genome}': structural_rna_fafile '{srna_fa}' "
                     f"does not exist"

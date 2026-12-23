@@ -369,7 +369,7 @@ def define_chipseq_target_file(wildcards):
             "or the value of 'motif_target_file_label' in the options file"
             )
     inputfile, ref_genome = found
-    return [inputfile, f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa"]
+    return [inputfile, f"{GENOMES_DIR}/{ref_genome}/{ref_genome}.fa", f"{GENOMES_DIR}/{ref_genome}/chrom.sizes"]
 
 def define_jaspar_db(wildcards):
     """The JASPAR database of the genome the motif analysis is on."""
@@ -1312,7 +1312,7 @@ rule best_peaks_pseudoreps:
 		bedtools intersect -a {config[output_dir]}/{params.env}/peaks/temp_{params.sname}_pseudo1.bed -b {config[output_dir]}/{params.env}/peaks/temp_{params.sname}_pseudo2.bed > "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}_pseudos.bed"
 		bedtools intersect -a {config[output_dir]}/{params.env}/peaks/temp_{params.sname}_merged.bed -b {config[output_dir]}/{params.env}/peaks/temp_{params.sname}_pseudos.bed -u > "{config[output_dir]}/{params.env}/peaks/temp_{params.sname}_selected.bed"
 		bedtools intersect -a {input.peakfiles[0]} -b {config[output_dir]}/{params.env}/peaks/temp_{params.sname}_selected.bed -u > "{config[output_dir]}/{params.env}/peaks/selected_peaks__{params.sname}.{params.peaktype}Peak"
-        printf "\nGetting best quality peaks peaks\n"
+        printf "\nGetting best quality peaks\n"
         ## Note: If broadpeak, an additional "summit" column will be added for potential downstream processes, which only represent the middle of the peak, not its actual summit.
         sort -k1,1 -k2,2n -k5nr {config[output_dir]}/{params.env}/peaks/selected_peaks__{params.sname}.{params.peaktype}Peak | awk -v OFS="\t" -v t={params.peaktype} '{{a=$1":"$2":"$3; if (a!=n) {{if (t=="broad") $10=int(($3-$2)/2); print $1,$2,$3,$4,$5,$6,$7,$8,$9,$10}} n=$1":"$2":"$3}}' | bedtools sort -g {input.chrom_sizes} > "{output.bestpeaks}"
         printf "\nExtracting peak stats for {params.sname}\n"
@@ -1410,10 +1410,11 @@ rule find_motifs_in_file:
             zcat -f "${{peakfile}}" | awk -F"\t" -v OFS="\t" '$2 !~ /^[0-9]+$/ || $3 !~ /^[0-9]+\r?$/ {{next}} {{sub(/\r$/, ""); n=($4 != "" ? $4 : $1"_"$2"_"$3); s=int(($2+$3)/2); if ($3-$2<500) print $1,$2,$3,n; else print $1,s-200,s+200,n}}' > {output.temp_bed}
         fi
         head {output.temp_bed}
-        # Clamp negative starts (peaks near a contig edge) and drop regions
-        # below the configured minimum size. meme-chip errors when sequences
-        # are shorter than the motif width, so filter degenerate regions up front.
-        awk -v OFS="\t" -v min={params.min_region_size} '{{ if ($2<0) $2=0; if (($3-$2) >= min) print }}' {output.temp_bed} > {output.temp_bed}.filt
+        # Cut the regions at the ends of their chromosome (getfasta skips one
+        # that goes past it) and drop those below the configured minimum size.
+        # meme-chip errors when sequences are shorter than the motif width, so
+        # filter degenerate regions up front.
+        awk -F"\t" -v OFS="\t" -v min={params.min_region_size} 'NR==FNR {{size[$1]=$2; next}} {{ if ($2<0) $2=0; if ($1 in size && $3>size[$1]) $3=size[$1]; if (($3-$2) >= min) print }}' {input[2]} {output.temp_bed} > {output.temp_bed}.filt
         mv {output.temp_bed}.filt {output.temp_bed}
         nregions=$(wc -l < {output.temp_bed})
         printf "\n%s input regions >= {params.min_region_size}bp for {params.peak_file}\n" "$nregions"

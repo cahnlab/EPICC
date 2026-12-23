@@ -88,8 +88,6 @@ pytest tests/unit/ -v
 conda env create -p .snakemake/conda/manorm-unit-test -f workflow/envs/epibutton_chip.yaml
 ```
 
-`snakemake --conda-cleanup-envs` removes that env with the others; build it again the same way.
-
 ## Running tests
 
 All test commands assume the `epicc` env is active, with the side env above on PATH for the tests that need it.

@@ -681,10 +681,48 @@ test("invisible entries refused in both maps (white or nearly so)", () => {
   const names = H("heatmapColormapNames")(), p = H("parseHeatmapColorSpec");
   for (const bad of ["white:grey100", "white:ivory", "white:lightyellow"]) assert.match(p(bad, names).error, /nearly so/, bad);
   assert.strictEqual(p("white:navy", names).error, null);
+  assert.strictEqual(p("white:#c00:dark green", names).error, null);
+  assert.match(p("white:blu", names).error, /'blu' is not a hex color/);
   const v = H("isVisibleColor");
   assert.ok(v("#d8e219") && v("navy") && v("unknowncolor"));
   assert.ok(!v("ivory") && !v("#fde725") && !v("white"));
   assert.ok(!v("#00000010") && v("#000000cc"));   // alpha blended with white
+});
+
+// --- fields that depend on the assay ------------------------------------------
+
+test("a field the assay doesn't take is cleared, and editable while it holds a value", () => {
+  vm.runInContext(["CHIP_ASSAYS", "CUT_RUN_ASSAYS", "CUT_TAG_ASSAYS", "IP_PEAK_ASSAYS",
+    "CONTROL_ASSAYS", "PEAK_TYPE_ASSAYS", "ASSAY_GATED_FIELDS"].map((n) => {
+    const m = src.match(new RegExp("^const " + n + "\\s+= [\\s\\S]*?;$", "m"));
+    return m[0];
+  }).join("\n") + ["isFieldEditableForAssay", "fieldsToClear", "isCellEditable"].map(extract).join("\n"), ctx);
+  const row = { Assay: "RNAseq", IP_target: "", Control: "WT_ChIP_Input_rep1", Peak_type: "narrow" };
+  assert.deepStrictEqual(plain(H("fieldsToClear")(row)).sort(), ["Control", "Peak_type"]);
+  assert.ok(H("isCellEditable")("Control", row) && H("isCellEditable")("Peak_type", row));
+  assert.ok(!H("isCellEditable")("IP_target", row));
+  assert.deepStrictEqual(plain(H("fieldsToClear")({ ...row, Assay: "ChIP" })), []);
+  assert.ok(H("isCellEditable")("IP_target", { ...row, Assay: "ChIP" }));
+});
+
+test("a number field keeps what is typed, blank included", () => {
+  vm.runInContext("var configState = { deg_fdr: 0.05, quality_threshold_ChIP: 10 }; "
+    + "function el(tag, props) { return Object.assign({ made: tag, children: [], appendChild(c) { this.children.push(c); } }, props); }"
+    + ["typedText", "buildNumberRow", "trimmingErrors", "trimmingSpec", "numberError", "degErrors", "degSpecs", "degValueError"]
+      .map(extract).join("\n"), ctx);
+  const type = (key, value) => {
+    const box = ctx.buildNumberRow("x", key, 0, 1).children[1];
+    box.oninput.call({ value, validity: {} });
+    return ctx.configState[key];
+  };
+  assert.strictEqual(type("deg_fdr", "0.01"), "0.01");
+  assert.strictEqual(type("deg_fdr", ""), "");
+  const state = { ...baseState(), deg_test: "qlf", deg_fdr: "", deg_min_log2fc: 1, deg_prior_count: 2,
+                  quality_threshold_ChIP: type("quality_threshold_ChIP", "") };
+  assert.match(plain(H("degErrors")(state)).join(), /deg_options\.fdr/);
+  assert.match(plain(H("trimmingErrors")(state)).join(), /quality_threshold\.ChIP/);
+  assert.strictEqual(H("degToConfig")({ ...state, deg_fdr: "0.01" }).deg_options.fdr, 0.01);
+  assert.strictEqual(plain(H("trimmingToConfig")({ ...state, quality_threshold_ChIP: "30" })).quality_threshold.ChIP, 30);
 });
 
 if (failures) { console.log(failures + " failure(s)"); process.exit(1); }

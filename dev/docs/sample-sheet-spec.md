@@ -68,7 +68,7 @@ below. Determines pipeline routing and environment mapping.
 | `ChIP` | `ChIP` | ChIP-seq (histone marks or TFs; set Peak_type) |
 | `CUT_RUN` | `ChIP` | CUT&RUN (set Peak_type; default caller broad→epic2, narrow→SEACR) |
 | `CUT_TAG` | `ChIP` | CUT&Tag (set Peak_type; default caller broad→epic2, narrow→SEACR) |
-| `ATAC` | `ATAC` | ATAC-seq (narrow peaks, fixed; no Peak_type / IP_target) |
+| `ATAC` | `ATAC` | ATAC-seq (peak type from `atac_callpeaks.peaktype`; no Peak_type / IP_target) |
 | `RNAseq` | `RNA` | RNA-seq (mRNA/total RNA) |
 | `RAMPAGE` | `RNA` | RAMPAGE TSS profiling |
 | `sRNA` | `sRNA` | Small RNA-seq |
@@ -96,7 +96,7 @@ vocabulary: `broad` or `narrow`.
 | Rule | Detail |
 |------|--------|
 | Required | `broad` or `narrow` on the `ChIP`/`CUT_RUN`/`CUT_TAG` rows with a `Control`; optional on a control-only row, which calls no peaks |
-| Blank otherwise | Must be empty for all other assays (ATAC's type is fixed; the rest have no peaks) |
+| Blank otherwise | Must be empty for all other assays (ATAC's is `atac_callpeaks.peaktype`; the rest have no peaks) |
 
 `broad` suits histone-domain marks (H3K9me2, H3K27me3, H3K36me3, …); `narrow`
 suits transcription factors and sharp marks (H3K4me3, H3K27ac, …).

@@ -501,7 +501,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_genes/
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_all_TEs/   # optional
 
-- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern than for DEG analysis of RNAseq::
+- Each of these folders (e.g. on new clusters) also contains the files required for edgeR analysis and output from the differential analysis, following the same pattern as for DEG analysis of RNAseq::
 
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/counts_for_edgeR.txt # Count data for edgeR analysis
 	results/sRNA/clusters/<analysis_name>__<ref_genome>__on_new_clusters/samples_for_edgeR.txt # Table of samples information for edgeR analysis
@@ -511,9 +511,9 @@ Counts from ShortStack; analysis performed with EdgeR.
 
   As for RNA-seq, the ``DEG_`` table of every pair, and the summary below, are written with only their header when no cluster is called; ``unique_DEGs.txt`` is written only when a cluster is uniquely regulated.
 
-- For each differential analysis (e.g. on new clusters), similar output than for RNAseq DEGs will be generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters`` pattern. It includes::
+- For each differential analysis (e.g. on new clusters), output similar to that of the RNAseq DEGs is generated, following the naming pattern ``sRNA_<analysis_name>_<ref_genome>__on_new_clusters``. It includes::
 	
-	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<refgenome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
+	results/sRNA/reports/summary_DEG_stats__<analysis_name>__<ref_genome>__on_new_clusters.txt # number of differential regulated clusters in all pairwise comparisons and uniquely regulated in each sample
 	results/combined/plots/BCV_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Biological Coefficient of Variation of all clusters
 	results/combined/plots/MDS_sRNA_<analysis_name>_<ref_genome>__on_new_clusters.pdf # Multidimensional scaling, one PDF with several pages (as for RNA-seq)
 	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
@@ -525,7 +525,7 @@ Counts from ShortStack; analysis performed with EdgeR.
 Upset Plot
 ++++++++++
 
-Perfomed with ComplexUpset.
+Performed with ComplexUpset.
 
 - Table of combined clusters identified in at least one of the small RNA replicates in the analysis, split by chosen sizes::
 
@@ -613,13 +613,13 @@ Performed with metilene (default) or DMRcaller, selected by ``dmr_caller``. One 
 
 - BED files of DMRs in each context for each pairwise comparison::
 
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CG_DMRs.txt   # DMRs in the CG context
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CHG_DMRs.txt  # DMRs in the CHG context (if context is active)
-	results/mC/DMRs/<SampleID_1>__vs__<SampleID_2>__CHH_DMRs.txt  # DMRs in the CHH context (if context is active)
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CG_DMRs.txt   # DMRs in the CG context
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CHG_DMRs.txt  # DMRs in the CHG context (if context is active)
+	results/mC/DMRs/<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__CHH_DMRs.txt  # DMRs in the CHH context (if context is active)
 
 - Summary table for each pairwise comparison::
 
-	results/mC/DMRs/summary__<SampleID_1>__vs__<SampleID_2>__DMRs.txt  # Counts of hyper- and hypo-methylated regions per context
+	results/mC/DMRs/summary__<Assay>__<levels_label_1>__<ref_genome>__vs__<Assay>__<levels_label_2>__<ref_genome>__DMRs.txt  # Counts of hyper- and hypo-methylated regions per context
 
 
 Combined Output
@@ -629,7 +629,7 @@ Combined Output
 Upset Plot
 ++++++++++
 
-Perfomed with ComplexUpset.
+Performed with ComplexUpset.
 
 - Table of combined peaks for all ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq samples in the analysis (only when the genome has both ChIP and ATAC samples)::
 
@@ -756,7 +756,7 @@ Performed with Gviz.
 
 - Browser shot over whole chromosomes::
 
-	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromsomes
+	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromosomes
 
 - Example:
 

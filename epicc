@@ -47,8 +47,7 @@ CREATE_ENV = "conda create -n epicc -y -c conda-forge -c bioconda --file config/
 
 # Subcommands that always run snakemake, whose version is checked first. The
 # others need less: `init-profile`, `perf`, and `clean` or `cache status` given
-# --output-dir work without the epicc environment (`clean` checks snakemake in
-# its --conda-envs branch, the only one that runs it).
+# --output-dir work without the epicc environment.
 SNAKEMAKE_COMMANDS = frozenset({"run", "validate", "output", "unlock"})
 
 
@@ -2568,6 +2567,33 @@ def cmd_unlock(args, extra_args):
     return result.returncode
 
 
+def unused_conda_envs(conda_dir, env_files):
+    """EPICC's environments in Snakemake's `conda_dir` that no step uses any more.
+
+    Snakemake makes one in <hash>_/ and keeps the file it is made from beside
+    it, <hash>_.yaml: it is unused when `env_files` holds no file like that.
+    `--conda-cleanup-envs` is no way to tell, since it needs a sample sheet and
+    removes the environments of the jobs it plans. A folder without such a
+    copy, or whose copy isn't named as EPICC's files are (an installed EPICC
+    may run where another workflow does), is not for EPICC to remove.
+    """
+    current = {f.read_bytes() for f in env_files.glob("*.yaml")}
+    copies = {f: f.read_bytes() for f in sorted(conda_dir.glob("*.yaml"))}
+    return [f.with_suffix("") for f, text in copies.items()
+            if text not in current and re.search(rb"^name: *epibutton", text, re.M)]
+
+
+def remove_conda_env(env):
+    """An environment and the files Snakemake keeps beside it. The copy of its
+    file goes last: a removal that stopped half way is then taken up again."""
+    if env.is_symlink():
+        env.unlink()
+    elif env.exists():
+        shutil.rmtree(env)
+    for beside in sorted(env.parent.glob(f"{env.name}.*"), key=lambda f: f.suffix == ".yaml"):
+        beside.unlink()
+
+
 def cmd_clean(args, extra_args):
     """Selective cleanup of pipeline artifacts."""
     repo = find_repo_root()
@@ -2607,17 +2633,19 @@ def cmd_clean(args, extra_args):
                 print("No old logs to clean.", file=sys.stderr)
 
     if args.conda_envs or args.all:
-        # The only path in `clean` that needs snakemake.
-        check_snakemake_version()
-        print("Cleaning unused conda environments...", file=sys.stderr)
-        result = subprocess.run(
-            ["snakemake", "--sdm", "conda", "--conda-cleanup-envs"],
-            capture_output=True, text=True,
-        )
-        if result.returncode == 0:
-            print("  Done.", file=sys.stderr)
-        else:
-            print(f"  Failed: {result.stderr.strip()}", file=sys.stderr)
+        unused = unused_conda_envs(run_dir / ".snakemake" / "conda", repo / "workflow" / "envs")
+        if unused and _lock_present(repo):
+            print("The conda environments are left alone: a run holds a lock in this folder. "
+                  "If none is running, clear it with `epicc unlock`.", file=sys.stderr)
+            unused = []
+        elif not unused:
+            print("No unused conda environments.", file=sys.stderr)
+        for env in unused:
+            print(f"Removing unused conda environment {env}...", file=sys.stderr)
+            try:
+                remove_conda_env(env)
+            except OSError as exc:
+                print(f"  Could not remove it: {exc.strerror}", file=sys.stderr)
 
     if args.intermediates or args.all:
         # Delete checkpoint files to force reanalysis
@@ -3733,7 +3761,8 @@ def build_parser():
     )
     p_clean.add_argument(
         "--conda-envs", action="store_true",
-        help="Remove unused conda environments",
+        help="Remove the conda environments no step uses any more, left in "
+             ".snakemake/conda/ by another version of EPICC",
     )
     p_clean.add_argument(
         "--logs", action="store_true",

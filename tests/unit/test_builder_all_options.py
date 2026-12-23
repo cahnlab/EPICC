@@ -517,6 +517,8 @@ class TestRefusedValues:
         genome = config_validation.KNOWN_OPTIONS["genomes"][config_validation.ANY]
         paths = [p for p, _ in leaves(shipped) if p[0] != "genomes"]
         paths += [tuple(p.split(".")) for p in self.MORE] + [("genomes", "G", k) for k in genome]
+        # base_family: the builder writes a number as text, which the pipeline takes
+        paths += [("plot_theme_overrides", k) for k in config_validation.THEME_KEYS if k != "base_family"]
         cases, where = [], []
         for path in dict.fromkeys(paths):
             for value in self.VALUES:
@@ -655,6 +657,20 @@ class TestChecksBeforeExport:
         assert {p: menus.get(p) for p in words} == {p: set(v) for p, v in words.items()}
         flags = {f["path"] for f in tables["fields"] if f["type"] == "flag"} | set(tables["switches"])
         assert set(config_validation.SWITCHES) - flags == {"keep_dmc_inputs"}  # test_imported_dmc_inputs_switch
+
+    def test_the_theme_keys_take_the_same_values(self, tables):
+        kinds = {"color": "colour", "list": "line types", "flag": "switch", "map": "map", "text": "text"}
+        for f in tables["fields"]:
+            if f["path"].startswith("plot_theme_overrides."):
+                key = f["path"].split(".")[1]
+                spec = config_validation.THEME_KEYS[key]
+                if f["type"] == "number":
+                    assert {k: f[k] for k in ("whole", "min", "max", "above", "below")
+                            if f.get(k) is not None} == spec, key
+                elif f["type"] == "choice":
+                    assert tuple(f["values"]) == spec, key
+                else:
+                    assert kinds[f["type"]] == spec, key
 
     def test_imported_switches_and_menus(self, tables):
         """An unquoted no comes as text from js-yaml; a value the pipeline

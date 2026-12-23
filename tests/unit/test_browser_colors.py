@@ -114,7 +114,7 @@ def test_invisible_heatmap_list_refused(value, match):
 
 def test_visibility_threshold():
     from config_validation import is_visible
-    assert is_visible("#d8e219") and is_visible("navy") and is_visible("nonesuch")
+    assert is_visible("#d8e219") and is_visible("navy")
     assert not is_visible("#fde725") and not is_visible("ivory")
 
 

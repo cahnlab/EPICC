@@ -190,6 +190,17 @@ check("cells beyond the header are in nameless columns: " + ctx.alerts.join("; "
   ctx.alerts.length === 1
   && ctx.alerts[0] === "Unknown column encountered and dropped: no. 12 (without a name)");
 
+// --- rows that don't have the same factors --------------------------------
+ctx = builderView([
+  COLS.join("\t"),
+  row("RNAseq", "ColCEN", "genotype:WT", "rep1", "SRR1", "SE", "", "", "", ""),
+  row("RNAseq", "ColCEN", "genotype:WT,tissue:leaf", "rep1", "SRR2", "SE", "", "", "", ""),
+].join("\n") + "\n");
+check("every active row's factors get a column",
+  JSON.stringify(ctx.factors) === JSON.stringify(["genotype", "tissue"]));
+ctx.exportTSV();
+check("no factor is lost", ctx.downloads[0].indexOf("genotype:WT,tissue:leaf\trep1\tSRR2") !== -1);
+
 // --- a sheet saved by a spreadsheet program -------------------------------
 const quotedNote = '"# my samples, all of them"\t\t';
 ctx = builderView([

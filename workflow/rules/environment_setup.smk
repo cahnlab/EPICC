@@ -150,7 +150,23 @@ rule check_gtf:
         """
         {{
         override="{params.gtf}"
-        if [[ -n "$override" ]]; then
+        if [[ "$override" == http://* || "$override" == https://* ]]; then
+            printf "\nDownloading GTF from URL: %s\n" "$override"
+            tmpfile=$(mktemp --suffix=.gtf.dl)
+            trap 'rm -f "$tmpfile"' EXIT
+            curl --fail --silent --show-error --location --max-redirs 5 \
+                 {CURL_RETRY} --connect-timeout 30 \
+                 --proto '=https,http' -o "$tmpfile" "$override"
+            url_path="${{override%%\\?*}}"
+            if [[ "$url_path" == *.gtf.gz ]]; then
+                pigz -p {threads} -dc "$tmpfile" > {output.gtf}
+            elif [[ "$url_path" == *.gtf ]]; then
+                cat "$tmpfile" > {output.gtf}
+            else
+                printf "\nExtension of downloaded GTF unknown, should be .gtf(.gz): %s\n" "$override"
+                exit 1
+            fi
+        elif [[ -n "$override" ]]; then
             if [[ ! -s "$override" ]]; then
                 printf "\nGTF file for {params.ref_genome} does not exist:\n%s\n" "$override"
                 exit 1

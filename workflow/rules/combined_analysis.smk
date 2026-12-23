@@ -161,14 +161,8 @@ def define_samples_for_upset(wildcards, string):
             if allreps:
                 for sid in get_replicate_sample_ids(row['sample_name'], samples):
                     peaktype = get_peaktype_for_env(row['sample_name'], row.env)
-                    paired = get_sample_info_from_name(row['sample_name'], analysis_samples, 'paired')
-                    if row.env == "ATAC":
-                        prefix = "peaks_atac"
-                    elif paired == "PE":
-                        prefix = "peaks_pe"
-                    else:
-                        prefix = "peaks_se"
-                    file = f"{RESULTS_DIR}/{row.env}/peaks/{prefix}__final__{sid}_peaks.{peaktype}Peak"
+                    file = (f"{RESULTS_DIR}/{row.env}/peaks/{_peak_prefix_for_sample(sid, row.env)}"
+                            f"__final__{sid}_peaks.{peaktype}Peak")
                     rep = parse_sample_name(sid)['replicate']
                     entries.append(dict(levels=row.Levels, mark=row.sample_type, assay=row.Assay, replicate=rep,
                                         sid=sid, file=file, type=row.sample_type, group=row['sample_name']))

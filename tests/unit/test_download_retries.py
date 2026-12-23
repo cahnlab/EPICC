@@ -250,6 +250,7 @@ def test_rfam_downloads_retry_into_files(rule):
 
 
 @pytest.mark.parametrize("text,rule", [(ENV_SETUP, "check_fasta"), (ENV_SETUP, "check_gff"),
+                                       (ENV_SETUP, "check_gtf"),
                                        (SAMPLE_TREE, "fetch_dmc_input"),
                                        (SAMPLE_TREE, "fetch_aligned_input")])
 def test_url_downloads_use_curl_retry(text, rule):

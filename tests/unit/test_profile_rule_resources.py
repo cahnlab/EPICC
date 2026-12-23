@@ -133,6 +133,20 @@ class TestWorkflowProfile:
         assert not old.exists()
 
 
+def test_every_cluster_rule_has_an_entry():
+    """A rule sent to the cluster without one gets the site's defaults."""
+    import re
+    profile = yaml.safe_load((REPO / "profiles" / "default" / "config.yaml").read_text())
+    missing = []
+    for path in [REPO / "workflow" / "Snakefile", *(REPO / "workflow" / "rules").glob("*.smk")]:
+        parts = re.split(r"^\s*(?:rule|checkpoint) (\w+):", path.read_text(), flags=re.M)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            local = re.search(r"^\s*localrule:\s*True", body, re.M)
+            missing += [f"{key}: {name}" for key in ("set-resources", "set-threads")
+                        if not local and name not in profile[key]]
+    assert missing == []
+
+
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
     assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]') == 2

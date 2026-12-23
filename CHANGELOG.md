@@ -45,7 +45,7 @@ Changes since 0.9.0.
 - Single-end ATAC-seq samples give peaks and tracks.
 - The coverage tracks of ChIP replicates are normalised for sequencing depth, and so is their PCA.
 - The selected peaks of a merged sample are those found in both pseudo-replicates.
-- Motifs are looked for around the middle of peaks that have no summit.
+- Motifs are looked for around the middle of peaks that have no summit, and in peaks at the end of a sequence.
 - An IDR job stopped and tried again lists each region once.
 - `chip_fingerprint_plots: false` makes no fingerprint plot.
 
@@ -97,13 +97,14 @@ Changes since 0.9.0.
 - With all replicates shown, each has its own shade.
 - Browsers take extra annotation tracks and any number of highlights.
 - Peaks and clusters on a chromosome without genes are marked `No_gene`.
+- UpSet plots of single replicates take each one's own peaks, single-end or paired-end.
 - UpSet plots share one style, use little memory, and are drawn per size class for small RNAs.
 - PCA is made from the coverage tracks, one point per replicate.
 
 ### Command line
 
 - `epicc register` and `epicc cache status` show the samples and what is stored for each.
-- `epicc clean --tmp` removes temporary folders left by killed jobs.
+- `epicc clean --tmp` removes temporary folders left by killed jobs, and `--conda-envs` the software environments no step uses any more.
 - `--ref-genome`, `--analysis-name` and `--te-file` for a run.
 - Relative paths are read from the folder the command is run in.
 - `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
@@ -130,6 +131,7 @@ Changes since 0.9.0.
 - Clearer texts for beginners, with required and optional sections.
 - Rows can be commented out or duplicated as a block, with undo and redo buttons.
 - The sheet can be copied as a command to paste on a cluster.
+- Every factor of an imported sheet is kept, changing a row's assay clears what the new one doesn't take, and an emptied number is reported.
 - Factors can be reordered, and several genomes picked for one sample.
 - Previews of the heatmap colours, browser colours and plot order.
 
@@ -137,6 +139,7 @@ Changes since 0.9.0.
 
 - The JASPAR motifs are downloaded for each genome's group of species (`jaspar_db`), with a fixed release by default.
 - Motif analysis is faster, and a new motif database reruns only the comparison.
+- The GTF file of a genome can be a URL, as its other files.
 - Another transposon file can be used for one run without replacing the first one's results.
 - GO works with a genome folder given as a full path.
 - GO files can be given as URLs, and genome files can end in `.fna`.

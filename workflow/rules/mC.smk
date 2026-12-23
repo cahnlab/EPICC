@@ -509,7 +509,7 @@ rule track_merged_mc:
              || -s "$outdir/${{sname}}__CHH.bedGraph" ]]; then
             printf "\nERROR: %s has no covered cytosine in any context.\n" "$sname"
             printf "The CX report is all-zero coverage, so mapping produced no usable reads.\n"
-            printf "Check results/mC/reports for this sample: an empty input FASTQ (a run\n"
+            printf "Check %s/mC/reports for this sample: an empty input FASTQ (a run\n" "{config[output_dir]}"
             printf "whose real layout does not match Read_layout is the usual cause) or a\n"
             printf "failed alignment both end up here.\n"
             exit 1

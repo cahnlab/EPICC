@@ -167,7 +167,7 @@ class TestKnownName:
     ])
     def test_pipeline_peak_file(self, ns, peak_file, region_file):
         assert ns["define_chipseq_target_file"](_wc(peak_file)) == [
-            region_file, "genomes/test_genome/test_genome.fa"]
+            region_file, "genomes/test_genome/test_genome.fa", "genomes/test_genome/chrom.sizes"]
 
     @pytest.mark.parametrize("label", [
         "peaks_H3K4me3", "selected_peaks__mine", "idr_peaks__mine"])
@@ -176,10 +176,12 @@ class TestKnownName:
         it is the label, not an unknown pipeline peak file."""
         monkeypatch.setitem(ns["config"], "motif_target_file_label", label)
         assert ns["define_chipseq_target_file"](_wc(label)) == [
-            "/data/target_regions.bed", "genomes/other_genome/other_genome.fa"]
+            "/data/target_regions.bed", "genomes/other_genome/other_genome.fa",
+            "genomes/other_genome/chrom.sizes"]
 
     def test_target_label(self, ns):
         """The label's regions and genome come from the options file."""
         assert ns["define_chipseq_target_file"](_wc(LABEL)) == [
-            "/data/target_regions.bed", "genomes/other_genome/other_genome.fa"]
+            "/data/target_regions.bed", "genomes/other_genome/other_genome.fa",
+            "genomes/other_genome/chrom.sizes"]
         assert ns["define_jaspar_db"](_wc(LABEL)) == "jaspar_of_other_genome"

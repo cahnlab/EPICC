@@ -115,7 +115,6 @@ def define_final_rna_output(ref_genome):
     elif len(filtered_samples2['Sample'].drop_duplicates()) == 1:
         deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
 
-
     results = map_files + bigwig_files
 
     results += qc_files
@@ -330,7 +329,7 @@ rule track_merged_rna_stranded:
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
         bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
-        temp(return_log_rna("{sample_name}", "making_bigiwig", ""))
+        temp(return_log_rna("{sample_name}", "making_bigwig", ""))
     conda: CONDA_ENV_RNA
     shell:
         """
@@ -378,7 +377,7 @@ rule track_merged_rna_unstranded:
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
         bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
-        temp(return_log_rna("{sample_name}", "making_bigiwig", ""))
+        temp(return_log_rna("{sample_name}", "making_bigwig", ""))
     conda: CONDA_ENV_RNA
     shell:
         """

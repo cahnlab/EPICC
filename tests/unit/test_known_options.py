@@ -762,7 +762,18 @@ def test_names_that_yaml_reads_as_something_else(shipped, option, value):
 
 @pytest.mark.parametrize("config", [
     {"plot_theme": "dark"}, {"plot_theme_overrides": {"base_size": "large"}},
-    {"plot_theme_overrides": {"grid_minor": "maybe"}}, {"plot_theme_overrides": {"no_such_key": 1}}])
+    {"plot_theme_overrides": {"grid_minor": "maybe"}}, {"plot_theme_overrides": {"no_such_key": 1}},
+    {"plot_theme_overrides": {"panel_width": -1}}, {"plot_theme_overrides": {"heatmap_raster_dpi": 0}},
+    {"plot_theme_overrides": {"legend_max_rows": 2.5}}, {"plot_theme_overrides": {"strip_face": "foo"}},
+    {"plot_theme_overrides": {"strip_fill": "blu"}}, {"plot_theme_overrides": {"dash_cycle": ["solid", "dash"]}},
+    {"plot_theme_overrides": {"dash_cycle": ["444"]}},
+    {"plot_theme_overrides": {"heatmap_colors": {"mC": ["white", "blu"]}}}])
 def test_theme_values_are_checked_at_the_start(config):
     with pytest.raises(ValueError, match="plot_theme"):
         plot_theme_spec(config)
+
+
+def test_theme_values_as_r_takes_them():
+    plot_theme_spec({"plot_theme_overrides": {
+        "panel_spacing": 0, "strip_face": "bold.italic", "strip_fill": "#c00", "heatmap_missing_color": "Light Grey",
+        "dash_cycle": ["solid", "F282", "44"], "heatmap_raster_dpi": "300", "heatmap_colors": {"mC": ["white", "dark green"]}}})

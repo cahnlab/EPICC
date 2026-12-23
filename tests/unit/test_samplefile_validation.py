@@ -214,6 +214,12 @@ class TestGenomeConfigPathExistence:
         )
         check_genome_config(_minimal_sample_df(), cfg)
 
+    def test_structural_rna_url_is_refused(self):
+        cfg = self._genome_cfg(fasta_file="https://e.org/g.fa", gff_file="https://e.org/g.gff3",
+                               structural_rna_fafile="https://e.org/rna.fa")
+        with pytest.raises(ValueError, match="structural_rna_fafile 'https://e.org/rna.fa' must be a file on"):
+            check_genome_config(_minimal_sample_df(assay="sRNA"), cfg)
+
     def test_te_file_existence(self, tmp_path):
         fa = tmp_path / "g.fa"
         fa.write_bytes(b"")
