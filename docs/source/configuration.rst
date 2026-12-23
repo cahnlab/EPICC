@@ -734,7 +734,7 @@ Browsers
 - ``browser_extra_tracks`` (default none): extra BED files drawn as annotation rows under the TE track, such as peaks or DMRs. Each entry is a path, or ``{file, label, color}``.
 - ``browser_scales`` (default ``sample``): each track on its own y axis, or ``type`` for one axis per kind of signal.
 - ``fixed_mc_scales`` (default ``true``): mC tracks use a fixed y axis, up to ``fixed_mcg``, ``fixed_mchg`` and ``fixed_mchh`` (default 100, 80 and 60 %).
-- ``chromosome_bs`` (default 50000): the bin size, in bp, of whole-chromosome browser plots.
+- ``chromosome_bs`` (default 50000): the bin size, in bp, of whole-chromosome browser plots. There, genes and TEs are drawn as their number per bin rather than one by one.
 
 .. code-block:: yaml
 

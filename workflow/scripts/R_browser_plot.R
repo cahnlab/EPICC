@@ -17,7 +17,8 @@ args = commandArgs(trailingOnly=TRUE)
 # 6 highlight starts, 7 highlight widths (both may be empty files),
 # 8 extra-track table (Label/Color/Path, one row per BED track; may be empty),
 # 9-12 outline and fill of the genes track, then of the TEs track
-# (browser_colors)
+# (browser_colors), 13-14 gene and TE counts per bin (bedGraph; written for
+# whole chromosomes, empty otherwise), drawn in place of the gene and TE models
 
 nonempty_path<-function(p) { file.exists(p) && file.info(p)$size > 0 }
 nonempty<-function(i) { length(args) >= i && nonempty_path(args[i]) }
@@ -102,6 +103,15 @@ for ( i in c(1:tot) ) {
 axistrack<-GenomeAxisTrack(scale=0.1, labelPos="above")
 tetrack<-AnnotationTrack(tes, name="TEs", stacking = "dense", col = teline, fill = tefill, shape="box", rotation.title=0, cex.title=0.5, lwd=0.1, fontsize=12, fontcolor.title="black")
 
+# Whole chromosomes: the number of genes and of TEs per bin, as histograms in
+# the annotation tracks' colours, instead of thousands of models.
+density_track<-function(path, name, line, fill) {
+	DataTrack(import(path, format="bedGraph"), type="histogram", name=name, col.histogram=line, fill.histogram=fill,
+	          rotation.title=0, cex.title=0.5, fontsize=12, fontcolor.title="black", col.axis="black", cex.axis=0.5)
+}
+genedensity<-if ( nonempty(13) ) density_track(args[13], "Genes", geneline, genefill) else NULL
+if ( nonempty(14) ) tetrack<-density_track(args[14], "TEs", teline, tefill)
+
 # Gene track layouts, most detailed first. Gviz refuses to draw a squished
 # track whose rows don't fit the space it gets ("Too many stacks to draw"),
 # which happens on gene-dense or wide regions (issue #98). Each fallback trades
@@ -146,7 +156,10 @@ draw_browser<-function(genetrack) {
 	grid::popViewport()
 }
 
-for ( layout_name in names(gene_layouts) ) {
+if ( !is.null(genedensity) ) {
+	draw_browser(genedensity)
+	drawn<-TRUE
+} else for ( layout_name in names(gene_layouts) ) {
 	drawn<-tryCatch({
 		draw_browser(make_gene_track(gene_layouts[[layout_name]]))
 		TRUE

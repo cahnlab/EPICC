@@ -1460,6 +1460,8 @@ rule prep_browser_on_region:
         filenames = f"{RESULTS_DIR}/combined/matrix/filenames__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         genes = f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.gff",
         tes = f"{RESULTS_DIR}/combined/matrix/tes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed",
+        genes_density = f"{RESULTS_DIR}/combined/matrix/genes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
+        tes_density = f"{RESULTS_DIR}/combined/matrix/tes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
@@ -1517,14 +1519,26 @@ rule prep_browser_on_region:
         ### To get genes in the region
         bedtools intersect -a {input.all_genes} -b {output.templocus} | cut -f4 > {output.tempgenes}
         if [[ "{params.target_name}" == "full_chromosomes" ]]; then
-            printf "Do not include genes in whole chromosomes\n"
+            # A whole chromosome holds thousands of genes and TEs, too many to
+            # draw one by one: their number per bin is drawn instead.
+            printf "Gene and TE density in bins of %s bp on whole chromosomes\n" "${{binsize}}"
             touch {output.genes}
+            bedtools makewindows -b {output.templocus} -w "${{binsize}}" > "$TMPDIR/windows.bed"
+            bedtools intersect -a "$TMPDIR/windows.bed" -b {input.all_genes} -c > {output.genes_density}
+            if [[ -n "{input.TE_file}" && -s "{input.TE_file}" ]]; then
+                bedtools intersect -a "$TMPDIR/windows.bed" -b {input.TE_file} -c > {output.tes_density}
+            else
+                touch {output.tes_density}
+            fi
         elif [[ -s "{output.tempgenes}" ]]; then
             printf "Getting gene track\n"
             bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
         else
             printf "No genes in this region\n"
             touch {output.genes}
+        fi
+        if [[ "{params.target_name}" != "full_chromosomes" ]]; then
+            touch {output.genes_density} {output.tes_density}
         fi
         ### TEs in the region, from the genome's TE BED file.
         if [[ -n "{input.TE_file}" && -s "{input.TE_file}" && "{params.target_name}" != "full_chromosomes" ]]; then
@@ -1637,6 +1651,8 @@ rule make_single_loci_browser_plot:
         filenames = f"{RESULTS_DIR}/combined/matrix/filenames__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         genes = f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.gff",
         tes = f"{RESULTS_DIR}/combined/matrix/tes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed",
+        genes_density = f"{RESULTS_DIR}/combined/matrix/genes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
+        tes_density = f"{RESULTS_DIR}/combined/matrix/tes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
@@ -1675,7 +1691,7 @@ rule make_single_loci_browser_plot:
             END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
-        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours}
+        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"
         rm -rf {params.trackfolder}
         }} 2>&1 | tee -a "{log}"
         """

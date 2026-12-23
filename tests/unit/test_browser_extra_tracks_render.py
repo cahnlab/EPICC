@@ -154,3 +154,51 @@ plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
     pdf = (tmp_path / "out.pdf").read_bytes()
     # 4 tracks + half an inch of title, in points
     assert b"/MediaBox [0 0 864 324]" in pdf
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript with Gviz")
+def test_whole_chromosomes_draw_gene_and_te_density(tmp_path):
+    """On whole chromosomes the rule writes gene and TE counts per bin
+    (arguments 13-14); they are drawn as histograms named Genes and TEs, in
+    place of the empty gene and TE rows."""
+    probe = tmp_path / "probe.R"
+    probe.write_text(f"""
+suppressMessages(library(rtracklayer))
+gr <- GenomicRanges::GRanges("Chr1", IRanges::IRanges(seq(1, 19951, by = 50), width = 50), score = 1)
+GenomeInfoDb::seqlengths(gr) <- c(Chr1 = 20000)
+export.bw(gr, "{tmp_path}/s.bw")
+orig <- Gviz::plotTracks
+assignInNamespace("plotTracks", function(trackList, ...) {{
+  kinds <- vapply(trackList, function(t) paste0(class(t)[1], ":", names(t)), "")
+  writeLines(kinds, "{tmp_path}/probe.txt")
+  orig(trackList, ...)
+}}, ns = "Gviz")
+plotTracks <- get("plotTracks", envir = asNamespace("Gviz"))
+""")
+    (tmp_path / "tracks.txt").write_text(
+        "Name\tPath\tBackcolor\tTrackcolor\tFillcolorplus\tFillcolorminus\tYmin\tYmax\n"
+        f"WT\t{tmp_path}/s.bw\tblue\tblue\tblue\tblue\t0\t2\n")
+    (tmp_path / "genes.bedGraph").write_text("Chr1\t0\t10000\t3\nChr1\t10000\t20000\t5\n")
+    (tmp_path / "tes.bedGraph").write_text("Chr1\t0\t10000\t7\nChr1\t10000\t20000\t1\n")
+    for f in ("genes.gff", "tes.bed", "hs.txt", "hw.txt"):
+        (tmp_path / f).write_text("")
+    runner = tmp_path / "run.R"
+    runner.write_text(
+        f'source("{probe}")\n'
+        f'commandArgs <- function(trailingOnly = FALSE) c("{tmp_path}/tracks.txt", "{tmp_path}/genes.gff", '
+        f'"{tmp_path}/tes.bed", "Chr1", "{tmp_path}/out.pdf", "{tmp_path}/hs.txt", "{tmp_path}/hw.txt", "", '
+        f'"black", "grey60", "darkgray", "lightgreen", "{tmp_path}/genes.bedGraph", "{tmp_path}/tes.bedGraph")\n'
+        f'source("{SCRIPT}")\n')
+    proc = subprocess.run([RSCRIPT, str(runner)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    kinds = (tmp_path / "probe.txt").read_text().split()
+    assert kinds[1:3] == ["DataTrack:Genes", "DataTrack:TEs"]
+
+
+def test_rule_writes_density_on_whole_chromosomes_only():
+    rules = (REPO / "workflow" / "rules" / "combined_analysis.smk").read_text()
+    prep = rules[rules.index("rule prep_browser_on_region:"):rules.index("rule make_single_loci_browser_plot:")]
+    assert "bedtools intersect -a \"$TMPDIR/windows.bed\" -b {input.all_genes} -c > {output.genes_density}" in prep
+    assert 'if [[ "{params.target_name}" != "full_chromosomes" ]]; then\n            touch {output.genes_density} {output.tes_density}' in prep
+    plot = rules[rules.index("rule make_single_loci_browser_plot:"):rules.index("rule merge_region_browser_plots:")]
+    assert '{params.annotation_colours} "{input.genes_density}" "{input.tes_density}"' in plot
