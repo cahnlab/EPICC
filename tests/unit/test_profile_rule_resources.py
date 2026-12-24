@@ -89,6 +89,11 @@ class TestMerge:
         assert m["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "2d"}
         assert m["set-threads"]["map_srna"] == 16
 
+    @pytest.mark.parametrize("text,value", [("9000", 9000), ("1.5", 1.5), ("2d", "2d"), ("inf", "inf"),
+                                            ("nan", "nan"), ("'--qos=x'", "'--qos=x'")])
+    def test_list_values(self, text, value):
+        assert epicc._list_value(text) == value
+
     def test_base_untouched(self):
         before = yaml.safe_dump(BASE)
         epicc._merge_per_rule(BASE, {"set-resources": {"map_srna": {"mem_mb": 1}}})

@@ -1230,13 +1230,18 @@ def _list_value(text):
     a number as a number, anything else as text. Written to the merged
     profile as text, a number ('9000') stopped the run: Snakemake reads a
     profile's text as a string, and mem_mb must be a number."""
+    import math
     text = text.strip()
-    for kind in (int, float):
-        try:
-            return kind(text)
-        except ValueError:
-            pass
-    return text
+    try:
+        return int(text)
+    except ValueError:
+        pass
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    # float() takes 'inf' and 'nan', which may be names (a partition)
+    return number if math.isfinite(number) else text
 
 
 def _per_rule_entries(value, key):
