@@ -85,8 +85,9 @@ class TestMerge:
         user = {"set-resources": ["map_srna:mem_mb=77000", "map_srna:runtime=2d"],
                 "set-threads": ["map_srna=16"]}
         m = epicc._merge_per_rule(BASE, user)
-        assert m["set-resources"]["map_srna"] == {"mem_mb": "77000", "runtime": "2d"}
-        assert m["set-threads"]["map_srna"] == "16"
+        # numbers as numbers (Snakemake stops on a text mem_mb), the rest as text
+        assert m["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "2d"}
+        assert m["set-threads"]["map_srna"] == 16
 
     def test_base_untouched(self):
         before = yaml.safe_dump(BASE)
@@ -150,6 +151,10 @@ def test_every_cluster_rule_has_an_entry():
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
     assert src.count('per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))') == 2
+    # taken out only where a copy of the workflow profile takes them
+    assert src.count('    if Path(workflow_profile).is_dir():\n'
+                     '        # kept on Snakemake\'s command line otherwise, with no copy to merge into\n'
+                     '        per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))') == 2
     assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile, per_rule)]') == 2
     # the --dag / --rulegraph render of validate too
     assert 'cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, None, per_rule)]' in src
@@ -184,13 +189,13 @@ class TestPassthroughPerRule:
         # every other rule keeps the workflow profile's entries
         assert merged["set-resources"]["analyze_all_srna_samples_on_target_file"] == \
             BASE["set-resources"]["analyze_all_srna_samples_on_target_file"]
-        assert merged["set-threads"] == {"map_srna": 8, "align_bismark": "4"}
+        assert merged["set-threads"] == {"map_srna": 8, "align_bismark": 4}
 
     def test_without_a_profile(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         wp = _profile(tmp_path / "default", BASE)
         out = epicc._workflow_profile_with_user_rules(str(wp), None, {"set-threads": ["map_srna=2"]})
-        assert yaml.safe_load((Path(out) / "config.yaml").read_text())["set-threads"]["map_srna"] == "2"
+        assert yaml.safe_load((Path(out) / "config.yaml").read_text())["set-threads"]["map_srna"] == 2
 
     def test_unknown_rule_on_the_command_line(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -198,6 +203,7 @@ class TestPassthroughPerRule:
         with pytest.raises(SystemExit) as exc:
             epicc._workflow_profile_with_user_rules(str(wp), None, {"set-resources": ["align_chipp:mem_mb=1"]})
         assert "align_chipp" in str(exc.value) and "after --" in str(exc.value)
+        assert "Check the command line" in str(exc.value)
 
     def test_not_left_for_snakemake(self, tmp_path, monkeypatch):
         """The command run/validate build carries no --set-resources of its own."""
@@ -209,8 +215,18 @@ class TestPassthroughPerRule:
         assert "--set-resources" not in cmd
         wp = Path(cmd[cmd.index("--workflow-profile") + 1])
         merged = yaml.safe_load((wp / "config.yaml").read_text())
-        assert merged["set-resources"]["align_chip"]["runtime"] == "60"
+        assert merged["set-resources"]["align_chip"]["runtime"] == 60
         assert "mem_mb" in merged["set-resources"]["align_chip"]
+
+    def test_kept_without_a_workflow_profile_folder(self, tmp_path, monkeypatch):
+        """With no workflow profile folder to copy, they stay for Snakemake."""
+        monkeypatch.chdir(REPO)
+        args = epicc.build_parser().parse_args(
+            ["validate", "--samples", str(REPO / "tests/integration/data/test_samples_ChIP.tsv"),
+             "--options", str(REPO / "tests/integration/data/test_options_ChIP.yaml"), "--cores", "1",
+             "--workflow-profile", str(tmp_path / "no_such_profile")])
+        cmd = epicc.build_snakemake_cmd(args, ["--set-threads", "align_chip=3"], dry_run=True)
+        assert cmd[cmd.index("--set-threads") + 1] == "align_chip=3"
 
 
 class TestUnknownRules:

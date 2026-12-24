@@ -353,16 +353,15 @@ def render_graph(args, kind, snakemake_flag, output_path, extra_args=()):
     # --until and --forcerun, merged with the passthrough's (below, before
     # --config, which takes the passthrough's --config entries too).
     passthrough_config, extra = _split_passthrough_config(list(extra_args))
-    per_rule, extra = _split_passthrough_per_rule(extra)
+    workflow_profile = getattr(args, "workflow_profile", None) or str(repo / DEFAULT_WORKFLOW_PROFILE)
+    # merged into the workflow profile's copy (kept for Snakemake without one)
+    per_rule, extra = (_split_passthrough_per_rule(extra) if Path(workflow_profile).is_dir() else ({}, extra))
     until, forcerun, extra = _merged_rerun_lists(args, extra)
     cmd = (["snakemake"] + _named_target_first(args, extra)
            + [snakemake_flag, "--configfile", options_file, "--cores", "1", "--quiet"])
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
     # Honor the same workflow profile and config overrides as the run.
-    workflow_profile = getattr(args, "workflow_profile", None) or str(
-        repo / DEFAULT_WORKFLOW_PROFILE
-    )
     if Path(workflow_profile).is_dir():
         cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, None, per_rule)]
     overrides = []
@@ -1226,10 +1225,24 @@ def _profile_config_path(profile):
     return None
 
 
+def _list_value(text):
+    """A value of the CLI-style list form as Snakemake's own parser reads it:
+    a number as a number, anything else as text. Written to the merged
+    profile as text, a number ('9000') stopped the run: Snakemake reads a
+    profile's text as a string, and mem_mb must be a number."""
+    text = text.strip()
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return text
+
+
 def _per_rule_entries(value, key):
     """A profile's set-resources / set-threads as {rule: {resource: value}} or
     {rule: threads}. Accepts the mapping form and the CLI-style list form
-    ('rule:mem_mb=1000', 'rule=4')."""
+    ('rule:mem_mb=1000', 'rule=4'), whose numbers are read as numbers."""
     if not value:
         return {}
     if isinstance(value, dict):
@@ -1239,11 +1252,11 @@ def _per_rule_entries(value, key):
         item = str(item)
         if key == "set-threads":
             rule, _, threads = item.partition("=")
-            out[rule.strip()] = threads.strip()
+            out[rule.strip()] = _list_value(threads)
         else:
             rule, _, res = item.partition(":")
             name, _, val = res.partition("=")
-            out.setdefault(rule.strip(), {})[name.strip()] = val.strip()
+            out.setdefault(rule.strip(), {})[name.strip()] = _list_value(val)
     return out
 
 
@@ -1279,7 +1292,7 @@ def _workflow_rule_names(repo):
     return names
 
 
-def _refuse_unknown_rules(cfg, cfg_path, known):
+def _refuse_unknown_rules(cfg, cfg_path, known, where="the profile"):
     """Stop on per-rule entries of a profile that name no rule of the workflow:
     Snakemake ignores them without a word."""
     if not known or not isinstance(cfg, dict):
@@ -1290,7 +1303,7 @@ def _refuse_unknown_rules(cfg, cfg_path, known):
     if unknown:
         many = len(unknown) > 1
         sys.exit(f"Unknown rule{'s' if many else ''} {', '.join(unknown)} in {cfg_path}. "
-                 f"Check the profile for a typo, or remove {'them' if many else 'it'}.")
+                 f"Check {where} for a typo, or remove {'them' if many else 'it'}.")
 
 
 def _workflow_profile_with_user_rules(workflow_profile, profile, cli=None):
@@ -1323,7 +1336,7 @@ def _workflow_profile_with_user_rules(workflow_profile, profile, cli=None):
             _refuse_unknown_rules(user, user_cfg, known)
     cli = cli or {}
     if cli:
-        _refuse_unknown_rules(cli, "the --set-resources / --set-threads after --", known)
+        _refuse_unknown_rules(cli, "the --set-resources / --set-threads after --", known, "the command line")
         user = _merge_per_rule(user, cli)
     if not any(user.get(k) for k in PER_RULE_PROFILE_KEYS):
         return workflow_profile
@@ -1728,8 +1741,9 @@ def build_snakemake_cmd(args, extra_args, *, dry_run=False, unlock=False):
     )
     # Execution mode
     profile, cores = detect_execution_mode(args)
-    per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))
     if Path(workflow_profile).is_dir():
+        # kept on Snakemake's command line otherwise, with no copy to merge into
+        per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))
         cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile, per_rule)]
     if profile:
         cmd += ["--profile", profile]
@@ -2435,8 +2449,9 @@ def cmd_output(args, extra_args):
         repo / DEFAULT_WORKFLOW_PROFILE
     )
     profile, cores = detect_execution_mode(args)
-    per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))
     if Path(workflow_profile).is_dir():
+        # kept on Snakemake's command line otherwise, with no copy to merge into
+        per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))
         cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile, per_rule)]
     if profile:
         cmd += ["--profile", profile]
