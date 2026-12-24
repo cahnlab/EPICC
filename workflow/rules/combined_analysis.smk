@@ -1638,9 +1638,10 @@ rule prep_browser_on_region:
                     ymin=0
                     ymax={params.chh_scale}
                 fi
-            elif [[ ${{mark}} == mC* ]]; then
+            elif [[ ${{mark}} == "mCG" || ${{mark}} == "mCHG" || ${{mark}} == "mCHH" ]]; then
                 # Autoscaled methylation keeps to 0-100 %: the 20 % margin
-                # above the highest value drew axes up to 120 %.
+                # above the highest value drew axes up to 120 %. The contexts
+                # by name: an IP_target may start with mC (mCherry).
                 ymin=0
                 ymax=$(awk -v y="${{ymax}}" 'BEGIN {{print (y > 100 ? 100 : y)}}')
             fi

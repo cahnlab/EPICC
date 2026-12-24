@@ -225,7 +225,7 @@ def test_whole_chromosomes_count_genes_and_tes_per_bin(tmp_path):
 
 @pytest.mark.parametrize("mc_scales,mark,ymax,want", [
     ("False", "mCG", "120", "0 100"), ("False", "mCHH", "36", "0 36"), ("False", "H3K9me2", "120", "-2 120"),
-    ("True", "mCG", "120", "0 100")])
+    ("False", "mCherry", "120", "-2 120"), ("True", "mCG", "120", "0 100")])
 def test_autoscaled_methylation_stops_at_100(tmp_path, mc_scales, mark, ymax, want):
     """A browser's autoscaled methylation track (fixed_mc_scales: false) keeps
     to 0-100 %: the 20 % margin above the highest value drew axes to 120 %.
