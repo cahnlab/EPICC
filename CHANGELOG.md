@@ -111,6 +111,7 @@ Changes since 0.9.0.
 - PCA is made from the coverage tracks, one point per replicate.
 - Browser pages start with a short title strip instead of a blank band, and a highlighted region inside a larger one stays visible.
 - Whole-chromosome browsers draw the number of genes and TEs per bin.
+- Autoscaled methylation tracks of the browser stop at 100 %.
 - Up to 10 samples get 10 distinct colours, and the per-mark profiles of all data types name each sample once.
 
 ### Command line

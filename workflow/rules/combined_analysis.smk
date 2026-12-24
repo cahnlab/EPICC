@@ -1638,6 +1638,11 @@ rule prep_browser_on_region:
                     ymin=0
                     ymax={params.chh_scale}
                 fi
+            elif [[ ${{mark}} == mC* ]]; then
+                # Autoscaled methylation keeps to 0-100 %: the 20 % margin
+                # above the highest value drew axes up to 120 %.
+                ymin=0
+                ymax=$(awk -v y="${{ymax}}" 'BEGIN {{print (y > 100 ? 100 : y)}}')
             fi
             printf "${{key}}\t${{path}}.bw\t${{ymin}}\t${{ymax}}\n" >> {output.filenames}
         done < {params.sample_table}

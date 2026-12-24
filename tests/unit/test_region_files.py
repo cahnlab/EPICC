@@ -221,3 +221,20 @@ def test_whole_chromosomes_count_genes_and_tes_per_bin(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (tmp_path / "gd.bg").read_text() == "chr1\t1\t1001\t2\nchr1\t1001\t2001\t1\nchr1\t2001\t3000\t0\n"
     assert (tmp_path / "td.bg").read_text() == "chr1\t1\t1001\t0\nchr1\t1001\t2001\t0\nchr1\t2001\t3000\t1\n"
+
+
+@pytest.mark.parametrize("mc_scales,mark,ymax,want", [
+    ("False", "mCG", "120", "0 100"), ("False", "mCHH", "36", "0 36"), ("False", "H3K9me2", "120", "-2 120"),
+    ("True", "mCG", "120", "0 100")])
+def test_autoscaled_methylation_stops_at_100(tmp_path, mc_scales, mark, ymax, want):
+    """A browser's autoscaled methylation track (fixed_mc_scales: false) keeps
+    to 0-100 %: the 20 % margin above the highest value drew axes to 120 %.
+    Other tracks keep their range, and fixed scales theirs."""
+    rules = (RULES / "combined_analysis.smk").read_text()
+    block = rules[rules.index("rule prep_browser_on_region:"):]
+    part = re.search(r'\n( +if \[\[ \{params.mc_scales\} == "True" \]\]; then\n.*?\n {12}fi\n)', block, re.S).group(1)
+    script = f"set -euo pipefail\nmark={mark}\nymin=-2\nymax={ymax}\n" + part.format(
+        params=SimpleNamespace(mc_scales=mc_scales, cg_scale=100, chg_scale=80, chh_scale=60)) + 'echo "$ymin $ymax"\n'
+    proc = run(script, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == want
