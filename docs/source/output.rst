@@ -579,6 +579,14 @@ Performed with ComplexUpset.
 
    UpSet plot of small RNA clusters, first page (every size class together)
 
+.. _fig-upset-srna-24nt:
+
+.. figure:: images/Upset_combined_clusters__sRNA__suvhs__ColCEN_24nt.png
+   :alt: Upset_combined_clusters__sRNA__suvhs__ColCEN_24nt
+   :align: center
+
+   The page of the clusters found only as 24 nt small RNAs: the polIV mutant has almost none
+
 The sRNA plot is a multi-page PDF:
 
 - one page with every size class together;
@@ -696,12 +704,12 @@ PCA
 
 - Example:
 
-.. figure:: images/PCA__mCG__suvhs__ColCEN.png
-   :alt: PCA__mCG__suvhs__ColCEN
+.. figure:: images/PCA__ChIP__suvhs__ColCEN.png
+   :alt: PCA__ChIP__suvhs__ColCEN
    :align: center
    :width: 80%
 
-   PCA of the CG methylation of four samples (top), and the share of the variation each component explains (bottom)
+   PCA of the ChIP-seq replicates of a run, controls included (top), and the share of the variation each component explains (bottom)
 
 (the actual output is in pdf format)
 
@@ -791,6 +799,99 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
 (the actual outputs are in pdf format)
 
+- On your own regions, with ``epicc output`` (see :ref:`epicc output <ref-additional-output>`), the same plots are named after the plot label. The examples below take two groups of regions found by a run comparing a mutant (suvh1/3) with the wild type: those that gain H3K9me2 in the mutant, and those that gain CHH methylation.
+
+.. _fig-heatmap-regions:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels H3K9me2_gain,CHH_hyper_DMRs \
+     --plot-label usecase \
+     --ref-genome ColCEN \
+     --env all
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase
+   :align: center
+
+   Heatmap of the two groups of regions (111 and 78 rows), every data type of the run. Open the image on its own to zoom in.
+
+.. _fig-heatmap-options:
+
+The ChIP-seq samples only, with region labels, a colour map per mark, one scale per sample, H3K9me2 fixed from -2 to 2, the columns grouped by sample with SUVH1 and SUVH3 first, and no profile above the columns:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels "H3K9me2 gain,CHH hyper-DMRs" \
+     --plot-label usecase_chip_options \
+     --ref-genome ColCEN \
+     --env ChIP \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,SUVH1=Greens,SUVH3=Purples \
+     --heatmaps-scales sample \
+     --heatmap-plot-range H3K9me2=-2:2 \
+     --no-heatmap-profile \
+     --plot-group-by sample \
+     --mark-order SUVH1,SUVH3,H3K9me2,H3K27me3
+
+.. figure:: images/Heatmap__regions__ChIP__suvhs__ColCEN__usecase_chip_options.png
+   :alt: Heatmap__regions__ChIP__suvhs__ColCEN__usecase_chip_options
+   :align: center
+
+.. _fig-heatmap-colors:
+
+Every data type, a colour map per ChIP mark and for RNA-seq, the columns grouped by sample, wild type first:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels H3K9me2_gain,CHH_hyper_DMRs \
+     --plot-label usecase_colors \
+     --ref-genome ColCEN \
+     --env all \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,SUVH1=Greens,SUVH3=Purples,RNAseq=white:darkgreen \
+     --plot-group-by sample \
+     --sample-order genotype=WT:suvh1_3:ros1:rdd:polIV:polV
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase_colors.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase_colors
+   :align: center
+
+   Open the image on its own to zoom in.
+
+.. _fig-profile-regions:
+
+``Profile_permark__`` of the ChIP-seq samples on the two groups of regions, one dash pattern per group:
+
+.. code-block:: bash
+
+   epicc output --plot-type metaplot \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels "H3K9me2 gain,CHH hyper-DMRs" \
+     --plot-label usecase_chip \
+     --ref-genome ColCEN \
+     --env ChIP
+
+.. figure:: images/Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip.png
+   :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip
+   :align: center
+
+The same with the ``presentation`` theme, a band of one standard error around each curve, every replicate drawn (each a shade of its sample's colour), and the H3K9me2 panel fixed from -1 to 2:
+
+.. code-block:: bash
+
+   epicc output --plot-type metaplot ... --plot-label usecase_chip_style \
+     --profile-plot-range H3K9me2=-1:2 \
+     -- --config plot_theme=presentation "plot_theme_overrides={profile_type: se}" plot_allreps=True
+
+.. figure:: images/Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style.png
+   :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style
+   :align: center
+
 
 Browser screenshots
 +++++++++++++++++++
@@ -808,7 +909,7 @@ Performed with Gviz.
    :align: center
    :width: 70%
 
-   Browser shot of the whole of chromosome 1 (bins of 50 kb): ChIP-seq, RNA-seq and sRNA-seq by strand, then DNA methylation by context
+   Browser shot of the whole of chromosome 1 (bins of 50 kb): the number of genes and of TEs per bin, then ChIP-seq, RNA-seq and sRNA-seq by strand, then DNA methylation by context
 
 - Browser shot over target regions::
 
@@ -818,12 +919,42 @@ Performed with Gviz.
 
 - Example:
 
-.. figure:: images/Browser_loci__all__suvhs__ColCEN.png
-   :alt: Browser_loci__all__suvhs__ColCEN
+Made with:
+
+.. code-block:: bash
+
+   epicc output --plot-type browser \
+     --input-file loci.bed \
+     --plot-label loci24 \
+     --ref-genome ColCEN \
+     --env all \
+     -- --config "srna_heatmap_sizes=[24]" fixed_mc_scales=False
+
+.. figure:: images/Browser_loci24__all__suvhs__ColCEN.png
+   :alt: Browser_loci24__all__suvhs__ColCEN
    :align: center
    :width: 70%
 
-   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted (the SUVH1 peak, where the gene gains CHH methylation in the mutant)
+   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted: the SUVH1 peak (red) and, inside it, the CHH DMR where the gene gains methylation in the mutant (blue). Only the 24 nt small RNAs are drawn (``srna_heatmap_sizes``), and each methylation track is scaled to its own data (``fixed_mc_scales: false``).
+
+.. _fig-browser-custom:
+
+The same with the ``tab10`` palette, H3K9me2 in dark red, the genes and TEs in other colours, the two groups of regions of the :ref:`heatmap examples <fig-heatmap-regions>` as extra tracks, and the mCHH tracks from 0 to 40 %:
+
+.. code-block:: bash
+
+   epicc output --plot-type browser ... --plot-label loci24_custom \
+     --browser-colors default=tab10,H3K9me2=darkred,genes=black:grey80,TEs=darkolivegreen3 \
+     --extra-tracks h3k9me2_gain.bed,chh_hyper.bed \
+     --extra-tracks-labels "H3K9me2 gain,CHH hyper-DMR" \
+     --extra-tracks-colors "#b2182b,#2166ac" \
+     --browser-plot-range mCHH=0:40 \
+     -- --config "srna_heatmap_sizes=[24]"
+
+.. figure:: images/Browser_loci24_custom__all__suvhs__ColCEN.png
+   :alt: Browser_loci24_custom__all__suvhs__ColCEN
+   :align: center
+   :width: 70%
 
 
 (the actual output is in pdf format)
