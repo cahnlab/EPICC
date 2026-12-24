@@ -116,7 +116,8 @@ def test_browser_values_of_each_region(tmp_path, name):
     want = [("chr1", "100", "900", "my gene", 100, "", ""), ("chr2", "50", "450", "B", 50, "60\n200\n", "20\n40\n")]
     for number, (chrom, start, end, label, size, hts, htw) in zip(lines, want):
         out = SimpleNamespace(**{k: str(tmp_path / f"{k}.{number}") for k in (
-            "filenames", "genes", "tes", "htstart", "htwidth", "name", "extras", "tempgenes", "templocus")},
+            "filenames", "genes", "tes", "genes_density", "tes_density", "htstart", "htwidth", "name", "extras",
+            "tempgenes", "templocus")},
             temparray=str(tmp_path / f"a{number}.npz"), tempvalues=str(tmp_path / f"v{number}.tab"))
         proc = run(shell_of(
             "combined_analysis.smk", "prep_browser_on_region",
@@ -137,6 +138,8 @@ def test_browser_values_of_each_region(tmp_path, name):
         # attributes and names keep their spaces
         assert Path(out.genes).read_text().rstrip("\n").endswith("Note=a protein kinase, putative")
         assert Path(out.tes).read_text() == ("chr1\t500\t600\tCopia 1\t0\t*\n" if chrom == "chr1" else "")
+        # gene and TE counts per bin are for whole chromosomes only
+        assert Path(out.genes_density).read_text() == Path(out.tes_density).read_text() == ""
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in ("curl", "pigz")), reason="needs curl and pigz")
