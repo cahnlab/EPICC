@@ -318,6 +318,8 @@ The file is a BED file: chromosome, start, end, and optionally a name, a score a
 - Several BED files joined by commas (``--input-file genes_up.bed,genes_down.bed``) are drawn as groups of rows in one heatmap, in the order given (the first on top), each sorted on its own. A group is named after its file, without the BED extension, and the plot label defaults to those names joined by ``_``. ``--region-labels "Up genes,Down genes"`` names the groups instead, one per file in the same order. Two groups with one name, and a name with a comma, are refused.
 - In the BED file, comment lines (``#``, and UCSC ``track`` and ``browser`` lines) are skipped, and a first line that is not a BED row is read as a header. A file where every region has 12 columns (BED12) keeps them, so ``--metagene`` in ``heatmaps.<kind>.base`` scales over the exons; any other file is read as BED6.
 
+The Output page has :ref:`an example of two groups of regions <fig-heatmap-regions>`, with its command.
+
 With ``--env all``, every sample sits in one figure with one row order. ChIP, ATAC, RNA and sRNA columns are smoothed; methylation columns are drawn as blocks, with cytosines without coverage in grey. Rows are sorted on the non-methylation columns, so methylation is read against the other marks; to sort on methylation itself, make the methylation heatmap with ``--env mC``. A full run makes these heatmaps of every data type, one per kind of matrix (``regions``, ``tss`` and ``tes``), on all genes, and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
 Above each column, the average profile of each group of rows is drawn. ``--no-heatmap-profile`` leaves it out.
@@ -331,6 +333,8 @@ Above each column, the average profile of each group of rows is drawn. ``--no-he
 
 
 To fix a colour scale yourself, give ``--heatmap-plot-range KEY=MIN:MAX,...``. A key is a data type (``ChIP``, ``ATAC``, ``RNAseq``, ``RAMPAGE``, ``sRNA``, ``mCG``, ...) or one mark (an IP target, ``sRNA_24nt``), which wins over its type: ``--heatmap-plot-range ATAC=0:1,RNAseq=-5:50``. The option can be repeated, each key once. A key matching no data type or mark of the run gets a warning (keys are case-sensitive). ``--profile-plot-range`` does the same for the y axis of the profiles above the columns. Plot ranges are given only on the ``epicc output`` command line, one plot at a time; an options file that sets ``plot_ranges`` is refused.
+
+The Output page has :ref:`an example <fig-heatmap-options>` with one scale per sample, a fixed range, region labels, a colour map per mark, columns grouped by sample and no profile, with its command.
 
 **Row order.** Rows are sorted by their mean signal (``heatmaps_sort_options: "mean"``); ``"median"`` sorts by median, and ``"no"`` keeps the order of the BED file.
 
@@ -356,12 +360,14 @@ Given a BED file, plots the average signal of each sample over the regions. It t
 It makes three PDF files (:ref:`examples <fig-metaplot>`):
 
 - ``Profile__``: one panel per sample, with a line per group of regions, told apart by dash pattern. Panels are in rows, one row per mark (or per sample with ``plot_order: {group_by: sample}``), at most 6 per row.
-- ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other.
+- ``Profile_pergroup__``: one panel per group of regions, with a line per sample and mark; the colour names the sample and the dash pattern the mark. With ``--env all`` or ``mC``, each mark (CG, CHG, CHH, each ChIP mark, ...) has a panel of its own on its own y axis, so marks are never drawn on top of each other, with a line per sample, named once in the legend.
 - ``Profile_permark__``: one panel per mark (with ``--env all``, every mark, each methylation context included), with a line per sample and groups of regions told apart by dash pattern.
 
 A full run draws them with ``--env all``, on all genes and on TEs when ``te_analysis`` is true (see :ref:`Heatmaps and metaplots <ref-output-heatmaps>` in the Output page).
 
 Profiles show the mean over the regions (``profiles_scale: "mean"``; ``"median"`` for the median). ``heatmaps_scales`` also sets their y axes: one range per mark under ``"type"``, per sample under ``"sample"``, and one for every panel under ``"shared"``, set the same way as deeptools' ``plotProfile`` (fitted to all the curves, with a 5% margin). Under ``"default"``, each panel fits its own curves, using the same calculation (except ``Profile_pergroup__`` outside ``--env all`` and ``mC``, whose panels fit all their curves together). ``--profile-plot-range KEY=MIN:MAX,...`` fixes the y axis of a data type or mark; a curve going beyond it runs along the panel's edge. The style is lines by default; ``plot_theme_overrides: {profile_type: fill}`` (or ``se``, ``std``) changes it.
+
+The Output page has :ref:`examples on two groups of regions <fig-profile-regions>`, plain and with the ``presentation`` theme, a standard-error band, every replicate and a fixed range, with their commands.
 
 
 Plotting browser screenshots on target regions
@@ -390,7 +396,7 @@ EPICC ships an example on the ColCEN genome, ``data/example_target_loci.bed``, w
 .. literalinclude:: ../../data/example_target_loci.bed
    :language: text
 
-The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
+The two highlight columns are optional: they mark parts of the view with coloured boxes, as many as you list, separated by commas. The first box is blue and the others red. Wider boxes are drawn first, so a box inside another one stays visible. Starts are chromosome positions, not positions within the region. In the example, the view of ``chr1:1000-5000`` gets a blue box over ``chr1:3000-3050`` and a red one over ``chr1:4000-4200``.
 
 - ``--env`` picks the data types: ``all``, ``most`` (all but methylation), or one of ``ChIP``, ``ATAC``, ``RNA``, ``sRNA``, ``mC``.
 - The genome's TEs are drawn below the genes (``browser_TE_file: true``, the default); ``false`` leaves them out. ``--te-file PATH`` draws another TE file for this plot, and turns the TE track on.
@@ -436,6 +442,8 @@ Given a list of genes (the same file as for the expression levels, above), tests
      --ref-genome ColCEN
 
 The genes are compared with all genes of the genome. To compare them with a smaller set, such as the genes expressed in your experiment, add ``--background expressed_genes.txt``, a tab-separated file whose first column holds gene IDs of the genome's annotation (this sets ``rnaseq_background_file`` for this analysis).
+
+Genes of your list that are not in the background are left out, and the log says how many. The analysis stops, with a message naming the file at fault, when there is nothing to test: the list or the background has no gene, none of the list's genes is in the background (often a list with other gene IDs than the annotation's), or the list holds every gene of the background.
 
 The results are two PDF treemaps (:ref:`examples <ref-go-analysis>`) in ``results/RNA/plots/``, ``topGO__<analysis_name>__<ref_genome>__<label>__BP_treemap.pdf`` (biological process) and ``..._MF_treemap.pdf`` (molecular function), and the enrichment tables in ``results/RNA/GO/``.
 

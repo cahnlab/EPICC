@@ -166,7 +166,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_names_read_by_r.py` | Names that look like numbers, logicals or missing values stay text in the R scripts, and numbers go by number in the statistics plots; one colour per sample; the sRNA DEG log |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
-| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run |
+| `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run, a user's list with no gene of the background (or an empty background, or every gene of it) stopping with a message naming both files |
 
 ### Small RNA
 

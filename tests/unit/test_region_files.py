@@ -116,7 +116,8 @@ def test_browser_values_of_each_region(tmp_path, name):
     want = [("chr1", "100", "900", "my gene", 100, "", ""), ("chr2", "50", "450", "B", 50, "60\n200\n", "20\n40\n")]
     for number, (chrom, start, end, label, size, hts, htw) in zip(lines, want):
         out = SimpleNamespace(**{k: str(tmp_path / f"{k}.{number}") for k in (
-            "filenames", "genes", "tes", "htstart", "htwidth", "name", "extras", "tempgenes", "templocus")},
+            "filenames", "genes", "tes", "genes_density", "tes_density", "htstart", "htwidth", "name", "extras",
+            "tempgenes", "templocus")},
             temparray=str(tmp_path / f"a{number}.npz"), tempvalues=str(tmp_path / f"v{number}.tab"))
         proc = run(shell_of(
             "combined_analysis.smk", "prep_browser_on_region",
@@ -137,6 +138,8 @@ def test_browser_values_of_each_region(tmp_path, name):
         # attributes and names keep their spaces
         assert Path(out.genes).read_text().rstrip("\n").endswith("Note=a protein kinase, putative")
         assert Path(out.tes).read_text() == ("chr1\t500\t600\tCopia 1\t0\t*\n" if chrom == "chr1" else "")
+        # gene and TE counts per bin are for whole chromosomes only
+        assert Path(out.genes_density).read_text() == Path(out.tes_density).read_text() == ""
 
 
 @pytest.mark.skipif(any(shutil.which(t) is None for t in ("curl", "pigz")), reason="needs curl and pigz")
@@ -199,3 +202,39 @@ def test_motif_regions(tmp_path, name, text, want):
     rows = [line.split("\t") for line in (tmp_path / "t.bed").read_text().splitlines()]
     assert [f"{r[3]}\t{r[1]}\t{r[2]}" for r in rows] == want
     assert (tmp_path / "t.fa").read_text().count(">") == len(want)
+
+
+@pytest.mark.skipif(shutil.which("bedtools") is None, reason="needs bedtools")
+def test_whole_chromosomes_count_genes_and_tes_per_bin(tmp_path):
+    """On whole chromosomes the rule writes the number of genes and of TEs per
+    bin of the region's bin size, for the browser to draw as histograms."""
+    rules = (RULES / "combined_analysis.smk").read_text()
+    block = rules[rules.index("rule prep_browser_on_region:"):]
+    branch = re.search(r'if \[\[ "\{params.target_name\}" == "full_chromosomes" \]\]; then\n(.*?)\n        elif', block, re.S).group(1)
+    (tmp_path / "locus.bed").write_text("chr1\t1\t3000\n")
+    (tmp_path / "genes.bed").write_text("chr1\t10\t20\tg1\t.\t+\nchr1\t50\t60\tg2\t.\t-\nchr1\t1500\t1600\tg3\t.\t+\n")
+    (tmp_path / "te.bed").write_text("chr1\t2100\t2200\tTE1\t0\t+\n")
+    script = "set -euo pipefail\nbinsize=1000\n" + branch.format(
+        output=SimpleNamespace(genes="genes.gff", templocus="locus.bed", genes_density="gd.bg", tes_density="td.bg"),
+        input=SimpleNamespace(all_genes="genes.bed", TE_file="te.bed"))
+    proc = run(script, tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "gd.bg").read_text() == "chr1\t1\t1001\t2\nchr1\t1001\t2001\t1\nchr1\t2001\t3000\t0\n"
+    assert (tmp_path / "td.bg").read_text() == "chr1\t1\t1001\t0\nchr1\t1001\t2001\t0\nchr1\t2001\t3000\t1\n"
+
+
+@pytest.mark.parametrize("mc_scales,mark,ymax,want", [
+    ("False", "mCG", "120", "0 100"), ("False", "mCHH", "36", "0 36"), ("False", "H3K9me2", "120", "-2 120"),
+    ("False", "mCherry", "120", "-2 120"), ("True", "mCG", "120", "0 100")])
+def test_autoscaled_methylation_stops_at_100(tmp_path, mc_scales, mark, ymax, want):
+    """A browser's autoscaled methylation track (fixed_mc_scales: false) keeps
+    to 0-100 %: the 20 % margin above the highest value drew axes to 120 %.
+    Other tracks keep their range, and fixed scales theirs."""
+    rules = (RULES / "combined_analysis.smk").read_text()
+    block = rules[rules.index("rule prep_browser_on_region:"):]
+    part = re.search(r'\n( +if \[\[ \{params.mc_scales\} == "True" \]\]; then\n.*?\n {12}fi\n)', block, re.S).group(1)
+    script = f"set -euo pipefail\nmark={mark}\nymin=-2\nymax={ymax}\n" + part.format(
+        params=SimpleNamespace(mc_scales=mc_scales, cg_scale=100, chg_scale=80, chh_scale=60)) + 'echo "$ymin $ymax"\n'
+    proc = run(script, tmp_path)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == want
