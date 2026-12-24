@@ -136,7 +136,7 @@ def test_profile_run_gets_none(args, monkeypatch, tmp_path):
     args.profile = str(tmp_path)
     args.cores = None
     monkeypatch.setattr(epicc, "_workflow_profile_with_user_rules",
-                        lambda wp, p: wp)
+                        lambda wp, p, cli=None: wp)
     cmd = epicc.build_snakemake_cmd(args, extra_args=[])
     assert _resources(cmd) == []
 

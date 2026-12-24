@@ -149,7 +149,68 @@ def test_every_cluster_rule_has_an_entry():
 
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
-    assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]') == 2
+    assert src.count('per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))') == 2
+    assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile, per_rule)]') == 2
+    # the --dag / --rulegraph render of validate too
+    assert 'cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, None, per_rule)]' in src
+
+
+class TestPassthroughPerRule:
+    """--set-resources / --set-threads after -- are merged into the workflow
+    profile, over the --profile's entries. Left on Snakemake's command line,
+    they replaced the workflow profile's whole block: every other rule lost
+    its memory, and align_chip's sort planning failed on an unresolved mem_mb."""
+
+    @pytest.mark.parametrize("tokens,entries,rest", [
+        (["--set-resources", "a:mem_mb=1", "b:runtime=2", "-n"],
+         {"set-resources": ["a:mem_mb=1", "b:runtime=2"]}, ["-n"]),
+        (["--set-resources=a:mem_mb=1", "target.pdf"], {"set-resources": ["a:mem_mb=1"]}, ["target.pdf"]),
+        (["-p", "--set-t", "a=3", "--set-resources", "a:runtime=60", "--forcerun", "x"],
+         {"set-resources": ["a:runtime=60"], "set-threads": ["a=3"]}, ["-p", "--forcerun", "x"]),
+        (["--set-resource-scopes", "mem_mb=global", "--set-scatter", "s=2"], {},
+         ["--set-resource-scopes", "mem_mb=global", "--set-scatter", "s=2"]),
+    ])
+    def test_split(self, tokens, entries, rest):
+        assert epicc._split_passthrough_per_rule(tokens) == (entries, rest)
+
+    def test_merged_over_the_profile(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {"set-resources": {"map_srna": {"mem_mb": 77000, "runtime": "2d"}}})
+        cli = {"set-resources": ["map_srna:runtime=12h"], "set-threads": ["align_bismark=4"]}
+        out = epicc._workflow_profile_with_user_rules(str(wp), str(user), cli)
+        merged = yaml.safe_load((Path(out) / "config.yaml").read_text())
+        assert merged["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "12h"}
+        # every other rule keeps the workflow profile's entries
+        assert merged["set-resources"]["analyze_all_srna_samples_on_target_file"] == \
+            BASE["set-resources"]["analyze_all_srna_samples_on_target_file"]
+        assert merged["set-threads"] == {"map_srna": 8, "align_bismark": "4"}
+
+    def test_without_a_profile(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        out = epicc._workflow_profile_with_user_rules(str(wp), None, {"set-threads": ["map_srna=2"]})
+        assert yaml.safe_load((Path(out) / "config.yaml").read_text())["set-threads"]["map_srna"] == "2"
+
+    def test_unknown_rule_on_the_command_line(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), None, {"set-resources": ["align_chipp:mem_mb=1"]})
+        assert "align_chipp" in str(exc.value) and "after --" in str(exc.value)
+
+    def test_not_left_for_snakemake(self, tmp_path, monkeypatch):
+        """The command run/validate build carries no --set-resources of its own."""
+        monkeypatch.chdir(REPO)
+        args = epicc.build_parser().parse_args(
+            ["validate", "--samples", str(REPO / "tests/integration/data/test_samples_ChIP.tsv"),
+             "--options", str(REPO / "tests/integration/data/test_options_ChIP.yaml"), "--cores", "1"])
+        cmd = epicc.build_snakemake_cmd(args, ["--set-resources", "align_chip:runtime=60"], dry_run=True)
+        assert "--set-resources" not in cmd
+        wp = Path(cmd[cmd.index("--workflow-profile") + 1])
+        merged = yaml.safe_load((wp / "config.yaml").read_text())
+        assert merged["set-resources"]["align_chip"]["runtime"] == "60"
+        assert "mem_mb" in merged["set-resources"]["align_chip"]
 
 
 class TestUnknownRules:

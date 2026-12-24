@@ -838,7 +838,7 @@ Each rule is bound to a resource tier in the ``set-resources:`` block of ``profi
      mem_mb: 32000
      runtime: "2d"
 
-Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive.
+Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive. ``--set-resources`` and ``--set-threads`` given after ``--`` on the command line are added the same way, over the cluster profile's.
 
 Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`epicc run <ref-running-pipeline>`).
 
