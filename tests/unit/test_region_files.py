@@ -202,3 +202,22 @@ def test_motif_regions(tmp_path, name, text, want):
     rows = [line.split("\t") for line in (tmp_path / "t.bed").read_text().splitlines()]
     assert [f"{r[3]}\t{r[1]}\t{r[2]}" for r in rows] == want
     assert (tmp_path / "t.fa").read_text().count(">") == len(want)
+
+
+@pytest.mark.skipif(shutil.which("bedtools") is None, reason="needs bedtools")
+def test_whole_chromosomes_count_genes_and_tes_per_bin(tmp_path):
+    """On whole chromosomes the rule writes the number of genes and of TEs per
+    bin of the region's bin size, for the browser to draw as histograms."""
+    rules = (RULES / "combined_analysis.smk").read_text()
+    block = rules[rules.index("rule prep_browser_on_region:"):]
+    branch = re.search(r'if \[\[ "\{params.target_name\}" == "full_chromosomes" \]\]; then\n(.*?)\n        elif', block, re.S).group(1)
+    (tmp_path / "locus.bed").write_text("chr1\t1\t3000\n")
+    (tmp_path / "genes.bed").write_text("chr1\t10\t20\tg1\t.\t+\nchr1\t50\t60\tg2\t.\t-\nchr1\t1500\t1600\tg3\t.\t+\n")
+    (tmp_path / "te.bed").write_text("chr1\t2100\t2200\tTE1\t0\t+\n")
+    script = "set -euo pipefail\nbinsize=1000\n" + branch.format(
+        output=SimpleNamespace(genes="genes.gff", templocus="locus.bed", genes_density="gd.bg", tes_density="td.bg"),
+        input=SimpleNamespace(all_genes="genes.bed", TE_file="te.bed"))
+    proc = run(script, tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "gd.bg").read_text() == "chr1\t1\t1001\t2\nchr1\t1001\t2001\t1\nchr1\t2001\t3000\t0\n"
+    assert (tmp_path / "td.bg").read_text() == "chr1\t1\t1001\t0\nchr1\t1001\t2001\t0\nchr1\t2001\t3000\t1\n"
