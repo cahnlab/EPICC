@@ -935,7 +935,7 @@ Made with:
    :align: center
    :width: 70%
 
-   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted: the SUVH1 peak (red) and, inside it, the CHH DMR where the gene gains methylation in the mutant (blue). Only the 24 nt small RNAs are drawn (``srna_heatmap_sizes``), and each methylation track is scaled to its own data (``fixed_mc_scales: false``).
+   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted: the SUVH1 peak (red) and, inside it, the CHH DMR where the gene gains methylation in the mutant (blue). Only the 24 nt small RNAs are drawn (``srna_heatmap_sizes``), and each methylation track is scaled to its own data, up to 100 % (``fixed_mc_scales: false``).
 
 .. _fig-browser-custom:
 
