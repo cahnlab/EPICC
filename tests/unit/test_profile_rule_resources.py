@@ -216,6 +216,9 @@ def test_shipped_workflow_profile_reservations():
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",
                  "trim_reads_se", "gather_gene_expression_rpkm"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "8h"}, rule
+    # STREME reads every region: large ATAC peak sets took about 7 h and could
+    # hit the heavy tier's 8 h.
+    assert res["find_motifs_in_file"] == {"mem_mb": 16000, "runtime": "24h"}
     # The mC tracks grow with the whole track, the DEG heatmap with the DEG
     # count squared.
     for rule in ("track_mc", "track_merged_mc"):

@@ -666,6 +666,8 @@ There is no `-meme-p`, and the rule runs on 1 thread in `profiles/default`. `mot
 
 So STREME's time is set by the input size, not the motif count: the cap saved 5% and 13% while dropping 1 and 24 motifs that passed STREME's test. On a large input STREME, not MEME, is most of the job. So each finder gets its own count, both default to what meme-chip does on its own, and a STREME cap is there for anyone who wants fewer motifs. `-meme-p` starts MEME through MPI, which bioconda's MEME is built without: one motif took the same 380 s with `-p 1` and `-p 4`, so the 4 threads the profile asked for sat idle.
 
+**Runtime (2026-12)**: On 32,750 ColCEN ATAC peaks, STREME took 3.0 h uncapped (61 motifs) and 1.7 h capped at 10 on a 112-thread server, and 5.7 h uncapped on a busy cluster node, where another try was stopped by the 8 h limit. A cap saves more there than in the table, but it still drops 51 motifs, so the default stays uncapped and `profiles/default` gives the rule 24 h instead.
+
 **Alternatives considered**:
 1. Renaming `n_motifs` to `streme_nmotifs` with default 10, as asked on #144. Rejected: a fixed default cap drops motifs that passed STREME's own test. The option exists, but unset by default.
 2. Keeping `n_motifs` as a shared setting next to the two counts. Rejected: three settings for two flags, with a precedence rule to learn.

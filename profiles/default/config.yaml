@@ -135,7 +135,11 @@ set-resources:
   making_pseudo_replicates: *heavy
   matching_pseudo_replicate_control: *standard
   best_peaks_pseudoreps: *low
-  find_motifs_in_file: *heavy
+  # STREME reads every region: ColCEN ATAC peak sets of 33,000-34,000 regions took
+  # 6.6-7.3 h on a busy cluster, and one job hit an 8 h limit.
+  find_motifs_in_file:
+    <<: *heavy
+    runtime: "24h"
   compare_motifs_to_jaspar: *standard
   make_peak_stats: *low
   perform_pairwise_diff_peaks: *heavy
