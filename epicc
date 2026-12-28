@@ -13,6 +13,7 @@ Usage:
     epicc perf [--single | LOGFILE] [--html FILE]
     epicc clean [--intermediates] [--conda-envs] [--logs] [--all]
     epicc init-profile TYPE [NAME] [--force]
+    epicc --version
 
 For a dry-run, prefer ``epicc validate`` (parses the config + sample sheet
 and surfaces a concise summary) or pass --dry-run through to snakemake
@@ -36,6 +37,10 @@ Snakemake pipeline for ChIP-seq, ATAC-seq, RNA-seq, small RNA-seq, bisulfite
 methylC-seq, and direct methylation from long-read sequencing.
 """
 
+# The release: pyproject.toml and conda-recipe/meta.yaml give the same one
+# (tests/unit/test_packaging.py).
+VERSION = "1.0.0"
+
 DEFAULT_OPTIONS = "config/epicc-options.yaml"
 DEFAULT_PROFILE = "profiles/slurm"
 DEFAULT_WORKFLOW_PROFILE = "profiles/default"
@@ -44,6 +49,7 @@ DEFAULT_WORKFLOW_PROFILE = "profiles/default"
 # workflow additionally calls min_version("9.0").
 MIN_SNAKEMAKE = (9, 0, 0)
 CREATE_ENV = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
+CREATE_ENV_INSTALLED = "conda create -n epicc -y -c conda-forge -c bioconda epicc"
 
 # Subcommands that always run snakemake, whose version is checked first. The
 # others need less: `init-profile`, `perf`, and `clean` or `cache status` given
@@ -77,6 +83,38 @@ def parse_version(text):
     return tuple(nums + [0] * (3 - len(nums)))
 
 
+def version_text():
+    """What `epicc --version` prints: the release and, in a git clone, the
+    commit, since a clone is rarely exactly at a release."""
+    text = f"epicc {VERSION}"
+    repo = Path(__file__).resolve().parent
+    if (repo / ".git").exists():
+        try:
+            commit = subprocess.run(
+                ["git", "-C", str(repo), "describe", "--always", "--dirty", "--exclude", "*"],
+                capture_output=True, text=True, timeout=30, check=True,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            commit = ""   # no git here, or a clone it won't read
+        if commit:
+            text += f" (commit {commit})"
+    return text
+
+
+class _VersionAction(argparse.Action):
+    """`--version`, asking git only when the flag is given."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(version_text())
+        parser.exit()
+
+
+def _create_env_command():
+    """How to build the epicc environment: a conda package has no use for the
+    clone's list of dependencies."""
+    return CREATE_ENV_INSTALLED if _is_installed_mode() else CREATE_ENV
+
+
 def check_snakemake_version():
     """Fail early if the snakemake on PATH is too old to run this workflow.
 
@@ -93,7 +131,7 @@ def check_snakemake_version():
             "Error: snakemake not found on PATH. Activate the epicc conda "
             "environment first:\n"
             "    conda activate epicc\n"
-            "  To build it:  " + CREATE_ENV
+            "  To build it:  " + _create_env_command()
         )
 
     try:
@@ -127,7 +165,7 @@ def check_snakemake_version():
             "  environment names are case-sensitive, so 'EPICC' and 'epicc' are\n"
             "  different environments. Check which one is active:\n"
             "    conda activate epicc && snakemake --version\n"
-            "  To rebuild:  " + CREATE_ENV
+            "  To rebuild:  " + _create_env_command()
         )
 
 
@@ -3570,6 +3608,8 @@ def build_parser():
         description=DESCRIPTION,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--version", action=_VersionAction, nargs=0,
+                        help="Show the version of EPICC and exit")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # --- run ---

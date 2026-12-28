@@ -118,6 +118,7 @@ Changes since 0.9.0.
 ### Command line
 
 - `epicc register` and `epicc cache status` show the samples and what is stored for each.
+- `epicc --version` shows the version and, in a clone, the commit.
 - `epicc clean --tmp` removes temporary folders left by killed jobs, and `--conda-envs` the software environments no step uses any more.
 - `--ref-genome`, `--analysis-name` and `--te-file` for a run.
 - Relative paths are read from the folder the command is run in.

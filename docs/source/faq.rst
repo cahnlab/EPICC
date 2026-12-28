@@ -310,7 +310,7 @@ See :doc:`development` and :ref:`License <ref-license>`.
 Where do I report a bug or ask a question?
 ------------------------------------------
 
-Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
+Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the version of EPICC (``epicc --version``), the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
 
 See :doc:`help` for preparing Gene Ontology files and a structural RNA file for a new genome.
 
