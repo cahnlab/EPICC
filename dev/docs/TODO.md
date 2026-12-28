@@ -4,15 +4,6 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ## Pending
 
-### Testing
-
-#### H. sapiens test case
-
-* [ ] Re-examine hg38 chr21 test data quality. The current dataset has limitations: (Evan)
-  * **sRNA**: EN-TEx sRNA libraries are rRNA-depleted total RNA, not true miRNA-seq. ~~No miRNAs detected in the chr21 subset (zero reads in 21-24 nt range).~~ **Fixed**: the zero was `scripts/subset_test_data.sh` aligning untrimmed reads, so only long inserts reached the subset; it now trims the adapter before aligning and keeps the untrimmed reads by name. The regenerated subset has a 22 nt peak among uniquely mapped reads and non-empty 21/22/24 nt tracks, but the library is still dominated by 32-33 nt tRNA fragments, and chr21 holds few miRNA loci. Consider sourcing dedicated miRNA-seq libraries (e.g. TCGA miRNA-seq) or adding a second organism's sRNA test that exercises the miRNA discovery path.
-  * **dmC**: Only a pre-computed bedMethyl sample (HG002). A modBAM sample would exercise the modkit route on human data (the ColCEN sheet already has one).
-  * **mC coverage**: ~~WGBS samples have very low chr21 mapping rates (~0.001%), resulting in sparse methylation data that causes PCA failures and uninformative DMR calls. May be inherent to the chr21 subset approach with whole-genome libraries.~~ **Fixed**: Root cause was Snakemake's `OMP_NUM_THREADS` export breaking bowtie2 inside bismark (see commit caa0809). WGBS samples now map at 99.8-99.9%. mCHG/mCHH PCA plots are still empty/corrupt because animals lack asymmetric methylation — those contexts contain only background false-positive calls.
-
 ### Performance/Resource Usage
 
 * [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
@@ -28,6 +19,14 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
 ## Deferred
+
+### Testing
+
+#### H. sapiens test case
+
+* [ ] **Defer** Fill the two data gaps of the hg38 chr21 test (Evan). The test runs, and the ColCEN test already covers both routes, so human data would mainly check that the results make biological sense:
+  * **sRNA**: no true miRNA-seq library. The EN-TEx ones are rRNA-depleted total RNA, mostly 32-33 nt tRNA fragments, so de novo miRNA discovery is off (`shortstack_dn_mirna: false`). It needs public miRNA-seq, ideally from stomach and colon: look in ENCODE first, since TCGA's raw reads are controlled-access. chr21 holds few miRNA loci, so expect few hits even then.
+  * **dmC**: the only sample (HG002) is a bedMethyl, so the modkit route is not run on human data. It needs the chr21 reads of an HG002 modBAM: look in ONT Open Data first, where the bedMethyl came from.
 
 ### Documentation
 
