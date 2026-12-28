@@ -1028,3 +1028,34 @@ def test_srna_sizes_plot_takes_a_pre_aligned_sample(tmp_path):
                          capture_output=True, text=True)
     assert res.returncode == 0, res.stderr[-2000:]
     assert full.stat().st_size > 0 and zoom.stat().st_size > 0
+
+
+@need_r
+def test_srna_sizes_zoom_in_cpm_side_by_side(tmp_path):
+    """The zoom is in reads per million of each sample's trimmed reads (all
+    sizes), so samples of different depths compare, the samples side by side
+    on one y axis; the full plot stays in reads, one sample under the other."""
+    table = tmp_path / "summary.txt"
+    rows = ["Sample\tType\tSize\tCount\tInput"]
+    for size, n in ((15, 100), (21, 100), (24, 300)):     # A: 500 trimmed reads
+        rows += [f"A__g\ttrimmed\t{size}\t{n}\treads", f"A__g\tmapped\t{size}\t{n}\treads"]
+    for size, n in ((15, 1000), (21, 1000), (24, 3000)):  # B: ten times deeper
+        rows += [f"B__g\ttrimmed\t{size}\t{n}\treads", f"B__g\tmapped\t{size}\t{n}\treads"]
+    table.write_text("\n".join(rows) + "\n")
+    probe = tmp_path / "probe.R"
+    probe.write_text(f'''
+commandArgs <- function(trailingOnly = FALSE) c("{table}", "t", "21", "24", "{tmp_path}/f.pdf", "{tmp_path}/z.pdf")
+source("{REPO / 'workflow' / 'scripts' / 'R_sizes_stats.R'}")
+d <- size_counts(summary_stats, 21, 24, cpm = TRUE)
+m <- d[d$Type == "mapped", ]
+cat(sprintf("%s %d %.0f", m$Sample, m$Size, m$Count), sep = "\\n")
+p <- plot.sRNA.sizes.zoom(summary_stats, 21, 24)
+lay <- ggplot2::ggplot_build(p)$layout$layout
+cat("rows", max(lay$ROW), "cols", max(lay$COL), "free", isTRUE(p$facet$params$free$y), "\\n")
+''')
+    res = subprocess.run([RSCRIPT, str(probe)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr[-2000:]
+    lines = res.stdout.strip().splitlines()
+    # 100 of 500 reads = 200,000 per million, in both samples
+    assert sorted(lines[:4]) == ["A__g 21 200000", "A__g 24 600000", "B__g 21 200000", "B__g 24 600000"]
+    assert lines[4].split() == ["rows", "1", "cols", "2", "free", "FALSE"]
