@@ -112,6 +112,12 @@ class TestMerge:
         m = epicc._merge_per_rule(BASE, user)
         assert m["set-resources"]["map_srna"] == {"runtime": "8h", "slurm_partition": "big", "mem": "20GB"}
 
+    def test_snakemake_accepts_the_merge(self):
+        resources = pytest.importorskip("snakemake.resources")
+        assert set(epicc._SIZED_RESOURCES) == set(resources.SizedResources)
+        m = epicc._merge_per_rule(BASE, {"set-resources": ["map_srna:mem=20GB", "map_srna:disk_mib=900"]})
+        resources.Resources.from_mapping(m["set-resources"]["map_srna"])  # no ResourceDuplicationError
+
     def test_disk_forms_and_other_keys(self):
         base = {"set-resources": {"map_srna": {"mem_mb": 1, "disk_mb": 2, "runtime": "1h"}}}
         m = epicc._merge_per_rule(base, {"set-resources": {"map_srna": {"disk": "5GB"}}})
@@ -327,3 +333,16 @@ def test_shipped_workflow_profile_reservations():
         assert res[rule] == {"mem_mb": 16000, "runtime": "8h"}, rule
     for rule in ("call_all_DEGs", "call_all_differential_srna_clusters"):
         assert res[rule] == {"mem_mb": 32000, "runtime": "8h"}, rule
+
+
+class TestOneValueEntry:
+    @pytest.mark.parametrize("value", [20000, "mem=20GB", ["mem_mb=1"]])
+    def test_stops_with_a_message(self, tmp_path, value):
+        cfg = {"set-resources": {"align_chip": value, "map_srna": {"mem_mb": 1}}}
+        with pytest.raises(SystemExit) as e:
+            epicc._refuse_unknown_rules(cfg, tmp_path / "config.yaml", {"align_chip", "map_srna"})
+        msg = str(e.value)
+        assert "align_chip" in msg and "config.yaml" in msg and "map_srna" not in msg.split("such as")[0]
+
+    def test_empty_entry_is_fine(self, tmp_path):
+        epicc._refuse_unknown_rules({"set-resources": {"align_chip": None}}, tmp_path / "c.yaml", {"align_chip"})

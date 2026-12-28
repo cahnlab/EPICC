@@ -1318,9 +1318,19 @@ def _workflow_rule_names(repo):
 
 
 def _refuse_unknown_rules(cfg, cfg_path, known, where="the profile"):
-    """Stop on per-rule entries of a profile that name no rule of the workflow:
-    Snakemake ignores them without a word."""
-    if not known or not isinstance(cfg, dict):
+    """Stop on per-rule entries of a profile that name no rule of the workflow
+    (Snakemake ignores them without a word), and on a set-resources entry
+    given as one value instead of ``resource: value`` lines."""
+    if not isinstance(cfg, dict):
+        return
+    resources = cfg.get("set-resources")
+    if isinstance(resources, dict):
+        flat = sorted(str(r) for r, v in resources.items() if v is not None and not isinstance(v, dict))
+        if flat:
+            sys.exit(f"set-resources: {', '.join(flat)} in {cfg_path} "
+                     f"{'are' if len(flat) > 1 else 'is'} given one value; write the resources "
+                     f"under the step, one per line, such as\n  {flat[0]}:\n    mem_mb: 20000")
+    if not known:
         return
     named = (set(_per_rule_entries(cfg.get("set-resources"), "set-resources"))
              | set(_per_rule_entries(cfg.get("set-threads"), "set-threads")))
