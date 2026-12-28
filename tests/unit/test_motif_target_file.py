@@ -37,12 +37,12 @@ from sample_sheet import (  # noqa: E402
     add_derived_columns,
     build_analysis_name,
     get_analysis_samples,
+    get_sample_field,
     match_sample_rows,
     peak_callable_rows,
     read_sample_sheet,
 )
 
-SNAKEFILE_FUNCS = ("get_sample_info_from_name",)
 CHIP_FUNCS = ("get_peaktype_for_env", "_resolve_assay", "_peaktype_for_assay",
               "_motif_input", "define_chipseq_target_file", "define_jaspar_db")
 
@@ -74,13 +74,13 @@ def ns():
         "RESULTS_DIR": "results",
         "GENOMES_DIR": "genomes",
         "ASSAY_TO_PEAKTYPE": ASSAY_TO_PEAKTYPE,
+        "get_sample_field": get_sample_field,
         "match_sample_rows": match_sample_rows,
         "peak_callable_rows": peak_callable_rows,
         "jaspar_db_for": lambda genome: f"jaspar_of_{genome}",
     }
-    for path, names in ((SNAKEFILE, SNAKEFILE_FUNCS), (CHIP_SMK, CHIP_FUNCS)):
-        for name in names:
-            exec(compile(_source(path, name), str(path), "exec"), space)
+    for name in CHIP_FUNCS:
+        exec(compile(_source(CHIP_SMK, name), str(CHIP_SMK), "exec"), space)
     # the Snakefile's own renaming: an analysis row's name is its analysis name
     m = re.search(r"^if not analysis_samples\.empty:\n.*?(?=^\S)", SNAKEFILE.read_text(),
                   re.S | re.M)

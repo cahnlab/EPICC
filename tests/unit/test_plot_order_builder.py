@@ -66,7 +66,7 @@ def _builder_columns(rows, spec, genome=None):
 
 def _pipeline_columns(ns, genome):
     c = ns["_plot_columns"](SimpleNamespace(ref_genome=genome, env="all", strand="plus"))
-    analysis = ns["analysis_samples"].set_index("sample_name")
+    analysis = ns["analysis_samples"].set_index("mapped_name")
     out = []
     for i in c["plot_index"]:
         sid = c["keys"][i].rsplit("__", 1)[0]
@@ -107,7 +107,7 @@ def test_preview_matches_the_pipeline(order):
     sheet = "test_samples_colcen.tsv"
     ns, genome = tpl._builders(sheet, False, plot_order=order)
     c = ns["_plot_columns"](SimpleNamespace(ref_genome=genome, env="all", strand="plus"))
-    analysis = ns["analysis_samples"].set_index("sample_name")
+    analysis = ns["analysis_samples"].set_index("mapped_name")
     want = []
     for i in c["plot_index"]:
         sid = c["keys"][i].rsplit("__", 1)[0]

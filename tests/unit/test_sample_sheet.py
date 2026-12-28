@@ -550,16 +550,10 @@ class TestAddDerivedColumns:
         assay = pombe_df["Assay"].str.partition("_")
         return pombe_df.assign(Assay=assay[0], Peak_type=assay[2])
 
-    def test_basic_columns_exist(self, pombe_sheet):
+    def test_added_columns(self, pombe_sheet):
         result = add_derived_columns(pombe_sheet)
-        for col in ["data_type", "ref_genome", "replicate", "paired",
-                     "line", "sample_type", "levels_label", "env",
-                     "sample_name", "mapped_name"]:
-            assert col in result.columns, f"Missing column: {col}"
-
-    def test_sample_name_is_sample_id(self, pombe_sheet):
-        result = add_derived_columns(pombe_sheet)
-        assert (result["sample_name"] == result["Sample_ID"]).all()
+        added = [c for c in result.columns if c not in pombe_sheet.columns]
+        assert added == ["line", "sample_type", "levels_label", "env", "mapped_name"]
 
     def test_env_mapping(self, pombe_sheet):
         result = add_derived_columns(pombe_sheet)

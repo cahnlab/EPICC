@@ -219,7 +219,7 @@ out_cols <- c("Chr", "Start", "End", "qValue", "meth_diff",
               "n_cpgs", "pMWU", "p2D_KS", "mean_g1", "mean_g2")
 res <- tryCatch(
   read.table(output_tsv, sep = "\t", header = FALSE,
-             col.names = out_cols, fill = TRUE,
+             col.names = out_cols, fill = TRUE, colClasses = c(Chr = "character"),
              stringsAsFactors = FALSE),
   error = function(e) {
     cat(sprintf("Note: metilene output empty or unparseable (%s)\n",

@@ -1,4 +1,20 @@
-from scripts.deg_inputs import edger_samples, rna_tables
+from scripts.deg_inputs import clear_comparison, comparable, edger_samples, rna_tables, write_table
+
+_NO_REPLICATES = set()
+
+def compared(rows, ref_genome, assay, skipped):
+    """Whether the samples of `rows`, the libraries of one assay on one genome,
+    are compared with edgeR in a full run. Several samples without a replicate
+    are not, and the run says so once."""
+    if comparable(rows):
+        return True
+    if (rows['levels_label'].nunique() >= 2 and workflow.is_main_process
+            and (assay, ref_genome) not in _NO_REPLICATES):
+        _NO_REPLICATES.add((assay, ref_genome))
+        print(f"WARNING: no {assay} sample on {ref_genome} has a replicate, and edgeR needs one to compare "
+              f"samples: {skipped}. To have them, add a second replicate of at least one sample: a row with "
+              "the same Levels and another Replicate_ID.", file=sys.stderr)
+    return False
 
 def return_log_rna(sample_name, step, paired):
     return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
@@ -71,7 +87,7 @@ def define_final_rna_output(ref_genome):
     for _, row in filtered_rep_samples.iterrows():
         mname = row['mapped_name']
         qc_files += [f for pair in read_qc(row) for f in pair]
-        paired = row['paired']
+        paired = row['Read_layout']
         # mapping stats come from the trimming and STAR reports, which an
         # aligned BAM has none of
         if not bam_input(row):
@@ -94,7 +110,7 @@ def define_final_rna_output(ref_genome):
         strand = config['rna_tracks'][row['Assay']]['strandedness']
         akey = build_analysis_key(row)
         if len(analysis_to_replicates.get(akey, [])) >= 2:
-            aname = row['sample_name']
+            aname = row['mapped_name']
             if strand == "unstranded":
                 bigwig_files.append(f"{RESULTS_DIR}/RNA/tracks/{aname}__unstranded.bw")
             else:
@@ -102,18 +118,15 @@ def define_final_rna_output(ref_genome):
                 bigwig_files.append(f"{RESULTS_DIR}/RNA/tracks/{aname}__minus.bw")
 
     filtered_samples2 = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == ref_genome)].copy()
-    # Grouped by the full factor-level combination (all factors).
-    filtered_samples2['Sample'] = filtered_samples2['levels_label']
-    if len(filtered_samples2['Sample'].drop_duplicates()) >= 2:
-        deg_files.append(f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{analysis_name}__{ref_genome}.done")
+    if len(filtered_samples2):
         deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
+    if analysis and compared(filtered_samples2, ref_genome, "RNAseq",
+                             "the differentially expressed genes, their plots and their GO analysis are skipped"):
+        deg_files.append(f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{analysis_name}__{ref_genome}.done")
         deg_files.append(f"{RESULTS_DIR}/RNA/plots/plot_expression__{analysis_name}__{ref_genome}__unique_DEGs.pdf")
 
         if go_analysis:
             deg_files.append(f"{RESULTS_DIR}/RNA/GO/TopGO__{analysis_name}__{ref_genome}__unique_DEGs.done")
-
-    elif len(filtered_samples2['Sample'].drop_duplicates()) == 1:
-        deg_files.append(f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{analysis_name}__{ref_genome}.txt")
 
     results = map_files + bigwig_files
 
@@ -121,10 +134,10 @@ def define_final_rna_output(ref_genome):
 
     if analysis:
         # TSS of the RAMPAGE samples with an RNA-seq sample to call them against
-        for file_type, table, name in [("final", samples, "mapped_name"), ("merged", analysis_samples, "sample_name")]:
+        for file_type, table in [("final", samples), ("merged", analysis_samples)]:
             rampage = table[(table['Assay'] == 'RAMPAGE') & (table['Genome'] == ref_genome)]
             tss_files += [f"{RESULTS_DIR}/RNA/TSS/TSS__{file_type}__{m}_peaks.narrowPeak"
-                          for m in rampage[name] if rampage_control_bams(m, samples)]
+                          for m in rampage['mapped_name'] if rampage_control_bams(m, samples)]
         results += deg_files + tss_files
 
     return results
@@ -217,8 +230,8 @@ rule make_rna_stats_pe:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 2
@@ -239,8 +252,8 @@ rule make_rna_stats_se:
         group = lambda wildcards: parse_sample_name(wildcards.sample_name)['line'],
         levels = lambda wildcards: parse_sample_name(wildcards.sample_name)['levels_label'],
         sample_type = lambda wildcards: parse_sample_name(wildcards.sample_name)['sample_type'],
-        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['replicate'],
-        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['ref_genome'],
+        replicate = lambda wildcards: parse_sample_name(wildcards.sample_name)['Replicate_ID'],
+        ref_genome = lambda wildcards: parse_sample_name(wildcards.sample_name)['Genome'],
         trimmed_fastq = config['trimmed_fastqs'],
         log_names = lambda wildcards, input: report_names(wildcards.sample_name, *input.logs),
         reads_per_fragment = 1
@@ -314,7 +327,7 @@ rule merging_rna_replicates:
 rule track_merged_rna_stranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         bw_plus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__plus.bw",
         bw_minus = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__minus.bw"
@@ -364,7 +377,7 @@ rule track_merged_rna_stranded:
 rule track_merged_rna_unstranded:
     input:
         bamfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/merged__{wildcards.sample_name}.bam",
-        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/chrom.sizes"
+        chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         bw_unstranded = f"{RESULTS_DIR}/RNA/tracks/{{sample_name}}__unstranded.bw"
     wildcard_constraints:
@@ -419,15 +432,19 @@ rule prep_files_for_DEGs:
         # Grouped by the full factor-level combination (see
         # define_final_rna_output).
         filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == params.ref_genome)]
+        # Every run with other libraries comes here, a full one that then
+        # calls no DEG included.
+        if not comparable(filtered_samples):
+            clear_comparison(RESULTS_DIR, wildcards.analysis_name, wildcards.ref_genome)
         rna_samples, mapped = edger_samples(filtered_samples)
-        # mapped_name, not sample_name: the per-replicate counts are a
+        # mapped_name, not Sample_ID: the per-replicate counts are a
         # post-alignment product, so they carry the genome.
         rna_counts, genes = rna_tables(rna_samples, mapped,
                                        lambda mname: f"{RESULTS_DIR}/RNA/DEG/counts__{mname}.tab",
                                        params.strand)
-        rna_samples.to_csv(output.rna_samples, sep="\t", index=False)
-        rna_counts.to_csv(output.rna_counts, sep="\t", index=False)
-        genes.to_csv(output.genes, sep="\t", index=False)
+        write_table(rna_samples, output.rna_samples)
+        write_table(rna_counts, output.rna_counts)
+        write_table(genes, output.genes)
 
 rule call_all_DEGs:
     input:
@@ -592,7 +609,7 @@ rule call_rampage_TSS:
     input:
         ipfile = lambda wildcards: f"{RESULTS_DIR}/RNA/mapped/{wildcards.file_type}__{wildcards.sample_name}.bam",
         inputfiles = lambda wildcards: [f"{RESULTS_DIR}/RNA/mapped/{bam}.bam" for bam in rampage_controls(wildcards.sample_name)],
-        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['ref_genome']}/genome_stats.json"
+        genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json"
     output:
         peakfile = f"{RESULTS_DIR}/RNA/TSS/TSS__{{file_type}}__{{sample_name}}_peaks.narrowPeak"
     wildcard_constraints:
@@ -602,7 +619,7 @@ rule call_rampage_TSS:
         inputname = lambda wildcards: ", ".join(rampage_controls(wildcards.sample_name)),
         filetype = lambda wildcards: wildcards.file_type,
         params = config["rampage_calltss"]['params'],
-        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['ref_genome']].get('genomesize', '')
+        genomesize_override = lambda wildcards: config["genomes"][parse_sample_name(wildcards.sample_name)['Genome']].get('genomesize', '')
     log:
         temp(return_log_rna("{sample_name}", "{file_type}__TSS_calling", "SE"))
     conda: CONDA_ENV_CHIP

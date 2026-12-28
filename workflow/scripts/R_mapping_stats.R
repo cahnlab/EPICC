@@ -6,6 +6,9 @@ library(ggplot2)
 library(cowplot)
 library(RColorBrewer)
 
+script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
+source(file.path(script_dir, "name_order.R"))
+
 args = commandArgs(trailingOnly=TRUE)
 
 summary_stats<-args[1]
@@ -13,7 +16,9 @@ analysisname<-args[2]
 outputfile<-args[3]
 
 plot.mapping.stats<-function(stattable, name) {
-	  table<-read.delim(stattable, header = TRUE, sep="\t")
+  # The names are text: 01, 1.10, T and NA stay as the sample sheet has them
+  table<-read.delim(stattable, header = TRUE, sep="\t", colClasses="character", na.strings=character(0)) %>%
+    mutate(Total_reads=as.numeric(Total_reads))
   # Input (prepping_mapping_stats): a BAM used as it is is marked with "*"
   prealigned<-any(table$Input == "pre-aligned BAM", na.rm = TRUE)
   table<-table %>%
@@ -23,10 +28,10 @@ plot.mapping.stats<-function(stattable, name) {
     separate(Uniquely_mapped_reads, into=c("unique","temp3"), sep=" ") %>%
     select(-Reference_genome, -temp1, -temp2, -temp3)
   
-  table$Group<-as.factor(table$Group)
-  table$Levels<-as.factor(table$Levels)
-  table$Sample<-as.factor(table$Sample)
-  table$Rep<-as.factor(table$Rep)
+  table$Group<-name_factor(table$Group)
+  table$Levels<-name_factor(table$Levels)
+  table$Sample<-name_factor(table$Sample)
+  table$Rep<-name_factor(table$Rep)
   table$filt<-as.numeric(table$filt)
   table$all<-as.numeric(table$all)
   table$unique<-as.numeric(table$unique)

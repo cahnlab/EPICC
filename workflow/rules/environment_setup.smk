@@ -320,7 +320,7 @@ def _structural_rnas_from_rfam(genome):
 
 _rfam_needed = STRUCTURAL_RNA_DEPLETION and any(
     _structural_rnas_from_rfam(g)
-    for g in samples.loc[samples["env"] == "sRNA", "ref_genome"].unique())
+    for g in samples.loc[samples["env"] == "sRNA", "Genome"].unique())
 try:
     RFAM_RELEASE, _rfam_release_warnings = _rfam_release.release_settings(
         config, f"{RESULTS_DIR}/.epicc", main=workflow.is_main_process,

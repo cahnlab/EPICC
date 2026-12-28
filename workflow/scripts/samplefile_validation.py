@@ -119,12 +119,21 @@ def _reads_of(read_files):
     return sorted(tuple(f.strip() for f in comp.split(",")) for comp in read_files.split("+"))
 
 
-def check_table(tab, check_paths=True):
+def _row_number(row):
+    """A row's place in the sheet, from 1."""
+    return int(row["sheet_row"]) + 1
+
+
+def check_table(tab, check_paths=True, sheet=None):
     """Validate a sample sheet DataFrame.
 
     When ``check_paths`` is True (default), local Read_files paths are checked
     for existence on disk. Pass ``check_paths=False`` for dry-run-style
     validation where the inputs may not yet be staged.
+
+    ``sheet`` is the whole sheet when ``tab`` holds its rows for one genome
+    only (``restrict_to_genome``): a Control that is in the sheet, on other
+    genomes, is reported as such.
 
     Raises ValueError with all collected error messages if validation fails.
     """
@@ -132,7 +141,7 @@ def check_table(tab, check_paths=True):
     warnings = []
     # (number, row): a row's place in the sheet, from 1. read_sample_sheet sorts
     # the rows, and repeats one that lists several genomes.
-    rows = [(int(row["sheet_row"]) + 1 if "sheet_row" in tab else i, row)
+    rows = [(_row_number(row) if "sheet_row" in tab else i, row)
             for i, (_, row) in enumerate(tab.iterrows(), start=1)]
     rows.sort(key=lambda numbered: numbered[0])
 
@@ -469,7 +478,9 @@ def check_table(tab, check_paths=True):
                 errors.append(
                     f"[X] Row #{i} '{sid}': Control is not allowed for {assay}"
                 )
-            if control not in sample_ids:
+            elsewhere = [] if sheet is None else [
+                _row_number(r) for _, r in sheet[sheet["Sample_ID"] == control].iterrows()]
+            if control not in sample_ids and not elsewhere:
                 close = difflib.get_close_matches(control, sorted(sample_ids), n=3)
                 hint = (f" — did you mean {', '.join(repr(c) for c in close)}?"
                         if close else "")
@@ -485,7 +496,8 @@ def check_table(tab, check_paths=True):
                 if genome and (control, genome) not in first_row_for:
                     errors.append(
                         f"[X] Row #{i} '{sid}': Control '{control}' (row "
-                        f"#{first_row[control][0]}) is not mapped to genome "
+                        f"#{first_row[control][0] if control in first_row else min(elsewhere)}) "
+                        f"is not mapped to genome "
                         f"'{genome}'; add '{genome}' to its Genome, or choose "
                         f"another Control"
                     )

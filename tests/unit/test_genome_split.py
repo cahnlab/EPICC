@@ -75,8 +75,8 @@ class TestMappedName:
         ])
         df = add_derived_columns(read_sample_sheet(f))
         assert sorted(df["mapped_name"]) == ["WT_RNA_rep1__B73", "WT_RNA_rep1__W22"]
-        # sample_name stays bare: it is the pre-alignment identity.
-        assert set(df["sample_name"]) == {"WT_RNA_rep1"}
+        # Sample_ID stays bare: it is the pre-alignment identity.
+        assert set(df["Sample_ID"]) == {"WT_RNA_rep1"}
 
     def test_single_genome_mapped_name(self, tmp_path):
         f = _sheet(tmp_path, [

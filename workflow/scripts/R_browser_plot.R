@@ -22,8 +22,9 @@ args = commandArgs(trailingOnly=TRUE)
 nonempty_path<-function(p) { file.exists(p) && file.info(p)$size > 0 }
 nonempty<-function(i) { length(args) >= i && nonempty_path(args[i]) }
 
-# A track may be named NA: that is its name, not a missing value.
-filenames<-read.delim(args[1], header=TRUE, na.strings=character(0))
+# A track may be named NA, 01 or T: that is its name, not a missing value, a
+# number or a logical.
+filenames<-read.delim(args[1], header=TRUE, na.strings=character(0), colClasses=c(Name="character"))
 if ( nonempty(2) ) {
 	genes<-txdbmaker::makeTxDbFromGFF(args[2], format="gff")
 } else {

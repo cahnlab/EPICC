@@ -15,6 +15,7 @@ makes which file from which inputs, and the shell it would run.
 
 import os
 import re
+import shutil
 import subprocess
 
 import pytest
@@ -156,6 +157,7 @@ class TestRampageFallback:
 B32 = "[0-9a-z]{8}"
 
 
+@pytest.mark.skipif(shutil.which("snakemake") is None, reason="snakemake not on PATH")
 class TestSrnaPerGenome:
     @pytest.fixture(scope="class")
     @classmethod

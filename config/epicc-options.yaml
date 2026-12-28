@@ -461,7 +461,8 @@ deg_options:
   # treat: glmTreat, which tests against min_log2fc itself, so the FDR
   #        already accounts for the fold-change cutoff (fewer, firmer DEGs).
   # exact: exactTest with classic dispersions.
-  # Every test needs replicates: at least one sample with two libraries.
+  # At least one sample needs two replicates; without, the comparison is
+  # skipped with a warning.
   test: "qlf"
   fdr: 0.05          # Benjamini-Hochberg adjusted p-value cutoff
   min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)

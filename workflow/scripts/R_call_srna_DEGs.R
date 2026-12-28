@@ -4,15 +4,15 @@ library(limma)
 library(edgeR)
 library(dplyr)
 library(gplots)
-library(RColorBrewer)
 
 args = commandArgs(trailingOnly=TRUE)
 
 script_dir<-dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(trailingOnly=FALSE), value=TRUE)[1])))
 source(file.path(script_dir, "deg_common.R"))
 
+# A region's name is text as it is written, NA and 007 included
 genecount<-read.delim(args[1], header = TRUE, row.names = "Name", check.names = FALSE, quote = "",
-                      na.strings = character(0))
+                      colClasses = c(Name = "character"), na.strings = character(0))
 targets<-deg_read_targets(args[2])
 genecount<-deg_counts(genecount, targets)
 filtered<-deg_filter(genecount, "regions")
@@ -21,11 +21,7 @@ samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
 genotypes<-unique(samples)
 
-targets$Color<-as.numeric(targets$Color)
-
-qual_col_pals<-brewer.pal.info[brewer.pal.info$category == 'qual',]
-colors<-unlist(mapply(brewer.pal, qual_col_pals$maxcolors, rownames(qual_col_pals))) #limited to 74 different samples. Could change this to include more if needed.
-color_samples<-colors[targets$Color]
+color_samples<-deg_sample_colors(targets$Color)
 
 analysisname<-args[3]
 refgenome<-args[4]
@@ -51,9 +47,11 @@ is_te_file <- dirname(filename) == paste0(genome_dir,"/",refgenome) &&
 	startsWith(basename(filename), paste0(refgenome,"__TE_file")) &&
 	grepl("^__TE_file(_[A-Za-z0-9_-]+)?\\.bed$", substring(basename(filename), nchar(refgenome) + 1))
 if ( is_te_file || filename %in% c(paste0(output_dir,"/combined/bedfiles/",refgenome,"__all_genes.bed"), paste0(output_dir,"/combined/bedfiles/",refgenome,"__protein_coding_genes.bed")) ) {
-	region_file<-read.delim(filename, header = FALSE, quote = "", na.strings = character(0), col.names = c("Chr","Start","Stop","Name","Value","Strand"))
+	region_file<-read.delim(filename, header = FALSE, quote = "", na.strings = character(0), col.names = c("Chr","Start","Stop","Name","Value","Strand"),
+	                        colClasses = c(Chr = "character", Name = "character"))
 } else {
-	region_file<-read.delim(filename, header = TRUE, quote = "", na.strings = character(0))
+	# ShortStack's Results.txt, whose columns are copied as they are
+	region_file<-read.delim(filename, header = TRUE, quote = "", na.strings = character(0), colClasses = "character")
 }
 
 # EdgeR analysis
@@ -61,12 +59,16 @@ if ( is_te_file || filename %in% c(paste0(output_dir,"/combined/bedfiles/",refge
 y<-DGEList(counts=filtered, group = samples)
 y<-calcNormFactors(y)
 
-deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"), color_samples, reps)
+deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"), color_samples, reps, "region")
 
+bcv_pdf<-paste0(output_dir,"/combined/plots/BCV_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf")
+summary_txt<-paste0(output_dir,"/sRNA/reports/summary_DEG_stats__",analysisname,"__",refgenome,"__on_",targetname,".txt")
+
+if (!deg_comparable(samples, "clusters")) quit(save="no")
 prep<-deg_prepare(y, samples, deg)
 y<-prep$y
 
-pdf(paste0(output_dir,"/combined/plots/BCV_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"),10,8)
+pdf(bcv_pdf,10,8)
 plotBCV(y)
 dev.off()
 
@@ -174,7 +176,7 @@ if ( nrow(allDEG) > 0 ) {
 	}
 }
 dir.create(paste0(output_dir,"/sRNA/reports"), recursive=TRUE, showWarnings=FALSE)
-write.table(stat_table,paste0(output_dir,"/sRNA/reports/summary_DEG_stats__",analysisname,"__",refgenome,"__on_",targetname,".txt"),sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
+write.table(stat_table,summary_txt,sep="\t",row.names=FALSE,col.names=TRUE,quote=FALSE)
 
 #### To create heatmaps over all DEGs (by count per million and z-score)
 

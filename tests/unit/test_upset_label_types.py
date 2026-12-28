@@ -47,9 +47,9 @@ def _load_define_samples_for_upset(allreps):
     assert m, "define_samples_for_upset not found"
 
     analysis_samples = pd.DataFrame(
-        [{"sample_name": n, "mapped_name": n, "Assay": n.split("__")[0],
+        [{"mapped_name": n, "Assay": n.split("__")[0],
           "env": e, "sample_type": t, "levels_label": lv, "Levels": f"strain:{lv}",
-          "ref_genome": "Spombe"}
+          "Genome": "Spombe"}
          for n, e, t, lv, _ in ROWS])
     reps = {n: [f"{n}_{r}" for r in rr] for n, _, _, _, rr in ROWS}
     ns = {
@@ -65,9 +65,8 @@ def _load_define_samples_for_upset(allreps):
         "rampage_control_bams": lambda name, df: ["merged__RNAseq__WT__Spombe"],
         "RESULTS_DIR": "results",
         "get_replicate_sample_ids": lambda name, df: reps[name],
-        "parse_sample_name": lambda sid: {"replicate": sid.rsplit("_", 1)[1]},
+        "parse_sample_name": lambda sid: {"Replicate_ID": sid.rsplit("_", 1)[1]},
         "get_peaktype_for_env": lambda name, env: "broad",
-        "get_sample_info_from_name": lambda name, df, field: "PE",
         "_peak_prefix_for_sample": lambda sid, env: "peaks_atac" if env == "ATAC" else "peaks_pe",
         "build_plot_labels": build_plot_labels,
         "check_unique_labels": check_unique_labels,

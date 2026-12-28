@@ -3,7 +3,7 @@
 
 Both write the same two tables:
   samples: Replicate, Sample, Color, one row per library, sorted by Sample
-           then Replicate; Replicate is ``{levels_label}__{replicate}``.
+           then Replicate; Replicate is ``{levels_label}__{Replicate_ID}``.
   counts:  the feature ID column, then one column per library named by its
            Replicate, in the samples table's order.
 The R scripts (deg_common.R, ``deg_counts``) take the counts columns by those
@@ -15,6 +15,7 @@ the coordinates of the FC/DEG tables and the length of RPKM.
 """
 
 import csv
+from pathlib import Path
 
 import pandas as pd
 
@@ -29,13 +30,13 @@ STRAND_COLUMN = {"unstranded": "unstranded", "forward": "forward", "reverse": "r
 def edger_samples(rows):
     """Samples table and the library behind each Replicate.
 
-    ``rows``: one row per library with ``levels_label``, ``replicate`` and
+    ``rows``: one row per library with ``levels_label``, ``Replicate_ID`` and
     ``mapped_name``. Returns (samples, mapped) where mapped is a dict
     Replicate -> mapped_name.
     """
-    df = rows[["levels_label", "replicate", "mapped_name"]].drop_duplicates().copy()
+    df = rows[["levels_label", "Replicate_ID", "mapped_name"]].drop_duplicates().copy()
     df["Sample"] = df["levels_label"]
-    df["Replicate"] = df["Sample"] + "__" + df["replicate"].astype(str)
+    df["Replicate"] = df["Sample"] + "__" + df["Replicate_ID"].astype(str)
     dup = df["Replicate"][df["Replicate"].duplicated()]
     if len(dup):
         raise ValueError(f"two libraries share the replicate name {dup.iloc[0]!r}")
@@ -44,11 +45,53 @@ def edger_samples(rows):
     return df[["Replicate", "Sample", "Color"]], dict(zip(df["Replicate"], df["mapped_name"]))
 
 
+def comparable(rows):
+    """Whether edgeR can compare these libraries (one row each, with
+    ``levels_label``), as deg_comparable (deg_common.R): two samples, and a
+    replicate of at least one."""
+    libraries = rows["levels_label"].value_counts()
+    return len(libraries) >= 2 and int(libraries.max()) >= 2
+
+
+def clear_comparison(output_dir, analysis, genome, target=None):
+    """Remove what an earlier comparison left, of the genes of ``genome``, or of
+    the sRNA clusters on ``target``: it would read as this run's when its
+    samples are not ``comparable``, as no job then writes these files anew.
+    Names are taken as text, not as patterns, up to the ``__`` or extension
+    after the genome or target, so the files of another genome (G_v2) stay.
+    """
+    out = Path(output_dir)
+    name, short = f"{analysis}__{genome}", f"{analysis}_{genome}"
+    if target is None:
+        kind, plots = "RNAseq", "RNA/plots"
+        files = [f"RNA/DEG/unique_DEGs__{name}.txt", f"RNA/DEG/summary_DEG_stats__{name}.txt",
+                 f"RNA/DEG/ReadyToPlot__{name}.RData", f"{plots}/plot_expression__{name}__unique_DEGs.pdf",
+                 f"RNA/GO/TopGO__{name}__unique_DEGs.done", f"RNA/chkpts/calling_DEGs__{name}.done"]
+        starts = [f"RNA/DEG/DEG_{name}__", f"RNA/DEG/FC_{name}__",
+                  *(f"{folder}/topGO__{name}__{way}_in_" for folder in ("RNA/GO", plots) for way in ("UP", "DOWN"))]
+    else:
+        name, short = f"{name}__on_{target}", f"{short}__on_{target}"
+        kind, plots = "sRNA", "sRNA/plots"
+        clusters = f"sRNA/clusters/{name}"
+        files = [f"{clusters}/unique_DEGs.txt", f"{clusters}/samples_for_edgeR.txt", f"{clusters}/counts_for_edgeR.txt",
+                 f"sRNA/reports/summary_DEG_stats__{name}.txt",
+                 f"sRNA/chkpts/calling_differential_sRNA_clusters__{name}.done"]
+        starts = [f"{clusters}/DEG_", f"{clusters}/FC_"]
+    files += [f"combined/plots/{plot}_{kind}_{short}.pdf" for plot in ("MDS", "BCV")]
+    files += [f"combined/plots/Heatmap_{kind}_{value}__{name}.pdf" for value in ("cpm", "zscore")]
+    for file in files:
+        (out / file).unlink(missing_ok=True)
+    for start in map(out.joinpath, [*starts, f"{plots}/Volcano__{name}__"]):
+        if start.parent.is_dir():
+            for file in [f for f in start.parent.iterdir() if f.name.startswith(start.name)]:
+                file.unlink()
+
+
 def read_counts_tab(path):
-    # No NA parsing: a gene ID such as NA or null is an ID.
+    # A gene ID is text, whatever it holds: NA, null, a quote.
     return pd.read_csv(path, sep="\t", header=None, names=COUNTS_TAB_COLUMNS,
                        dtype={"GID": str, "Chr": str, "Strand": str},
-                       keep_default_na=False, na_values={})
+                       keep_default_na=False, na_values={}, quoting=csv.QUOTE_NONE)
 
 
 def rna_tables(samples, mapped, path_of, strandedness):
@@ -102,3 +145,9 @@ def srna_counts(count_file, samples, mapped):
     out = tab[["Name", *wanted]]
     out.columns = ["Name", *samples["Replicate"]]
     return out
+
+
+def write_table(table, path):
+    """Write a table for the R scripts, which read an ID as it is written: a
+    quote in one is neither doubled nor put in quotes."""
+    table.to_csv(path, sep="\t", index=False, quoting=csv.QUOTE_NONE)

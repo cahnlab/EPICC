@@ -113,7 +113,7 @@ class TestChipSheetPeakTargets:
 
     def test_orphan_controls_excluded_from_analysis_samples(self, df):
         # Nor are they analysis samples (selected_peaks and IDR targets).
-        names = set(get_analysis_samples(df)["sample_name"])
+        names = set(get_analysis_samples(df)["Sample_ID"])
         assert "mutant_ChIP_Input_rep1" not in names
         assert "mutant_ChIP_WCE_rep2" not in names
         assert "WT_ChIP_H3K9me2_rep1" in names

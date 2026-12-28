@@ -403,7 +403,7 @@ The gene track shows every transcript when there is room. In a region with many 
 Plotting RNA-seq expression levels on target genes
 --------------------------------------------------
 
-Given a list of genes, plots their expression in every sample (:ref:`example <fig-rna-exp-level>`), colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis.
+Given a list of genes, plots their expression in every sample (:ref:`example <fig-rna-exp-level>`), colouring the genes differentially expressed in one sample against the others. It needs the run's differential expression analysis. When no sample has a replicate there is none, and no gene is coloured.
 
 The file has one column of gene IDs, as in the genome's annotation, and an optional second column of names to show, separated by a tab. A header line starting with ``GID`` is optional. EPICC ships an example on the ColCEN genome, ``data/example_target_genes.txt``, which starts with:
 
@@ -485,7 +485,7 @@ Given a file of regions, counts the small RNAs of every sample on these regions 
      --plot-label miRNAs \
      --ref-genome ColCEN
 
-The results are in ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (:ref:`example <ref-cluster-diff-expression>`; counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``. The test and cutoffs are those of ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``).
+The results are in ``results/sRNA/clusters/<analysis_name>__<ref_genome>__on_<label>/`` (:ref:`example <ref-cluster-diff-expression>`; counts, ``FC_*`` and ``DEG_*`` tables), with a summary in ``results/sRNA/reports/`` and volcano plots in ``results/sRNA/plots/``. The test and cutoffs are those of ``srna_deg_options`` (or ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``). When no sample has a replicate, you get the counts only.
 
 ShortStack runs once over all the sRNA libraries of the genome, in ``results/sRNA/shortstack/<ref_genome>__on_<label>__<key>/``, where the key stands for the set of libraries; an analysis under another ``--analysis-name`` over the same samples reuses it.
 
