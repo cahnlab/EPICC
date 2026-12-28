@@ -127,7 +127,7 @@ def test_tables_of_none_one_or_two_terms(tmp_path, pvalues, terms):
 def test_no_file_of_an_earlier_run_is_left(tmp_path, background, cleared):
     """A run that finds no term writes nothing: what an earlier one of the same
     analysis found would read as its result. The files of other analyses,
-    genomes and gene lists stay."""
+    genomes and gene lists stay. A user's empty list then stops the job."""
     def files(name, prefix="A__G"):
         stem = f"topGO__{prefix}__{name}__"
         return [f"RNA/GO/{stem}{ont}_{kind}.txt" for ont in ("BP", "MF") for kind in ("GOs", "GIDs")] \
@@ -145,13 +145,62 @@ def test_no_file_of_an_earlier_run_is_left(tmp_path, background, cleared):
     target.write_text("GID\tSample\tDEG\n")
     text = SCRIPT.read_text()
     functions = "".join(re.search(rf"^{name}<-function.*?^}}\n", text, re.S | re.M).group(0)
-                        for name in ("go_prefix", "clearGO"))
+                        for name in ("go_prefix", "clearGO", "go_on_target_list"))
     branches = text[text.index("if (startsWith(backgroundfile"):]
-    run_r(tmp_path, f'''suppressMessages({{library(dplyr); library(stringr)}}); source("{GENE_LIST}")
+    script = tmp_path / "branches.R"
+    script.write_text(f'''suppressMessages({{library(dplyr); library(stringr)}}); source("{GENE_LIST}")
 analysisname <- "A"; refgenome <- "G"; targetname <- "mine"; output_dir <- "{tmp_path}"
 targetfile <- "{target}"; backgroundfile <- "{tmp_path / background}"
 cpm <- function(x) x
 getGO <- function(...) stop("no gene to look at")
 {functions}{branches}''')
+    proc = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
+    if "counts__" in background:
+        assert proc.returncode == 0, proc.stderr
+    else:
+        assert proc.returncode != 0 and "has no gene" in proc.stderr
     left = {str(p.relative_to(tmp_path)) for d in ("GO", "plots") for p in (tmp_path / "RNA" / d).iterdir()}
     assert left == set(kept)
+
+
+def _problem(tmp_path, target, background):
+    code = (f'source("{GENE_LIST}"); p<-target_list_problem(c({", ".join(repr(g) for g in target)}), '
+            f'c({", ".join(repr(g) for g in background)}), "mine.txt", "all_genes.bed"); '
+            'cat(if (is.null(p)) "OK" else p)')
+    script = tmp_path / "problem.R"
+    script.write_text(code)
+    proc = subprocess.run([RSCRIPT, str(script)], capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
+@pytest.mark.parametrize("target, background, words", [
+    ([], ["g1", "g2"], ["mine.txt", "has no gene"]),
+    (["g1"], [], ["The background all_genes.bed has no gene"]),
+    (["AT1", "AT2", "AT3"], ["g1", "g2", "g3"],
+     ["No gene of mine.txt", "AT1, AT2, ...", "all_genes.bed", "g1, g2, ...", "annotation"]),
+    (["g1", "g2", "x"], ["g1", "g2"], ["Every gene of the background", "--background"]),
+])
+def test_a_list_that_cannot_be_tested_is_named(tmp_path, target, background, words):
+    """A list topGO can't test (no gene of the background, or every one) is one
+    line naming both files; before, the job ended with no result and no error."""
+    out = _problem(tmp_path, target, background)
+    for word in words:
+        assert word in out
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="no Rscript")
+def test_a_list_with_some_unknown_genes_is_tested(tmp_path):
+    assert _problem(tmp_path, ["g1", "unknown"], ["g1", "g2", "g3"]) == "OK"
+
+
+def test_user_lists_stop_on_a_problem():
+    """Both branches of a user's list go through go_on_target_list, which stops
+    the job; only the per-sample DEG lists of a full run may be empty."""
+    text = SCRIPT.read_text()
+    user = text[text.index('} else if (startsWith(backgroundfile, paste0(output_dir,"/combined/bedfiles/"))) {'):]
+    assert user.count("go_on_target_list(allGenes)") == 2
+    assert "Target genes empty" not in user
+    fn = re.search(r"go_on_target_list<-function.*?\n}\n", text, re.S).group(0)
+    assert "stop(problem, call. = FALSE)" in fn

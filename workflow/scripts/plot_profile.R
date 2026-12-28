@@ -459,10 +459,26 @@ plot_profile_by_context <- function(m, display, th, limits, average = "mean", ki
   d$context <- factor(column_marks(as.character(d$sample)), levels = contexts)
   strips <- group_strip_labels(m)
   d$region <- factor(strips[as.character(d$group)], levels = strips)
-  series <- levels(d$series)
-  cols <- setNames(display$colour[match(series, display$series)], series)
-  dashes <- epicc_dashes(th, cols)
-  ncol_leg <- epicc_legend_ncol(th, length(series))
+  # Each panel is one mark, so the legend names each sample once, by colour
+  # (colour_label). A dash only where lines of a panel share a colour
+  # (replicates without shades, or two assays of one mark): dash_label without
+  # its mark. Colouring by series named a sample once per assay (WT_ChIP,
+  # WT, WT_WGBS), with a dash legend of the same names.
+  cols <- .legend_colours(display)
+  reps <- .replicates_share_colour(display)
+  if (reps) {
+    line <- as.character(d$dash_label)
+    pre <- paste0(as.character(d$context), "_")
+    line <- ifelse(startsWith(line, pre), substring(line, nchar(pre) + 1), line)
+    d$line <- factor(line, levels = unique(line))
+    line_values <- levels(d$line)
+    dashes <- epicc_dash_map(th, line_values, "lines sharing a colour")
+  } else {
+    line_values <- character(0)
+    dashes <- NULL
+  }
+  series <- c(names(cols), line_values)
+  ncol_leg <- epicc_legend_ncol(th, max(length(cols), length(line_values)))
   if (use_limits) {
     lim <- do.call(rbind, lapply(contexts, function(ctx) {
       keys <- display$key[marks == ctx]
@@ -490,12 +506,14 @@ plot_profile_by_context <- function(m, display, th, limits, average = "mean", ki
     facet_wrap(vars(.data$context), nrow = 1, scales = "free_y")
   }
   p <- profile_ggplot(
-    d, th, profile_ticks(m, kind), colour = "series", colours = cols,
-    linetype = "series", linetypes = dashes, facet = facet, limits = lim,
-    ylab = ylab, legend_ncol = ncol_leg)
+    d, th, profile_ticks(m, kind), colour = "colour_label", colours = cols,
+    linetype = if (reps) "line" else NULL, linetypes = dashes, facet = facet, limits = lim,
+    ylab = ylab, legend_ncol = ncol_leg,
+    colour_title = if (reps) "sample" else NULL, linetype_title = if (reps) "line" else NULL)
   list(plot = p,
        width = th$panel_width * length(contexts) + epicc_legend_width(th, series, ncol_leg),
-       height = max(th$panel_height * length(strips) + 0.6, epicc_legend_height(th, length(series))))
+       height = max(th$panel_height * length(strips) + 0.6,
+                    epicc_legend_height(th, length(cols) + if (reps) length(line_values) + 1 else 0)))
 }
 
 .spread <- function(th) {

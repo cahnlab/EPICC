@@ -1,17 +1,18 @@
 """Sample colours for all-replicates plots: one hue per sample, a shade per replicate.
 
-Plots colour samples from tab20 in plot order, so neighbours are the dark and
-light halves of one hue (blue, light blue, orange, light orange, ...). Shading a
-sample's replicates there would make them drift toward the neighbouring sample.
-Under plot_allreps each sample takes a tab10 hue instead (the dark half of each
-tab20 pair) and its replicates lightness steps of it: the first replicate the
+Plots colour samples in plot order from tab10 up to 10 samples, and past that
+from tab20, whose neighbours are the dark and light halves of one hue (blue,
+light blue, orange, light orange, ...; sample_palette in combined_analysis.smk).
+Under plot_allreps (up to 10 samples) each sample takes a tab10 hue and its
+replicates lightness steps of it: the first replicate the
 hue itself, then lighter, darker, lighter again, ... (`replicate_shades`).
 
 The shades are kept only if every one of them is closer to its own sample's
 colour than to any colour of another sample, and the shades of one sample are
 far enough apart to tell (CIE76 distance in CIELAB, `delta_e`). Otherwise, or
 past 10 samples, every replicate takes its sample's colour (None is returned
-and the caller keeps tab20): a sample's replicates are then drawn alike.
+and the caller keeps the sample colours): a sample's replicates are then drawn
+alike.
 """
 
 import colorsys

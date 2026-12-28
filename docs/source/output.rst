@@ -47,20 +47,114 @@ Output Structure
 			├── tracks/	# Track files (bigwigs)
 			└── */		# Data-specific directories (e.g. peaks/ for ChIP, DEG/ for RNA, DMRs/ and methylcall/ for mC, clusters/ for sRNA)
 
+The per-sample files (downloads, trimmed reads, alignments, replicate tracks) are kept in ``results/sample_cache/``, one folder per sample, named by its ID in the cache (see :ref:`The per-sample cache <ref-sample-cache>`). The files of ``results/<env>/`` that come from there (``mapped/``, the replicate tracks of ``tracks/``) are links pointing at them, named after the sample; reports are copied, with the sample's name in them.
+
 
 .. _ref-output-qc:
 
 Quality control
 ===============
 
-Every sample with reads gets these quality reports, in ``results/<env>/reports/``, named after the sample. dmC samples, which start from a modBAM or bedMethyl file, have mapping statistics only.
+Every sample gets the quality reports below, named after the sample. Paths are under ``results/``, with:
 
-- **FastQC**: a report for each read file of every sample, raw (``raw__<Sample_ID>__R1_fastqc.html``, ``R2`` for the second mate, ``R0`` for single-end reads) and trimmed (``trim__…``), and for sRNA also the NextFlex-deduplicated (``deduplicated__<Sample_ID>__R0``) and structural-RNA-depleted (``filtered__<Sample_ID>__<ref_genome>__R0``) reads. There is no option to turn it off: the reads are temporary, so a report asked for after the run would remake them and rerun the alignment. With ``trimmed_fastqs: true`` there is no raw report.
-- **Trimming**: the fastp report of each sample, ``trim_<pe|se>__<Sample_ID>.json``, and for sRNA also its HTML page, ``trim_se__<Sample_ID>.html``. For the other data types the HTML page stays in the sample's folder of the cache (``sample_cache/<uid>/<trim folder>/trim_<pe|se>.html``). With ``trimmed_fastqs: true`` fastp does not run, and both reports are empty (the JSON holds ``{}``).
-- **Alignment**: the aligner's report (``bt2_…`` for Bowtie2 and Chromap, ``star_…`` for STAR, the Bismark reports for mC), with ``flagstat_…`` and ``markdup_…`` for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq. sRNA has no aligner report: ShortStack's results are in ``results/sRNA/mapped/``.
-- **Mapping statistics**: one table per sample, gathered into one table and one plot per data type (``results/combined/reports/summary_mapping_stats_<analysis_name>_<env>.txt`` and ``results/combined/plots/mapping_stats_<analysis_name>_<env>.pdf``; sRNA has read-size statistics instead). See each data type below.
+- ``<S>``: the sample's ``Sample_ID``
+- ``<G>``: the reference genome
+- ``<a>``: the ``analysis_name``
+- ``<pe|se>``: the read layout
 
-A sample given as an aligned BAM and used as it is (see :ref:`BAM inputs <ref-bam-inputs>`) has no FastQC or trimming report. It has a row in the mapping-stats table and plot like any sample, marked ``pre-aligned BAM`` in the table's ``Input`` column and with a ``*`` on the plot: every read it holds counts as passing filtering, reads it holds unmapped count as unmapped, and reads are multi-mapped when they have a secondary alignment or an ``NH`` tag above 1. Its ``samtools flagstat`` is in ``results/<env>/reports/flagstat_<pe|se>__<Sample_ID>__<ref_genome>.txt`` (ChIP, ATAC, RNA, mC). In the sRNA size plot, its reads are split by size into mapped and unmapped.
+A sample given as an aligned BAM is either realigned from its reads, and then gets every report of its data type, or used as it is (see :ref:`BAM inputs <ref-bam-inputs>`), the last column.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 13 15 15 15 15 15 13 14
+
+   * - Step
+     - ChIP-seq, CUT&RUN, CUT&Tag
+     - ATAC-seq
+     - RNA-seq, RAMPAGE
+     - sRNA-seq
+     - Bisulfite (WGBS, PBAT, EM-seq)
+     - dmC (long reads)
+     - BAM used as it is
+   * - FastQC, raw reads
+     - ``ChIP/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``ATAC/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``RNA/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``sRNA/reports/raw__<S>__R0_fastqc.html``
+     - ``mC/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - none
+     - none
+   * - Trimming (fastp)
+     - ``ChIP/reports/trim_<pe|se>__<S>.json``
+     - ``ATAC/reports/trim_<pe|se>__<S>.json``
+     - ``RNA/reports/trim_<pe|se>__<S>.json``
+     - ``sRNA/reports/trim_se__<S>.json`` and ``.html``
+     - ``mC/reports/trim_<pe|se>__<S>.json``
+     - none
+     - none
+   * - FastQC, trimmed reads
+     - ``ChIP/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``ATAC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``RNA/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``sRNA/reports/trim__<S>__R0_fastqc.html``; also after NEXTflex deduplication, ``deduplicated__<S>__R0_fastqc.html``, and after structural-RNA removal, ``filtered__<S>__<G>__R0_fastqc.html``
+     - ``mC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - none
+     - none
+   * - Alignment
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ChIP/reports/bt2_<pe|se>__<S>__<G>.txt``, ``markdup_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ATAC/reports/bt2_<pe|se>__<S>__<G>.txt``, ``markdup_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - STAR, flagstat: ``RNA/reports/star_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - ShortStack log: ``sRNA/logs/shortstack__<S>__<G>.log``
+     - Bismark: ``mC/reports/final_report_<pe|se>__<S>__<G>.html``, ``trim__<S>__<G>__R1_bismark_bt2_<PE|SE>_report.txt``, ``<PE|SE>__<S>__<G>.deduplicated_splitting_report.txt``, ``<PE|SE>__<S>__<G>.deduplicated.M-bias.txt``
+     - modkit summary (a note for a bedMethyl): ``mC/dmc/summary__<S>__<G>.txt``
+     - its flagstat (not sRNA): ``<env>/reports/flagstat_<pe|se>__<S>__<G>.txt``
+   * - Mapping statistics
+     - ``ChIP/reports/summary_ChIP_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ChIP.txt`` and ``combined/plots/mapping_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ATAC.txt`` and ``combined/plots/mapping_stats_<a>_ATAC.pdf``
+     - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
+     - reads by size at each step: ``sRNA/reports/sizes_stats__<S>__<G>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
+     - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
+     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, in the mC table and plot
+     - counted from the BAM, in its data type's table and plot, marked ``*``
+   * - Conversion control
+     - none
+     - none
+     - none
+     - none
+     - bisulfite or enzymatic non-conversion rate, in the mapping statistics
+     - estimated, when the genome lists control chromosomes
+     - as its data type
+   * - Fingerprint
+     - ``ChIP/plots/Fingerprint__final__<S>__<G>.png``
+     - none
+     - none
+     - none
+     - none
+     - none
+     - as its data type
+   * - Peak statistics
+     - ``ChIP/reports/summary_ChIP_peak_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ChIP.txt`` and ``combined/plots/peak_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_peak_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ATAC.txt`` and ``combined/plots/peak_stats_<a>_ATAC.pdf``
+     - none
+     - none
+     - none
+     - none
+     - as its data type
+   * - Replicates agree
+     - IDR: ``ChIP/plots/idr_peaks_<pe|se>__<sample>__<S1>__<G>_vs_<S2>__<G>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ChIP__<a>__<G>.pdf``
+     - IDR: ``ATAC/plots/idr_peaks_atac__<sample>__<S1>__<G>_vs_<S2>__<G>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ATAC__<a>__<G>.pdf``
+     - edgeR: ``combined/plots/BCV_RNAseq_<a>_<G>.pdf`` and ``MDS_RNAseq_<a>_<G>.pdf``
+     - edgeR, per target: ``combined/plots/BCV_sRNA_<a>_<G>__on_<target>.pdf`` and ``MDS_sRNA_<a>_<G>__on_<target>.pdf``
+     - PCA: ``combined/plots/PCA__<mCG|mCHG|mCHH>__<a>__<G>.pdf``
+     - PCA, with the bisulfite samples
+     - as its data type
+
+**Notes on the table**
+
+- **FastQC**: ``R1`` and ``R2`` are the mates of paired-end reads, ``R0`` single-end reads. With ``trimmed_fastqs: true`` there is no raw report, fastp does not run and its reports are empty.
+- **Trimming**: for the data types other than sRNA, fastp's HTML page stays in the sample's cache folder (``sample_cache/<uid>/<trim folder>/trim_<pe|se>.html``).
+- **A BAM used as it is**: every read it holds counts as passing filtering, reads it holds unmapped count as unmapped, and reads are multi-mapped when they have a secondary alignment or an ``NH`` tag above 1; the table's ``Input`` column says ``pre-aligned BAM``. In the sRNA size plot, its reads are split by size into mapped and unmapped.
+- **Fingerprints** are drawn for every ChIP-seq, CUT&RUN and CUT&Tag sample with a control (``chip_fingerprint_plots``); the IDR plots need two replicates or more, and the PCA three.
 
 **Methylation false-positive rate.** For mC samples, the ``False_positive_rate`` column of the mapping stats is the percentage of methylated calls on the genome's conversion-control chromosomes, whose cytosines are unmethylated: the chloroplast of a plant, or a lambda or pUC19 spike-in added to the library (add its sequence to the reference FASTA). They are set per genome with ``conversion_control_chroms`` (default ``[Pt, ChrC, chrC]``; ``[]`` for none), named as in the FASTA and matched exactly. The next column, ``False_positive_source``, says how the rate was measured and from which chromosomes: ``bisulfite non-conversion rate from ChrC`` (``enzymatic non-conversion rate`` for EM-seq, ``estimated`` for dmC). When none of the chromosomes has a call, the rate is ``NA`` and the source ``not applicable``; if chromosomes were listed, the log ``results/mC/logs/mapping_stats_<PE|SE|dmC>__<Sample_ID>__<ref_genome>.log`` also warns that no conversion control was found. That includes the default names on a genome without a plastid: set ``conversion_control_chroms: []`` and the rate is ``NA`` without a warning. dmC samples get the rate only when the genome sets the key.
 
@@ -72,7 +166,7 @@ ChIP-seq, CUT&RUN, and CUT&Tag
 
 ChIP-seq (histone marks and transcription factors), CUT&RUN, and CUT&Tag all share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN`` or ``CUT_TAG`` all route here. In analysis-level file and sample names the assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
 
-Downloads and trimmed reads are kept in the per-sample cache (see :ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From alignment onward the reference genome is part of the name, so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped to several genomes without collisions. Where a path below shows ``<Sample_ID>`` for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
+From alignment onward the reference genome is part of the name, so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped to several genomes without collisions. Where a path below shows ``<Sample_ID>`` for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
 
 
 Output tree
@@ -111,11 +205,11 @@ Mapping metrics
 
 - Example:
 
-.. figure:: images/mapping_stats_epicc_ChIP.png
-   :alt: mapping_stats_epicc_ChIP
+.. figure:: images/mapping_stats_suvhs_ChIP.png
+   :alt: mapping_stats_suvhs_ChIP
    :align: center
 
-   Histogram of mapping metrics
+   Mapping metrics of the ChIP-seq samples of a run: the share of reads mapped uniquely, mapped to several places, unmapped and filtered out (top), and their numbers in millions (bottom), one bar per replicate
 
 (the actual output is in pdf format)
 
@@ -139,11 +233,11 @@ Peak metrics
 
 - Example:
 
-.. figure:: images/peak_stats_epicc_TF.png
-   :alt: peak_stats_epicc_ChIP
+.. figure:: images/peak_stats_suvhs_ChIP.png
+   :alt: peak_stats_suvhs_ChIP
    :align: center
 
-   Histogram of peak metrics
+   Peak metrics of the ChIP-seq samples of a run
 
 (the actual output is in pdf format)
 
@@ -161,8 +255,8 @@ Performed with deeptools.
 
 - Example:
 
-.. figure:: images/Fingerprint__final__TF_SUVH1__Col0__suvh1.1__IP__Rep1__ColCEN.png
-   :alt: Fingerprint__final__TF_SUVH1__Col0__suvh1.1__IP__Rep1__ColCEN
+.. figure:: images/Fingerprint__final__WT_ChIP_SUVH1_Rep1__ColCEN.png
+   :alt: Fingerprint__final__WT_ChIP_SUVH1_Rep1__ColCEN
    :align: center
 
    Fingerprint plot comparing an IP to its control
@@ -186,8 +280,8 @@ Performed with IDR.
 
 - Example:
 
-.. figure:: images/idr_se__TF_SUVH1__Col0__suvh1.1__IP__Rep1_vs_Rep2__ColCEN_peaks.narrowPeak.png
-   :alt: idr_se__TF_SUVH1__Col0__suvh1.1__IP__Rep1_vs_Rep2__ColCEN_peaks.narrowPeak
+.. figure:: images/idr_peaks_se__ChIP_narrow__WT__SUVH1__ColCEN__WT_ChIP_SUVH1_Rep1__ColCEN_vs_WT_ChIP_SUVH1_Rep2__ColCEN_peaks.narrowPeak.png
+   :alt: idr_peaks_se__ChIP_narrow__WT__SUVH1__ColCEN__WT_ChIP_SUVH1_Rep1__ColCEN_vs_WT_ChIP_SUVH1_Rep2__ColCEN_peaks.narrowPeak
    :align: center
 
    Plot of Irreproducible Discovery Rate for two biological replicates
@@ -237,7 +331,17 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__ChIP__<analysis_name>__<ref_genome>.pdf
 
-(see :ref:`Combined Output <fig-upset-peaks>` for an example)
+.. _fig-upset-peaks:
+
+- Example:
+
+.. figure:: images/Upset_combined_peaks__ChIP__suvhs__ColCEN.png
+   :alt: Upset_combined_peaks__ChIP__suvhs__ColCEN
+   :align: center
+
+   UpSet plot of the peaks of the ChIP-seq samples of a run. Each column is a set of peaks found in the samples whose dots are joined below it, and in no other. The bars give their number and where they lie from the closest gene, and the violins above their distance to it.
+
+(the actual output is in pdf format)
 
 
 RNA-seq
@@ -323,17 +427,17 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Examples:
 
-.. figure:: images/BCV_RNAseq_epicc_ColCEN.png
-   :alt: BCV_RNAseq_epicc_ColCEN
+.. figure:: images/BCV_RNAseq_suvhs_ColCEN.png
+   :alt: BCV_RNAseq_suvhs_ColCEN
    :align: center
 
    BCV plot for all genes
 
-.. figure:: images/MDS2.png
-   :alt: MDS2
+.. figure:: images/MDS_RNAseq_suvhs_ColCEN.png
+   :alt: MDS_RNAseq_suvhs_ColCEN
    :align: center
 
-   MDS plot for all RNA-seq samples
+   MDS plot of the RNA-seq libraries of two samples, three replicates each (second page: dimensions 1 and 2, replicates labelled)
 
 - Volcano plot for each pairwise comparison::
 
@@ -342,6 +446,17 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
   The x axis is the log2 fold change shrunk with ``deg_options.prior_count``;
   the tables keep the tested fold change.
 
+- Example:
+
+.. figure:: images/Volcano__suvhs__ColCEN__WT_vs_suvh1_3.png
+   :alt: Volcano__suvhs__ColCEN__WT_vs_suvh1_3
+   :align: center
+   :width: 70%
+
+   Volcano plot of one pair of samples: each dot is a gene, coloured when it is differentially expressed (higher in the first sample, ``up``, or lower, ``down``). The dashed lines are the cutoffs of ``deg_options``.
+
+(the actual output is in pdf format)
+
 - Heatmap of all DEGs across all samples::
 	
 	results/combined/plots/Heatmap_RNAseq_cpm__<analysis_name>__<ref_genome>.pdf # all gene expression normalized by count per million
@@ -349,8 +464,9 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Example:
 
-.. figure:: images/Heatmap_RNAseq_cpm__epicc__ColCEN.png
-   :alt: Heatmap_RNAseq_cpm__epicc__ColCEN
+.. figure:: images/Heatmap_RNAseq_cpm__suvhs__ColCEN.png
+   :alt: Heatmap_RNAseq_cpm__suvhs__ColCEN
+   :width: 60%
    :align: center
 
    Heatmap of expression (CPM) in all samples for all the differentially expressed genes in this analysis
@@ -365,11 +481,12 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 - Example:
 
-.. figure:: images/RNAseq_expression.png
-   :alt: RNAseq_expression
+.. figure:: images/plot_expression__suvhs__ColCEN__usecase_genes.png
+   :alt: plot_expression__suvhs__ColCEN__usecase_genes
    :align: center
+   :width: 60%
 
-   Histogram of gene expression (CPM) in the different samples (dots = biological replicates, bar = mean) for one differentially expressed gene
+   Expression of one gene (ROS1) in counts per million (CPM) in each sample: one cross per biological replicate, the bar at their mean. The colour says whether the gene is differentially expressed in that sample.
 
 .. _ref-go-analysis:
 
@@ -400,11 +517,12 @@ The tables are written only when at least one term is enriched (p-value of 0.01 
 
 - Example:
 
-.. figure:: images/topGO_DOWN_in_Col0__suvh13_BP_treemap.png
-   :alt: topGO_DOWN_in_Col0__suvh13_BP_treemap
+.. figure:: images/topGO__suvhs__ColCEN__DOWN_in_suvh1_3__BP_treemap.png
+   :alt: topGO__suvhs__ColCEN__DOWN_in_suvh1_3__BP_treemap
    :align: center
+   :width: 70%
 
-   Treemap of the enriched Gene Ontology term of the Biological Process class in unique Down-regulated genes of this sample 
+   Treemap of the Gene Ontology terms of the Biological Process class enriched in the genes found only DOWN-regulated in one sample. Similar terms share a colour, and each box is sized by its score.
 
 (the actual output is in pdf format)
 
@@ -441,7 +559,7 @@ Output tree
 	├── clusters/	# Counts and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
 	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
 	├── logs/	# Log files
-	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
+	├── mapped/	# Each replicate's condensed BAM and ShortStack output
 	├── reports/	# QC reports (fastp, FastQC) and size statistics
 	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
 
@@ -460,15 +578,21 @@ Mapping statistics
 - Plot::
 	
 	results/combined/plots/srna_sizes_stats_<analysis_name>_sRNA.pdf # all read sizes after trimming
-	results/combined/plots/srna_sizes_stats_zoom_<analysis_name>_sRNA.pdf # zoom to chosen sizes (default 21 to 24nt)
+	results/combined/plots/srna_sizes_stats_zoom_<analysis_name>_sRNA.pdf # zoom to the sizes of the tracks (default 21 to 24 nt), in reads per million, samples side by side
 
 - Example:
 
-.. figure:: images/srna_sizes_stats_epicc_sRNA.png
-   :alt: srna_sizes_stats_epicc_sRNA
+.. figure:: images/srna_sizes_stats_suvhs_sRNA.png
+   :alt: srna_sizes_stats_suvhs_sRNA
    :align: center
 
-   Histogram of size distribution in small RNA samples
+   Number of reads of each size in each small RNA library, after trimming: those removed as structural RNAs (rRNA, tRNA, ...), those not mapped, and those mapped
+
+.. figure:: images/srna_sizes_stats_zoom_suvhs_sRNA.png
+   :alt: srna_sizes_stats_zoom_suvhs_sRNA
+   :align: center
+
+   The same, zoomed on the sizes of the tracks (21 to 24 nt by default), in reads per million of each sample's trimmed reads (all sizes), so samples of different depths compare, side by side on one axis
 
 .. _ref-cluster-diff-expression:
 
@@ -484,8 +608,8 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/mapped/<Sample_ID>__<ref_genome>/shortstack/    # the rest of ShortStack's output (MIRNAs/, Results.gff3, strucVis plots)
 	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clusters.bed   # simplified BED file of clusters for downstream analyses
 
-  These are links into the sample cache, so the files in ``shortstack/`` are
-  named after the sample's cache ID rather than its name.
+  The files in ``shortstack/`` are named after the sample's cache ID rather
+  than its name.
 
 - For all samples in the analysis, ShortStack runs once per target over all the libraries of the genome: on new (*de novo*) clusters, on all genes, and, with the optional TE analysis, on all TEs. The full ShortStack output is in::
 
@@ -543,11 +667,19 @@ Performed with ComplexUpset.
 
 - Example:
 
-.. figure:: images/Upset_combined_clusters__sRNA__epicc__ColCEN.png
-   :alt: Upset_combined_clusters__sRNA__epicc__ColCEN
+.. figure:: images/Upset_combined_clusters__sRNA__suvhs__ColCEN.png
+   :alt: Upset_combined_clusters__sRNA__suvhs__ColCEN
    :align: center
 
-   Upset plot of small RNA clusters
+   UpSet plot of small RNA clusters, first page (every size class together)
+
+.. _fig-upset-srna-24nt:
+
+.. figure:: images/Upset_combined_clusters__sRNA__suvhs__ColCEN_24nt.png
+   :alt: Upset_combined_clusters__sRNA__suvhs__ColCEN_24nt
+   :align: center
+
+   The page of the clusters found only as 24 nt small RNAs: the polIV mutant has almost none
 
 The sRNA plot is a multi-page PDF:
 
@@ -645,15 +777,7 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__all_chip__<analysis_name>__<ref_genome>.pdf
 
-.. _fig-upset-peaks:
-
-- Example:
-
-.. figure:: images/Upset_combined_peaks__all_chip__epicc__ColCEN.png
-   :alt: Upset_combined_peaks__all_chip__epicc__ColCEN
-   :align: center
-
-   Upset plot of peaks in all ChIP-seq and ATAC-seq samples
+It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`.
 
 The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
@@ -671,6 +795,17 @@ PCA
   its depth alone. mC uses the methylation level of each context as it is.
   ``PCA__all_chip__`` (ChIP and ATAC together) is made only when the genome has
   both.
+
+- Example:
+
+.. figure:: images/PCA__ChIP__suvhs__ColCEN.png
+   :alt: PCA__ChIP__suvhs__ColCEN
+   :align: center
+   :width: 80%
+
+   PCA of the ChIP-seq replicates of a run, controls included (top), and the share of the variation each component explains (bottom)
+
+(the actual output is in pdf format)
 
 
 .. _ref-output-heatmaps:
@@ -709,13 +844,13 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
 .. _fig-heatmap:
 
-- Example (the figure was drawn by an earlier version; the layout is similar but not identical):
+- Example:
 
-.. figure:: images/Heatmap__regions__most__epicc__ColCEN__all_genes.png
-   :alt: Heatmap__regions__most__epicc__ColCEN__all_genes
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__all_genes.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Heatmap of scaled regions for all samples but mC at all genes
+   Heatmap of all genes, scaled to one length, for every data type of a run (ChIP-seq, RNA-seq, sRNA-seq by size, and DNA methylation by context; RNA-seq and sRNA-seq read on each gene's own strand). Each column is a sample, each row a gene, sorted by the mean of the non-mC columns. Above each column, the profile of its mean; below, its colour scale. Open the image on its own to zoom in.
 
 - Metaplots::
 
@@ -735,21 +870,121 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
 .. _fig-metaplot:
 
-- Examples (drawn by an earlier version; the layout is similar but not identical):
+- Examples:
 
-.. figure:: images/Profile__tss__mC__epicc__ColCEN__all_genes.png
-   :alt: Profile__tss__mC__epicc__ColCEN__all_genes
+.. figure:: images/Profile__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile__tss__all__suvhs__ColCEN__all_genes
+   :align: center
+   :width: 70%
+
+   ``Profile__``: all genes aligned on their TSS, one panel per sample and one row of panels per mark
+
+.. figure:: images/Profile_pergroup__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile_pergroup__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Metaplot of all genes aligned on their TSS for mC samples
+   ``Profile_pergroup__``: the same, one panel per mark with every sample in it; the colour names the sample and the dash pattern tells apart samples that share a colour
 
-.. figure:: images/Profile_pergroup__tss__mC__epicc__ColCEN__all_genes.png
-   :alt: Profile_pergroup__tss__mC__epicc__ColCEN__all_genes
+.. figure:: images/Profile_permark__tss__all__suvhs__ColCEN__all_genes.png
+   :alt: Profile_permark__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
-   Metaplot of all genes aligned on their TSS for mC samples, one panel per context
+   ``Profile_permark__``: the same, one panel per mark, a line per sample (with several region groups, one dash pattern per group)
 
 (the actual outputs are in pdf format)
+
+- On your own regions, with ``epicc output`` (see :ref:`epicc output <ref-additional-output>`), the same plots are named after the plot label. The examples below take two groups of regions found by a run comparing a mutant (suvh1/3) with the wild type: those that gain H3K9me2 in the mutant, and those that gain CHH methylation.
+
+.. _fig-heatmap-regions:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels H3K9me2_gain,CHH_hyper_DMRs \
+     --plot-label usecase \
+     --ref-genome ColCEN \
+     --env all
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase
+   :align: center
+
+   Heatmap of the two groups of regions (111 and 78 rows), every data type of the run. Open the image on its own to zoom in.
+
+.. _fig-heatmap-options:
+
+The ChIP-seq samples only, with region labels, a colour map per mark, one scale per sample, H3K9me2 fixed from -2 to 2, the columns grouped by sample with SUVH1 and SUVH3 first, and no profile above the columns:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels "H3K9me2 gain,CHH hyper-DMRs" \
+     --plot-label usecase_chip_options \
+     --ref-genome ColCEN \
+     --env ChIP \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,SUVH1=Greens,SUVH3=Purples \
+     --heatmaps-scales sample \
+     --heatmap-plot-range H3K9me2=-2:2 \
+     --no-heatmap-profile \
+     --plot-group-by sample \
+     --mark-order SUVH1,SUVH3,H3K9me2,H3K27me3
+
+.. figure:: images/Heatmap__regions__ChIP__suvhs__ColCEN__usecase_chip_options.png
+   :alt: Heatmap__regions__ChIP__suvhs__ColCEN__usecase_chip_options
+   :align: center
+
+.. _fig-heatmap-colors:
+
+Every data type, a colour map per ChIP mark and for RNA-seq, the columns grouped by sample, wild type first:
+
+.. code-block:: bash
+
+   epicc output --plot-type heatmap \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels H3K9me2_gain,CHH_hyper_DMRs \
+     --plot-label usecase_colors \
+     --ref-genome ColCEN \
+     --env all \
+     --heatmap-colors H3K9me2=Reds,H3K27me3=Blues,SUVH1=Greens,SUVH3=Purples,RNAseq=white:darkgreen \
+     --plot-group-by sample \
+     --sample-order genotype=WT:suvh1_3:ros1:rdd:polIV:polV
+
+.. figure:: images/Heatmap__regions__all__suvhs__ColCEN__usecase_colors.png
+   :alt: Heatmap__regions__all__suvhs__ColCEN__usecase_colors
+   :align: center
+
+   Open the image on its own to zoom in.
+
+.. _fig-profile-regions:
+
+``Profile_permark__`` of the ChIP-seq samples on the two groups of regions, one dash pattern per group:
+
+.. code-block:: bash
+
+   epicc output --plot-type metaplot \
+     --input-file h3k9me2_gain.bed,chh_hyper.bed \
+     --region-labels "H3K9me2 gain,CHH hyper-DMRs" \
+     --plot-label usecase_chip \
+     --ref-genome ColCEN \
+     --env ChIP
+
+.. figure:: images/Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip.png
+   :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip
+   :align: center
+
+The same with the ``presentation`` theme, a band of one standard error around each curve, every replicate drawn (each a shade of its sample's colour), and the H3K9me2 panel fixed from -1 to 2:
+
+.. code-block:: bash
+
+   epicc output --plot-type metaplot ... --plot-label usecase_chip_style \
+     --profile-plot-range H3K9me2=-1:2 \
+     -- --config plot_theme=presentation "plot_theme_overrides={profile_type: se}" plot_allreps=True
+
+.. figure:: images/Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style.png
+   :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style
+   :align: center
 
 
 Browser screenshots
@@ -759,29 +994,61 @@ Performed with Gviz.
 
 - Browser shot over whole chromosomes::
 
-	results/combined/plots/Browser_full_chromosomes__all__epicc__ColCEN.pdf # Browser of all the samples on full-length chromosomes
+	results/combined/plots/Browser_full_chromosomes__all__<analysis_name>__<ref_genome>.pdf # Browser of all the samples on full-length chromosomes, one page per chromosome
 
 - Example:
 
-.. figure:: images/Browser_full_chromosomes__all__epicc__ColCEN.png
-   :alt: Browser_full_chromosomes__all__epicc__ColCEN
+.. figure:: images/Browser_full_chromosomes__all__suvhs__ColCEN.png
+   :alt: Browser_full_chromosomes__all__suvhs__ColCEN
    :align: center
+   :width: 70%
 
-   Browser shot of full-length chromosome1 (binsize 50kb)
+   Browser shot of the whole of chromosome 1 (bins of 50 kb): the number of genes and of TEs per bin, then ChIP-seq, RNA-seq and sRNA-seq by strand, then DNA methylation by context
 
 - Browser shot over target regions::
 
-	results/combined/plots/Browser_interesting_genes__all__epicc__ColCEN.pdf # Browser of all the samples at the target loci (as ``data/example_target_loci.bed``)
+	results/combined/plots/Browser_<label>__<env>__<analysis_name>__<ref_genome>.pdf # Browser of all the samples (with --env all) at the target loci (as ``data/example_target_loci.bed``), one page per region
 
 .. _fig-browser-plot:
 
 - Example:
 
-.. figure:: images/Browser_DDM1.png
-   :alt: Browser_DDM1
-   :align: center
+Made with:
 
-   Browser shot around a target loci, here the region surrounding the DDM1 gene (binsize 1bp)
+.. code-block:: bash
+
+   epicc output --plot-type browser \
+     --input-file loci.bed \
+     --plot-label loci24 \
+     --ref-genome ColCEN \
+     --env all \
+     -- --config "srna_heatmap_sizes=[24]" fixed_mc_scales=False
+
+.. figure:: images/Browser_loci24__all__suvhs__ColCEN.png
+   :alt: Browser_loci24__all__suvhs__ColCEN
+   :align: center
+   :width: 70%
+
+   Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted: the SUVH1 peak (red) and, inside it, the CHH DMR where the gene gains methylation in the mutant (blue). Only the 24 nt small RNAs are drawn (``srna_heatmap_sizes``), and each methylation track is scaled to its own data, up to 100 % (``fixed_mc_scales: false``).
+
+.. _fig-browser-custom:
+
+The same with the ``tab10`` palette, H3K9me2 in dark red, the genes and TEs in other colours, the two groups of regions of the :ref:`heatmap examples <fig-heatmap-regions>` as extra tracks, and the mCHH tracks from 0 to 40 %:
+
+.. code-block:: bash
+
+   epicc output --plot-type browser ... --plot-label loci24_custom \
+     --browser-colors default=tab10,H3K9me2=darkred,genes=black:grey80,TEs=darkolivegreen3 \
+     --extra-tracks h3k9me2_gain.bed,chh_hyper.bed \
+     --extra-tracks-labels "H3K9me2 gain,CHH hyper-DMR" \
+     --extra-tracks-colors "#b2182b,#2166ac" \
+     --browser-plot-range mCHH=0:40 \
+     -- --config "srna_heatmap_sizes=[24]"
+
+.. figure:: images/Browser_loci24_custom__all__suvhs__ColCEN.png
+   :alt: Browser_loci24_custom__all__suvhs__ColCEN
+   :align: center
+   :width: 70%
 
 
 (the actual output is in pdf format)

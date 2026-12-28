@@ -421,6 +421,18 @@ def _wide_sheet(path, n=22):
     path.write_text(head + "\n".join(rows) + "\n")
 
 
+@pytest.mark.parametrize("n,palette", [(3, "tab10"), (10, "tab10"), (11, "tab20")])
+def test_tab10_up_to_ten_levels(tmp_path, n, palette):
+    """Up to 10 levels in a genome, samples take tab10's distinct hues; past
+    that tab20, whose neighbours are a dark and a light shade of one hue."""
+    sheet = tmp_path / "wide.tsv"
+    _wide_sheet(sheet, n)
+    ns, genome = tpl._builders(str(sheet), False)
+    rna = ns["_plot_columns"](SimpleNamespace(ref_genome=genome, env="RNA", strand="unstranded"))
+    colours = list(dict.fromkeys(c for _, c in sorted(zip(rna["sortkeys"], rna["colors"]))))  # plus, minus
+    assert colours == ns["_PALETTES"][palette][:n]
+
+
 @pytest.mark.parametrize("n,shared", [(19, True), (24, False)])
 def test_colours_shared_across_plots_up_to_20_levels(tmp_path, n, shared):
     """tab20 repeats past 20 colours: past 20 levels in a genome, each plot is

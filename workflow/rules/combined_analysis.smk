@@ -268,8 +268,14 @@ from scripts.plot_order import (
     colour_order as plot_colour_order,
 )
 
-# Sample colours: matplotlib's tab20 palette, as hex
+# Sample colours: matplotlib's tab10 for up to 10 samples (10 distinct hues),
+# tab20 past that (which pairs a dark and a light shade of one hue for
+# neighbouring samples), as hex
 _PALETTES = {
+    "tab10": [
+        "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+        "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf",
+    ],
     "tab20": [
         "#1f77b4", "#aec7e8", "#ff7f0e", "#ffbb78", "#2ca02c",
         "#98df8a", "#d62728", "#ff9896", "#9467bd", "#c5b0d5",
@@ -277,6 +283,10 @@ _PALETTES = {
         "#c7c7c7", "#bcbd22", "#dbdb8d", "#17becf", "#9edae5",
     ],
 }
+
+def sample_palette(n):
+    """The palette that colours n samples: tab10 up to its 10 hues, else tab20."""
+    return "tab10" if n <= len(_PALETTES["tab10"]) else "tab20"
 
 def assign_colors(keys, cmap_name="tab20", ordered=False):
     """Palette colours in key order: sorted, or as given (`ordered`, keys
@@ -563,7 +573,7 @@ def _plot_columns(wildcards):
         shown = {e["type"] for e in entries}
         types = [t for t in types if t in shown]
 
-    back_palette = assign_colors(types, "tab20", ordered=True)
+    back_palette = assign_colors(types, sample_palette(len(genome_types)), ordered=True)
     # Browser line colours, one per mark of the genome (not of this plot), so
     # a mark keeps its colour in every browser of the run: the palette of the
     # browser_colors `default` entry, Set2 then Dark2 without one.
@@ -713,7 +723,7 @@ def define_input_for_pca(wildcards, string):
     labels = build_plot_labels(entries)
     check_unique_labels(labels, f"the {globenv} PCA")
 
-    palette = assign_colors(groups, "tab20")
+    palette = assign_colors(groups, sample_palette(len(set(groups))))
     colors = [palette[group] for group in groups]
 
     if string == "tracks":
@@ -1450,6 +1460,8 @@ rule prep_browser_on_region:
         filenames = f"{RESULTS_DIR}/combined/matrix/filenames__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         genes = f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.gff",
         tes = f"{RESULTS_DIR}/combined/matrix/tes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed",
+        genes_density = f"{RESULTS_DIR}/combined/matrix/genes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
+        tes_density = f"{RESULTS_DIR}/combined/matrix/tes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
@@ -1507,14 +1519,26 @@ rule prep_browser_on_region:
         ### To get genes in the region
         bedtools intersect -a {input.all_genes} -b {output.templocus} | cut -f4 > {output.tempgenes}
         if [[ "{params.target_name}" == "full_chromosomes" ]]; then
-            printf "Do not include genes in whole chromosomes\n"
+            # A whole chromosome holds thousands of genes and TEs, too many to
+            # draw one by one: their number per bin is drawn instead.
+            printf "Gene and TE density in bins of %s bp on whole chromosomes\n" "${{binsize}}"
             touch {output.genes}
+            bedtools makewindows -b {output.templocus} -w "${{binsize}}" > "$TMPDIR/windows.bed"
+            bedtools intersect -a "$TMPDIR/windows.bed" -b {input.all_genes} -c > {output.genes_density}
+            if [[ -n "{input.TE_file}" && -s "{input.TE_file}" ]]; then
+                bedtools intersect -a "$TMPDIR/windows.bed" -b {input.TE_file} -c > {output.tes_density}
+            else
+                touch {output.tes_density}
+            fi
         elif [[ -s "{output.tempgenes}" ]]; then
             printf "Getting gene track\n"
             bedtools intersect -wb -a {input.gff} -b {output.templocus} | awk -F"\t" -v OFS="\t" '{{if ($7!="+" && $7!="-") $7="*"; print $1,$2,$3,$4,$5,$6,$7,$8,$9}}' > {output.genes}
         else
             printf "No genes in this region\n"
             touch {output.genes}
+        fi
+        if [[ "{params.target_name}" != "full_chromosomes" ]]; then
+            touch {output.genes_density} {output.tes_density}
         fi
         ### TEs in the region, from the genome's TE BED file.
         if [[ -n "{input.TE_file}" && -s "{input.TE_file}" && "{params.target_name}" != "full_chromosomes" ]]; then
@@ -1614,6 +1638,12 @@ rule prep_browser_on_region:
                     ymin=0
                     ymax={params.chh_scale}
                 fi
+            elif [[ ${{mark}} == "mCG" || ${{mark}} == "mCHG" || ${{mark}} == "mCHH" ]]; then
+                # Autoscaled methylation keeps to 0-100 %: the 20 % margin
+                # above the highest value drew axes up to 120 %. The contexts
+                # by name: an IP_target may start with mC (mCherry).
+                ymin=0
+                ymax=$(awk -v y="${{ymax}}" 'BEGIN {{print (y > 100 ? 100 : y)}}')
             fi
             printf "${{key}}\t${{path}}.bw\t${{ymin}}\t${{ymax}}\n" >> {output.filenames}
         done < {params.sample_table}
@@ -1627,6 +1657,8 @@ rule make_single_loci_browser_plot:
         filenames = f"{RESULTS_DIR}/combined/matrix/filenames__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         genes = f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.gff",
         tes = f"{RESULTS_DIR}/combined/matrix/tes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed",
+        genes_density = f"{RESULTS_DIR}/combined/matrix/genes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
+        tes_density = f"{RESULTS_DIR}/combined/matrix/tes_density__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bedGraph",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
@@ -1665,7 +1697,7 @@ rule make_single_loci_browser_plot:
             END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
-        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours}
+        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"
         rm -rf {params.trackfolder}
         }} 2>&1 | tee -a "{log}"
         """

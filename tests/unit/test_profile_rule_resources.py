@@ -85,8 +85,43 @@ class TestMerge:
         user = {"set-resources": ["map_srna:mem_mb=77000", "map_srna:runtime=2d"],
                 "set-threads": ["map_srna=16"]}
         m = epicc._merge_per_rule(BASE, user)
-        assert m["set-resources"]["map_srna"] == {"mem_mb": "77000", "runtime": "2d"}
-        assert m["set-threads"]["map_srna"] == "16"
+        # numbers as numbers (Snakemake stops on a text mem_mb), the rest as text
+        assert m["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "2d"}
+        assert m["set-threads"]["map_srna"] == 16
+
+    @pytest.mark.parametrize("text,value", [("9000", 9000), ("1.5", 1.5), ("2d", "2d"), ("inf", "inf"),
+                                            ("nan", "nan"), ("'--qos=x'", "'--qos=x'")])
+    def test_list_values(self, text, value):
+        assert epicc._list_value(text) == value
+
+    @pytest.mark.parametrize("form", ["mem", "mem_mb", "mem_mib"])
+    def test_user_memory_form_replaces_base_one(self, form):
+        # profiles/default sets mem_mb; a user's mem beside it made Snakemake
+        # stop with ResourceDuplicationError
+        m = epicc._merge_per_rule(BASE, {"set-resources": [f"map_srna:{form}=20GB" if form == "mem"
+                                                           else f"map_srna:{form}=20000"]})
+        entry = m["set-resources"]["map_srna"]
+        assert [k for k in entry if k.startswith("mem")] == [form]
+        assert entry["runtime"] == "8h"
+
+    def test_cli_memory_form_replaces_profile_one(self):
+        # a --profile's mem_mb, then a command line's mem: the command line wins
+        profile = {"set-resources": {"map_srna": {"mem_mb": 50000, "slurm_partition": "big"}}}
+        user = epicc._merge_per_rule(profile, {"set-resources": ["map_srna:mem=20GB"]})
+        assert user["set-resources"]["map_srna"] == {"slurm_partition": "big", "mem": "20GB"}
+        m = epicc._merge_per_rule(BASE, user)
+        assert m["set-resources"]["map_srna"] == {"runtime": "8h", "slurm_partition": "big", "mem": "20GB"}
+
+    def test_snakemake_accepts_the_merge(self):
+        resources = pytest.importorskip("snakemake.resources")
+        assert set(epicc._SIZED_RESOURCES) == set(resources.SizedResources)
+        m = epicc._merge_per_rule(BASE, {"set-resources": ["map_srna:mem=20GB", "map_srna:disk_mib=900"]})
+        resources.Resources.from_mapping(m["set-resources"]["map_srna"])  # no ResourceDuplicationError
+
+    def test_disk_forms_and_other_keys(self):
+        base = {"set-resources": {"map_srna": {"mem_mb": 1, "disk_mb": 2, "runtime": "1h"}}}
+        m = epicc._merge_per_rule(base, {"set-resources": {"map_srna": {"disk": "5GB"}}})
+        assert m["set-resources"]["map_srna"] == {"mem_mb": 1, "runtime": "1h", "disk": "5GB"}
 
     def test_base_untouched(self):
         before = yaml.safe_dump(BASE)
@@ -149,7 +184,83 @@ def test_every_cluster_rule_has_an_entry():
 
 def test_run_validate_and_output_use_it():
     src = _EPICC_SRC.read_text()
-    assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile)]') == 2
+    assert src.count('per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))') == 2
+    # taken out only where a copy of the workflow profile takes them
+    assert src.count('    if Path(workflow_profile).is_dir():\n'
+                     '        # kept on Snakemake\'s command line otherwise, with no copy to merge into\n'
+                     '        per_rule, extra_args = _split_passthrough_per_rule(list(extra_args))') == 2
+    assert src.count('cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, profile, per_rule)]') == 2
+    # the --dag / --rulegraph render of validate too
+    assert 'cmd += ["--workflow-profile", _workflow_profile_with_user_rules(workflow_profile, None, per_rule)]' in src
+
+
+class TestPassthroughPerRule:
+    """--set-resources / --set-threads after -- are merged into the workflow
+    profile, over the --profile's entries. Left on Snakemake's command line,
+    they replaced the workflow profile's whole block: every other rule lost
+    its memory, and align_chip's sort planning failed on an unresolved mem_mb."""
+
+    @pytest.mark.parametrize("tokens,entries,rest", [
+        (["--set-resources", "a:mem_mb=1", "b:runtime=2", "-n"],
+         {"set-resources": ["a:mem_mb=1", "b:runtime=2"]}, ["-n"]),
+        (["--set-resources=a:mem_mb=1", "target.pdf"], {"set-resources": ["a:mem_mb=1"]}, ["target.pdf"]),
+        (["-p", "--set-t", "a=3", "--set-resources", "a:runtime=60", "--forcerun", "x"],
+         {"set-resources": ["a:runtime=60"], "set-threads": ["a=3"]}, ["-p", "--forcerun", "x"]),
+        (["--set-resource-scopes", "mem_mb=global", "--set-scatter", "s=2"], {},
+         ["--set-resource-scopes", "mem_mb=global", "--set-scatter", "s=2"]),
+    ])
+    def test_split(self, tokens, entries, rest):
+        assert epicc._split_passthrough_per_rule(tokens) == (entries, rest)
+
+    def test_merged_over_the_profile(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        user = _profile(tmp_path / "site", {"set-resources": {"map_srna": {"mem_mb": 77000, "runtime": "2d"}}})
+        cli = {"set-resources": ["map_srna:runtime=12h"], "set-threads": ["align_bismark=4"]}
+        out = epicc._workflow_profile_with_user_rules(str(wp), str(user), cli)
+        merged = yaml.safe_load((Path(out) / "config.yaml").read_text())
+        assert merged["set-resources"]["map_srna"] == {"mem_mb": 77000, "runtime": "12h"}
+        # every other rule keeps the workflow profile's entries
+        assert merged["set-resources"]["analyze_all_srna_samples_on_target_file"] == \
+            BASE["set-resources"]["analyze_all_srna_samples_on_target_file"]
+        assert merged["set-threads"] == {"map_srna": 8, "align_bismark": 4}
+
+    def test_without_a_profile(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        out = epicc._workflow_profile_with_user_rules(str(wp), None, {"set-threads": ["map_srna=2"]})
+        assert yaml.safe_load((Path(out) / "config.yaml").read_text())["set-threads"]["map_srna"] == 2
+
+    def test_unknown_rule_on_the_command_line(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        wp = _profile(tmp_path / "default", BASE)
+        with pytest.raises(SystemExit) as exc:
+            epicc._workflow_profile_with_user_rules(str(wp), None, {"set-resources": ["align_chipp:mem_mb=1"]})
+        assert "align_chipp" in str(exc.value) and "after --" in str(exc.value)
+        assert "Check the command line" in str(exc.value)
+
+    def test_not_left_for_snakemake(self, tmp_path, monkeypatch):
+        """The command run/validate build carries no --set-resources of its own."""
+        monkeypatch.chdir(REPO)
+        args = epicc.build_parser().parse_args(
+            ["validate", "--samples", str(REPO / "tests/integration/data/test_samples_ChIP.tsv"),
+             "--options", str(REPO / "tests/integration/data/test_options_ChIP.yaml"), "--cores", "1"])
+        cmd = epicc.build_snakemake_cmd(args, ["--set-resources", "align_chip:runtime=60"], dry_run=True)
+        assert "--set-resources" not in cmd
+        wp = Path(cmd[cmd.index("--workflow-profile") + 1])
+        merged = yaml.safe_load((wp / "config.yaml").read_text())
+        assert merged["set-resources"]["align_chip"]["runtime"] == 60
+        assert "mem_mb" in merged["set-resources"]["align_chip"]
+
+    def test_kept_without_a_workflow_profile_folder(self, tmp_path, monkeypatch):
+        """With no workflow profile folder to copy, they stay for Snakemake."""
+        monkeypatch.chdir(REPO)
+        args = epicc.build_parser().parse_args(
+            ["validate", "--samples", str(REPO / "tests/integration/data/test_samples_ChIP.tsv"),
+             "--options", str(REPO / "tests/integration/data/test_options_ChIP.yaml"), "--cores", "1",
+             "--workflow-profile", str(tmp_path / "no_such_profile")])
+        cmd = epicc.build_snakemake_cmd(args, ["--set-threads", "align_chip=3"], dry_run=True)
+        assert cmd[cmd.index("--set-threads") + 1] == "align_chip=3"
 
 
 class TestUnknownRules:
@@ -225,3 +336,16 @@ def test_shipped_workflow_profile_reservations():
         assert res[rule] == {"mem_mb": 16000, "runtime": "8h"}, rule
     for rule in ("call_all_DEGs", "call_all_differential_srna_clusters"):
         assert res[rule] == {"mem_mb": 32000, "runtime": "8h"}, rule
+
+
+class TestOneValueEntry:
+    @pytest.mark.parametrize("value", [20000, "mem=20GB", ["mem_mb=1"]])
+    def test_stops_with_a_message(self, tmp_path, value):
+        cfg = {"set-resources": {"align_chip": value, "map_srna": {"mem_mb": 1}}}
+        with pytest.raises(SystemExit) as e:
+            epicc._refuse_unknown_rules(cfg, tmp_path / "config.yaml", {"align_chip", "map_srna"})
+        msg = str(e.value)
+        assert "align_chip" in msg and "config.yaml" in msg and "map_srna" not in msg.split("such as")[0]
+
+    def test_empty_entry_is_fine(self, tmp_path):
+        epicc._refuse_unknown_rules({"set-resources": {"align_chip": None}}, tmp_path / "c.yaml", {"align_chip"})

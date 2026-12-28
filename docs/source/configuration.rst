@@ -733,8 +733,8 @@ Browsers
 - ``browser_TE_file`` (default ``true``): draws the genome's TE annotation as a track under the genes.
 - ``browser_extra_tracks`` (default none): extra BED files drawn as annotation rows under the TE track, such as peaks or DMRs. Each entry is a path, or ``{file, label, color}``.
 - ``browser_scales`` (default ``sample``): each track on its own y axis, or ``type`` for one axis per kind of signal.
-- ``fixed_mc_scales`` (default ``true``): mC tracks use a fixed y axis, up to ``fixed_mcg``, ``fixed_mchg`` and ``fixed_mchh`` (default 100, 80 and 60 %).
-- ``chromosome_bs`` (default 50000): the bin size, in bp, of whole-chromosome browser plots.
+- ``fixed_mc_scales`` (default ``true``): mC tracks use a fixed y axis, up to ``fixed_mcg``, ``fixed_mchg`` and ``fixed_mchh`` (default 100, 80 and 60 %). With ``false``, each is scaled to its data, from 0 to at most 100 %.
+- ``chromosome_bs`` (default 50000): the bin size, in bp, of whole-chromosome browser plots. There, genes and TEs are drawn as their number per bin rather than one by one.
 
 .. code-block:: yaml
 
@@ -778,6 +778,8 @@ A key is a mark (an IP target such as ``H3K9me2``, ``ATAC``, ``RNAseq``, ``RAMPA
    epicc output --plot-type browser ... \
      --browser-colors default=tab10,H3K9me2=darkred,RNAseq=:steelblue,genes=black:grey80
 
+The Output page has :ref:`an example <fig-browser-custom>` with another palette, a mark's own colour, extra tracks and a fixed range, with its command.
+
 In the builder, the "Plotting Options" section has a "Browser colors" block: the palette, genes and TEs, then, folded, a row per data type and per mark of the sample file, each with a drawing of the track. Two buttons, ``Push to browser colors`` and ``Push to heatmap colors``, copy colours between the heatmap and browser blocks: a heatmap's top colour (or the first one below it that shows) becomes a browser line, and a browser line (or its fill) a ``white:<colour>`` heatmap ramp.
 
 **Column order.** By default, heatmap and profile columns and browser tracks are grouped by mark (all samples of one ChIP mark, then ATAC, RNA, sRNA and mC), with samples in alphabetical order. ``plot_order`` in the options file changes that:
@@ -795,7 +797,9 @@ In the builder, the "Plotting Options" section has a "Browser colors" block: the
 
 For one run: ``--plot-group-by sample --sample-order genotype=WT:met1 --mark-order H3K9me2,mC``. Quote levels that YAML would read as numbers or booleans (``"01"``, ``"yes"``).
 
-**Colours of samples.** A sample keeps one colour in every plot of a run (up to 20 levels per genome; past that, each plot is coloured on its own). With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
+The Output page has :ref:`an example <fig-heatmap-colors>` with a colour map per mark and the columns grouped by sample, with its command.
+
+**Colours of samples.** A sample keeps one colour in every plot of a run. Up to 10 samples (``Levels``) per genome, each has a hue of its own (matplotlib's ``tab10``); past 10, ``tab20`` is used, where neighbouring samples are a dark and a light shade of one hue; past 20, each plot is coloured on its own. With ``plot_allreps: true``, a genome of up to 10 samples gives each sample its own hue and each replicate a shade of it. Otherwise replicates share their sample's colour and are told apart by dash pattern.
 
 **Labels.** Sample labels on combined plots show only what tells the samples of that plot apart: each ``Levels`` value, the mark, the assay and, when replicates are plotted separately, the replicate. A part that is the same for every plotted sample is left off. Two samples that still match get their ``Sample_ID`` appended. A plot of one sample is labelled by its full ``Levels``. Changing labels reruns only the plots.
 
@@ -834,7 +838,7 @@ Each rule is bound to a resource tier in the ``set-resources:`` block of ``profi
      mem_mb: 32000
      runtime: "2d"
 
-Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive.
+Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive. ``--set-resources`` and ``--set-threads`` given after ``--`` on the command line are added the same way, over the cluster profile's.
 
 Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`epicc run <ref-running-pipeline>`).
 
@@ -872,7 +876,7 @@ The shipped UGE profile sends each job with one ``qsub`` command, ``cluster-gene
 
 If your cluster needs a run time, add ``-l h_rt=$(( {resources.runtime} * 60 ))`` to the command. The log of each job is in ``hpclogs/<step>/``, in the EPICC folder (with an installed EPICC, in the folder you start the run from).
 
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
+``mem_mb`` is in MB. A step's memory may also be given as ``mem`` with a unit (``mem: 20GB``), which replaces its ``mem_mb``. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
 
 Run ``epicc run`` from a login or development node, not from inside an ``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm`` deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and on clusters where that variable is the only route to ``slurm.conf`` every submitted job then fails with ``srun: fatal: Could not establish a configuration source``. If submitting from within a job is unavoidable, restore the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the profile. A second, independent cause is ``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF`` inside the job wherever the run was launched. 0.6.2 fixes it, and ``config/epicc-env.txt`` excludes 0.6.1. If ``conda list -n epicc jobstep`` shows 0.6.1, update the plugin:
 

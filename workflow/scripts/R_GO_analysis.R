@@ -114,6 +114,27 @@ getGO<-function(genelist, target, ont, name) {
 	}
 }
 
+# A gene list given by the user (epicc output --plot-type go), against the
+# genes of the background: it stops, naming both files, when they can't be
+# compared, and says how many of the list's genes the background lacks.
+go_on_target_list<-function(allGenes) {
+	target<-read_gene_list(targetfile)
+	myInterestedGenes<-unique(target$GID)
+	problem<-target_list_problem(myInterestedGenes, allGenes, targetfile, backgroundfile)
+	if ( !is.null(problem) ) stop(problem, call. = FALSE)
+	missing<-sum(!(myInterestedGenes %in% allGenes))
+	if ( missing > 0 ) {
+		message(missing, " of the ", length(myInterestedGenes), " genes of ", targetfile,
+		        " are not in the background and are left out")
+	}
+	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
+	names(geneList)<-allGenes
+	for ( ont in c("BP","MF") ) {
+		print(paste0("Getting ",ont," for ",targetname))
+		getGO(geneList, target, ont, targetname)
+	}
+}
+
 if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	genecount<-read.delim(backgroundfile, header = TRUE, row.names = "GID", quote = "", check.names = FALSE,
 	                      colClasses = c(GID = "character"), na.strings = character(0))
@@ -159,19 +180,7 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 				select(-Name, -Value)
 	allGenes<-unique(unlist(ref_genes$GID))
 	
-	target<-read_gene_list(targetfile)
-	myInterestedGenes<-unique(unlist(target$GID))
-	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
-	names(geneList)<-allGenes
-	
-	if (length(levels(geneList)) == 2) {
-		for ( ont in c("BP","MF") ) {
-			print(paste0("Getting ",ont," for ",targetname))
-			getGO(geneList, target, ont, targetname)
-		} 
-	} else {
-		print("Target genes empty or not in the background list")
-	}
+	go_on_target_list(allGenes)
 
 	
 } else {
@@ -180,17 +189,5 @@ if (startsWith(backgroundfile, paste0(output_dir,"/RNA/DEG/counts__"))) {
 	background<-read_gene_list(backgroundfile)
 	allGenes<-unique(unlist(background$GID))
 	
-	target<-read_gene_list(targetfile)
-	myInterestedGenes<-unique(unlist(target$GID))
-	geneList<-factor(as.integer(allGenes %in% myInterestedGenes))
-	names(geneList)<-allGenes
-	
-	if (length(levels(geneList)) == 2) {
-		for ( ont in c("BP","MF") ) {
-			print(paste0("Getting ",ont," for ",targetname))
-			getGO(geneList, target, ont, targetname)
-		}
-	} else {
-		print("Target genes empty or not in the background list")
-	}
+	go_on_target_list(allGenes)
 }

@@ -358,10 +358,12 @@ def _rule(name):
     return text[start:start + 1 + nxt.start()] if nxt else text[start:]
 
 
-def test_rule_passes_the_annotation_colours_last():
+def test_rule_passes_the_annotation_colours_after_the_extras():
+    """Arguments 9-12, after the extra tracks; the gene and TE densities of
+    whole chromosomes (13-14) follow."""
     block = _rule("make_single_loci_browser_plot")
     assert "annotation_colours = " in block
-    assert '"{input.extras}" {params.annotation_colours}\n' in block
+    assert '"{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"\n' in block
     # Only the browser rule takes them: a change redraws browsers only.
     assert SMK.read_text().count("BROWSER_ANNOTATION_COLOURS") == 2
     assert SMK.read_text().count("BROWSER_COLORS") == 3   # annotation, track colours, palette
