@@ -55,7 +55,14 @@ The per-sample files (downloads, trimmed reads, alignments, replicate tracks) ar
 Quality control
 ===============
 
-Every sample gets the quality reports below, named after the sample. Paths are under ``results/``; ``<S>`` is the sample's ``Sample_ID``, ``<M>`` its ``Sample_ID`` and reference genome (``<Sample_ID>__<ref_genome>``), ``<G>`` the reference genome, ``<a>`` the ``analysis_name`` and ``<pe|se>`` the read layout. A sample given as an aligned BAM is either realigned from its reads, and then gets every report of its data type, or used as it is (see :ref:`BAM inputs <ref-bam-inputs>`), the last column.
+Every sample gets the quality reports below, named after the sample. Paths are under ``results/``, with:
+
+- ``<S>``: the sample's ``Sample_ID``
+- ``<G>``: the reference genome
+- ``<a>``: the ``analysis_name``
+- ``<pe|se>``: the read layout
+
+A sample given as an aligned BAM is either realigned from its reads, and then gets every report of its data type, or used as it is (see :ref:`BAM inputs <ref-bam-inputs>`), the last column.
 
 .. list-table::
    :header-rows: 1
@@ -89,25 +96,25 @@ Every sample gets the quality reports below, named after the sample. Paths are u
      - ``ChIP/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
      - ``ATAC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
      - ``RNA/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
-     - ``sRNA/reports/trim__<S>__R0_fastqc.html``; also after NEXTflex deduplication, ``deduplicated__<S>__R0_fastqc.html``, and after structural-RNA removal, ``filtered__<M>__R0_fastqc.html``
+     - ``sRNA/reports/trim__<S>__R0_fastqc.html``; also after NEXTflex deduplication, ``deduplicated__<S>__R0_fastqc.html``, and after structural-RNA removal, ``filtered__<S>__<G>__R0_fastqc.html``
      - ``mC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
      - none
      - none
    * - Alignment
-     - Bowtie2 or Chromap, duplicates, flagstat: ``ChIP/reports/bt2_<pe|se>__<M>.txt``, ``markdup_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
-     - Bowtie2 or Chromap, duplicates, flagstat: ``ATAC/reports/bt2_<pe|se>__<M>.txt``, ``markdup_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
-     - STAR, flagstat: ``RNA/reports/star_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
-     - ShortStack log: ``sRNA/logs/shortstack__<M>.log``
-     - Bismark: ``mC/reports/final_report_<pe|se>__<M>.html``, ``trim__<M>__R1_bismark_bt2_<PE|SE>_report.txt``, ``<PE|SE>__<M>.deduplicated_splitting_report.txt``, ``<PE|SE>__<M>.deduplicated.M-bias.txt``
-     - modkit summary (a note for a bedMethyl): ``mC/dmc/summary__<M>.txt``
-     - its flagstat (not sRNA): ``<env>/reports/flagstat_<pe|se>__<M>.txt``
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ChIP/reports/bt2_<pe|se>__<S>__<G>.txt``, ``markdup_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ATAC/reports/bt2_<pe|se>__<S>__<G>.txt``, ``markdup_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - STAR, flagstat: ``RNA/reports/star_<pe|se>__<S>__<G>.txt``, ``flagstat_<pe|se>__<S>__<G>.txt``
+     - ShortStack log: ``sRNA/logs/shortstack__<S>__<G>.log``
+     - Bismark: ``mC/reports/final_report_<pe|se>__<S>__<G>.html``, ``trim__<S>__<G>__R1_bismark_bt2_<PE|SE>_report.txt``, ``<PE|SE>__<S>__<G>.deduplicated_splitting_report.txt``, ``<PE|SE>__<S>__<G>.deduplicated.M-bias.txt``
+     - modkit summary (a note for a bedMethyl): ``mC/dmc/summary__<S>__<G>.txt``
+     - its flagstat (not sRNA): ``<env>/reports/flagstat_<pe|se>__<S>__<G>.txt``
    * - Mapping statistics
-     - ``ChIP/reports/summary_ChIP_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ChIP.txt`` and ``combined/plots/mapping_stats_<a>_ChIP.pdf``
-     - ``ATAC/reports/summary_ATAC_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ATAC.txt`` and ``combined/plots/mapping_stats_<a>_ATAC.pdf``
-     - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
-     - reads by size at each step: ``sRNA/reports/sizes_stats__<M>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
-     - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
-     - ``mC/reports/summary_mC_SE_mapping_stats_<M>.txt``, in the mC table and plot
+     - ``ChIP/reports/summary_ChIP_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ChIP.txt`` and ``combined/plots/mapping_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ATAC.txt`` and ``combined/plots/mapping_stats_<a>_ATAC.pdf``
+     - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
+     - reads by size at each step: ``sRNA/reports/sizes_stats__<S>__<G>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
+     - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
+     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, in the mC table and plot
      - counted from the BAM, in its data type's table and plot, marked ``*``
    * - Conversion control
      - none
@@ -118,7 +125,7 @@ Every sample gets the quality reports below, named after the sample. Paths are u
      - estimated, when the genome lists control chromosomes
      - as its data type
    * - Fingerprint
-     - ``ChIP/plots/Fingerprint__final__<M>.png``
+     - ``ChIP/plots/Fingerprint__final__<S>__<G>.png``
      - none
      - none
      - none
@@ -126,16 +133,16 @@ Every sample gets the quality reports below, named after the sample. Paths are u
      - none
      - as its data type
    * - Peak statistics
-     - ``ChIP/reports/summary_ChIP_peak_stats_<M>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ChIP.txt`` and ``combined/plots/peak_stats_<a>_ChIP.pdf``
-     - ``ATAC/reports/summary_ATAC_peak_stats_<M>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ATAC.txt`` and ``combined/plots/peak_stats_<a>_ATAC.pdf``
+     - ``ChIP/reports/summary_ChIP_peak_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ChIP.txt`` and ``combined/plots/peak_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_peak_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ATAC.txt`` and ``combined/plots/peak_stats_<a>_ATAC.pdf``
      - none
      - none
      - none
      - none
      - as its data type
    * - Replicates agree
-     - IDR: ``ChIP/plots/idr_peaks_<pe|se>__<sample>__<M1>_vs_<M2>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ChIP__<a>__<G>.pdf``
-     - IDR: ``ATAC/plots/idr_peaks_atac__<sample>__<M1>_vs_<M2>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ATAC__<a>__<G>.pdf``
+     - IDR: ``ChIP/plots/idr_peaks_<pe|se>__<sample>__<S1>__<G>_vs_<S2>__<G>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ChIP__<a>__<G>.pdf``
+     - IDR: ``ATAC/plots/idr_peaks_atac__<sample>__<S1>__<G>_vs_<S2>__<G>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ATAC__<a>__<G>.pdf``
      - edgeR: ``combined/plots/BCV_RNAseq_<a>_<G>.pdf`` and ``MDS_RNAseq_<a>_<G>.pdf``
      - edgeR, per target: ``combined/plots/BCV_sRNA_<a>_<G>__on_<target>.pdf`` and ``MDS_sRNA_<a>_<G>__on_<target>.pdf``
      - PCA: ``combined/plots/PCA__<mCG|mCHG|mCHH>__<a>__<G>.pdf``
