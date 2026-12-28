@@ -1059,3 +1059,23 @@ cat("rows", max(lay$ROW), "cols", max(lay$COL), "free", isTRUE(p$facet$params$fr
     # 100 of 500 reads = 200,000 per million, in both samples
     assert sorted(lines[:4]) == ["A__g 21 200000", "A__g 24 600000", "B__g 21 200000", "B__g 24 600000"]
     assert lines[4].split() == ["rows", "1", "cols", "2", "free", "FALSE"]
+
+
+@need_r
+def test_srna_sizes_zoom_wraps_past_eight_samples(tmp_path):
+    """Past eight samples the zoom goes on in rows of eight, still on one y axis."""
+    table = tmp_path / "summary.txt"
+    rows = ["Sample\tType\tSize\tCount\tInput"]
+    for s in range(10):
+        rows += [f"S{s}__g\ttrimmed\t21\t100\treads", f"S{s}__g\tmapped\t21\t50\treads"]
+    table.write_text("\n".join(rows) + "\n")
+    probe = tmp_path / "probe.R"
+    probe.write_text(f'''
+commandArgs <- function(trailingOnly = FALSE) c("{table}", "t", "21", "24", "{tmp_path}/f.pdf", "{tmp_path}/z.pdf")
+source("{REPO / 'workflow' / 'scripts' / 'R_sizes_stats.R'}")
+lay <- ggplot2::ggplot_build(plot.sRNA.sizes.zoom(summary_stats, 21, 24))$layout$layout
+cat("rows", max(lay$ROW), "cols", max(lay$COL), "\\n")
+''')
+    res = subprocess.run([RSCRIPT, str(probe)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert res.stdout.split() == ["rows", "2", "cols", "8"]

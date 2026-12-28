@@ -108,13 +108,15 @@ plot.sRNA.sizes<-function(stattable, sizemin, sizemax) {
 }
 
 # The zoom on the sizes of the tracks, the samples side by side on one y axis,
-# in reads per million of each sample's trimmed reads, so they compare.
+# in reads per million of each sample's trimmed reads, so they compare; past
+# ZOOM_PER_ROW samples, in rows of that many.
+ZOOM_PER_ROW<-8
 plot.sRNA.sizes.zoom<-function(stattable, sizemin, sizemax) {
 	if (nrow(filter(stattable, Size>=sizemin & Size<=sizemax)) == 0) return(no_reads_page(sizemin, sizemax))
 	count<-size_counts(stattable, sizemin, sizemax, cpm = TRUE)
 	ggplot(count, aes(Size, Count, fill=Type)) +
 		geom_bar(stat="identity", position="stack", color="black", linewidth=0.01) +
-		facet_wrap(~Sample, nrow=1) +
+		facet_wrap(~Sample, ncol=min(tot, ZOOM_PER_ROW)) +
 		size_fill +
 		labs(y="Reads per million trimmed reads", x="Sizes", fill="", caption=size_caption()) +
 		scale_x_continuous(breaks = sizemin:sizemax) +
@@ -127,6 +129,7 @@ pdf(outfile_full, height=tot*2, width=12)
 plot.sRNA.sizes(summary_stats, minsize, maxsize)
 dev.off()
 
-pdf(outfile_zoom, height=5, width=max(6, 2.4*tot + 2))
-print(plot.sRNA.sizes.zoom(summary_stats, zoommin, zoommax))
+pdf(outfile_zoom, height=1 + 4*ceiling(tot / ZOOM_PER_ROW), width=max(6, 2.4*min(tot, ZOOM_PER_ROW) + 2))
+zoom<-plot.sRNA.sizes.zoom(summary_stats, zoommin, zoommax)
+if (inherits(zoom, "ggplot")) print(zoom)
 dev.off()
