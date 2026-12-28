@@ -157,6 +157,7 @@ Changes since 0.9.0.
 - Jobs lost with a node are restarted by SLURM only.
 - Local runs keep within the memory of the machine.
 - Lower memory reservations for downloads and light steps.
+- Motif analysis has 24 hours on a cluster instead of 8, for large peak sets.
 - Snakemake older than version 9 is refused at the start.
 
 ### Documentation

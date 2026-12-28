@@ -564,7 +564,7 @@ Motifs
 ``motifs`` (default ``true``) turns motif analysis on, and ``motifs_allreps`` (default ``false``) also runs it on every replicate. ``jaspar_db`` is set per genome and ``jaspar_pin_release`` globally (see :ref:`Finding motifs <ref-motifs-usage>`). The ``motif_params`` block sets ``meme-chip``:
 
 - ``meme_nmotifs`` (default 3): motifs MEME looks for. MEME finds them one at a time, so each one adds minutes per peak file.
-- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value of 0 for either count skips that finder.
+- ``streme_nmotifs`` (default ``null``, no cap): motifs STREME reports. A value of 0 for either count skips that finder. STREME reads every region, so a large peak set takes hours (about 7 hours for 34,000 ATAC peaks on a busy cluster); the step's time limit on a cluster is 24 hours. A cap makes it faster, but leaves out the motifs beyond it.
 - ``min_region_size`` (default 8): regions shorter than this (bp) are dropped, since MEME fails on regions shorter than the motif width. Keep it at least as high as ``min_width``.
 - ``min_width`` and ``max_width`` (default 6 and 20): the motif width range, within 3 to 30 (the widths meme-chip takes).
 
