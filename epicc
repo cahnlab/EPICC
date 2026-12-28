@@ -1265,14 +1265,34 @@ def _per_rule_entries(value, key):
     return out
 
 
+# Snakemake's sized resources: one rule may set only one form of each
+# (``mem``, ``mem_mb`` or ``mem_mib``), else ResourceDuplicationError.
+_SIZED_RESOURCES = ("mem", "disk")
+
+
+def _size_form_of(name):
+    """The sized resource ``name`` is a form of (``mem_mb`` -> ``mem``), or None."""
+    for res in _SIZED_RESOURCES:
+        if name in (res, res + "_mb", res + "_mib"):
+            return res
+    return None
+
+
 def _merge_per_rule(base, user):
     """``user``'s per-rule entries over ``base``'s: resources key by key,
-    threads rule by rule."""
+    threads rule by rule. A user's ``mem``, ``mem_mb`` or ``mem_mib`` (and
+    the same for ``disk``) replaces whichever form ``base`` gives the rule,
+    since Snakemake refuses two forms of one resource on a rule."""
     merged = {}
     if base.get("set-resources") or user.get("set-resources"):
         res = {r: dict(v or {}) for r, v in _per_rule_entries(base.get("set-resources"), "set-resources").items()}
         for rule, v in _per_rule_entries(user.get("set-resources"), "set-resources").items():
-            res.setdefault(rule, {}).update(v or {})
+            v = v or {}
+            entry = res.setdefault(rule, {})
+            for sized in {_size_form_of(k) for k in v} - {None}:
+                for k in [k for k in entry if _size_form_of(k) == sized]:
+                    del entry[k]
+            entry.update(v)
         merged["set-resources"] = res
     if base.get("set-threads") or user.get("set-threads"):
         threads = _per_rule_entries(base.get("set-threads"), "set-threads")

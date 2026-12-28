@@ -123,6 +123,7 @@ Changes since 0.9.0.
 - Relative paths are read from the folder the command is run in.
 - `epicc validate` takes the same options as `epicc run`, and reports a leftover lock.
 - `--set-resources` and `--set-threads` after `--` change only the steps they name.
+- A step's memory given as `mem` (`mem=20GB`), in a profile or after `--`, replaces its default `mem_mb` instead of stopping the run.
 - A sample sheet or options file that is missing, or a folder given for one, stops every subcommand with a one-line message.
 - `epicc output --background` sets the background genes of a GO analysis.
 - A list of genes can't be labelled `UP_in_...` or `DOWN_in_...`, the names of the GO files of EPICC's own DEGs.

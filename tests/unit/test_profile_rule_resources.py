@@ -94,6 +94,29 @@ class TestMerge:
     def test_list_values(self, text, value):
         assert epicc._list_value(text) == value
 
+    @pytest.mark.parametrize("form", ["mem", "mem_mb", "mem_mib"])
+    def test_user_memory_form_replaces_base_one(self, form):
+        # profiles/default sets mem_mb; a user's mem beside it made Snakemake
+        # stop with ResourceDuplicationError
+        m = epicc._merge_per_rule(BASE, {"set-resources": [f"map_srna:{form}=20GB" if form == "mem"
+                                                           else f"map_srna:{form}=20000"]})
+        entry = m["set-resources"]["map_srna"]
+        assert [k for k in entry if k.startswith("mem")] == [form]
+        assert entry["runtime"] == "8h"
+
+    def test_cli_memory_form_replaces_profile_one(self):
+        # a --profile's mem_mb, then a command line's mem: the command line wins
+        profile = {"set-resources": {"map_srna": {"mem_mb": 50000, "slurm_partition": "big"}}}
+        user = epicc._merge_per_rule(profile, {"set-resources": ["map_srna:mem=20GB"]})
+        assert user["set-resources"]["map_srna"] == {"slurm_partition": "big", "mem": "20GB"}
+        m = epicc._merge_per_rule(BASE, user)
+        assert m["set-resources"]["map_srna"] == {"runtime": "8h", "slurm_partition": "big", "mem": "20GB"}
+
+    def test_disk_forms_and_other_keys(self):
+        base = {"set-resources": {"map_srna": {"mem_mb": 1, "disk_mb": 2, "runtime": "1h"}}}
+        m = epicc._merge_per_rule(base, {"set-resources": {"map_srna": {"disk": "5GB"}}})
+        assert m["set-resources"]["map_srna"] == {"mem_mb": 1, "runtime": "1h", "disk": "5GB"}
+
     def test_base_untouched(self):
         before = yaml.safe_dump(BASE)
         epicc._merge_per_rule(BASE, {"set-resources": {"map_srna": {"mem_mb": 1}}})
