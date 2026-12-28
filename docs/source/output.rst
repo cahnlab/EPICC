@@ -47,20 +47,107 @@ Output Structure
 			├── tracks/	# Track files (bigwigs)
 			└── */		# Data-specific directories (e.g. peaks/ for ChIP, DEG/ for RNA, DMRs/ and methylcall/ for mC, clusters/ for sRNA)
 
+The per-sample files (downloads, trimmed reads, alignments, replicate tracks) are kept in ``results/sample_cache/``, one folder per sample, named by its ID in the cache (see :ref:`The per-sample cache <ref-sample-cache>`). The files of ``results/<env>/`` that come from there (``mapped/``, the replicate tracks of ``tracks/``) are links pointing at them, named after the sample; reports are copied, with the sample's name in them.
+
 
 .. _ref-output-qc:
 
 Quality control
 ===============
 
-Every sample with reads gets these quality reports, in ``results/<env>/reports/``, named after the sample. dmC samples, which start from a modBAM or bedMethyl file, have mapping statistics only.
+Every sample gets the quality reports below, named after the sample. Paths are under ``results/``; ``<S>`` is the sample's ``Sample_ID``, ``<M>`` its ``Sample_ID`` and reference genome (``<Sample_ID>__<ref_genome>``), ``<G>`` the reference genome, ``<a>`` the ``analysis_name`` and ``<pe|se>`` the read layout. A sample given as an aligned BAM is either realigned from its reads, and then gets every report of its data type, or used as it is (see :ref:`BAM inputs <ref-bam-inputs>`), the last column.
 
-- **FastQC**: a report for each read file of every sample, raw (``raw__<Sample_ID>__R1_fastqc.html``, ``R2`` for the second mate, ``R0`` for single-end reads) and trimmed (``trim__…``), and for sRNA also the NextFlex-deduplicated (``deduplicated__<Sample_ID>__R0``) and structural-RNA-depleted (``filtered__<Sample_ID>__<ref_genome>__R0``) reads. With ``trimmed_fastqs: true`` there is no raw report.
-- **Trimming**: the fastp report of each sample, ``trim_<pe|se>__<Sample_ID>.json``, and for sRNA also its HTML page, ``trim_se__<Sample_ID>.html``. For the other data types the HTML page stays in the sample's folder of the cache (``sample_cache/<uid>/<trim folder>/trim_<pe|se>.html``). With ``trimmed_fastqs: true`` fastp does not run, and both reports are empty.
-- **Alignment**: the aligner's report (``bt2_…`` for Bowtie2 and Chromap, ``star_…`` for STAR, the Bismark reports for mC), with ``flagstat_…`` and ``markdup_…`` for ChIP-seq, CUT&RUN, CUT&Tag and ATAC-seq. sRNA has no aligner report: ShortStack's results are in ``results/sRNA/mapped/``.
-- **Mapping statistics**: one table per sample, gathered into one table and one plot per data type (``results/combined/reports/summary_mapping_stats_<analysis_name>_<env>.txt`` and ``results/combined/plots/mapping_stats_<analysis_name>_<env>.pdf``; sRNA has read-size statistics instead). See each data type below.
+.. list-table::
+   :header-rows: 1
+   :widths: 13 15 15 15 15 15 13 14
 
-A sample given as an aligned BAM and used as it is (see :ref:`BAM inputs <ref-bam-inputs>`) has no FastQC or trimming report. It has a row in the mapping-stats table and plot like any sample, marked ``pre-aligned BAM`` in the table's ``Input`` column and with a ``*`` on the plot: every read it holds counts as passing filtering, reads it holds unmapped count as unmapped, and reads are multi-mapped when they have a secondary alignment or an ``NH`` tag above 1. Its ``samtools flagstat`` is in ``results/<env>/reports/flagstat_<pe|se>__<Sample_ID>__<ref_genome>.txt`` (ChIP, ATAC, RNA, mC). In the sRNA size plot, its reads are split by size into mapped and unmapped.
+   * - Step
+     - ChIP-seq, CUT&RUN, CUT&Tag
+     - ATAC-seq
+     - RNA-seq, RAMPAGE
+     - sRNA-seq
+     - Bisulfite (WGBS, PBAT, EM-seq)
+     - dmC (long reads)
+     - BAM used as it is
+   * - FastQC, raw reads
+     - ``ChIP/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``ATAC/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``RNA/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - ``sRNA/reports/raw__<S>__R0_fastqc.html``
+     - ``mC/reports/raw__<S>__<R1|R2|R0>_fastqc.html``
+     - none
+     - none
+   * - Trimming (fastp)
+     - ``ChIP/reports/trim_<pe|se>__<S>.json``
+     - ``ATAC/reports/trim_<pe|se>__<S>.json``
+     - ``RNA/reports/trim_<pe|se>__<S>.json``
+     - ``sRNA/reports/trim_se__<S>.json`` and ``.html``
+     - ``mC/reports/trim_<pe|se>__<S>.json``
+     - none
+     - none
+   * - FastQC, trimmed reads
+     - ``ChIP/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``ATAC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``RNA/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - ``sRNA/reports/trim__<S>__R0_fastqc.html``; also after NEXTflex deduplication, ``deduplicated__<S>__R0_fastqc.html``, and after structural-RNA removal, ``filtered__<M>__R0_fastqc.html``
+     - ``mC/reports/trim__<S>__<R1|R2|R0>_fastqc.html``
+     - none
+     - none
+   * - Alignment
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ChIP/reports/bt2_<pe|se>__<M>.txt``, ``markdup_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
+     - Bowtie2 or Chromap, duplicates, flagstat: ``ATAC/reports/bt2_<pe|se>__<M>.txt``, ``markdup_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
+     - STAR, flagstat: ``RNA/reports/star_<pe|se>__<M>.txt``, ``flagstat_<pe|se>__<M>.txt``
+     - ShortStack log: ``sRNA/logs/shortstack__<M>.log``
+     - Bismark: ``mC/reports/final_report_<pe|se>__<M>.html``, ``trim__<M>__R1_bismark_bt2_<PE|SE>_report.txt``, ``<PE|SE>__<M>.deduplicated_splitting_report.txt``, ``<PE|SE>__<M>.deduplicated.M-bias.txt``
+     - modkit summary (a note for a bedMethyl): ``mC/dmc/summary__<M>.txt``
+     - its flagstat (not sRNA): ``<env>/reports/flagstat_<pe|se>__<M>.txt``
+   * - Mapping statistics
+     - ``ChIP/reports/summary_ChIP_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ChIP.txt`` and ``combined/plots/mapping_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_ATAC.txt`` and ``combined/plots/mapping_stats_<a>_ATAC.pdf``
+     - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
+     - reads by size at each step: ``sRNA/reports/sizes_stats__<M>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
+     - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<M>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
+     - ``mC/reports/summary_mC_SE_mapping_stats_<M>.txt``, in the mC table and plot
+     - counted from the BAM, in its data type's table and plot, marked ``*``
+   * - Conversion control
+     - none
+     - none
+     - none
+     - none
+     - bisulfite or enzymatic non-conversion rate, in the mapping statistics
+     - estimated, when the genome lists control chromosomes
+     - as its data type
+   * - Fingerprint
+     - ``ChIP/plots/Fingerprint__final__<M>.png``
+     - none
+     - none
+     - none
+     - none
+     - none
+     - as its data type
+   * - Peak statistics
+     - ``ChIP/reports/summary_ChIP_peak_stats_<M>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ChIP.txt`` and ``combined/plots/peak_stats_<a>_ChIP.pdf``
+     - ``ATAC/reports/summary_ATAC_peak_stats_<M>.txt``; all samples: ``combined/reports/summary_peak_stats_<a>_ATAC.txt`` and ``combined/plots/peak_stats_<a>_ATAC.pdf``
+     - none
+     - none
+     - none
+     - none
+     - as its data type
+   * - Replicates agree
+     - IDR: ``ChIP/plots/idr_peaks_<pe|se>__<sample>__<M1>_vs_<M2>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ChIP__<a>__<G>.pdf``
+     - IDR: ``ATAC/plots/idr_peaks_atac__<sample>__<M1>_vs_<M2>_peaks.<narrow|broad>Peak.png``; PCA: ``combined/plots/PCA__ATAC__<a>__<G>.pdf``
+     - edgeR: ``combined/plots/BCV_RNAseq_<a>_<G>.pdf`` and ``MDS_RNAseq_<a>_<G>.pdf``
+     - edgeR, per target: ``combined/plots/BCV_sRNA_<a>_<G>__on_<target>.pdf`` and ``MDS_sRNA_<a>_<G>__on_<target>.pdf``
+     - PCA: ``combined/plots/PCA__<mCG|mCHG|mCHH>__<a>__<G>.pdf``
+     - PCA, with the bisulfite samples
+     - as its data type
+
+**Notes on the table**
+
+- **FastQC**: ``R1`` and ``R2`` are the mates of paired-end reads, ``R0`` single-end reads. With ``trimmed_fastqs: true`` there is no raw report, fastp does not run and its reports are empty.
+- **Trimming**: for the data types other than sRNA, fastp's HTML page stays in the sample's cache folder (``sample_cache/<uid>/<trim folder>/trim_<pe|se>.html``).
+- **A BAM used as it is**: every read it holds counts as passing filtering, reads it holds unmapped count as unmapped, and reads are multi-mapped when they have a secondary alignment or an ``NH`` tag above 1; the table's ``Input`` column says ``pre-aligned BAM``. In the sRNA size plot, its reads are split by size into mapped and unmapped.
+- **Fingerprints** are drawn for every ChIP-seq, CUT&RUN and CUT&Tag sample with a control (``chip_fingerprint_plots``); the IDR plots need two replicates or more, and the PCA three.
 
 **Methylation false-positive rate.** For mC samples, the ``False_positive_rate`` column of the mapping stats is the percentage of methylated calls on the genome's conversion-control chromosomes, whose cytosines are unmethylated: the chloroplast of a plant, or a lambda or pUC19 spike-in added to the library (add its sequence to the reference FASTA). They are set per genome with ``conversion_control_chroms`` (default ``[Pt, ChrC, chrC]``; ``[]`` for none), named as in the FASTA and matched exactly. The next column, ``False_positive_source``, says how the rate was measured and from which chromosomes: ``bisulfite non-conversion rate from ChrC`` (``enzymatic non-conversion rate`` for EM-seq, ``estimated`` for dmC). When none of the chromosomes has a call, the rate is ``NA`` and the source ``not applicable``; if chromosomes were listed, the log ``results/mC/logs/mapping_stats_<PE|SE|dmC>__<Sample_ID>__<ref_genome>.log`` also warns that no conversion control was found. That includes the default names on a genome without a plastid: set ``conversion_control_chroms: []`` and the rate is ``NA`` without a warning. dmC samples get the rate only when the genome sets the key.
 
@@ -72,7 +159,7 @@ ChIP-seq, CUT&RUN, and CUT&Tag
 
 ChIP-seq (histone marks and transcription factors), CUT&RUN, and CUT&Tag all share the ``ChIP/`` output directory. Samples with Assay ``ChIP``, ``CUT_RUN`` or ``CUT_TAG`` all route here. In analysis-level file and sample names the assay is combined with the ``Peak_type`` (e.g. ``ChIP_broad__WT__H3K9me2__Spombe``).
 
-Downloads and trimmed reads are kept in the per-sample cache (see :ref:`The per-sample cache <ref-sample-cache>`), not under ``results/``. From alignment onward the reference genome is part of the name, so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped to several genomes without collisions. Where a path below shows ``<Sample_ID>`` for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
+From alignment onward the reference genome is part of the name, so per-replicate files use ``<Sample_ID>__<ref_genome>`` (e.g. ``final__WT_ChIP_H3K9me2_rep1__ColCEN.bam``); this is what lets one sample be mapped to several genomes without collisions. Where a path below shows ``<Sample_ID>`` for a post-alignment file, read it as ``<Sample_ID>__<ref_genome>``.
 
 
 Output tree
@@ -465,7 +552,7 @@ Output tree
 	├── clusters/	# Counts and differential analysis for all samples together: de novo clusters, all genes, and all TEs (optional)
 	├── shortstack/	# Joint ShortStack runs over all libraries of a genome
 	├── logs/	# Log files
-	├── mapped/	# Links to each replicate's condensed BAM and ShortStack output (kept in the sample cache)
+	├── mapped/	# Each replicate's condensed BAM and ShortStack output
 	├── reports/	# QC reports (fastp, FastQC) and size statistics
 	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
 
@@ -484,7 +571,7 @@ Mapping statistics
 - Plot::
 	
 	results/combined/plots/srna_sizes_stats_<analysis_name>_sRNA.pdf # all read sizes after trimming
-	results/combined/plots/srna_sizes_stats_zoom_<analysis_name>_sRNA.pdf # zoom to chosen sizes (default 21 to 24nt)
+	results/combined/plots/srna_sizes_stats_zoom_<analysis_name>_sRNA.pdf # zoom to the sizes of the tracks (default 21 to 24 nt), in reads per million, samples side by side
 
 - Example:
 
@@ -498,7 +585,7 @@ Mapping statistics
    :alt: srna_sizes_stats_zoom_suvhs_sRNA
    :align: center
 
-   The same, zoomed on the sizes of the tracks (21 to 24 nt by default)
+   The same, zoomed on the sizes of the tracks (21 to 24 nt by default), in reads per million of each sample's trimmed reads (all sizes), so samples of different depths compare, side by side on one axis
 
 .. _ref-cluster-diff-expression:
 
@@ -514,8 +601,8 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/mapped/<Sample_ID>__<ref_genome>/shortstack/    # the rest of ShortStack's output (MIRNAs/, Results.gff3, strucVis plots)
 	results/sRNA/mapped/<Sample_ID>__<ref_genome>/clusters.bed   # simplified BED file of clusters for downstream analyses
 
-  These are links into the sample cache, so the files in ``shortstack/`` are
-  named after the sample's cache ID rather than its name.
+  The files in ``shortstack/`` are named after the sample's cache ID rather
+  than its name.
 
 - For all samples in the analysis, ShortStack runs once per target over all the libraries of the genome: on new (*de novo*) clusters, on all genes, and, with the optional TE analysis, on all TEs. The full ShortStack output is in::
 
