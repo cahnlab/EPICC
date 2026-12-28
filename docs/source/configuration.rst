@@ -876,7 +876,7 @@ The shipped UGE profile sends each job with one ``qsub`` command, ``cluster-gene
 
 If your cluster needs a run time, add ``-l h_rt=$(( {resources.runtime} * 60 ))`` to the command. The log of each job is in ``hpclogs/<step>/``, in the EPICC folder (with an installed EPICC, in the folder you start the run from).
 
-Memory units are in MB. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
+``mem_mb`` is in MB. A step's memory may also be given as ``mem`` with a unit (``mem: 20GB``), which replaces its ``mem_mb``. If you need a Quality-of-Service (QoS) setting or other site-specific sbatch flags for specific rules on SLURM, add ``slurm_extra: "'--qos=<your_qos>'"`` under the relevant rule in ``set-resources:`` within the profile.
 
 Run ``epicc run`` from a login or development node, not from inside an ``sbatch`` job. Under an allocation, ``snakemake-executor-plugin-slurm`` deletes every ``SLURM_*`` environment variable, including ``SLURM_CONF``, and on clusters where that variable is the only route to ``slurm.conf`` every submitted job then fails with ``srun: fatal: Could not establish a configuration source``. If submitting from within a job is unavoidable, restore the path with ``precommand: 'export SLURM_CONF=/path/to/slurm.conf'`` in the profile. A second, independent cause is ``snakemake-executor-plugin-slurm-jobstep`` 0.6.1, which strips ``SLURM_CONF`` inside the job wherever the run was launched. 0.6.2 fixes it, and ``config/epicc-env.txt`` excludes 0.6.1. If ``conda list -n epicc jobstep`` shows 0.6.1, update the plugin:
 
