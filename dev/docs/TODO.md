@@ -20,7 +20,7 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Documentation
 
-* [ ] Add the figures the output page lacks, where it now points to another section for an example (mapping stats of RNA-seq and mC, the sRNA differential-cluster plots, the ChIP and ATAC UpSet plot, the mC PCA) (#PR).
+* [ ] Add the figures the output page lacks, where it now points to another section for an example (mapping stats of RNA-seq and mC, the sRNA differential-cluster plots, the ChIP and ATAC UpSet plot, the mC PCA) (#201).
 
 ## Deferred
 
