@@ -3520,10 +3520,10 @@ def add_data_options(parser):
     )
     parser.add_argument(
         "--dmr-q-value", dest="dmr_q_value", type=float, metavar="Q",
-        help="FDR q-value (adjusted p-value) threshold for DMR significance "
+        help="Cutoff on the corrected p-value of a DMR "
              "(overrides dmr_thresholds.q_value; default: 0.01). Applies to "
-             "both callers: DMRcaller filters internally on its BH-adjusted "
-             "pValue, metilene filters on its q-value column.",
+             "both callers: metilene's correction is Bonferroni, DMRcaller's "
+             "Benjamini-Hochberg (FDR).",
     )
     parser.add_argument(
         "--dmr-sigma-n", dest="dmr_sigma_n", type=float, metavar="N",

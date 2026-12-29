@@ -5819,7 +5819,8 @@ function optionFields() {
   add("dmr_thresholds.sigma_n", "number", 3, "Automatic threshold, times the noise:", { above: 0, help:
     "The threshold is this many times the noise measured between the two samples (at least 0.05)." });
   add("dmr_thresholds.min_cytosines", "number", 5, "Min cytosines per DMR:", whole(1));
-  add("dmr_thresholds.q_value", "number", 0.01, "FDR cutoff (q-value):", { above: 0, below: 1 });
+  add("dmr_thresholds.q_value", "number", 0.01, "Corrected p-value cutoff:", { above: 0, below: 1, help:
+    "Bonferroni correction with metilene, Benjamini-Hochberg (FDR) with DMRcaller: the same value is stricter with metilene." });
   add("dmr_thresholds.min_size", "number", 50, "Min DMR length (bp):", whole(0));
   add("dmr_thresholds.bin_size", "number", 200, "Bin size (bp):", whole(1));
   add("dmr_thresholds.min_gap", "number", 200, "Min gap between DMRs (bp):", whole(0, null, { help: "Closer DMRs are merged." }));

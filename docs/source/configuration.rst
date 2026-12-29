@@ -669,7 +669,7 @@ Thresholds are set in the ``dmr_thresholds:`` block. Defaults suit most plant sa
      min_diff:       {CG: 0.3, CHG: 0.2, CHH: 0.1}  # min mean methylation difference
      sigma_n:        3.0    # multiplier for min_diff: "auto"
      min_cytosines:  5      # min CpG/cytosine count per DMR window (both callers)
-     q_value:        0.01   # FDR q-value cutoff (both callers)
+     q_value:        0.01   # corrected p-value cutoff (both callers)
      min_size:       50     # min DMR length in bp (both callers)
      bin_size:       200    # DMRcaller: window size (bp)
      min_gap:        200    # DMRcaller: min gap between DMRs (bp)
@@ -678,7 +678,7 @@ Thresholds are set in the ``dmr_thresholds:`` block. Defaults suit most plant sa
      valley:         {CG: 0.7, CHG: 0.7, CHH: 0.3}  # metilene: valley filter (-v)
      maxseg:         {CG: -1, CHG: -1, CHH: 1000}  # metilene: max segment length, in cytosines (-G; -1 = no cap)
 
-``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and ``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores the other's keys. ``q_value`` is applied to DMRcaller's BH-adjusted p-value and to metilene's q-value column. For metilene, ``min_size`` is applied after calling as ``(end - start) >= min_size``.
+``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and ``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores the other's keys. ``q_value`` is the cutoff on the p-value corrected for the number of regions tested, and each caller has its own correction. metilene uses Bonferroni, which limits the chance of having even one false DMR in the list. DMRcaller uses Benjamini-Hochberg (FDR), which limits the share of false DMRs in it. The same value is therefore stricter with metilene. For metilene, ``min_size`` is applied after calling as ``(end - start) >= min_size``.
 
 ``maxseg`` cuts the genome into pieces of at most that many cytosines, and metilene looks for DMRs in each piece separately. The CHH default, 1000 cytosines (about 4 kb in *Arabidopsis*), is a tradeoff between speed and accuracy: see :ref:`Which DMR parameters should I use? <faq-dmr-parameters>` before changing it.
 
@@ -1197,7 +1197,7 @@ DNA methylation
    Default: ``3.0``. The multiplier of the noise level used with ``min_diff: "auto"``.
 
 ``dmr_thresholds.min_cytosines``, ``.q_value`` and ``.min_size``
-   Default: ``5``, ``0.01`` and ``50``. The minimum number of cytosines, the q-value cutoff and the minimum length (bp) of a DMR, for both callers.
+   Default: ``5``, ``0.01`` and ``50``. The minimum number of cytosines, the cutoff on the corrected p-value (Bonferroni with metilene, FDR with DMRcaller) and the minimum length (bp) of a DMR, for both callers.
 
 ``dmr_thresholds.bin_size``, ``.min_gap`` and ``.min_reads``
    Default: ``200``, ``200`` and ``3``. DMRcaller only: the window size, the minimum gap between DMRs (bp) and the minimum reads per cytosine.
