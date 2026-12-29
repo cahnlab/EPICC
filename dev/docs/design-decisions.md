@@ -936,6 +936,22 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 
 ---
 
+### dmC goes through modkit and the CX report, not DMRcaller's readONTbam
+
+**Decision**: Direct methylation calls go `modkit pileup` → bedMethyl → CX report (`convert_dmc_cx`), the format Bismark writes.
+
+**Rationale**: modkit is the standard caller for ONT methylation, with calibrated probability filtering and 5mC, 5hmC and dual modes. bedMethyl is read by other tools (IGV, methylpy, bsmooth). With one report format, bigwigs, DMRs and PCA have a single code path for every methylation assay.
+
+**Alternatives considered**: DMRcaller's `readONTbam`. Rejected: its defaults are for mammals (`BSgenome.Hsapiens.UCSC.hg38`, CG only, one 0.5 probability threshold), so plants would need a BSgenome package per genome and three calls per replicate for the three contexts.
+
+### DMRcaller's replicate jobs run serially
+
+**Decision**: `call_DMRs_for_pair_context` runs `computeDMRsReplicates` with `parallel=FALSE` and `cores=1L`. The pooled fallback (`computeDMRs`, fewer than two replicates) keeps `SnowParam`.
+
+**Rationale**: Parallel over chromosomes (`SnowParam(type="SOCK")`), BiocParallel's reducer crashed on plant data with "wrong args for environment subassignment", hiding the worker's error. The same input run serially finished: PBAT against WGBS Col-0 seedling, CHG, 2,147 DMRs in 56 min (2026-05-18). A high-coverage pair with four replicates takes 1-4 h serially, against about 10-20 min when the parallel run worked.
+
+**Alternatives considered**: Keeping the parallel run with retries. Rejected: the crash was consistent on such data, not transient.
+
 ## Plots: Labels, Colours and Order
 
 ### Plot labels are cosmetic: data steps use stable keys
@@ -974,7 +990,7 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 
 **Decision**: EPICC's plots are to be drawn in R and styled by one shared theme, `workflow/scripts/plot_theme.R`, that every plotting script sources. It holds the built-in themes (`default`, `presentation`) as R lists of keys: fonts and sizes, line widths, dash cycle, strip and legend style, fallback palette (tab20), heatmap colour ramps per data type, and PDF panel sizes. Its helpers turn a theme into a ggplot2 theme, `grid::gpar` for ComplexHeatmap and Gviz, dash patterns and legend sizing. Users pick a theme with `plot_theme` and replace individual keys with `plot_theme_overrides` in the options YAML. `plot_theme_spec` (`config_validation.py`) serialises the choice to stable JSON, which plot rules alone take as a param and hand to the script as a file. `plot_theme.R` refuses unknown keys and type changes; `heatmap_colors` is the one open map. Sample colours stay out of the theme: they keep coming from the display table (tab20 keyed on `levels_label`). Heatmaps will use ComplexHeatmap. R reads the `computeMatrix` `.gz` directly (header JSON + `data.table::fread`), and deeptools keeps computing matrices, PCA and fingerprints. `heatmaps_plot_params`/`profiles_plot_params` will be translated onto theme keys and deprecated. The first step (this entry) is the theme module, with the mC per-context metaplot moved onto it; it renders pixel-identical under the default theme.
 
-**Rationale**: deeptools 4 changed five plotting behaviours the pipeline relied on (region-group labels, profile colormap, legend placement, among others; see `CLAUDE.md`), each found only in the output. Owning the drawing in R removes that exposure, lets a plot facet on sample properties (the mC metaplot could not be done in deeptools), and gives every plot the same look. A theme as data with validated overrides lets users restyle without editing scripts, and a typo fails loudly instead of being ignored. As a plot-rule param the theme reruns only plots. ComplexHeatmap was chosen over ggplot2 for heatmaps because each sample column needs its own colour scale and legend, rows split by region group, a profile annotation on top, and rasterisation at 43k-region scale, all of which it provides. Reading the matrix directly costs about 5 s and 2.2 GB peak for a 43k × 2,160 matrix, the same order as deeptools itself, and avoids a deeptools dump step per plot.
+**Rationale**: deeptools 4 changed five plotting behaviours the pipeline relied on (region-group labels, profile colormap, legend placement, among others; see `.claude/rules/plot-matrices.md`), each found only in the output. Owning the drawing in R removes that exposure, lets a plot facet on sample properties (the mC metaplot could not be done in deeptools), and gives every plot the same look. A theme as data with validated overrides lets users restyle without editing scripts, and a typo fails loudly instead of being ignored. As a plot-rule param the theme reruns only plots. ComplexHeatmap was chosen over ggplot2 for heatmaps because each sample column needs its own colour scale and legend, rows split by region group, a profile annotation on top, and rasterisation at 43k-region scale, all of which it provides. Reading the matrix directly costs about 5 s and 2.2 GB peak for a 43k × 2,160 matrix, the same order as deeptools itself, and avoids a deeptools dump step per plot.
 
 **Alternatives considered**: (1) ggplot2 + patchwork for heatmaps. No new package and one styling system, but per-column fill scales, group splits and the top profile would all be hand-built. (2) A user-supplied R theme file sourced after the built-ins. Most flexible, but it runs arbitrary code inside jobs and nothing is validated; it can be added later on top of the key overrides. (3) Reading deeptools text dumps (`plotProfile --outFileNameData`, `plotHeatmap --outFileNameMatrix`). The first has no per-region data and the second requires running the plotter being replaced. (4) Dropping `heatmaps_plot_params` outright. Rejected in favour of a deprecation period that maps the known flags.
 
@@ -1270,6 +1286,14 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 **Alternatives considered**: (1) Keep `cahnlab/EPICC-docs` with the daily sync task. Rejected for the lag above. (2) A plain copy in one commit. Simpler, but blame would stop at the move. (3) `git subtree add --prefix=docs`: nests the pages as `docs/docs/source/` and keeps the template leftovers. (4) Build the docs in GitHub Actions and publish them on Pages beside the builder. Rejected: one more publisher on Pages, and the Read the Docs address that the README, `pyproject.toml`, the conda recipe and the builder link to would change. (5) `.readthedocs.yaml` under `docs/`: needs a path set in the Read the Docs settings, for nothing gained. (6) The version from `pyproject.toml`: it says 1.0.0 before any such release is tagged, and a fixed number in `conf.py` went stale (it said 0.1). (7) `.gitignore` for `docs/`: it ignores only untracked files, and Read the Docs needs the pages tracked; no setting keeps tracked files out of a clone.
 
 ---
+
+### CLAUDE.md is short, and the details load by topic
+
+**Decision**: `CLAUDE.md` holds what every session needs: commands, layout, naming, the rules that apply everywhere, and a table of the topic files. The details of each area are in `.claude/rules/<topic>.md`, each with a `paths:` list of the files it covers, so Claude Code loads it when one of them is opened. Reasons and measurements go here, in the design decisions.
+
+**Rationale**: `CLAUDE.md` had grown from 28 KB to 170 KB in two months, all of it loaded into every session, most of it about features the session didn't touch.
+
+**Alternatives considered**: (1) `@path` imports from `CLAUDE.md`. Rejected: imported files load with it, so nothing is saved. (2) A `CLAUDE.md` in each folder. Rejected: the topics cut across folders (`workflow/scripts/` belongs to nearly all of them). (3) Plain notes in `dev/docs/` with links. Rejected: nothing loads them when a file they cover is opened.
 
 ## Performance and Disk Usage
 

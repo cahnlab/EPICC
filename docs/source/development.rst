@@ -59,7 +59,7 @@ The ``dev/docs/`` folder holds the notes for developers:
 - ``sample-sheet-spec.md``: the specification of the sample file.
 - ``benchmarks.md``: how the default resources of each step were set.
 
-``CLAUDE.md``, at the top of the repository, is a detailed reference of how the pipeline works, rule by rule, written for development with Claude Code; it is also useful to read on its own. ``tests/README.md`` lists every test file and what it checks.
+``CLAUDE.md``, at the top of the repository, gives the layout of the pipeline and the rules every change follows, and ``.claude/rules/`` holds a detailed reference of how each part works, one file per topic. They are written for development with Claude Code, and are also useful to read on their own. ``tests/README.md`` lists every test file and what it checks.
 
 Running the tests
 =================
