@@ -98,33 +98,123 @@ def test_installed_perf(prefix, tmp_path):
     assert "can't open file" not in proc.stderr
 
 
-@pytest.mark.skipif(not shutil.which("snakemake"), reason="needs snakemake")
-def test_installed_run_writes_nothing_in_the_package(prefix, tmp_path):
-    """Results, genomes and logs go in the folder the run is started from, with
-    the default (relative) output folders: the package's folder may be read-only,
-    and is shared by every project."""
-    (tmp_path / "tests").symlink_to(ROOT / "tests")
-    share = prefix / "share" / "epicc"
+def test_installed_copy_is_found_beside_the_script(prefix, tmp_path):
+    """Whichever python3 runs it (another environment's first on PATH, or epicc
+    started by its path): not looked for from sys.prefix."""
+    proc = subprocess.run([sys.executable, str(prefix / "bin" / "epicc"), "init-profile", "slurm", "mine"],
+                          cwd=tmp_path, env={**os.environ, "XDG_CONFIG_HOME": str(tmp_path / "xdg")},
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def _installed_module(prefix):
+    loader = SourceFileLoader("epicc_cli_installed", str(prefix / "bin" / "epicc"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_installed_copy_stays_in_the_folder_it_is_started_from(prefix, monkeypatch):
+    """An EPICC source folder too, which has a workflow/Snakefile of its own."""
+    monkeypatch.chdir(ROOT)
+    installed = _installed_module(prefix)
+    assert installed.find_repo_root() == prefix / "share" / "epicc"
+    assert installed._is_installed_mode()
+    assert epicc.find_repo_root() == ROOT and not epicc._is_installed_mode()
+
+
+def _plan(share, cwd, *more):
+    """The dry-run of the S. pombe test from an installed copy, with the
+    default (relative) output folders."""
+    if not (cwd / "tests").exists():
+        (cwd / "tests").symlink_to(ROOT / "tests")
     proc = subprocess.run(
         ["snakemake", "-n", "--nolock", "--cores", "1", "--snakefile", str(share / "workflow" / "Snakefile"),
          "--workflow-profile", str(share / "profiles" / "default"),
          "--configfile", "tests/integration/data/test_options_pombe.yaml",
-         "--config", "output_dir=results", "genome_dir=genomes", "sample_registration=off"],
-        cwd=tmp_path, capture_output=True, text=True)
+         "--config", "output_dir=results", "genome_dir=genomes", "sample_registration=off", *more],
+        cwd=cwd, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
-    written = [path for line in re.findall(r"^    (?:output|log): (.+)$", proc.stdout + proc.stderr, re.M)
-               for path in line.split(", ")]
+    return proc.stdout + proc.stderr
+
+
+def _files(plan, kinds):
+    return [path for line in re.findall(rf"^    (?:{kinds}): (.+)$", plan, re.M) for path in line.split(", ")]
+
+
+@pytest.mark.skipif(not shutil.which("snakemake"), reason="needs snakemake")
+def test_installed_run_leaves_the_package_alone(prefix, tmp_path):
+    """Results, genomes and logs go in the folder the run is started from: the
+    package's folder may be read-only, and is shared by every project. And no
+    job has an input there: Snakemake would rerun it once a new version is
+    installed in another environment."""
+    share = prefix / "share" / "epicc"
+    plan = _plan(share, tmp_path)
+    written = _files(plan, "output|log")
     assert any("/logs/" in path for path in written)
     outside = {path for path in written if not path.startswith(("results/", "genomes/"))}
     assert not outside, sorted(outside)[:10]
+    read = {path for path in _files(plan, "input") if str(prefix) in path}
+    assert not read, sorted(read)[:10]
+
+
+RULE_FILES = [ROOT / "workflow" / "Snakefile", *sorted((ROOT / "workflow" / "rules").glob("*.smk"))]
 
 
 def test_no_rule_writes_in_the_package():
     """The same for the rules the S. pombe run has no job of."""
-    rules = [ROOT / "workflow" / "Snakefile", *(ROOT / "workflow" / "rules").glob("*.smk")]
-    found = [f"{path.name}: {m}" for path in rules
+    found = [f"{path.name}: {m}" for path in RULE_FILES
              for m in re.findall(r"REPO_FOLDER\W+(?:RESULTS|GENOMES|SAMPLES)_DIR.*", path.read_text())]
     assert not found, found
+
+
+def test_no_package_path_in_params_or_inputs():
+    """Snakemake reruns a job whose params or inputs changed, and the package's
+    folder is another one in each environment: scripts are named in the shell
+    text, or by their file name alone."""
+    text = {path.name: path.read_text() for path in RULE_FILES}
+    # every name that holds such a path, and the functions that give one
+    names = {"REPO_FOLDER", "SCRIPTS_FOLDER"}
+    for t in text.values():
+        names |= set(re.findall(r"^(\w+) = os\.path\.join\(REPO_FOLDER", t, re.M))
+        names |= {m.group(1) for m in re.finditer(r"^def (\w+)\(.*?(?=^\S)", t, re.M | re.S)
+                  if re.search(r"os\.path\.join\((?:REPO|SCRIPTS)_FOLDER", m.group(0))}
+    names = {n for n in names if not n.startswith("CONDA_ENV")}
+    assert {"JASPAR_SCRIPT", "BG2BW"} <= names
+    found, blocks = [], 0
+    for name, t in text.items():
+        for m in re.finditer(r"^( *)(params|input):\n((?:\1 +.*\n|\s*\n)+)", t, re.M):
+            blocks += 1
+            code = re.sub(r"#.*", "", m.group(3))
+            found += [f"{name} {m.group(2)}: {line.strip()}" for line in code.splitlines()
+                      if re.search(rf"\b(?:{'|'.join(names)}|resolve_repo_data)\b", line)]
+    assert blocks > 200
+    assert not found, found
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_version_of_an_install_inside_a_repository(prefix, tmp_path):
+    """An environment under a project kept in git: that project's commit is not EPICC's."""
+    repo = tmp_path / "project"
+    shutil.copytree(prefix, repo / "env", symlinks=True)
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    assert _epicc(repo / "env", tmp_path, "--version").stdout == f"epicc {epicc.VERSION}\n"
+
+
+@pytest.mark.skipif(not shutil.which("git"), reason="needs git")
+def test_version_in_a_git_hook(tmp_path, monkeypatch):
+    """A hook's GIT_DIR names its own repository, not the clone epicc is in."""
+    if not (ROOT / ".git").exists():
+        pytest.skip("not a git clone")
+    expected = epicc.version_text()
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path))
+    assert epicc.version_text() == expected
 
 
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")

@@ -572,7 +572,6 @@ rule call_all_differential_srna_clusters:
         mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf",
         touch = f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{{analysis_name}}__{{ref_genome}}__on_{{target_name}}.done"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_srna_DEGs.R"),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
@@ -585,7 +584,7 @@ rule call_all_differential_srna_clusters:
         """
         {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
+        Rscript "{SCRIPTS_FOLDER}/R_call_srna_DEGs.R" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """

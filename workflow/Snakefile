@@ -295,6 +295,11 @@ if not os.path.isdir(REPO_FOLDER):
     raise FileNotFoundError(f"Repository folder not found: {REPO_FOLDER}\nUpdate the options file!")
 
 
+# The scripts are named in the rules' shell text through this, never in params
+# or inputs, which Snakemake compares with the earlier run's: a new version of
+# EPICC installed in another environment, or a moved clone, reruns nothing.
+SCRIPTS_FOLDER = os.path.join(REPO_FOLDER, "workflow", "scripts")
+
 def resolve_repo_data(path):
     """Resolve a bundled-data path against REPO_FOLDER (installed-mode aware).
 

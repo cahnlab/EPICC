@@ -30,7 +30,8 @@ from scripts.config_validation import coverage_options  # noqa: E402
 TRACKS = (RULES / "sample_tracks.smk").read_text()
 MC = (RULES / "mC.smk").read_text()
 SRNA = (RULES / "smallRNA.smk").read_text()
-BG2BW = str(REPO / "workflow" / "scripts" / "bedgraph_to_bigwig.sh")
+SCRIPTS_FOLDER = str(REPO / "workflow" / "scripts")
+BG2BW = f"{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh"
 MC_FILES = [f"{c}{s}" for c in ("CG", "CHG", "CHH") for s in ("", "__plus", "__minus")]
 
 need_ucsc = pytest.mark.skipif(not (shutil.which("bedGraphToBigWig") and shutil.which("bigWigToBedGraph")),
@@ -110,8 +111,8 @@ def test_mc_tracks_match_the_results_rule(tmp_path, contexts):
     ns = dict(input=SimpleNamespace(cx_report=cx, chrom_sizes=sizes),
               output=SimpleNamespace(**{f"bigwig{c.lower()}": tracks / f"S__{c}.bw" for c in ("CG", "CHG", "CHH")},
                                      touch=tmp_path / "done"),
-              params=SimpleNamespace(sample_name="S", contexts=contexts, bg2bw=BG2BW),
-              config={"output_dir": str(out)}, log=tmp_path / "old.log")
+              params=SimpleNamespace(sample_name="S", contexts=contexts),
+              config={"output_dir": str(out)}, log=tmp_path / "old.log", SCRIPTS_FOLDER=SCRIPTS_FOLDER)
     res = _run(_shell(MC, "track_merged_mc").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     for f in MC_FILES:
@@ -251,7 +252,7 @@ def _star_bam(tmp_path):
 def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
     bam, sizes = _star_bam(tmp_path), _sizes(tmp_path)
     params = SimpleNamespace(param_bg="--outWigType bedGraph", strandedness=strandedness,
-                             multimap=multimap, sample_name="S", bg2bw=BG2BW)
+                             multimap=multimap, sample_name="S")
     wdir = tmp_path / "w"
     (wdir / "logs").mkdir(parents=True)
     ns = dict(input=SimpleNamespace(bam=bam, chrom_sizes=sizes), threads=1, params=params, BG2BW=BG2BW,
@@ -268,7 +269,7 @@ def test_rna_tracks_match_the_results_rules(tmp_path, multimap, strandedness):
     tracks = out / "RNA" / "tracks"
     tracks.mkdir(parents=True)
     old = dict(input=SimpleNamespace(bamfile=bam, chrom_sizes=sizes), threads=1, params=params,
-               config={"output_dir": str(out)}, log=tmp_path / "old.log",
+               config={"output_dir": str(out)}, log=tmp_path / "old.log", SCRIPTS_FOLDER=SCRIPTS_FOLDER,
                output=SimpleNamespace(bw_plus=tracks / "S__plus.bw", bw_minus=tracks / "S__minus.bw",
                                       bw_unstranded=tracks / "S__unstranded.bw"))
     for rule in ("track_merged_rna_stranded", "track_merged_rna_unstranded"):

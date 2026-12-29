@@ -163,7 +163,7 @@ On a SLURM cluster:
 
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
 
-On a UGE cluster (``qsub``), use ``--profile profiles/uge``. With a profile made by ``epicc init-profile``, give its name (``--profile mycluster``). Read and adapt the profile to your cluster before the first run (see :ref:`epicc init-profile <ref-epicc-init-profile>`).
+On a UGE cluster (``qsub``), use ``--profile profiles/uge``. These two folders are found only in a clone. With EPICC installed by conda, make a profile first with ``epicc init-profile slurm mycluster`` (or ``uge``), and give its name: ``--profile mycluster``. Read and adapt the profile to your cluster before the first run (see :ref:`epicc init-profile <ref-epicc-init-profile>`).
 
 Start cluster runs from a login or development node, not from inside a job: ``epicc`` stays running to send the jobs and follow them. A run can take hours, so write its messages to a file and keep it running in the background:
 
@@ -722,7 +722,7 @@ With EPICC installed by conda, that ``.snakemake/conda/`` is in the folder you s
    export SNAKEMAKE_CONDA_PREFIX=/path/to/epicc_envs
    echo "export SNAKEMAKE_CONDA_PREFIX=/path/to/epicc_envs" >> ~/.bashrc
 
-The second line keeps the setting for the next sessions. ``epicc clean --conda-envs`` does not clean this shared folder.
+The second line keeps the setting for the next sessions. Fill the folder once, before starting several projects: run ``epicc validate --build-envs`` with the samples of one of them, and wait for it to finish. Two runs that install the same environment at the same time can remove each other's unfinished files. An update of EPICC may bring new environments: do the same after it. ``epicc clean --conda-envs`` does not clean this shared folder.
 
 .. _ref-tmpdir-routing:
 

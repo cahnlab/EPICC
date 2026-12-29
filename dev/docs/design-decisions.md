@@ -145,6 +145,14 @@ The combined tokens remain as an **internal** representation: `add_derived_colum
 
 **Alternatives considered**: (1) Defaulting TMPDIR to `/tmp` when unset under `use_node_tmpdir`, as the TODO first proposed. Rejected: Snakemake always exports a TMPDIR (its `tmpdir` resource, `/tmp` when nothing sets one), so the unset case never arises, and the problem was the sharing. (2) Using the inherited TMPDIR itself under `use_node_tmpdir`. Rejected: shared between jobs on a node. (3) Keeping `mkdir -p` on `<job>.$$` in the default mode. Rejected: it reuses a leaked folder. (4) Keeping the old folder names readable by `epicc clean`. Rejected: no compatibility layer before the release; an old folder is listed as an unrecognized name and can be removed by hand.
 
+### The package's own folder is in no output, input or param (#200)
+
+**Decision**: Outputs and logs are relative to the folder the run is started from. Scripts are named in the rules' shell text (`{SCRIPTS_FOLDER}/<script>`), never in `params` or `input`; one chosen by a setting is a param by its file name alone. The shipped GO tables are params as the options file gives them, and their place a resource.
+
+**Rationale**: In a clone, the EPICC folder and the run's folder are the same. An installed EPICC has its files in the conda environment, which several projects share and which may be read-only: logs joined to it landed there, two projects preparing one genome deleted each other's, and a read-only install stopped at its first job. Snakemake also reruns a job whose params or inputs changed, so each new version, in a new environment, would have rerun the DMRs, DEGs, peaks and plots of every project. It compares the shell text before the names in braces are filled in, so a path there is not seen.
+
+**Alternatives considered**: (1) `os.getcwd()` in the log paths: works too, but every other output is relative, and a project moved to another folder would get other log paths. (2) Turning off Snakemake's `params` trigger: then a changed setting would rerun nothing.
+
 ---
 
 ## CLI Wrapper (`epicc`)

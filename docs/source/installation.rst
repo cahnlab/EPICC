@@ -105,7 +105,7 @@ With EPICC installed by conda, these environments are built again in each folder
 
 3. If you run EPICC on a cluster, set up your scheduler profile.
 
-A profile tells Snakemake how to submit jobs to your scheduler. EPICC ships templates for SLURM (``profiles/slurm/``) and for UGE/SGE (``profiles/uge/``). Without ``--profile``, ``epicc`` uses the SLURM profile when ``sbatch`` is available, and otherwise runs locally on half of the available cores (set another number and force local execution with ``--cores``). To use the UGE profile, pass ``--profile profiles/uge``.
+A profile tells Snakemake how to submit jobs to your scheduler. EPICC ships templates for SLURM (``profiles/slurm/``) and for UGE/SGE (``profiles/uge/``). Without ``--profile``, ``epicc`` uses the SLURM profile when ``sbatch`` is available, and otherwise runs locally on half of the available cores (set another number and force local execution with ``--cores``). To use the UGE profile, pass ``--profile profiles/uge`` in a clone. With EPICC installed by conda, these two folders are not in your project: make a copy with ``epicc init-profile`` (below) and give its name.
 
 In a clone, you can edit the shipped profile in place, in ``profiles/slurm/config.yaml``. With EPICC installed by conda, or to keep your site settings outside the EPICC folder (so that updating EPICC does not touch them, and one profile serves several projects), install a copy under a name of your choice:
 

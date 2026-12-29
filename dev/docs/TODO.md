@@ -17,9 +17,9 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
   - The recipe builds, passes its tests and `bioconda-utils lint`, and installs from a local channel. Left, in this order:
     1. Submit a few jobs to SLURM from an installed copy: the S. pombe test runs to the end from the package, its folder read-only too, but only with local jobs.
     2. The final full code review (above): from 1.0 on, option names, sheet columns and results have to stay compatible.
-    3. Tag `v1.0.0` (the version is in `epicc`, `pyproject.toml` and the recipe; a test keeps them equal) and give the changelog's "Unreleased (1.0)" its date.
-    4. Submit a copy of the recipe to `bioconda/bioconda-recipes`, with the `sha256` of the tag's tarball in place of the zeros.
-    5. Once the package is out, remove the "not out yet" notes of `README.md` and `docs/source/installation.rst`.
+    3. Prepare the commit to tag, since the release has the files as they are there: give the changelog's "Unreleased (1.0)" its date, remove the "not out yet" notes of `README.md` and `docs/source/installation.rst`, and revise "Development Stage" in `CLAUDE.md`.
+    4. Tag that commit `v1.0.0` (the version is in `epicc`, `pyproject.toml` and the recipe; a test keeps them equal).
+    5. Submit a copy of the recipe to `bioconda/bioconda-recipes`, with the `sha256` of the tag's tarball in place of the zeros.
 
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 

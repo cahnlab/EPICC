@@ -621,7 +621,6 @@ rule select_structural_rna_classes:
         rfam_release = r"\d+\.\d+"
     params:
         selection = STRUCTURAL_RNA_SELECTION,
-        script = os.path.join(REPO_FOLDER, "workflow", "scripts", "rfam_classes.py")
     log:
         return_log_env("{ref_genome}", "structural_rna_select_rfam{rfam_release}")
     conda: CONDA_ENV
@@ -629,7 +628,7 @@ rule select_structural_rna_classes:
         """
         {{
         printf "Selecting Rfam classes for {wildcards.ref_genome} structural RNA depletion\\n"
-        python {params.script} --family-table {input.family} --tblout {input.tblout} \
+        python {SCRIPTS_FOLDER}/rfam_classes.py --family-table {input.family} --tblout {input.tblout} \
             --selection "{params.selection}" --out-bed {output.bed}
         if [[ -s {output.bed} ]]; then
             bedtools getfasta -fi {input.fasta} -bed {output.bed} \

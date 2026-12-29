@@ -50,7 +50,7 @@
 #                sequencing run, anything). Completely ignored by the pipeline —
 #                it never affects analysis names or outputs. Last column.
 #
-# See dev/docs/sample-sheet-spec.md for the full per-field specification
+# See https://github.com/cahnlab/EPICC/blob/main/dev/docs/sample-sheet-spec.md for the full per-field specification
 # and tools/epicc-builder.html for an interactive editor.
 
 Assay	Genome	Levels	Replicate_ID	Read_files	Read_layout	IP_target	Control	Peak_type	Comments

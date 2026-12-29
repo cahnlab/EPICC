@@ -85,13 +85,13 @@ def rep_rds_for_group(group_name, mc_context):
 
 
 def call_dmrs_pair_script():
-    """Resolve the per-(pair, context) DMR-call script based on dmr_caller config.
+    """The file name of the per-(pair, context) DMR-call script, by dmr_caller.
 
     Both scripts share the same CLI signature, so the rule's shell line
-    is identical regardless of caller — only the script path differs.
+    is identical regardless of caller — only the script differs.
     """
     script = {"metilene": "R_call_DMRs_pair_metilene.R", "dmrcaller": "R_call_DMRs_pair.R"}
-    return os.path.join(REPO_FOLDER, "workflow", "scripts", script[config["dmr_caller"]])
+    return script[config["dmr_caller"]]
 
 
 # min_diff per context for the parameter sweep, which has no "auto" mode.
@@ -435,7 +435,6 @@ rule merging_mc_replicates:
         mergefile = temp(f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.merged.CX_report.txt.gz")
     params:
         sname = lambda wildcards: wildcards.sample_name,
-        merge_cx = os.path.join(REPO_FOLDER, "workflow", "scripts", "merge_cx_reports.sh")
     log:
         temp(return_log_mc("{sample_name}", "merging_reps", ""))
     conda: CONDA_ENV_MC
@@ -443,7 +442,7 @@ rule merging_mc_replicates:
         """
         {{
         printf "\nMerging replicates of {params.sname}\n"
-        bash "{params.merge_cx}" {threads} "{output.mergefile}" {input.report_files}
+        bash "{SCRIPTS_FOLDER}/merge_cx_reports.sh" {threads} "{output.mergefile}" {input.report_files}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -467,7 +466,6 @@ rule track_merged_mc:
         # data for. Contexts NOT in the list still get an empty placeholder
         # bigwig (downstream rules require all three .bw outputs to exist).
         contexts = " ".join(get_methylation_contexts()),
-        bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
         temp(return_log_mc("{sample_name}", "bigwig", ""))
     conda: CONDA_ENV_MC
@@ -534,9 +532,9 @@ rule track_merged_mc:
             # what keeps deeptools 4 from aborting computeMatrix with "The
             # passed chromosome (Chr2) was incorrect" on a track that happens
             # to have no calls on some chromosome.
-            bash "{params.bg2bw}" "$outdir/${{sname}}__${{context}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}.bw"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "$outdir/${{sname}}__${{context}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}.bw"
             for strand in plus minus; do
-                bash "{params.bg2bw}" "$outdir/${{sname}}__${{context}}__${{strand}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}__${{strand}}.bw"
+                bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "$outdir/${{sname}}__${{context}}__${{strand}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}__${{strand}}.bw"
             done
         done
 
@@ -564,7 +562,6 @@ if config.get('custom_script_dmrs', False):
         output:
             dmr_summary = f"{RESULTS_DIR}/mC/DMRs/summary__{{sample1}}__vs__{{sample2}}__DMRs.txt"
         params:
-            script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_call_DMRs_custom.R"),
             contexts = ",".join(get_methylation_contexts()),
             sample1 = lambda wildcards: wildcards.sample1,
             sample2 = lambda wildcards: wildcards.sample2,
@@ -589,7 +586,7 @@ if config.get('custom_script_dmrs', False):
             """
             {{
             printf "running DMRcaller for {params.sample1} vs {params.sample2}\n"
-            Rscript "{params.script}" "{threads}" "{input.chrom_sizes}" "{params.contexts}" "{params.sample1}" "{params.sample2}" "{params.nb_sample1}" "{params.nb_sample2}" "{config[output_dir]}" "{params.min_cytosines}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" "{params.min_diff_spec}" {input.sample1} {input.sample2}
+            Rscript "{SCRIPTS_FOLDER}/R_call_DMRs_custom.R" "{threads}" "{input.chrom_sizes}" "{params.contexts}" "{params.sample1}" "{params.sample2}" "{params.nb_sample1}" "{params.nb_sample2}" "{config[output_dir]}" "{params.min_cytosines}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" "{params.min_diff_spec}" {input.sample1} {input.sample2}
             }} 2>&1 | tee -a "{log}"
             """
 else:
@@ -617,8 +614,6 @@ else:
             rds = f"{RESULTS_DIR}/mC/pools/per_rep/{{rep_sid}}__{{mc_context}}.rds"
         wildcard_constraints:
             mc_context = "CG|CHG|CHH"
-        params:
-            script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_cache_mc_replicate_for_context.R")
         log:
             temp(return_log_mc("{rep_sid}", "cache_mc", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -626,7 +621,7 @@ else:
             """
             {{
             printf "Caching %s for context %s\n" "{wildcards.rep_sid}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{wildcards.mc_context}" "{output.rds}" "{input.cx_report}"
+            Rscript "{SCRIPTS_FOLDER}/R_cache_mc_replicate_for_context.R" "{wildcards.mc_context}" "{output.rds}" "{input.cx_report}"
             }} 2>&1 | tee -a "{log}"
             """
 
@@ -647,7 +642,6 @@ else:
         wildcard_constraints:
             mc_context = "CG|CHG|CHH"
         params:
-            script  = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_calibrate_dmr_min_diff.R"),
             sigma_n = config.get('dmr_thresholds', {}).get('sigma_n', 3.0),
             n1      = lambda wildcards: len(rep_rds_for_group(wildcards.sample1, wildcards.mc_context)),
         log:
@@ -657,7 +651,7 @@ else:
             """
             {{
             printf "Calibrating min_diff for %s vs %s (%s)\n" "{wildcards.sample1}" "{wildcards.sample2}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{wildcards.mc_context}" "{output.json}" "{params.sigma_n}" "{params.n1}" {input.reps1} {input.reps2}
+            Rscript "{SCRIPTS_FOLDER}/R_calibrate_dmr_min_diff.R" "{wildcards.mc_context}" "{output.json}" "{params.sigma_n}" "{params.n1}" {input.reps1} {input.reps2}
             }} 2>&1 | tee -a "{log}"
             """
 
@@ -714,7 +708,7 @@ else:
             """
             {{
             printf "running %s for %s vs %s (%s)\n" "{params.caller}" "{wildcards.sample1}" "{wildcards.sample2}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{threads}" "{wildcards.mc_context}" "{input.chrom_sizes}" "{output.dmrs}" "{output.counts}" \
+            Rscript "{SCRIPTS_FOLDER}/{params.script}" "{threads}" "{wildcards.mc_context}" "{input.chrom_sizes}" "{output.dmrs}" "{output.counts}" \
               "{params.min_diff}" "{params.min_cytosines}" "{params.bin_size}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" \
               "{params.maxdist}" "{params.valley}" "{params.maxseg}" \
               "{params.n1}" {input.reps1} {input.reps2}

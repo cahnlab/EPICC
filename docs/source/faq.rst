@@ -204,6 +204,8 @@ To run EPICC without your computer, start it on a cluster or a server you reach 
    conda activate epicc
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
 
+With EPICC installed by conda, give the name of the profile you made with ``epicc init-profile`` in place of ``profiles/slurm``, here and below, and skip ``cd EPICC``: start from your project folder.
+
 Press ``Ctrl-b``, then ``d``, to leave the run in the background, then log out and turn off your computer. Later, ``ssh my-cluster`` and ``tmux attach -t epicc`` show the run again. A cluster may have several login nodes: come back to the one you started from (``hostname`` shows its name).
 
 Without ``tmux``, ``nohup`` also keeps a command running after you log out, with its messages in a file you can follow with ``tail -f epicc.log``:

@@ -50,8 +50,8 @@ def test_no_file_of_macs2_stays(tmp_path, layout, caller, args):
     stats.write_text(json.dumps({"effective_size": 900, "total_bases": 1000}))
     out = peaks / f"{prefix}_peaks.broadPeak"
     text = shell_of(f"calling_peaks_{layout}").format(
-        input=NS(ipfile="ip.bam", inputfile="ctrl.bam", genome_stats=stats, chrom_sizes="sizes",
-                 converter=REPO / "workflow" / "scripts" / "convert_peaks.py"),
+        input=NS(ipfile="ip.bam", inputfile="ctrl.bam", genome_stats=stats, chrom_sizes="sizes"),
+        SCRIPTS_FOLDER=REPO / "workflow" / "scripts",
         output=NS(peakfile=out), log=tmp_path / "log", threads=1, config={"output_dir": "results"},
         params=NS(genomesize_override="", env="ChIP", file_type="final", sample_name="WT_CT_H3_rep1__G",
                   inputname="ctrl", peaktype="broad", caller=caller, caller_args=args))

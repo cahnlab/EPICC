@@ -911,7 +911,6 @@ rule calling_peaks_pe:
         inputfile = chip_control_bam,
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes",
-        converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
     output:
         peakfile = f"{RESULTS_DIR}/{{env}}/peaks/peaks_pe__{{file_type}}__{{sample_name}}_peaks.{{peaktype}}Peak"
     wildcard_constraints:
@@ -969,7 +968,7 @@ rule calling_peaks_pe:
                   --effective-genome-fraction "$efrac" \
                   {params.caller_args} \
                   --output "$raw"
-            python3 {input.converter} --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
+            python3 {SCRIPTS_FOLDER}/convert_peaks.py --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;
         seacr)
@@ -987,7 +986,7 @@ rule calling_peaks_pe:
             read -r seacr_norm seacr_threshold <<< "{params.caller_args}"
             SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" "$seacr_norm" "$seacr_threshold" "$outdir/$prefix"
             mv "$outdir/${{prefix}}.${{seacr_threshold}}.bed" "$raw"
-            python3 {input.converter} --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
+            python3 {SCRIPTS_FOLDER}/convert_peaks.py --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;
         *)
@@ -1004,7 +1003,6 @@ rule calling_peaks_se:
         inputfile = chip_control_bam,
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes",
-        converter = os.path.join(REPO_FOLDER, "workflow", "scripts", "convert_peaks.py")
     output:
         peakfile = f"{RESULTS_DIR}/{{env}}/peaks/peaks_se__{{file_type}}__{{sample_name}}_peaks.{{peaktype}}Peak"
     wildcard_constraints:
@@ -1062,7 +1060,7 @@ rule calling_peaks_se:
                   --effective-genome-fraction "$efrac" \
                   {params.caller_args} \
                   --output "$raw"
-            python3 {input.converter} --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
+            python3 {SCRIPTS_FOLDER}/convert_peaks.py --caller epic2 --peaktype broad "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;
         seacr)
@@ -1076,7 +1074,7 @@ rule calling_peaks_se:
             read -r seacr_norm seacr_threshold <<< "{params.caller_args}"
             SEACR_1.3.sh "$tmpd/ip.bg" "$tmpd/ctrl.bg" "$seacr_norm" "$seacr_threshold" "$outdir/$prefix"
             mv "$outdir/${{prefix}}.${{seacr_threshold}}.bed" "$raw"
-            python3 {input.converter} --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
+            python3 {SCRIPTS_FOLDER}/convert_peaks.py --caller seacr --peaktype {params.peaktype} "$raw" "{output.peakfile}"
             rm -f "$raw"
             ;;
         *)

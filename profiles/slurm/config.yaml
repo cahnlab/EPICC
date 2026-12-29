@@ -27,7 +27,8 @@ retries: 1
 # two copies run at once in the same output directory (Bismark's temp
 # splits get clobbered and bowtie2 aborts on mismatched mates). Don't
 # switch to `slurm-no-requeue`: a preempted job is then cancelled, and the
-# plugin waits on it indefinitely. See dev/docs/upstream_blockers.md for
+# plugin waits on it indefinitely. See
+# https://github.com/cahnlab/EPICC/blob/main/dev/docs/upstream_blockers.md for
 # the one node-failure bug this does not avoid.
 slurm-requeue: true
 
@@ -71,7 +72,7 @@ default-resources:
 #
 #   precommand: 'export SLURM_CONF=/path/to/slurm.conf'
 #
-# See dev/docs/upstream_blockers.md.
+# See https://github.com/cahnlab/EPICC/blob/main/dev/docs/upstream_blockers.md.
 
 # Per-rule cluster-specific overrides go here if any rule needs different
 # resources/threads on this cluster than profiles/default/config.yaml

@@ -220,8 +220,8 @@ def test_the_srna_deg_log_is_written(tmp_path):
         (bindir / "Rscript").chmod(0o755)
         log, done = tmp_path / f"{status}.log", tmp_path / f"{status}.done"
         text = _shell_of("smallRNA.smk", "call_all_differential_srna_clusters").format(
-            input=NS(srna_counts="c", srna_samples="s"), output=NS(touch=done), log=log,
-            params=NS(script="x.R", analysis_name="an", ref_genome="G", target_name="t", region_file="r", deg="qlf"),
+            input=NS(srna_counts="c", srna_samples="s"), output=NS(touch=done), log=log, SCRIPTS_FOLDER="scripts",
+            params=NS(analysis_name="an", ref_genome="G", target_name="t", region_file="r", deg="qlf"),
             config={"output_dir": "results", "genome_dir": "genomes"})
         proc = subprocess.run(["bash", "-c", "set -euo pipefail\n" + text], capture_output=True, text=True,
                               cwd=tmp_path, env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}"})

@@ -103,7 +103,7 @@ Central sample-sheet logic lives in `workflow/scripts/sample_sheet.py`.
 
 **Reruns.** Snakemake reruns a job when its params, inputs or shell text change.
 - A label, color, theme or plot order never goes into the params of a rule that computes data: only plot rules take them.
-- The scripts of the cache, JASPAR and matrix rules are named in the shell text, never as params or inputs, so a moved checkout reruns nothing (except `joining_all_matrix` and `computing_matrix_scales`, which take theirs as a param).
+- The scripts are named in the rules' shell text (`{SCRIPTS_FOLDER}/<script>`, or a constant), never as params or inputs, so a moved clone, or a new version installed in another environment, reruns nothing. A script chosen by a setting is a param by its file name only (`{SCRIPTS_FOLDER}/{params.script}`); a shipped data file is a param as the options file gives it, its place a resource (`create_GO_database`). No output, log included, joins `REPO_FOLDER`: an installed EPICC's own folder may be read-only. `tests/unit/test_packaging.py` checks both.
 - Cache rules take params only from the UID and digest tables, never a Sample_ID. A setting that changes a step's bytes goes into its digest.
 - Never make a cache file `temp()` if a link points to it.
 - Changing an env YAML reruns every rule that uses it. New plotting packages go in `epibutton_plots.yaml`, not `epibutton.yaml`. Name a new env file `epibutton…`.

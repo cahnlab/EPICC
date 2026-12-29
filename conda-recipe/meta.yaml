@@ -56,6 +56,10 @@ test:
     - epicc run --help
     - epicc validate --help
     - epicc init-profile --help
+    # epicc runs from its files in share/epicc, which --help doesn't read.
+    - test -f "${PREFIX}/share/epicc/workflow/Snakefile"
+    - test -f "${PREFIX}/share/epicc/config/epicc-options.yaml"
+    - test -f "${PREFIX}/share/epicc/profiles/default/config.yaml"
 
 about:
   home: https://github.com/cahnlab/EPICC
