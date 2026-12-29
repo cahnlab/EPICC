@@ -315,7 +315,9 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
    :alt: meme
    :align: center
 
-   Screenshot of HTML output from MEME
+   Top of the HTML output from MEME, for the SUVH1 peaks: the motifs found, each with its logo, its E-value (the smaller, the less likely to be found by chance) and the number of sites it was found at
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 (the actual output is in HTML format, among others)
 
