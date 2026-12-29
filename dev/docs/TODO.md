@@ -18,10 +18,6 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 * [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
-### Documentation
-
-* [ ] Add the figures the output page lacks, where it now points to another section for an example (mapping stats of RNA-seq and mC, the sRNA differential-cluster plots, the ChIP and ATAC UpSet plot, the mC PCA) (#201).
-
 ## Deferred
 
 ### Testing

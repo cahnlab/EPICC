@@ -380,7 +380,15 @@ Mapping metrics
 
 	results/combined/plots/mapping_stats_<analysis_name>_RNA.pdf
 
-(see :ref:`histone/TF ChIP-seq <fig-mapping-stats>` for an example)
+- Example:
+
+.. figure:: images/mapping_stats_suvhs_RNA.png
+   :alt: mapping_stats_suvhs_RNA
+   :align: center
+
+   Mapping metrics of the RNA-seq samples of a run, two samples with three replicates each, one panel per sample: the share of reads mapped uniquely, mapped to several places, unmapped and filtered out (top), and their numbers in millions (bottom)
+
+(the actual output is in pdf format)
 
 
 Differential Expression analysis
@@ -645,7 +653,35 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
 	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values across all differentially regulated clusters by count per million and zscore
 
-(See :ref:`RNAseq <fig-bcv-deg>` for examples)
+- Examples, on the new clusters of a run with three samples (WT with two replicates, polIV and polV with one each):
+
+.. figure:: images/BCV_sRNA_suvhs_ColCEN__on_new_clusters.png
+   :alt: BCV_sRNA_suvhs_ColCEN__on_new_clusters
+   :align: center
+
+   BCV plot for all clusters
+
+.. figure:: images/MDS_sRNA_suvhs_ColCEN__on_new_clusters.png
+   :alt: MDS_sRNA_suvhs_ColCEN__on_new_clusters
+   :align: center
+
+   MDS plot of the sRNA libraries (second page: dimensions 1 and 2, replicates labelled)
+
+.. figure:: images/Volcano__suvhs__ColCEN__on_new_clusters__WT_vs_polIV.png
+   :alt: Volcano__suvhs__ColCEN__on_new_clusters__WT_vs_polIV
+   :align: center
+   :width: 80%
+
+   Volcano plot of WT against polIV: each point is a cluster, coloured by whether it is more (up) or less (down) expressed in WT than in polIV, or not differential
+
+.. figure:: images/Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters.png
+   :alt: Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters
+   :align: center
+   :width: 80%
+
+   Expression (log counts per million) of the differential clusters in each library, clustered by rows and by columns
+
+(the actual output is in pdf format)
 
 
 Upset Plot
@@ -724,7 +760,15 @@ Mapping metrics
 
 	results/combined/plots/mapping_stats_<analysis_name>_mC.pdf
 
-(see :ref:`ChIP-seq <fig-mapping-stats>` for an example)
+- Example:
+
+.. figure:: images/mapping_stats_nvec_mC.png
+   :alt: mapping_stats_nvec_mC
+   :align: center
+
+   Mapping metrics of the EM-seq samples of a *Nematostella vectensis* run, four samples with two replicates each. The run also has two dmC samples given as bedMethyl files: they have no reads to count, so their rows of the summary table hold ``NA`` and they get no bar
+
+(the actual output is in pdf format)
 
 
 Methylation Calls
@@ -777,7 +821,17 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__all_chip__<analysis_name>__<ref_genome>.pdf
 
-It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`.
+It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`, the ATAC samples being sets beside the ChIP marks.
+
+- Example:
+
+.. figure:: images/Upset_combined_peaks__all_chip__nvec__Nvec.png
+   :alt: Upset_combined_peaks__all_chip__nvec__Nvec
+   :align: center
+
+   Peaks of four histone marks (ChIP-seq) and of two ATAC-seq samples of a *Nematostella vectensis* run: the number of peaks in each set (left), in each intersection of sets, split by where they lie relative to the closest gene (middle), and their distance to it (top)
+
+(the actual output is in pdf format)
 
 The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
@@ -804,6 +858,13 @@ PCA
    :width: 80%
 
    PCA of the ChIP-seq replicates of a run, controls included (top), and the share of the variation each component explains (bottom)
+
+.. figure:: images/PCA__mCG__nvec__Nvec.png
+   :alt: PCA__mCG__nvec__Nvec
+   :align: center
+   :width: 80%
+
+   PCA of the CG methylation of the replicates of a *Nematostella vectensis* run, EM-seq and dmC samples together
 
 (the actual output is in pdf format)
 

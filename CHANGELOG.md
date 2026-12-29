@@ -182,6 +182,7 @@ Changes since 0.9.0.
 - The user documentation is part of this repository, and is updated with each change.
 - Shorter README, a FAQ, and a page for contributors.
 - New figures from a full ColCEN run, one for each kind of plot, and examples of the plot options.
+- The output page shows its own example where it sent the reader to another data type: the RNA-seq and mC mapping stats, the sRNA differential clusters, the ChIP and ATAC UpSet plot and the mC PCA (some from a *Nematostella vectensis* run).
 - The repository moved to `cahnlab/EPICC`.
 
 ## 0.9.0
