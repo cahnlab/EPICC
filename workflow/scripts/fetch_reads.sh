@@ -11,7 +11,8 @@
 #   BAM       SEQ_ID = the file's name, FASTQ_PATH = one BAM (local or URL): a
 #             BAM sample on the "reads" route (aligned_input.py), whose reads
 #             are taken out of it (primary records, unmapped ones included)
-# SCRATCH holds the files as downloaded, or taken out of a BAM; the caller
+# SCRATCH holds every file on its way to the outputs: as downloaded, as
+# extracted, as taken out of a BAM, and the tools' own scratch; the caller
 # removes it. LABEL names the sample in messages. '+'-merged inputs are
 # concatenated in order. SRA_SOURCE_FILE (in the environment) names the file
 # that says which of ENA and SRA to try first.
@@ -49,6 +50,39 @@ gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly; a file wi
     fi
 }
 
+# SRA's tools wait on a silent server for ten minutes or more, some for ever.
+# Each is stopped once the files in DIR haven't changed for that many seconds.
+SRA_STALL="${SRA_STALL:-120}"              # a download: as curl's --speed-time
+SRA_CONVERT_STALL="${SRA_CONVERT_STALL:-900}"  # a conversion, all local: only a slow disk stops it for long
+running=""          # the process group of the tool, stopped with this script
+trap '[[ -z "$running" ]] || kill -TERM -- "-$running" 2>/dev/null || true' EXIT
+unless_stalled() {  # unless_stalled SECONDS DIR COMMAND...
+    local limit=$1 watched=$2 size last="" since=$SECONDS status=0
+    shift 2
+    # A group of its own, as SRA's commands start a second program that would
+    # outlive them
+    setsid "$@" &
+    running=$!
+    while kill -0 "$running" 2>/dev/null; do
+        sleep 1
+        # Bytes and blocks: a file given its full size at once still fills up
+        size=$(du -s --block-size=1 --apparent-size "$watched" 2>/dev/null; du -s --block-size=1 "$watched" 2>/dev/null) || true
+        if [[ "$size" != "$last" ]]; then
+            last=$size since=$SECONDS
+        elif (( SECONDS - since >= limit )); then
+            printf "%s stopped: no progress for %s s\n" "$1" "$limit"
+            kill -TERM -- "-$running" 2>/dev/null || true
+            sleep 2
+            kill -KILL -- "-$running" 2>/dev/null || true
+            status=1
+            break
+        fi
+    done
+    wait "$running" || status=1
+    running=""
+    return "$status"
+}
+
 # The two servers of an SRA run. Each function returns 1 when its server fails,
 # for the other one to be tried. They are called in a condition, where `set -e`
 # is off, so every step says what its failure does.
@@ -72,10 +106,17 @@ from_ena() {
 
 from_sra() {
     local nb dir half p1 p2 r1=() r2=()
-    printf "Attempting SRA download with fasterq-dump for %s %s (%s)\n" "$layout" "$label" "$seq_id"
+    printf "Attempting SRA download for %s %s (%s)\n" "$layout" "$label" "$seq_id"
     dir=$(mktemp -d "$scratch/sra.XXXXXX") || exit 1
     for nb in $numbers; do
-        fasterq-dump -e "$threads" --temp "${TMPDIR:-/tmp}" --outdir "$dir" "$nb" || return 1
+        # The whole file first: from the accession, fasterq-dump reads it in
+        # many small requests, many times slower. prefetch leaves out runs
+        # above 20 GB without --max-size. It makes the folder $dir/$nb, with
+        # the reference sequences of an aligned run beside it.
+        unless_stalled "$SRA_STALL" "$dir" \
+            prefetch --max-size u --output-directory "$dir" "$nb" || return 1
+        unless_stalled "$SRA_CONVERT_STALL" "$dir" \
+            fasterq-dump -e "$threads" --temp "$dir" --outdir "$dir" "$dir/$nb" || return 1
         # fasterq-dump writes <acc>_1/_2 for a paired run and <acc>.fastq
         # for a single-end one, so a Read_layout that contradicts the run
         # would otherwise concatenate missing files into empty outputs. ENA may
@@ -105,7 +146,7 @@ from_sra() {
             r1+=("$dir/${nb}.fastq")
         fi
     done
-    printf "\n%s (%s) downloaded via fasterq-dump\nCompressing\n" "$label" "$seq_id"
+    printf "\n%s (%s) downloaded from SRA\nCompressing\n" "$label" "$seq_id"
     if [[ "$layout" == PE ]]; then
         half=$(( threads / 2 )); [[ $half -lt 1 ]] && half=1
         cat "${r1[@]}" | pigz -p "$half" > "$out1" &

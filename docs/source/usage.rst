@@ -693,7 +693,7 @@ The reads of an SRA run (``SRR…``, ``ERR…``, ``DRR…``) are kept by two ser
 
    EPICC: ENA 1.5 MB/s, SRA 48.2 MB/s: SRA first
 
-ENA's files are ready to use, while SRA's have to be extracted and compressed, which takes more CPU and more temporary disk space. So SRA goes first only when it is over 3 times faster. Some runs can't be timed, because SRA keeps them on another of its servers: ENA then goes first. If a download fails, the other server is used for that sample. The sample's log, ``fetch_pe.log`` or ``fetch_se.log`` in ``sample_cache/<UID>/logs/``, says where its reads came from.
+ENA's files are ready to use, while SRA's have to be extracted and compressed, which takes more CPU and more temporary disk space. So SRA goes first only when it is over 3 times faster. Some runs can't be timed, because SRA keeps them on another of its servers: ENA then goes first. If a download fails, or SRA sends nothing for 2 minutes, the other server is used for that sample. The sample's log, ``fetch_pe.log`` or ``fetch_se.log`` in ``sample_cache/<UID>/logs/``, says where its reads came from.
 
 To choose yourself, set ``sra_source`` to ``ena`` or ``sra`` in the options file (default ``auto``). This is useful on a cluster where the node that starts EPICC and the nodes that download have different connections. Changing it never repeats a finished download.
 

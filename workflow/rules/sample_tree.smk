@@ -97,10 +97,11 @@ def sra_runs_to_fetch(jobs):
             runs.update(dict.fromkeys((acc, paired) for acc in seq_id.split(",")))
     return list(runs)
 
-# The files as downloaded go in a folder under the results' .tmp/ even with
-# use_node_tmpdir, as they can be too large for a node's disk. This text makes
-# it ($TMPDIR_JOB) and removes it on exit, as shell.prefix does for the job's
-# TMPDIR: in a subshell, so that the job's own folder is still removed.
+# A download's files, the tools' scratch included, go in a folder under the
+# results' .tmp/ even with use_node_tmpdir, as they can be too large for a
+# node's disk. This text makes it ($TMPDIR_JOB, and TMPDIR) and removes it on
+# exit, as shell.prefix does for the job's TMPDIR: in a subshell, so that the
+# job's own folder is still removed.
 FETCH_SCRATCH = _tmpdir_shell_prefix(RESULTS_DIR).format()
 
 rule fetch_reads_pe:
@@ -120,9 +121,8 @@ rule fetch_reads_pe:
     shell:
         """
         (
-        job_tmpdir="$TMPDIR"
         {FETCH_SCRATCH}
-        TMPDIR="$job_tmpdir" SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+        SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
             bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
             "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
             "{output.fastq1}" "{output.fastq2}"
@@ -145,9 +145,8 @@ rule fetch_reads_se:
     shell:
         """
         (
-        job_tmpdir="$TMPDIR"
         {FETCH_SCRATCH}
-        TMPDIR="$job_tmpdir" SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+        SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
             bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
             "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
             "{output.fastq0}"

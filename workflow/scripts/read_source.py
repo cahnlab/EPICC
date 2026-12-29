@@ -40,7 +40,7 @@ def ena_url(accession, paired):
 
 
 def sra_url(accession):
-    """The run at Amazon, where fasterq-dump gets most runs from. The others
+    """The run at Amazon, where prefetch gets most runs from. The others
     are at NCBI only, and can't be timed."""
     return f"{SRA_HOST}/sra/{accession}/{accession}"
 

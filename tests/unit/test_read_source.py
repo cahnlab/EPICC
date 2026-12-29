@@ -212,7 +212,7 @@ def test_the_choice_is_in_the_shell_text_only():
 @pytest.mark.parametrize("ok", [True, False])
 def test_downloaded_files_stay_out_of_a_nodes_tmpdir_and_are_removed(tmp_path, layout, ok):
     """The rule's shell, with use_node_tmpdir: true: the files go under the
-    results' .tmp/, TMPDIR stays the node's, and both folders are gone after."""
+    results' .tmp/, TMPDIR with it, and both folders are gone after."""
     from tmpdir_prefix import shell_prefix
     body = re.search(rf"^rule fetch_reads_{layout}:\n(.*?)(?=^rule )", SAMPLE_TREE, re.M | re.S)[1]
     text = body.split('shell:\n        """')[1].split('"""')[0].replace("\\\\", "\\")
@@ -230,7 +230,7 @@ def test_downloaded_files_stay_out_of_a_nodes_tmpdir_and_are_removed(tmp_path, l
     res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, env={**os.environ, "TMPDIR": str(node)})
     assert res.returncode == (0 if ok else 3), res.stdout + res.stderr
     said = dict(line.split(" ", 1) for line in (tmp_path / "log").read_text().splitlines())
-    assert said["scratch"].startswith(f"{results}/.tmp/") and said["tmpdir"].startswith(f"{node}/epicc.")
+    assert said["scratch"].startswith(f"{results}/.tmp/") and said["tmpdir"] == said["scratch"]
     assert said["source"] == "choice" and all(os.path.exists(p) for p in outs.values())
     assert not list((results / ".tmp").iterdir()) and not list(node.iterdir())
 
@@ -244,14 +244,30 @@ ENA_TOOL = """echo "ENA $1" >> "$CALLS"
 if [[ "$3" == PE ]]; then for m in 1 2; do echo "ena $1 $m" | gzip > "$2/$1_$m.fastq.gz"; done
 else echo "ena $1" | gzip > "$2/$1.fastq.gz"; fi
 """
-SRA_TOOL = """#!/bin/bash
+# SRA: what the accession has (PE, SE, none), or how its download goes wrong. As
+# in sra-tools, the command starts a second program, whose id goes in $PIDS.
+PREFETCH = """#!/bin/bash
 acc="${@: -1}"
-while [[ $# -gt 1 ]]; do [[ "$1" == --outdir ]] && out="$2"; shift; done
+[[ " $* " == *" --max-size u "* ]] || { echo "runs above 20 GB would be left out"; exit 9; }
+while [[ $# -gt 1 ]]; do [[ "$1" == --output-directory ]] && out="$2"; shift; done
 echo "SRA $acc" >> "$CALLS"
+silent() { sleep 300 & echo $! >> "$PIDS"; wait; }
 case "$SRA" in
-  fail) echo part > "$out/${acc}_1.fastq"; exit 3 ;;
-  none) ;;
-  PE) for m in 1 2; do echo "sra $acc $m" > "$out/${acc}_$m.fastq"; done ;;
+  fail) exit 3 ;;
+  silent) silent ;;
+  cut) mkdir "$out/$acc"; echo part > "$out/$acc/$acc.sra.tmp"; silent ;;
+  slow) mkdir "$out/$acc"; for i in 1 2 3 4 5 6; do echo part >> "$out/$acc/$acc.sra.tmp"; sleep 1; done ;;
+esac
+mkdir -p "$out/$acc"; echo run > "$out/$acc/$acc.sra"
+"""
+FASTERQ_DUMP = """#!/bin/bash
+run="${@: -1}"; acc=$(basename "$run")
+[[ -s "$run/$acc.sra" ]] || { echo "not the downloaded file: $run"; exit 9; }
+while [[ $# -gt 1 ]]; do [[ "$1" == --outdir ]] && out="$2"; [[ "$1" == --temp ]] && tmp="$2"; shift; done
+echo big > "$tmp/fasterq.tmp"
+case "$SRA" in
+  convert) sleep 300 & echo $! >> "$PIDS"; wait ;;
+  PE|slow) for m in 1 2; do echo "sra $acc $m" > "$out/${acc}_$m.fastq"; done ;;
   SE) echo "sra $acc" > "$out/$acc.fastq" ;;
 esac
 """
@@ -261,18 +277,20 @@ def _fetch(tmp_path, layout, first, ena, sra):
     bindir, tmp = tmp_path / "bin", tmp_path / "tmp"
     bindir.mkdir()
     tmp.mkdir()
-    (bindir / "fasterq-dump").write_text(SRA_TOOL)
-    (bindir / "fasterq-dump").chmod(0o755)
+    for name, text in (("prefetch", PREFETCH), ("fasterq-dump", FASTERQ_DUMP)):
+        (bindir / name).write_text(text)
+        (bindir / name).chmod(0o755)
     (tmp_path / "ena.sh").write_text(ENA_TOOL)
     if first is not None:
         (tmp_path / "source").write_text(first)
     outs = [tmp_path / f"R{n}.gz" for n in ((1, 2) if layout == "PE" else (0,))]
     env = {"PATH": f"{bindir}:{Path(PIGZ).parent}:/usr/bin:/bin", "TMPDIR": str(tmp), "ENA": ena, "SRA": sra,
+           "SRA_STALL": "3", "SRA_CONVERT_STALL": "3", "PIDS": str(tmp_path / "pids"),
            "CALLS": str(tmp_path / "calls"), "SRA_SOURCE_FILE": str(tmp_path / "source")}
     res = subprocess.run(["bash", str(SCRIPTS / "fetch_reads.sh"), layout, "SRR1,SRR2", "SRA", "2",
                           str(tmp_path / "scratch"), str(tmp_path / "ena.sh"), "S", *map(str, outs)],
                          capture_output=True, text=True, env=env, cwd=tmp_path)
-    assert not list(tmp.iterdir())                # the downloaded files stay out of the job's TMPDIR
+    assert not list(tmp.iterdir())                # every file goes in the scratch folder
     reads = [gzip.decompress(p.read_bytes()).decode().split("\n")[:-1] for p in outs] if res.returncode == 0 else None
     return res, reads, (tmp_path / "calls").read_text().split("\n")[:-1]
 
@@ -323,3 +341,58 @@ def test_ena_is_tried_when_sra_lacks_the_reads(tmp_path, layout, sra, message):
         assert res.returncode == (0 if ena == "ok" else 1), res.stdout + res.stderr
         assert (message in res.stdout) == (ena == "fail") and ("ERROR" in res.stdout) == (ena == "fail")
         assert ena == "fail" or reads[0][0].startswith("ena SRR1")
+
+
+def _alive(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+@need_pigz
+@pytest.mark.parametrize("sra,tool", [("silent", "prefetch"), ("cut", "prefetch"), ("convert", "fasterq-dump")])
+def test_a_silent_sra_is_left_for_ena(tmp_path, sra, tool):
+    """Silent from the start, or after some data: the tool is stopped, with the
+    program it started, and ENA takes over."""
+    res, reads, calls = _fetch(tmp_path, "PE", "sra\n", "ok", sra)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert f"{tool} stopped: no progress for 3 s" in res.stdout and "falling back to ENA" in res.stdout
+    assert reads[0] == ["ena SRR1 1", "ena SRR2 1"] and calls == ["SRA SRR1", "ENA SRR1", "ENA SRR2"]
+    pids = (tmp_path / "pids").read_text().split()
+    assert pids and not any(map(_alive, pids))
+
+
+@need_pigz
+def test_a_slow_sra_is_not_stopped(tmp_path):
+    """Longer than the limit in all, but never without data for that long."""
+    res, reads, calls = _fetch(tmp_path, "PE", "sra\n", "ok", "slow")
+    assert res.returncode == 0 and "stopped" not in res.stdout, res.stdout + res.stderr
+    assert reads[0] == ["sra SRR1 1", "sra SRR2 1"] and calls == ["SRA SRR1", "SRA SRR2"]
+
+
+def test_a_cancelled_job_stops_the_sra_download(tmp_path):
+    """The tool has a process group of its own, which a signal to the script's
+    doesn't reach."""
+    for name, text in (("prefetch", PREFETCH), ("source", "sra\n")):
+        (tmp_path / name).write_text(text)
+    (tmp_path / "prefetch").chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "SRA": "silent", "SRA_SOURCE_FILE": str(tmp_path / "source"),
+           "PIDS": str(tmp_path / "pids"), "CALLS": str(tmp_path / "calls")}
+    job = subprocess.Popen(["bash", str(SCRIPTS / "fetch_reads.sh"), "SE", "SRR1", "SRA", "2",
+                            str(tmp_path / "scratch"), "ena.sh", "S", str(tmp_path / "R0.gz")],
+                           env=env, stdout=subprocess.DEVNULL)
+    pids = tmp_path / "pids"
+    for _ in range(100):
+        if pids.exists() and pids.read_text().strip():
+            break
+        time.sleep(0.1)
+    pid = pids.read_text().strip()
+    assert _alive(pid)
+    job.terminate()
+    job.wait(timeout=20)
+    for _ in range(50):
+        if not _alive(pid):
+            break
+        time.sleep(0.1)
+    assert not _alive(pid)
