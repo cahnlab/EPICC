@@ -57,6 +57,7 @@ Changes since 0.9.0.
 
 ### RNA-seq and RAMPAGE
 
+- `epicc output --plot-type rnaseq-histogram` no longer reruns the whole differential expression analysis: the file it reads is kept with the other results.
 - Genes are counted with featureCounts, after duplicates are marked.
 - Duplicate removal is `none`, `pe` or `all`, single-end reads included.
 - Choice of the edgeR test and cutoffs (`deg_options`), and a volcano plot for each pair.
