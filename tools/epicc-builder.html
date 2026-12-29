@@ -5827,8 +5827,8 @@ function optionFields() {
   add("dmr_thresholds.maxdist", "number", 300, "Max distance between cytosines (nt):", whole(1, null, { help:
     "A larger gap starts a new segment (metilene -M)." }));
   perContext("valley", [0.7, 0.7, 0.3], "Valley filter", { min: 0, max: 1, help: "Higher is more stringent (metilene -v)." });
-  perContext("maxseg", [-1, -1, 10000], "Max segment length, in cytosines", { whole: true, min: -1, help:
-    "-1 = no limit. A limit on CHH keeps memory in check on plant genomes (metilene -G)." });
+  perContext("maxseg", [-1, -1, 1000], "Max segment length, in cytosines", { whole: true, min: -1, help:
+    "-1 = no limit. A limit on CHH keeps time and memory in check on plant genomes (metilene -G)." });
   add("dmc_methylation.alignment.preset", "text", "lr:hqae", "Alignment preset:", { blank: true,
     suggest: ["lr:hqae", "map-ont", "map-hifi"], help:
     "minimap2 preset for modBAM inputs: \"lr:hqae\" (default) for accurate Nanopore reads (Dorado "

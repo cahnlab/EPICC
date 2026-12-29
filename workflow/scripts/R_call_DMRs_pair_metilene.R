@@ -46,11 +46,12 @@ n2 <- length(reps2_paths)
 # Per-context metilene parameters (read from command-line args, configured
 # via dmr_thresholds: in epicc-options.yaml)
 # ---------------------------------------------------------------------------
-# maxseg (-G) caps the maximum continuous segment length to bound per-segment
-# memory. Default -1 (no cap) works for CG and CHG. CHH on dense-coverage
-# long chromosomes (e.g. ColCEN Chr1) produces single segments of ~8 million
-# CpGs that drive metilene RSS to 400-700 GB and OOM-kill the job, so the
-# default config caps CHH at 10000. See epicc-options.yaml for rationale.
+# maxseg (-G) caps the maximum continuous segment length. Default -1 (no cap)
+# works for CG and CHG. CHH on dense-coverage long chromosomes (e.g. ColCEN
+# Chr1) produces single segments of ~8 million cytosines that drive metilene
+# RSS to 400-700 GB and OOM-kill the job, and metilene's time grows with the
+# square of the cap, most of all between samples with few DMRs, so the default
+# config caps CHH at 1000 (dev/docs/design-decisions.md, DNA Methylation).
 p <- list(d = min_diff, m = min_cytosines, M = maxdist, v = valley, G = maxseg)
 
 # ---------------------------------------------------------------------------

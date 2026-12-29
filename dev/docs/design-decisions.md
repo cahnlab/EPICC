@@ -952,6 +952,14 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 
 **Alternatives considered**: Keeping the parallel run with retries. Rejected: the crash was consistent on such data, not transient.
 
+### CHH segments are capped at 1,000 cytosines for metilene
+
+**Decision**: `dmr_thresholds.maxseg.CHH` is 1000 (metilene `-G`), down from 10000. CG and CHG stay uncapped.
+
+**Rationale**: metilene scores every start and end of a segment, sets one piece aside, and scores what is left again. Where there are no clear DMRs it takes about as many rounds as the segment has cytosines, so its time per segment grows with the cube of the length, and that of a genome with the square of the cap. In a ColCEN run, WGBS Col-0 against suvh1 (one replicate each, no CG DMR) had done 4% of the genome in CHH after 2.6 h on 16 threads, about 60 h in all against a 48 h limit, while each of the two against a ddm1 mutant took about half an hour. On 20,000 CHH sites of that pair, caps of 1000 and 2000 took 15 s and 62 s and gave the same 11 candidate regions, the ends of one differing. A cut can split or trim a DMR lying across it: 1000 CHH sites are about 4 kb there, and the 3,817 CHH DMRs of the other two pairs, called with 10000, have a median length under 200 bp and a maximum of 840 bp, so about 5% are expected to meet a cut.
+
+**Alternatives considered**: (1) 2000: half as many cuts, four times the time, about 7 h for that pair. (2) A patched metilene, which would make the cap unimportant: deferred (`dev/docs/TODO.md`), as it needs a build of our own or a release upstream. (3) Capping CHG too: not needed so far, its segments end at gaps over `maxdist` (the longest had about 12,000 sites, and that pair took under 3 h).
+
 ## Plots: Labels, Colours and Order
 
 ### Plot labels are cosmetic: data steps use stable keys

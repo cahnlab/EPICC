@@ -447,10 +447,12 @@ dmr_thresholds:
     CG:  0.7
     CHG: 0.7
     CHH: 0.3
-  maxseg:         # -G: max segment length cap in CpGs (-1 = no cap)
-    CG:  -1       # no cap needed for CG/CHG (manageable memory)
+  maxseg:         # -G: max segment length, in cytosines (-1 = no cap). Longer is slower
+                  # (twice the length takes about 4 times as long) and needs more memory;
+                  # a DMR lying across a cut can be split or trimmed.
+    CG:  -1       # no cap needed for CG/CHG
     CHG: -1
-    CHH: 10000    # cap CHH to avoid OOM on dense plant data
+    CHH: 1000     # about 4 kb in Arabidopsis
 
 # Differential expression (edgeR) between every pair of sample groups.
 # deg_options applies to RNA-seq genes; srna_deg_options to sRNA clusters,

@@ -147,6 +147,13 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 
 * [ ] **Defer** For all analysis or plotting which can include many samples, impose a threshold over which not to perform this analysis by default (which could still be forced with a specific flag). For example, do not perform heatmaps/metaplots on all genes if there are more than 20 samples in total. Suggest the list of analyses/plots to gate this way and a number of samples based on intensity of computation requirements for validation before installing these limitations.   
 
+#### Faster metilene
+
+* [ ] **Defer** Fix metilene's slow segmentation, report it upstream, then raise or drop the CHH cap (`dmr_thresholds.maxseg`).
+  * **Cause**: in `src/metseg.c`, `calcSingleDiffZabs` and `findMaxZ` fill and scan an N x N table of scores for a segment of N sites, and `segmenterSTK` does it again on what is left after each piece it sets aside.
+  * **Fix, tried on 0.2.9**: score from the cumulative sums without the table, and skip blocks of (start, end) whose upper bound is below the best score so far, keeping the first maximum as now. On ColCEN CHH, the output was identical on regions of the five chromosomes at a cap of 1000 (and of 2000 on Chr1), and 20,000 sites took 2 s rather than 15 s at 1000, 4 s rather than 56 s at 2000, and 15 s at 10000. Evan has the patch (80 lines).
+  * **Left to do**: a whole-genome run at 10000, CG and CHG, several replicates per group, and tests; then report it to the maintainers of 0.2.9 (https://gitlab.leibniz-fli.de/kriege/metilene) and of metilene3 (https://github.com/zzhu1372/metilene3), which has the same step. metilene is GPL-2.
+
 #### Speeding up bigwig conversion
 
 * [ ] **Defer** Investigate faster libraries than UCSC - [bigtools](https://github.com/jackh726/bigtools), others? Should be actively maintained.

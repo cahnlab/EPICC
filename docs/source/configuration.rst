@@ -676,9 +676,11 @@ Thresholds are set in the ``dmr_thresholds:`` block. Defaults suit most plant sa
      min_reads:      3      # DMRcaller: min reads per cytosine
      maxdist:        300    # metilene: max distance between CpGs in a segment, nt (-M)
      valley:         {CG: 0.7, CHG: 0.7, CHH: 0.3}  # metilene: valley filter (-v)
-     maxseg:         {CG: -1, CHG: -1, CHH: 10000}  # metilene: max segment cap in CpGs (-G; -1 = no cap)
+     maxseg:         {CG: -1, CHG: -1, CHH: 1000}  # metilene: max segment length, in cytosines (-G; -1 = no cap)
 
 ``min_diff``, ``min_cytosines``, ``q_value`` and ``min_size`` apply to both callers; ``bin_size``, ``min_gap`` and ``min_reads`` are DMRcaller-only, and ``maxdist``, ``valley`` and ``maxseg`` are metilene-only. Each caller ignores the other's keys. ``q_value`` is applied to DMRcaller's BH-adjusted p-value and to metilene's q-value column. For metilene, ``min_size`` is applied after calling as ``(end - start) >= min_size``.
+
+``maxseg`` cuts the genome into pieces of at most that many cytosines, and metilene looks for DMRs in each piece separately. In CHH, where cytosines are dense, long pieces are very slow: twice the length takes about four times as long, and samples with few differences between them take the longest. The default of 1000 cytosines is about 4 kb in *Arabidopsis*, much longer than most CHH DMRs, but a DMR that lies across a cut can be split in two or trimmed. If you expect long CHH DMRs, raise it (for example ``CHH: 2000``) and give the DMR step more time.
 
 To estimate ``min_diff`` from the data instead, set ``min_diff: "auto"`` (string). For each comparison pair and context, a calibration step first computes ``sigma_n`` x σ, where σ is the standard deviation of the per-position between-group methylation difference. The threshold scales with baseline methylation (CG is highly methylated, so a higher threshold; CHH is near zero, so a lower one) and is floored at 0.05. Tune ``sigma_n`` (default 3.0) to tighten or relax sensitivity. Use ``auto`` for samples the defaults don't suit.
 
@@ -1201,7 +1203,7 @@ DNA methylation
    Default: ``200``, ``200`` and ``3``. DMRcaller only: the window size, the minimum gap between DMRs (bp) and the minimum reads per cytosine.
 
 ``dmr_thresholds.maxdist``, ``.valley`` and ``.maxseg``
-   Default: ``300``, ``{CG: 0.7, CHG: 0.7, CHH: 0.3}`` and ``{CG: -1, CHG: -1, CHH: 10000}``. metilene only: the maximum distance between cytosines of a segment, the valley filter, and the maximum segment length in cytosines (-1 for no cap).
+   Default: ``300``, ``{CG: 0.7, CHG: 0.7, CHH: 0.3}`` and ``{CG: -1, CHG: -1, CHH: 1000}``. metilene only: the maximum distance between cytosines of a segment, the valley filter, and the maximum segment length in cytosines (-1 for no cap).
 
 ``custom_script_dmrs``
    Default: ``false``. Calls DMRs with the custom parameter-sweep script (slower).
