@@ -69,6 +69,7 @@ fi
 curl_opts=(-fsSL --connect-timeout 30 --retry 10 --retry-delay 10 --retry-max-time 120
            --retry-connrefused --speed-limit 1000 --speed-time 120)
 max_attempts=4
+redo_bytes=1000000
 
 download_file() {
     local url="$1"
@@ -92,6 +93,10 @@ download_file() {
         if [[ "$resume" == true ]] && (( attempt < max_attempts )); then
             attempt=$(( attempt + 1 ))
             printf "ENA: transfer interrupted (curl exit %d), resuming, attempt %d of %d\n" "$rc" "$attempt" "$max_attempts"
+            # When ENA loses its own storage, it writes an error message
+            # (<Error><Code>ConnectionClosedException...) in the middle of the
+            # file, then cuts it: the end of what came is downloaded again.
+            if [[ -s "$dest" ]]; then truncate -s "-$redo_bytes" "$dest"; fi
             sleep 10
             continue
         fi
