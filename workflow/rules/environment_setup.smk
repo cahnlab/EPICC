@@ -17,7 +17,7 @@ def return_log_env(ref_genome, step):
 # stall (detected only after --speed-time) never retried. --retry-all-errors restarts
 # a download and truncates the file, so it must write with -o, never into a
 # pipe, which would get the first bytes twice. Needs curl >= 7.71 (every rule
-# env carries one; see CLAUDE.md). ena_download.sh has its own flags: a 404
+# env carries one; see .claude/rules/genome-prep.md). ena_download.sh has its own flags: a 404
 # there must fail at once, and its loop resumes a cut with -C -.
 CURL_RETRY = ("--retry 10 --retry-delay 10 --retry-connrefused "
               "--retry-all-errors --speed-limit 1000 --speed-time 120")

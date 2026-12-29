@@ -229,6 +229,12 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 |------|---------------|
 | `test_integration_skips.py` | Without Snakemake every integration test that needs it skips |
 
+### Notes for Claude Code
+
+| File | What it tests |
+|------|---------------|
+| `test_topic_files.py` | Every file of `workflow/`, `tools/` and `profiles/`, and `epicc`, is in the `paths:` of a topic file of `.claude/rules/`, and every path there matches a file |
+
 ### Tools the unit tests look for
 
 | Tool | Tests that skip without it |
