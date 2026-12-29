@@ -93,7 +93,7 @@ Changes since 0.9.0.
 - DMRcaller works on long-read samples with replicates, and keeps the cytosines that one of them lacks.
 - The automatic DMR threshold (`min_diff: auto`) is right whatever the order of the chromosomes.
 - `combine_mods: false` gives 5mC alone, and modkit is installed with the other tools.
-- CHH DMRs are called with metilene on segments of at most 1,000 cytosines (`dmr_thresholds.maxseg`), down from 10,000: samples with few differences took days.
+- CHH DMRs are called with metilene on segments of at most 1,000 cytosines (`dmr_thresholds.maxseg`), down from 10,000: samples with few differences took days. Some CHH DMRs may change slightly.
 
 ### Plots
 

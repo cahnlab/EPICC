@@ -46,6 +46,21 @@ The DMR thresholds suit most plant samples; for others, consider ``min_diff: "au
 
 See :ref:`Output options <ref-output-options>` and the :ref:`Full list of options <ref-full-options>`.
 
+.. _faq-dmr-parameters:
+
+Which DMR parameters should I use?
+----------------------------------
+
+Start with the defaults, which suit most plant samples. DMR results always depend on the algorithm and its parameters, whichever tool you use, so report both with your results, and use the same ones for all the samples you compare.
+
+With metilene, the default caller, ``maxseg`` is a tradeoff between speed and accuracy. It cuts the genome into pieces of at most that many cytosines, and DMRs are searched in each piece separately:
+
+- **1000** (the default for CHH) is the lowest value we recommend. It is much faster, but it can affect some DMRs: about 5% of short DMRs are expected to lie across a cut, where they can be trimmed, split or lost. The boundaries of a few others can change too.
+- **A higher value** makes fewer cuts, but takes much longer: doubling it can take up to four times as long.
+- **No limit** (``-1``) is fine for CG and CHG, but in CHH it can take days or run out of memory.
+
+See :ref:`Configuration <configuration>` for all the DMR settings.
+
 .. _faq-one-run:
 
 Can I change an option for one run without editing the options file?
