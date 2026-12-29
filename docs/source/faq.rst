@@ -55,7 +55,7 @@ Start with the defaults, which suit most plant samples. DMR results always depen
 
 With metilene, the default caller, ``maxseg`` is a tradeoff between speed and accuracy. It cuts the genome into pieces of at most that many cytosines, and DMRs are searched in each piece separately:
 
-- **1000** (the default for CHH) is the lowest value we recommend. It is much faster, but it can affect some DMRs: about 5% of short DMRs are expected to lie across a cut, where they can be trimmed, split or lost. The boundaries of a few others can change too.
+- **1000** (the default for CHH) is the lowest value we recommend. It is much faster, but it changes some DMRs, and not only those that lie across a cut. In a test on *Arabidopsis*, going from 10000 to 1000 left 77% of the CHH DMRs exactly the same. Another 17% kept their place with other boundaries, 6% were lost, and about as many new ones (5%) appeared. The total number of DMRs barely changed.
 - **A higher value** makes fewer cuts, but takes much longer: doubling it can take up to four times as long.
 - **No limit** (``-1``) is fine for CG and CHG, but in CHH it can take days or run out of memory.
 

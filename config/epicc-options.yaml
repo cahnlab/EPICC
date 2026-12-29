@@ -449,7 +449,7 @@ dmr_thresholds:
     CHH: 0.3
   maxseg:         # -G: max segment length, in cytosines (-1 = no cap). Longer is slower
                   # (twice the length takes about 4 times as long) and needs more memory;
-                  # a DMR lying across a cut can be split or trimmed.
+                  # another length changes some DMRs (boundaries, a few lost or new).
     CG:  -1       # no cap needed for CG/CHG
     CHG: -1
     CHH: 1000     # about 4 kb in Arabidopsis
