@@ -412,6 +412,7 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
 	results/RNA/DEG/summary_DEG_stats__<analysis_name>__<ref_genome>.txt # number of differential expressed genes in all pairwise comparisons and uniquely regulated in each sample
 	results/RNA/DEG/unique_DEGs__<analysis_name>__<ref_genome>.txt # list of genes uniquely regulated in each sample
+	results/RNA/DEG/ReadyToPlot__<analysis_name>__<ref_genome>.RData # the analysis in R form, read by the expression plots of `epicc output --plot-type rnaseq-histogram`
 
 - Global output from the differential analysis::
 
