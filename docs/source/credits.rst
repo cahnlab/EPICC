@@ -138,7 +138,7 @@ The example figures of :doc:`output` come from EPICC runs on published data. The
 
 *Nematostella vectensis*, a sea anemone (figures with ``nvec`` in their name):
 
-- EM-seq, ATAC-seq, RNA-seq and nanopore methylation (dmC), with and without GSK-3484862, a drug that lowers DNA methylation: Xu et al. 2026, Nature Ecology & Evolution, `doi:10.1038/s41559-026-03090-6 <https://doi.org/10.1038/s41559-026-03090-6>`__ (data: `PRJNA1320626 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1320626>`__)
+- EM-seq, ATAC-seq, RNA-seq and nanopore methylation (dmC), with and without GSK3484862 (DNMT1 inhibitor): Xu et al. 2026, Nature Ecology & Evolution, `doi:10.1038/s41559-026-03090-6 <https://doi.org/10.1038/s41559-026-03090-6>`__ (data: `PRJNA1320626 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1320626>`__)
 - ChIP-seq of histone marks: Schwaiger et al. 2014, Genome Research, `doi:10.1101/gr.162529.113 <https://doi.org/10.1101/gr.162529.113>`__ (data: `PRJNA200689 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA200689>`__)
 - Genome: `jaNemVect1.1 <https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_932526225.1/>`__ (GCF_932526225.1)
 
