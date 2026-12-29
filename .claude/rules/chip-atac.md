@@ -2,6 +2,9 @@
 paths:
   - "/workflow/rules/ChIPseq.smk"
   - "/workflow/rules/ATACseq.smk"
+  - "/workflow/rules/sample_tree.smk"
+  - "/workflow/rules/environment_setup.smk"
+  - "/workflow/scripts/sample_sheet.py"
   - "/workflow/scripts/match_control_depth.sh"
   - "/workflow/scripts/atac_shift.sh"
   - "/workflow/scripts/convert_peaks.py"

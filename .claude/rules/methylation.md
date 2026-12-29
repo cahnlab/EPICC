@@ -1,6 +1,7 @@
 ---
 paths:
   - "/workflow/rules/mC.smk"
+  - "/workflow/rules/sample_tree.smk"
   - "/workflow/scripts/mc_stats.awk"
   - "/workflow/scripts/merge_cx_reports.sh"
   - "/workflow/scripts/*dmc*"

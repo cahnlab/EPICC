@@ -2,6 +2,7 @@
 paths:
   - "/workflow/rules/sample_tree.smk"
   - "/workflow/rules/sample_tracks.smk"
+  - "/workflow/Snakefile"
   - "/workflow/scripts/sample_{registry,cache}.py"
   - "/workflow/scripts/uid_rename.py"
   - "/workflow/scripts/aligned_input.py"

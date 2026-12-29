@@ -1,6 +1,8 @@
 ---
 paths:
   - "/workflow/rules/smallRNA.smk"
+  - "/workflow/rules/sample_tree.smk"
+  - "/workflow/rules/environment_setup.smk"
   - "/workflow/scripts/rfam_*.py"
   - "/workflow/scripts/shortstack_mincov.py"
   - "/workflow/scripts/cmscan_slots.awk"

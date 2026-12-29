@@ -33,7 +33,7 @@ From release 1.0 on, backward compatibility is kept: options files, sample sheet
 
 ## Topic files
 
-The details of each area are in `.claude/rules/`. Claude Code loads one by itself when a file it covers is opened with Read, Edit, Write or a plain `cat`. A `grep`, a `sed -i` or a script doesn't trigger that, so **read the topic file before changing its area**, and for `workflow/Snakefile`, which touches every area, the ones your change concerns.
+The details of each area are in `.claude/rules/`. Claude Code loads one by itself when a file it covers is opened with Read, Edit, Write or a plain `cat`. A `grep`, a `sed -i` or a script doesn't trigger that, so **read the topic file before changing its area**, and for `workflow/Snakefile`, which touches every area, the ones your change concerns. Reviewing a diff or a PR opens no file either: read the topic file of each changed file first.
 
 | File | Read it before changing |
 |---|---|
@@ -52,7 +52,7 @@ The details of each area are in `.claude/rules/`. Claude Code loads one by itsel
 | `user-docs.md` | the pages of `docs/` |
 | `dev-tools.md` | the log profiler, the test-data script |
 
-Write what a change teaches in the topic file it belongs to, in the same PR. This file is only for what every session needs, and it should stay short. A new source file goes into the `paths:` of its topic.
+Write what a change teaches in the topic file it belongs to, in the same PR. This file is only for what every session needs, and it should stay short. A new source file goes into the `paths:` of its topic (`tests/unit/test_topic_files.py` checks).
 
 ## Architecture
 
@@ -103,7 +103,7 @@ Central sample-sheet logic lives in `workflow/scripts/sample_sheet.py`.
 
 **Reruns.** Snakemake reruns a job when its params, inputs or shell text change.
 - A label, color, theme or plot order never goes into the params of a rule that computes data: only plot rules take them.
-- The scripts of the cache, JASPAR and matrix rules are named in the shell text, never as params or inputs, so a moved checkout reruns nothing.
+- The scripts of the cache, JASPAR and matrix rules are named in the shell text, never as params or inputs, so a moved checkout reruns nothing (except `joining_all_matrix` and `computing_matrix_scales`, which take theirs as a param).
 - Cache rules take params only from the UID and digest tables, never a Sample_ID. A setting that changes a step's bytes goes into its digest.
 - Never make a cache file `temp()` if a link points to it.
 - Changing an env YAML reruns every rule that uses it. New plotting packages go in `epibutton_plots.yaml`, not `epibutton.yaml`. Name a new env file `epibutton…`.
@@ -115,12 +115,13 @@ Central sample-sheet logic lives in `workflow/scripts/sample_sheet.py`.
 **Shell.**
 - `shell.prefix` must keep `set -euo pipefail` at its head: registering a prefix turns Snakemake's strict mode off, and rule bodies end in `| tee`.
 - Scratch goes in `$TMPDIR`, never `/tmp`; the large scratch of STAR and Bismark goes in a `work.*` folder beside the outputs in the cache.
+- `samtools sort -T` goes under `$TMPDIR` or a fresh `work.*` folder: with a prefix already in use it exits 0 with reads missing.
 - Never glob on an open sample name (`PE__{name}*`): `X__ColCEN` is a prefix of `X__ColCEN_v2`.
 - User text (paths, URLs) never goes into a printf format: `printf "%s\n" "$src"` (`tests/unit/test_printf_formats.py`).
 - Don't stop a producer early with `samtools view | head` under `pipefail`.
 - Split BED, GFF and tables on tabs only (`awk -F"\t"`): names hold spaces and quotes.
 - A bedGraph becomes a bigwig only through `workflow/scripts/bedgraph_to_bigwig.sh`.
-- Downloads with no fallback use `CURL_RETRY`, with `-o` to a file.
+- Downloads with no fallback use `CURL_RETRY`, with `-o` to a file (except the TE, GO and JASPAR ones: `genome-prep.md`).
 
 **R and pandas.**
 - R scripts read names (levels, samples, genes, regions, chromosomes) as text: `colClasses` on their columns, `na.strings = character(0)` where NA can be one, `quote = ""` for gene and region IDs. `read.delim` alone makes `01` 1, `1.10` 1.1, `T` TRUE and `NA` a missing value (`tests/unit/test_names_read_by_r.py`). As text, numbers sort 0, 10, 5: the statistics plots order names with `name_factor` (`name_order.R`), by number when every one is a number, else alphabetically.
@@ -156,6 +157,8 @@ scripts/validate_pombe.sh --all
 ## Design Decisions
 
 `dev/docs/design-decisions.md` records why things are built the way they are, one `###` entry per decision (**Decision**, **Rationale**, **Alternatives considered**). Entries are grouped by topic (sample sheet, sample cache, small RNA, plots, …), listed in the file's contents: add a new entry at the end of the section it belongs to, never at the end of the file, so PRs on different topics don't conflict there. Add a section only when none fits, and add it to the contents too.
+
+Commit messages, `dev/docs/TODO.md` and `CHANGELOG.md`: see Conventions in `dev/docs/README.md`.
 
 ## User Documentation
 
