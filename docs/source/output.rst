@@ -305,7 +305,7 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
 
 	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/
 
-- HTML summary::
+- HTML summary of the motifs found by MEME::
 
 	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/meme_out/meme.html
 
@@ -319,7 +319,22 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
 
    Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
-(the actual output is in HTML format, among others)
+- HTML summary of the motifs of both programs, MEME and STREME, similar ones grouped together::
+
+	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/meme-chip.html
+
+- Example:
+
+.. figure:: images/meme_chip.png
+   :alt: meme_chip
+   :align: center
+   :width: 80%
+
+   Top of the combined HTML output, for the same SUVH1 peaks: the first groups of motifs, from the smallest E-value, with the program that found each. MEME stops at three motifs by default (``meme_nmotifs``); STREME adds every other one it finds significant
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
+(the actual outputs are in HTML format, among others)
 
 
 Upset Plot

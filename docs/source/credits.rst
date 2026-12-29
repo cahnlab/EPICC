@@ -128,7 +128,7 @@ Data shown in this documentation
 
 The example figures of :doc:`output` come from EPICC runs on published data. The line under each figure names the study its data come from.
 
-*Arabidopsis thaliana* (figures with ``suvhs`` or ``ColCEN`` in their name, and the MEME screenshot):
+*Arabidopsis thaliana* (figures with ``suvhs`` or ``ColCEN`` in their name, and the MEME and MEME-ChIP screenshots):
 
 - ChIP-seq, RNA-seq and WGBS of the wild type and the *suvh1 suvh3* mutant (``suvh1_3``): Cahn et al. 2024, Genome Research, `doi:10.1101/gr.279379.124 <https://doi.org/10.1101/gr.279379.124>`__ (data: `PRJNA1065964 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1065964>`__)
 - WGBS of the *rdd* mutant: Stroud et al. 2013, Cell, `doi:10.1016/j.cell.2012.10.054 <https://doi.org/10.1016/j.cell.2012.10.054>`__ (data: `PRJNA172021 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA172021>`__)
