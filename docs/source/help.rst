@@ -41,11 +41,13 @@ This file lists the GO terms of each gene, one line per gene and term. EPICC rea
 - column 6: the GO term (e.g. ``GO:0006355``);
 - column 10: the evidence code (e.g. ``IEA``).
 
-The other columns can hold anything, or be empty. This is the layout of TAIR's GO annotation file for Arabidopsis (``ATH_GO_GOSLIM.txt``), from which ``data/ColCEN_infoGO.tab.gz`` was made:
+The other columns can hold anything, or be empty. This is the layout of TAIR's GO annotation file for Arabidopsis (``ATH_GO_GOSLIM.txt``):
 
 .. code-block:: text
 
    AT1G01010  locus:2200935  AT1G01010  acts upstream of or within  regulation of DNA-templated transcription  GO:0006355  7461  P  other metabolic processes  ISS  ...
+
+EPICC's own ``data/ColCEN_infoGO.tab.gz`` was made from that file, with only the three columns filled in.
 
 GO annotations can be downloaded from the `Gene Ontology <https://geneontology.org/docs/download-go-annotations/>`__, from NCBI, or from a community resource for your species (e.g. `TAIR <https://www.arabidopsis.org/>`__ for Arabidopsis, `MaizeGDB <https://www.maizegdb.org/>`__ for maize).
 
