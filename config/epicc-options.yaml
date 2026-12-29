@@ -178,6 +178,14 @@ uid_prefix_length: 8
 # or copied file keeps its UID and changed content gets a new one. false keys
 # them on real path and size (no read; their UIDs then differ from true's).
 hash_local_inputs: true
+# Where the reads of SRA runs (SRR, ERR, DRR) come from first. The other server
+# is used when the first one fails. A change reruns nothing.
+#   auto  time both for a few seconds when a run starts that has such reads to
+#         download, and take SRA only when it is over 3 times faster than ENA
+#   ena   ENA first: files ready to use
+#   sra   SRA first: files to extract and compress, which takes more CPU and
+#         temporary disk space
+sra_source: "auto"
 
 # Trimming and processing parameters (fastp), by data type: ChIP (which also
 # covers CUT&RUN and CUT&Tag), RNA, mC, sRNA, ATAC. Any block may also name an

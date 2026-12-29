@@ -170,7 +170,7 @@ Correct these values in your options file, or on the command line if you gave th
 A download failed, or the run stopped on an unreachable URL. What happened?
 ---------------------------------------------------------------------------
 
-Download servers sometimes refuse connections or cut long transfers. EPICC retries a refused, cut or stalled URL download up to ten times, 10 seconds apart, before it fails, so a wrong URL takes about two minutes to report. An SRA accession is fetched from ENA, which is retried for about two minutes and resumed if a transfer is cut; if ENA still fails, EPICC falls back to ``fasterq-dump``. Inputs are also registered at startup, which stops the run on an unreachable URL or an unknown accession.
+Download servers sometimes refuse connections or cut long transfers. EPICC retries a refused, cut or stalled URL download up to ten times, 10 seconds apart, before it fails, so a wrong URL takes about two minutes to report. The reads of an SRA accession come from ENA or from SRA, and from the other one if the first fails (see :ref:`Downloads of SRA runs <ref-sra-downloads>`). Inputs are also registered at startup, which stops the run on an unreachable URL or an unknown accession.
 
 Check the URL or accession in the ``Read_files`` column, then run again.
 

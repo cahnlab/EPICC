@@ -74,12 +74,39 @@ def _rel_link(wildcards, input, output):
     not depend on where the results directory is mounted)."""
     return [os.path.relpath(i, os.path.dirname(o)) for i, o in zip(input, output)]
 
+# The server SRA reads come from first (read_source.py, option sra_source),
+# written when a run starts. Named in the shell text and in no param: the
+# choice reruns nothing.
+SRA_SOURCE_FILE = f"{RESULTS_DIR}/.epicc/{SOURCE_FILE}"
+
+def sra_runs_to_fetch(jobs):
+    """[(accession, paired), ...] of the SRA runs these jobs download. When
+    none does and a checkpoint is among them (`epicc output` of a heatmap),
+    the downloads may be known only after it: those of the samples not trimmed
+    yet."""
+    jobs = list(jobs)
+    fetch = [(job.wildcards.uid, job.rule.name == "fetch_reads_pe") for job in jobs
+             if job.rule.name in ("fetch_reads_pe", "fetch_reads_se")]
+    if not fetch and any(job.is_checkpoint for job in jobs):
+        fetch = [(row["uid"], row["Read_layout"] == "PE") for _, row in samples.iterrows()
+                 if row["Sample_ID"] in TREE_TRIM and not os.path.isdir(TREE_TRIM[row["Sample_ID"]])]
+    runs = {}
+    for uid, paired in fetch:
+        seq_id, path = UID_SOURCE[uid]
+        if path == "SRA":
+            runs.update(dict.fromkeys((acc, paired) for acc in seq_id.split(",")))
+    return list(runs)
+
+# The files as downloaded go in a folder under the results' .tmp/ even with
+# use_node_tmpdir, as they can be too large for a node's disk. This text makes
+# it ($TMPDIR_JOB) and removes it on exit, as shell.prefix does for the job's
+# TMPDIR: in a subshell, so that the job's own folder is still removed.
+FETCH_SCRATCH = _tmpdir_shell_prefix(RESULTS_DIR).format()
+
 rule fetch_reads_pe:
     output:
         fastq1 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R1.fastq.gz"),
         fastq2 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R2.fastq.gz")
-    params:
-        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
     resources:
         # Where the reads are, as resources, not params: a file moved (or a
         # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
@@ -92,17 +119,19 @@ rule fetch_reads_pe:
     retries: 3
     shell:
         """
-        bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
-            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
-            "{output.fastq1}" "{output.fastq2}" 2>&1 | tee -a "{log}"
-        rmdir "{params.scratch}" 2>/dev/null || true
+        (
+        job_tmpdir="$TMPDIR"
+        {FETCH_SCRATCH}
+        TMPDIR="$job_tmpdir" SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+            bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
+            "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq1}" "{output.fastq2}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule fetch_reads_se:
     output:
         fastq0 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R0.fastq.gz")
-    params:
-        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
     resources:
         # Where the reads are, as resources, not params: a file moved (or a
         # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
@@ -115,10 +144,14 @@ rule fetch_reads_se:
     retries: 3
     shell:
         """
-        bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
-            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
-            "{output.fastq0}" 2>&1 | tee -a "{log}"
-        rmdir "{params.scratch}" 2>/dev/null || true
+        (
+        job_tmpdir="$TMPDIR"
+        {FETCH_SCRATCH}
+        TMPDIR="$job_tmpdir" SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+            bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
+            "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq0}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule fastqc_raw:

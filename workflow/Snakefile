@@ -53,6 +53,7 @@ from scripts.te_files import (
     ALT_TE_KEY, te_suffixes, te_source, te_bed_path, te_target_name,
     te_suffix_from_target,
 )
+from scripts.read_source import SOURCE_FILE, choose_source
 from scripts.sample_registry import (
     ProbeError, RegistrationError, hash_setting, registration_settings, register,
     sheet_rows,
@@ -823,6 +824,13 @@ rule combined_analysis:
 # banner never appears on dry-run/unlock/--dag/--list/env-build invocations.
 onstart:
     print_banner()
+    # Which of ENA and SRA the SRA reads left to download come from first
+    # (read_source.py). Here, not at startup: they are timed only for a run
+    # that downloads some.
+    if workflow.is_main_process:
+        choose_source(config.get("sra_source") or "auto", sra_runs_to_fetch(workflow.dag.needrun_jobs()),
+                      os.path.join(RESULTS_DIR, ".epicc"),
+                      log=lambda m: print(f"EPICC: {m}", file=sys.stderr, flush=True))
 
 # --- UID tree tables (sample_tree.smk) -----------------------------------------
 # Built after the rule files, whose helpers (get_effective_aligner, ...)

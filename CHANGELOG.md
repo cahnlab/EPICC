@@ -32,6 +32,8 @@ Changes since 0.9.0.
 - BAM files are accepted for every assay, used as they are or aligned again from their reads (`--force-bam-realign`).
 - Local files are recognised by their content, so a moved file reruns nothing.
 - Interrupted or refused downloads are tried again.
+- A download that ENA cut is no longer damaged when it is resumed.
+- SRA reads come from the faster of ENA and SRA, timed when the run starts, and from the other one if it fails (`sra_source`).
 - An SRA run whose layout contradicts the sheet, or a sample without reads, stops the run with a clear message.
 - Trimming settings can be given per assay.
 - FastQC runs on every set of reads.

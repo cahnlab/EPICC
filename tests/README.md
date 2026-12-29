@@ -124,6 +124,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
 | `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
+| `test_read_source.py` | ENA or SRA first: the timing against a local server, the choice, and the fallback each way |
 | `test_download_retries.py` | Download retries: `ena_download.sh` against a local server, and `CURL_RETRY` |
 | `test_rule_commands.py` | samtools pipelines of `align_chip` and `align_rna` on synthetic SAM data |
 | `test_aligned_input.py` | BAM inputs: `aligned_input.py`, the fetch and import rules' shells, their checks and stats |

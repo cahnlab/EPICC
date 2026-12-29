@@ -11,8 +11,10 @@
 #   BAM       SEQ_ID = the file's name, FASTQ_PATH = one BAM (local or URL): a
 #             BAM sample on the "reads" route (aligned_input.py), whose reads
 #             are taken out of it (primary records, unmapped ones included)
-# SCRATCH holds per-accession SRA downloads (ENA, fasterq-dump); LABEL names
-# the sample in messages. '+'-merged inputs are concatenated in order.
+# SCRATCH holds the files as downloaded, or taken out of a BAM; the caller
+# removes it. LABEL names the sample in messages. '+'-merged inputs are
+# concatenated in order. SRA_SOURCE_FILE (in the environment) names the file
+# that says which of ENA and SRA to try first.
 set -euo pipefail
 
 layout=$1 seq_id=$2 fastq_path=$3 threads=$4 scratch=$5 ena_script=$6 label=$7 out1=$8
@@ -47,76 +49,88 @@ gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly; a file wi
     fi
 }
 
+# The two servers of an SRA run. Each function returns 1 when its server fails,
+# for the other one to be tried. They are called in a condition, where `set -e`
+# is off, so every step says what its failure does.
+problem=""          # what SRA's files showed, when that explains the failure
+from_ena() {
+    local nb dir r0=() r1=() r2=()
+    printf "Attempting ENA download for %s %s (%s)\n" "$layout" "$label" "$seq_id"
+    dir=$(mktemp -d "$scratch/ena.XXXXXX") || exit 1
+    for nb in $numbers; do
+        bash "$ena_script" "$nb" "$dir" "$layout" || return 1
+        r0+=("$dir/${nb}.fastq.gz"); r1+=("$dir/${nb}_1.fastq.gz"); r2+=("$dir/${nb}_2.fastq.gz")
+    done
+    if [[ "$layout" == PE ]]; then
+        cat "${r1[@]}" > "$out1" || exit 1
+        cat "${r2[@]}" > "$out2" || exit 1
+    else
+        cat "${r0[@]}" > "$out1" || exit 1
+    fi
+    printf "ENA download complete for %s\n" "$label"
+}
+
+from_sra() {
+    local nb dir half p1 p2 r1=() r2=()
+    printf "Attempting SRA download with fasterq-dump for %s %s (%s)\n" "$layout" "$label" "$seq_id"
+    dir=$(mktemp -d "$scratch/sra.XXXXXX") || exit 1
+    for nb in $numbers; do
+        fasterq-dump -e "$threads" --temp "${TMPDIR:-/tmp}" --outdir "$dir" "$nb" || return 1
+        # fasterq-dump writes <acc>_1/_2 for a paired run and <acc>.fastq
+        # for a single-end one, so a Read_layout that contradicts the run
+        # would otherwise concatenate missing files into empty outputs. ENA may
+        # still have the pairs of a run that SRA gives none for; a paired run
+        # declared SE stops here, as ENA's SE file of it holds only the reads
+        # without a mate.
+        if [[ "$layout" == PE ]]; then
+            if [[ ! -s "$dir/${nb}_1.fastq" || ! -s "$dir/${nb}_2.fastq" ]]; then
+                if [[ -s "$dir/${nb}.fastq" ]]; then
+                    problem="$nb is a single-end run but $label is declared PE. Set Read_layout to SE for this sample, or use a PE accession."
+                else
+                    problem="fasterq-dump produced no paired reads for $nb."
+                fi
+                return 1
+            fi
+            r1+=("$dir/${nb}_1.fastq"); r2+=("$dir/${nb}_2.fastq")
+        else
+            if [[ ! -s "$dir/${nb}.fastq" ]]; then
+                if [[ -s "$dir/${nb}_1.fastq" ]]; then
+                    printf "ERROR: %s is a paired-end run but %s is declared SE.\n" "$nb" "$label"
+                    printf "Set Read_layout to PE for this sample, or use an SE accession.\n"
+                    exit 1
+                fi
+                problem="fasterq-dump produced no reads for $nb."
+                return 1
+            fi
+            r1+=("$dir/${nb}.fastq")
+        fi
+    done
+    printf "\n%s (%s) downloaded via fasterq-dump\nCompressing\n" "$label" "$seq_id"
+    if [[ "$layout" == PE ]]; then
+        half=$(( threads / 2 )); [[ $half -lt 1 ]] && half=1
+        cat "${r1[@]}" | pigz -p "$half" > "$out1" &
+        p1=$!
+        cat "${r2[@]}" | pigz -p "$half" > "$out2" &
+        p2=$!
+        wait "$p1" || exit 1
+        wait "$p2" || exit 1
+    else
+        cat "${r1[@]}" | pigz -p "$threads" > "$out1" || exit 1
+    fi
+    printf "SRA download complete for %s\n" "$label"
+}
+
 if [[ "$fastq_path" == "SRA" ]]; then
     numbers=${seq_id//,/ }
-    ena_ok=true
-    printf "Attempting ENA download for %s %s (%s)\n" "$layout" "$label" "$seq_id"
-    for nb in $numbers; do
-        if ! bash "$ena_script" "$nb" "$scratch" "$layout"; then ena_ok=false; break; fi
-    done
-    if [[ "$ena_ok" == true ]]; then
-        if [[ "$layout" == PE ]]; then
-            r1=() r2=()
-            for nb in $numbers; do r1+=("$scratch/${nb}_1.fastq.gz"); r2+=("$scratch/${nb}_2.fastq.gz"); done
-            cat "${r1[@]}" > "$out1"
-            cat "${r2[@]}" > "$out2"
-            rm -f "${r1[@]}" "${r2[@]}"
-        else
-            r0=()
-            for nb in $numbers; do r0+=("$scratch/${nb}.fastq.gz"); done
-            cat "${r0[@]}" > "$out1"
-            rm -f "${r0[@]}"
-        fi
-        printf "ENA download complete for %s\n" "$label"
-    else
-        printf "ENA download failed, falling back to fasterq-dump for %s %s\n" "$layout" "$label"
-        for nb in $numbers; do
-            rm -f "$scratch/${nb}_1.fastq.gz" "$scratch/${nb}_2.fastq.gz" "$scratch/${nb}.fastq.gz"
-        done
-        r1=() r2=()
-        for nb in $numbers; do
-            fasterq-dump -e "$threads" --temp "${TMPDIR:-/tmp}" --outdir "$scratch" "$nb"
-            # fasterq-dump writes <acc>_1/_2 for a paired run and <acc>.fastq
-            # for a single-end one, so a Read_layout that contradicts the run
-            # would otherwise concatenate missing files into empty outputs.
-            if [[ "$layout" == PE ]]; then
-                if [[ ! -s "$scratch/${nb}_1.fastq" || ! -s "$scratch/${nb}_2.fastq" ]]; then
-                    if [[ -s "$scratch/${nb}.fastq" ]]; then
-                        printf "ERROR: %s is a single-end run but %s is declared PE.\n" "$nb" "$label"
-                        printf "Set Read_layout to SE for this sample, or use a PE accession.\n"
-                        rm -f "$scratch/${nb}.fastq"
-                    else
-                        printf "ERROR: fasterq-dump produced no paired reads for %s.\n" "$nb"
-                    fi
-                    exit 1
-                fi
-                r1+=("$scratch/${nb}_1.fastq"); r2+=("$scratch/${nb}_2.fastq")
-            else
-                if [[ ! -s "$scratch/${nb}.fastq" ]]; then
-                    if [[ -s "$scratch/${nb}_1.fastq" ]]; then
-                        printf "ERROR: %s is a paired-end run but %s is declared SE.\n" "$nb" "$label"
-                        printf "Set Read_layout to PE for this sample, or use an SE accession.\n"
-                        rm -f "$scratch/${nb}_1.fastq" "$scratch/${nb}_2.fastq"
-                    else
-                        printf "ERROR: fasterq-dump produced no reads for %s.\n" "$nb"
-                    fi
-                    exit 1
-                fi
-                r1+=("$scratch/${nb}.fastq")
-            fi
-        done
-        printf "\n%s (%s) downloaded via fasterq-dump\nCompressing\n" "$label" "$seq_id"
-        if [[ "$layout" == PE ]]; then
-            half=$(( threads / 2 )); [[ $half -lt 1 ]] && half=1
-            cat "${r1[@]}" | pigz -p "$half" > "$out1" &
-            p1=$!
-            cat "${r2[@]}" | pigz -p "$half" > "$out2" &
-            p2=$!
-            wait "$p1"; wait "$p2"
-            rm -f "${r1[@]}" "${r2[@]}"
-        else
-            cat "${r1[@]}" | pigz -p "$threads" > "$out1"
-            rm -f "${r1[@]}"
+    # The server to try first, chosen when the run started (read_source.py)
+    first=ena
+    if [[ -s "${SRA_SOURCE_FILE:-}" ]]; then first=$(< "$SRA_SOURCE_FILE"); fi
+    if [[ "$first" == sra ]]; then second=ena; else first=ena second=sra; fi
+    if ! "from_$first"; then
+        printf "%s download failed, falling back to %s for %s %s\n" "${first^^}" "${second^^}" "$layout" "$label"
+        if ! "from_$second"; then
+            printf "ERROR: %s could be downloaded from neither ENA nor SRA. %s\n" "$seq_id" "$problem"
+            exit 1
         fi
     fi
 elif [[ "$seq_id" == "URL" ]]; then

@@ -435,6 +435,7 @@ Main output options
   - See :ref:`The per-sample cache <ref-sample-cache>` for what is kept where.
 
 - ``sample_registration``, ``uid_prefix_length``, ``hash_local_inputs``: see :ref:`Sample registration <ref-sample-registration>`.
+- ``sra_source``: see :ref:`Downloads of SRA runs <ref-sra-downloads>`.
 
 - ``use_node_tmpdir``: Default ``false``. See :ref:`Temporary files <ref-tmpdir-routing>`.
 
@@ -1047,6 +1048,12 @@ Sample registration
 
 ``hash_local_inputs``
    Default: ``true``. Keys local input files on their content, so a moved or copied file keeps its UID. ``false`` keys them on their path and size, which gives other UIDs. Same as ``--[no-]hash-local-inputs``.
+
+Read downloads
+--------------
+
+``sra_source``
+   Default: ``auto``. Which server the reads of SRA runs come from first: ``auto`` (the faster one), ``ena`` or ``sra``. A change reruns nothing. See :ref:`Downloads of SRA runs <ref-sra-downloads>`.
 
 Read trimming
 -------------

@@ -5496,11 +5496,11 @@ function buildConfigForm() {
   container.appendChild(tgtDet);
 
   // --- Advanced: sample caching ---
-  container.appendChild(buildFold("\u2699\uFE0F Advanced Caching Options", function(body) {
+  container.appendChild(buildFold("\u2699\uFE0F Advanced Download and Caching Options", function(body) {
     body.appendChild(el("div", { className: "cfg-help", textContent:
       "EPICC recognizes each sample by its input data, so that its processed files are reused "
       + "by later runs. These settings suit nearly every run as they are." }));
-    ["sample_registration", "hash_local_inputs", "uid_prefix_length"].forEach(function(p) {
+    ["sample_registration", "hash_local_inputs", "uid_prefix_length", "sra_source"].forEach(function(p) {
       body.appendChild(buildOptionRow(p));
     });
   }));
@@ -5756,6 +5756,11 @@ function optionFields() {
     + "so a wrong accession or address stops the run at once. \"offline\" never uses the "
     + "network: every remote input must be registered before, with epicc register. \"off\" "
     + "skips the lookup." });
+  add("sra_source", "choice", "auto", "Download SRA reads from:", {
+    values: [["auto", "the faster server"], ["ena", "ENA first"], ["sra", "SRA first"]], help:
+    "ENA's files are ready to use; SRA's must be extracted, which takes more CPU and temporary "
+    + "disk space. By default, EPICC times both for a few seconds when a run starts, and picks SRA "
+    + "only when it is over 3 times faster. If one fails, the other is used." });
   add("hash_local_inputs", "flag", true, "Recognize local files by their content", {
     on: "Local files are read once: a moved or copied file keeps its results, and changed content is noticed.",
     off: "Local files are recognized by path and size only: no reading, but a moved file is a new sample." });

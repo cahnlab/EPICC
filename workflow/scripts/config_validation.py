@@ -110,7 +110,7 @@ KNOWN_OPTIONS = {
             "force_bam_realign keep_intermediates keep_trimmed_fastqs keep_final_bams "
             "keep_merged_bams keep_shifted_bams keep_cx_reports keep_dmc_intermediates "
             "keep_dmc_inputs use_node_tmpdir sample_registration uid_prefix_length "
-            "hash_local_inputs"),
+            "hash_local_inputs sra_source"),
     "quality_threshold": _TRIMMED, "min_read_length": _TRIMMED, "trim_front": _TRIMMED,
     "adapter1": _TRIMMED, "adapter2": _TRIMMED,
     **_keys("chip_fingerprint_plots fingerprint_samples chip_aligner atac_aligner "
@@ -1041,6 +1041,7 @@ FOLDERS = ("output_dir", "genome_dir")
 
 # One of a few words, or one of the names under another option.
 CHOICES = {
+    "sra_source": ("auto", "ena", "sra"),
     "keep_intermediates": ("none", "standard", "custom", "all"),
     "chip_aligner": ("bowtie2", "chromap"), "atac_aligner": ("bowtie2", "chromap"),
     "chip_mapping_strategy": "bt2_mapping_strategy", "atac_mapping_strategy": "bt2_mapping_strategy",
