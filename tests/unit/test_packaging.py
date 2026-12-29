@@ -98,6 +98,35 @@ def test_installed_perf(prefix, tmp_path):
     assert "can't open file" not in proc.stderr
 
 
+@pytest.mark.skipif(not shutil.which("snakemake"), reason="needs snakemake")
+def test_installed_run_writes_nothing_in_the_package(prefix, tmp_path):
+    """Results, genomes and logs go in the folder the run is started from, with
+    the default (relative) output folders: the package's folder may be read-only,
+    and is shared by every project."""
+    (tmp_path / "tests").symlink_to(ROOT / "tests")
+    share = prefix / "share" / "epicc"
+    proc = subprocess.run(
+        ["snakemake", "-n", "--nolock", "--cores", "1", "--snakefile", str(share / "workflow" / "Snakefile"),
+         "--workflow-profile", str(share / "profiles" / "default"),
+         "--configfile", "tests/integration/data/test_options_pombe.yaml",
+         "--config", "output_dir=results", "genome_dir=genomes", "sample_registration=off"],
+        cwd=tmp_path, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+    written = [path for line in re.findall(r"^    (?:output|log): (.+)$", proc.stdout + proc.stderr, re.M)
+               for path in line.split(", ")]
+    assert any("/logs/" in path for path in written)
+    outside = {path for path in written if not path.startswith(("results/", "genomes/"))}
+    assert not outside, sorted(outside)[:10]
+
+
+def test_no_rule_writes_in_the_package():
+    """The same for the rules the S. pombe run has no job of."""
+    rules = [ROOT / "workflow" / "Snakefile", *(ROOT / "workflow" / "rules").glob("*.smk")]
+    found = [f"{path.name}: {m}" for path in rules
+             for m in re.findall(r"REPO_FOLDER\W+(?:RESULTS|GENOMES|SAMPLES)_DIR.*", path.read_text())]
+    assert not found, found
+
+
 @pytest.mark.skipif(not shutil.which("git"), reason="needs git")
 def test_version_of_a_clone_names_the_commit():
     if not (ROOT / ".git").exists():

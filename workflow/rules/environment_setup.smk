@@ -1,5 +1,5 @@
 def return_log_env(ref_genome, step):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"logs",f"tmp_{step}_{ref_genome}.log")
+    return os.path.join(RESULTS_DIR, "logs",f"tmp_{step}_{ref_genome}.log")
 
 # Retry flags for curl downloads into a file: Rfam, genome FASTA/GFF, dmC
 # inputs (sample_tree.smk) and, written out the same, fetch_reads.sh's URL
@@ -34,7 +34,7 @@ rule prepare_reference:
         logs = lambda wildcards: [ return_log_env(wildcards.ref_genome, step) for step in ["fasta", "gff", "gtf", "chrom_sizes", "genome_stats", "taxid", "region_file"] ]
     output:
         chkpt = f"{RESULTS_DIR}/combined/chkpts/ref__{{ref_genome}}.done",
-        log = os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","ref_prep__{ref_genome}.log")
+        log = os.path.join(RESULTS_DIR, "logs","ref_prep__{ref_genome}.log")
     localrule: True
     shell:
         """
@@ -362,7 +362,7 @@ rule download_rfam:
     wildcard_constraints:
         rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_{rfam_release}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_rfam_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -596,7 +596,7 @@ rule download_rfam_family_table:
     wildcard_constraints:
         rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_family_table_{rfam_release}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_rfam_family_table_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -788,7 +788,7 @@ checkpoint resolve_jaspar_group:
     params:
         name = lambda wildcards: _taxon_name(wildcards.ref_genome)
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "jaspar_group__{ref_genome}.log")
+        os.path.join(RESULTS_DIR, "logs", "jaspar_group__{ref_genome}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -845,7 +845,7 @@ rule download_jaspar_group:
     params:
         url = lambda wildcards: _jaspar.url_from_group_file(wildcards.jaspar_file)
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
     conda: CONDA_ENV
     shell:
         JASPAR_DOWNLOAD_SHELL
@@ -858,7 +858,7 @@ rule download_jaspar_url:
     params:
         url = lambda wildcards: JASPAR_URLS[wildcards.jaspar_file]
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
     conda: CONDA_ENV
     shell:
         JASPAR_DOWNLOAD_SHELL

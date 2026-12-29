@@ -133,6 +133,7 @@ Changes since 0.9.0.
 - An options file with nothing set gives the default values, and a file that isn't UTF-8 text is named.
 - A value an option doesn't take (a misspelt word, `0,01` for a number) stops the run at the start; every such option is named, with what it takes.
 - An installed EPICC finds its default options file.
+- An installed EPICC writes its logs in the results folder, not in the folder it is installed in.
 - An option left empty in the options file keeps its default value; a genome's setting left empty or set to `"<auto>"` is worked out by the pipeline.
 - `--te-file` and `--ref-genome` take the ColCEN genome that comes with EPICC without an entry of its own in your options file.
 - `--no-full-analysis`, `--no-te-analysis` and `--no-go` take effect.

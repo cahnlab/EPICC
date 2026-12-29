@@ -17,7 +17,7 @@ def compared(rows, ref_genome, assay, skipped):
     return False
 
 def return_log_rna(sample_name, step, paired):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
+    return os.path.join(RESULTS_DIR, "RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
 def define_RNA_input_for_degs(ref_genome):
     filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == ref_genome)]
@@ -156,7 +156,7 @@ rule make_STAR_indices:
         # genomes/ tree keeps temp work off any tmpfs/$TMPDIR.
         outtmpdir = f"{GENOMES_DIR}/{{ref_genome}}/STAR_index_tmp"
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","STAR_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","STAR_index_{ref_genome}.log"))
     conda: CONDA_ENV_RNA
     shell:
         """

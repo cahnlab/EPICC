@@ -2,7 +2,7 @@ import shutil
 from scripts.deg_inputs import clear_comparison, comparable, edger_samples, srna_counts, write_table
 
 def return_log_smallrna(sample_name, step, size):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
+    return os.path.join(RESULTS_DIR, "sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
 
 def bt1_indices(ref_genome):
     """ShortStack's Bowtie1 index of a genome: the large index only if
@@ -147,7 +147,7 @@ rule make_bt2_indices_for_structural_RNAs:
         # structural_rna_source: the genome's own FASTA, or an Rfam release
         source = r"fafile|rfam_\d+\.\d+"
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "structural_RNA_bt2_index_{ref_genome}_{source}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs", "structural_RNA_bt2_index_{ref_genome}_{source}.log"))
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -181,7 +181,7 @@ rule make_bowtie1_indices:
     output:
         indices = multiext(f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa", ".1.ebwt", ".2.ebwt", ".3.ebwt", ".4.ebwt", ".rev.1.ebwt", ".rev.2.ebwt")
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","bt1_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","bt1_index_{ref_genome}.log"))
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -197,7 +197,7 @@ rule make_bowtie1_indices_large:
     output:
         indices = multiext(f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa", ".1.ebwtl", ".2.ebwtl", ".3.ebwtl", ".4.ebwtl", ".rev.1.ebwtl", ".rev.2.ebwtl")
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","large_bt1_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","large_bt1_index_{ref_genome}.log"))
     conda: CONDA_ENV_SRNA
     shell:
         """

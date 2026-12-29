@@ -23,7 +23,7 @@ except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
 def return_log_combined(analysis_name, genome, types):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
+    return os.path.join(RESULTS_DIR, "combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
 
 def heatmap_target_files():
     """heatmap_target_file as a list: one path, or several (`epicc output

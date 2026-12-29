@@ -51,7 +51,7 @@ def conversion_control_names(sample_name, direct=False):
     return "" if direct and not given else " ".join(names)
 
 def return_log_mc(sample_name, step, paired):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
+    return os.path.join(RESULTS_DIR, "mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
 
 def is_dmc_sample(sample_name):
@@ -186,7 +186,7 @@ rule make_bismark_indices:
     params:
         limthreads = lambda wildcards, threads: max(1, threads // 2)
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","bismark_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","bismark_index_{ref_genome}.log"))
     conda: CONDA_ENV_MC
     shell:
         """
@@ -331,7 +331,7 @@ rule make_mc_stats_pe:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -366,7 +366,7 @@ rule make_mc_stats_se:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -398,7 +398,7 @@ rule make_mc_stats_imported:
     log:
         # kept, under a plain name, as the other mC stats logs (it holds the
         # warning when listed conversion controls have no call)
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         """
@@ -882,7 +882,7 @@ rule make_mc_stats_dmc:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         """

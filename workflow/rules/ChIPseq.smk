@@ -19,7 +19,7 @@ MATCH_CONTROL_SCRIPT = os.path.join(REPO_FOLDER, "workflow", "scripts", "match_c
 
 
 def return_log_chip(env, sample_name, step, paired):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,env,"logs",f"tmp__{sample_name}__{step}__{paired}.log")
+    return os.path.join(RESULTS_DIR, env,"logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
 def get_mapping_strategy(env):
     """Select mapping strategy based on environment."""
@@ -621,7 +621,7 @@ rule make_bt2_indices:
     output:
         indices = directory(f"{GENOMES_DIR}/{{ref_genome}}/bt2_index")
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","bowtie_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","bowtie_index_{ref_genome}.log"))
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -638,7 +638,7 @@ rule make_chromap_index:
     output:
         index = f"{GENOMES_DIR}/{{ref_genome}}/chromap_index/{{ref_genome}}.index"
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","chromap_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","chromap_index_{ref_genome}.log"))
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -1457,7 +1457,7 @@ rule compare_motifs_to_jaspar:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it is the only
         # record of why tomtom was skipped
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "{env}", "logs", "tomtom__{peak_file}.log")
+        os.path.join(RESULTS_DIR, "{env}", "logs", "tomtom__{peak_file}.log")
     conda: CONDA_ENV_IDR
     shell:
         """
