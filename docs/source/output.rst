@@ -114,7 +114,7 @@ A sample given as an aligned BAM is either realigned from its reads, and then ge
      - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
      - reads by size at each step: ``sRNA/reports/sizes_stats__<S>__<G>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
      - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
-     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, in the mC table and plot
+     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, always in the mC table, and in its plot only for a modBAM: a bedMethyl has no reads to count, so its row holds ``NA``
      - counted from the BAM, in its data type's table and plot, marked ``*``
    * - Conversion control
      - none
@@ -211,6 +211,8 @@ Mapping metrics
 
    Mapping metrics of the ChIP-seq samples of a run: the share of reads mapped uniquely, mapped to several places, unmapped and filtered out (top), and their numbers in millions (bottom), one bar per replicate
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 (the actual output is in pdf format)
 
 
@@ -239,6 +241,8 @@ Peak metrics
 
    Peak metrics of the ChIP-seq samples of a run
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 (the actual output is in pdf format)
 
 
@@ -260,6 +264,8 @@ Performed with deeptools.
    :align: center
 
    Fingerprint plot comparing an IP to its control
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 
 Irreproducible Discovery Rate
@@ -286,6 +292,8 @@ Performed with IDR.
 
    Plot of Irreproducible Discovery Rate for two biological replicates
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 .. _ref-motifs-analysis:
 
 Motifs
@@ -297,7 +305,7 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
 
 	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/
 
-- HTML summary::
+- HTML summary of the motifs found by MEME::
 
 	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/meme_out/meme.html
 
@@ -307,9 +315,26 @@ Performed with the MEME suite. Available for narrow-peak assays: ``ChIP``, ``CUT
    :alt: meme
    :align: center
 
-   Screenshot of HTML output from MEME
+   Top of the HTML output from MEME, for the SUVH1 peaks: the motifs found, each with its logo, its E-value (the smaller, the less likely to be found by chance) and the number of sites it was found at
 
-(the actual output is in HTML format, among others)
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
+- HTML summary of the motifs of both programs, MEME and STREME, similar ones grouped together::
+
+	results/ChIP/motifs/selected_peaks__<Assay>_<Peak_type>__<levels_label>__<IP_target>__<ref_genome>/meme/meme-chip.html
+
+- Example:
+
+.. figure:: images/meme_chip.png
+   :alt: meme_chip
+   :align: center
+   :width: 80%
+
+   Top of the combined HTML output, for the same SUVH1 peaks: the first groups of motifs, from the smallest E-value, with the program that found each. MEME stops at three motifs by default (``meme_nmotifs``); STREME adds every other one it finds significant
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
+(the actual outputs are in HTML format, among others)
 
 
 Upset Plot
@@ -340,6 +365,8 @@ Performed with ComplexUpset.
    :align: center
 
    UpSet plot of the peaks of the ChIP-seq samples of a run. Each column is a set of peaks found in the samples whose dots are joined below it, and in no other. The bars give their number and where they lie from the closest gene, and the violins above their distance to it.
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 (the actual output is in pdf format)
 
@@ -380,7 +407,17 @@ Mapping metrics
 
 	results/combined/plots/mapping_stats_<analysis_name>_RNA.pdf
 
-(see :ref:`histone/TF ChIP-seq <fig-mapping-stats>` for an example)
+- Example:
+
+.. figure:: images/mapping_stats_suvhs_RNA.png
+   :alt: mapping_stats_suvhs_RNA
+   :align: center
+
+   Mapping metrics of the RNA-seq samples of a run, two samples with three replicates each, one panel per sample: the share of reads mapped uniquely, mapped to several places, unmapped and filtered out (top), and their numbers in millions (bottom)
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
+(the actual output is in pdf format)
 
 
 Differential Expression analysis
@@ -434,11 +471,15 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
    BCV plot for all genes
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 .. figure:: images/MDS_RNAseq_suvhs_ColCEN.png
    :alt: MDS_RNAseq_suvhs_ColCEN
    :align: center
 
    MDS plot of the RNA-seq libraries of two samples, three replicates each (second page: dimensions 1 and 2, replicates labelled)
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 - Volcano plot for each pairwise comparison::
 
@@ -456,6 +497,8 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
 
    Volcano plot of one pair of samples: each dot is a gene, coloured when it is differentially expressed (higher in the first sample, ``up``, or lower, ``down``). The dashed lines are the cutoffs of ``deg_options``.
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 (the actual output is in pdf format)
 
 - Heatmap of all DEGs across all samples::
@@ -471,6 +514,8 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
    :align: center
 
    Heatmap of expression (CPM) in all samples for all the differentially expressed genes in this analysis
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 (the actual output is in pdf format)
 
@@ -488,6 +533,8 @@ Counts from featureCounts (run on the final BAM, after duplicate marking when ``
    :width: 60%
 
    Expression of one gene (ROS1) in counts per million (CPM) in each sample: one cross per biological replicate, the bar at their mean. The colour says whether the gene is differentially expressed in that sample.
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 .. _ref-go-analysis:
 
@@ -524,6 +571,8 @@ The tables are written only when at least one term is enriched (p-value of 0.01 
    :width: 70%
 
    Treemap of the Gene Ontology terms of the Biological Process class enriched in the genes found only DOWN-regulated in one sample. Similar terms share a colour, and each box is sized by its score.
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 (the actual output is in pdf format)
 
@@ -589,11 +638,15 @@ Mapping statistics
 
    Number of reads of each size in each small RNA library, after trimming: those removed as structural RNAs (rRNA, tRNA, ...), those not mapped, and those mapped
 
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. figure:: images/srna_sizes_stats_zoom_suvhs_sRNA.png
    :alt: srna_sizes_stats_zoom_suvhs_sRNA
    :align: center
 
    The same, zoomed on the sizes of the tracks (21 to 24 nt by default), in reads per million of each sample's trimmed reads (all sizes), so samples of different depths compare, side by side on one axis
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 .. _ref-cluster-diff-expression:
 
@@ -646,7 +699,43 @@ Counts from ShortStack; analysis performed with EdgeR.
 	results/sRNA/plots/Volcano__<analysis_name>__<ref_genome>__on_new_clusters__<levels_label_1>_vs_<levels_label_2>.pdf # volcano plot for each pair of samples
 	results/combined/plots/Heatmap_sRNA_<cpm|zscore>__<analysis_name>__<ref_genome>__on_new_clusters.pdf # expression values across all differentially regulated clusters by count per million and zscore
 
-(See :ref:`RNAseq <fig-bcv-deg>` for examples)
+- Examples, on the new clusters of a run with three samples (WT with two replicates, polIV and polV with one each):
+
+.. figure:: images/BCV_sRNA_suvhs_ColCEN__on_new_clusters.png
+   :alt: BCV_sRNA_suvhs_ColCEN__on_new_clusters
+   :align: center
+
+   BCV plot for all clusters
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
+.. figure:: images/MDS_sRNA_suvhs_ColCEN__on_new_clusters.png
+   :alt: MDS_sRNA_suvhs_ColCEN__on_new_clusters
+   :align: center
+
+   MDS plot of the sRNA libraries (second page: dimensions 1 and 2, replicates labelled)
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
+.. figure:: images/Volcano__suvhs__ColCEN__on_new_clusters__WT_vs_polIV.png
+   :alt: Volcano__suvhs__ColCEN__on_new_clusters__WT_vs_polIV
+   :align: center
+   :width: 80%
+
+   Volcano plot of WT against polIV: each point is a cluster, coloured by whether it is more (up) or less (down) expressed in WT than in polIV, or not differential. The cloud is flat on top because this run has four libraries for three samples: no p-value is small enough for the FDR to fall below about 0.01, and every cluster that reaches it is drawn at that value
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
+.. figure:: images/Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters.png
+   :alt: Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters
+   :align: center
+   :width: 80%
+
+   Expression (log counts per million) of the differential clusters in each library, clustered by rows and by columns
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
+(the actual output is in pdf format)
 
 
 Upset Plot
@@ -674,6 +763,8 @@ Performed with ComplexUpset.
 
    UpSet plot of small RNA clusters, first page (every size class together)
 
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. _fig-upset-srna-24nt:
 
 .. figure:: images/Upset_combined_clusters__sRNA__suvhs__ColCEN_24nt.png
@@ -681,6 +772,8 @@ Performed with ComplexUpset.
    :align: center
 
    The page of the clusters found only as 24 nt small RNAs: the polIV mutant has almost none
+
+   Data: :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 The sRNA plot is a multi-page PDF:
 
@@ -725,7 +818,17 @@ Mapping metrics
 
 	results/combined/plots/mapping_stats_<analysis_name>_mC.pdf
 
-(see :ref:`ChIP-seq <fig-mapping-stats>` for an example)
+- Example:
+
+.. figure:: images/mapping_stats_nvec_mC.png
+   :alt: mapping_stats_nvec_mC
+   :align: center
+
+   Mapping metrics of the EM-seq samples of a *Nematostella vectensis* run, four samples with two replicates each. The run also has two dmC samples given as bedMethyl files: they have no reads to count, so their rows of the summary table hold ``NA`` and they get no bar
+
+   Data: :ref:`Xu et al. 2026 <ref-figure-data>`
+
+(the actual output is in pdf format)
 
 
 Methylation Calls
@@ -778,7 +881,19 @@ Performed with ComplexUpset.
 
 	results/combined/plots/Upset_combined_peaks__all_chip__<analysis_name>__<ref_genome>.pdf
 
-It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`.
+It is drawn as :ref:`the one of the ChIP-seq peaks <fig-upset-peaks>`, the ATAC samples being sets beside the ChIP marks.
+
+- Example:
+
+.. figure:: images/Upset_combined_peaks__all_chip__nvec__Nvec.png
+   :alt: Upset_combined_peaks__all_chip__nvec__Nvec
+   :align: center
+
+   Peaks of four histone marks (ChIP-seq) and of two ATAC-seq samples of a *Nematostella vectensis* run: the number of peaks in each set (left), in each intersection of sets, split by where they lie relative to the closest gene (middle), and their distance to it (top)
+
+   Data: :ref:`Schwaiger et al. 2014 <ref-figure-data>` (ChIP-seq) and :ref:`Xu et al. 2026 <ref-figure-data>` (ATAC-seq)
+
+(the actual output is in pdf format)
 
 The peak and TSS UpSet plots draw only the largest intersections (``upset_n_intersections``, default 30, at most 500). They have a title with the number of regions and intersections shown, sets grouped by mark, one band per sample (its replicates together), and a page sized to the rows drawn. By default each sample is one set built from its merged-replicate peaks; with ``upset_allreps: true`` each replicate is its own set. The "distance to closest gene" violins use a log scale that starts at 1 bp (a region overlapping a gene).
 
@@ -805,6 +920,17 @@ PCA
    :width: 80%
 
    PCA of the ChIP-seq replicates of a run, controls included (top), and the share of the variation each component explains (bottom)
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
+.. figure:: images/PCA__mCG__nvec__Nvec.png
+   :alt: PCA__mCG__nvec__Nvec
+   :align: center
+   :width: 80%
+
+   PCA of the CG methylation of the replicates of a *Nematostella vectensis* run, EM-seq and dmC samples together
+
+   Data: :ref:`Xu et al. 2026 <ref-figure-data>`
 
 (the actual output is in pdf format)
 
@@ -853,6 +979,8 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
    Heatmap of all genes, scaled to one length, for every data type of a run (ChIP-seq, RNA-seq, sRNA-seq by size, and DNA methylation by context; RNA-seq and sRNA-seq read on each gene's own strand). Each column is a sample, each row a gene, sorted by the mean of the non-mC columns. Above each column, the profile of its mean; below, its colour scale. Open the image on its own to zoom in.
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 - Metaplots::
 
 	results/combined/plots/Profile__regions__all__<analysis_name>__<ref_genome>__all_genes.pdf # one panel per sample, a line per region group; one row of panels per mark
@@ -880,17 +1008,23 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
 
    ``Profile__``: all genes aligned on their TSS, one panel per sample and one row of panels per mark
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. figure:: images/Profile_pergroup__tss__all__suvhs__ColCEN__all_genes.png
    :alt: Profile_pergroup__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
    ``Profile_pergroup__``: the same, one panel per mark with every sample in it; the colour names the sample and the dash pattern tells apart samples that share a colour
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. figure:: images/Profile_permark__tss__all__suvhs__ColCEN__all_genes.png
    :alt: Profile_permark__tss__all__suvhs__ColCEN__all_genes
    :align: center
 
    ``Profile_permark__``: the same, one panel per mark, a line per sample (with several region groups, one dash pattern per group)
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 (the actual outputs are in pdf format)
 
@@ -912,6 +1046,8 @@ Matrices are computed with deeptools ``computeMatrix``. Heatmaps and metaplots a
    :align: center
 
    Heatmap of the two groups of regions (111 and 78 rows), every data type of the run. Open the image on its own to zoom in.
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 .. _fig-heatmap-options:
 
@@ -936,6 +1072,8 @@ The ChIP-seq samples only, with region labels, a colour map per mark, one scale 
    :alt: Heatmap__regions__ChIP__suvhs__ColCEN__usecase_chip_options
    :align: center
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 .. _fig-heatmap-colors:
 
 Every data type, a colour map per ChIP mark and for RNA-seq, the columns grouped by sample, wild type first:
@@ -958,6 +1096,8 @@ Every data type, a colour map per ChIP mark and for RNA-seq, the columns grouped
 
    Open the image on its own to zoom in.
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. _fig-profile-regions:
 
 ``Profile_permark__`` of the ChIP-seq samples on the two groups of regions, one dash pattern per group:
@@ -975,6 +1115,8 @@ Every data type, a colour map per ChIP mark and for RNA-seq, the columns grouped
    :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip
    :align: center
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
+
 The same with the ``presentation`` theme, a band of one standard error around each curve, every replicate drawn (each a shade of its sample's colour), and the H3K9me2 panel fixed from -1 to 2:
 
 .. code-block:: bash
@@ -986,6 +1128,8 @@ The same with the ``presentation`` theme, a band of one standard error around ea
 .. figure:: images/Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style.png
    :alt: Profile_permark__regions__ChIP__suvhs__ColCEN__usecase_chip_style
    :align: center
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`
 
 
 Browser screenshots
@@ -1005,6 +1149,8 @@ Performed with Gviz.
    :width: 70%
 
    Browser shot of the whole of chromosome 1 (bins of 50 kb): the number of genes and of TEs per bin, then ChIP-seq, RNA-seq and sRNA-seq by strand, then DNA methylation by context
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 - Browser shot over target regions::
 
@@ -1032,6 +1178,8 @@ Made with:
 
    Browser shot of a 10 kb region around the gene AT5G56380 (bins of 20 bp), with its promoter highlighted: the SUVH1 peak (red) and, inside it, the CHH DMR where the gene gains methylation in the mutant (blue). Only the 24 nt small RNAs are drawn (``srna_heatmap_sizes``), and each methylation track is scaled to its own data, up to 100 % (``fixed_mc_scales: false``).
 
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
+
 .. _fig-browser-custom:
 
 The same with the ``tab10`` palette, H3K9me2 in dark red, the genes and TEs in other colours, the two groups of regions of the :ref:`heatmap examples <fig-heatmap-regions>` as extra tracks, and the mCHH tracks from 0 to 40 %:
@@ -1050,6 +1198,8 @@ The same with the ``tab10`` palette, H3K9me2 in dark red, the genes and TEs in o
    :alt: Browser_loci24_custom__all__suvhs__ColCEN
    :align: center
    :width: 70%
+
+   Data: :ref:`Cahn et al. 2024 <ref-figure-data>`, :ref:`Stroud et al. 2013 <ref-figure-data>`, :ref:`Xiao et al. 2019 <ref-figure-data>` and :ref:`Choudury et al. 2019 <ref-figure-data>`
 
 
 (the actual output is in pdf format)
