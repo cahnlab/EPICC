@@ -672,7 +672,7 @@ Counts from ShortStack; analysis performed with EdgeR.
    :align: center
    :width: 80%
 
-   Volcano plot of WT against polIV: each point is a cluster, coloured by whether it is more (up) or less (down) expressed in WT than in polIV, or not differential
+   Volcano plot of WT against polIV: each point is a cluster, coloured by whether it is more (up) or less (down) expressed in WT than in polIV, or not differential. The cloud is flat on top because this run has four libraries for three samples: no p-value is small enough for the FDR to fall below about 0.01, and every cluster that reaches it is drawn at that value
 
 .. figure:: images/Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters.png
    :alt: Heatmap_sRNA_cpm__suvhs__ColCEN__on_new_clusters
