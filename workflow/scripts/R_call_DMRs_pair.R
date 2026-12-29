@@ -119,7 +119,8 @@ if (use_replicates) {
 # Both functions return GRanges with proportion1, proportion2, pValue —
 # the columns we use downstream. DMRcaller's pValue is BH-adjusted (a
 # q-value), and the regions returned are already filtered to those below
-# pValueThreshold, so we surface it as `qValue` to match the metilene path.
+# pValueThreshold, so we surface it as `qValue`, the name of the column in the
+# metilene path (Bonferroni-corrected there).
 # computeDMRsReplicates also adds direction/regionType, which we ignore
 # (Delta sign derives Type below).
 if (length(dmrs) > 0) {

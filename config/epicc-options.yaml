@@ -426,9 +426,10 @@ dmr_thresholds:
   # Applies to: metilene -m, DMRcaller minCytosinesCount.
   min_cytosines: 5
 
-  # Significance cutoff applied to the FDR-adjusted q-value (both callers).
-  # DMRcaller filters internally on its BH-adjusted pValue; metilene filters
-  # on its q-value column (col 4). Regions with q-value >= this are dropped.
+  # Significance cutoff on the p-value corrected for multiple tests (both
+  # callers). metilene uses the Bonferroni correction (its default), DMRcaller
+  # Benjamini-Hochberg (FDR), so the same value is stricter with metilene.
+  # Regions at or above it are dropped.
   q_value: 0.01
 
   # Minimum DMR length in bp (both callers). DMRcaller: minSize. metilene: a
@@ -447,10 +448,12 @@ dmr_thresholds:
     CG:  0.7
     CHG: 0.7
     CHH: 0.3
-  maxseg:         # -G: max segment length cap in CpGs (-1 = no cap)
-    CG:  -1       # no cap needed for CG/CHG (manageable memory)
+  maxseg:         # -G: max segment length, in cytosines (-1 = no cap). Longer is slower
+                  # (twice the length takes about 4 times as long) and needs more memory;
+                  # another length changes some DMRs (boundaries, a few lost or new).
+    CG:  -1       # no cap needed for CG/CHG
     CHG: -1
-    CHH: 10000    # cap CHH to avoid OOM on dense plant data
+    CHH: 1000     # about 4 kb in Arabidopsis
 
 # Differential expression (edgeR) between every pair of sample groups.
 # deg_options applies to RNA-seq genes; srna_deg_options to sRNA clusters,

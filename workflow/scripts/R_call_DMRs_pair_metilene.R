@@ -29,7 +29,8 @@ min_cytosines   <- as.integer(args[7])   # -m: minimum CpGs per DMR
 # dmrcaller-specific with no metilene equivalent — ignored here. (metilene
 # has no between-DMR merge step and consumes per-position rates, not coverage.)
 q_value         <- as.numeric(args[9])   # significance cutoff applied to metilene's
-                                         # FDR q-value (col 4); see filtering below
+                                         # q-value (col 4), Bonferroni-corrected (its
+                                         # default, -c 1); see filtering below
 min_size        <- as.integer(args[11])  # minimum DMR length (nt); post-hoc filter,
                                          # equivalent to DMRcaller minSize and to
                                          # metilene_output.pl's -l (end-start >= length)
@@ -46,11 +47,12 @@ n2 <- length(reps2_paths)
 # Per-context metilene parameters (read from command-line args, configured
 # via dmr_thresholds: in epicc-options.yaml)
 # ---------------------------------------------------------------------------
-# maxseg (-G) caps the maximum continuous segment length to bound per-segment
-# memory. Default -1 (no cap) works for CG and CHG. CHH on dense-coverage
-# long chromosomes (e.g. ColCEN Chr1) produces single segments of ~8 million
-# CpGs that drive metilene RSS to 400-700 GB and OOM-kill the job, so the
-# default config caps CHH at 10000. See epicc-options.yaml for rationale.
+# maxseg (-G) caps the maximum continuous segment length. Default -1 (no cap)
+# works for CG and CHG. CHH on dense-coverage long chromosomes (e.g. ColCEN
+# Chr1) produces single segments of ~8 million cytosines that drive metilene
+# RSS to 400-700 GB and OOM-kill the job, and metilene's time grows with the
+# square of the cap, most of all between samples with few DMRs, so the default
+# config caps CHH at 1000 (dev/docs/design-decisions.md, DNA Methylation).
 p <- list(d = min_diff, m = min_cytosines, M = maxdist, v = valley, G = maxseg)
 
 # ---------------------------------------------------------------------------
@@ -233,8 +235,9 @@ res <- tryCatch(
 # significance or DMR-length cutoff — that is the job of the second-stage
 # metilene_output tool (`-q`/`-l`), which we replicate here. DMRcaller applies
 # both internally (pValueThreshold on its BH-adjusted pValue, and minSize) and
-# returns only passing regions, so filtering here brings the two callers into
-# concordance: both _DMRs.txt tables are filtered at `q_value` and `min_size`.
+# returns only passing regions, so with the filter here both _DMRs.txt tables
+# are filtered at `q_value` and `min_size`. The corrections differ: metilene's
+# qValue is Bonferroni's, stricter than DMRcaller's BH one.
 # The strict `<` on qValue and `>=` on length match metilene_output.pl exactly.
 n_called <- nrow(res)
 if (n_called > 0) {
