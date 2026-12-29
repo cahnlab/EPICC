@@ -114,7 +114,7 @@ A sample given as an aligned BAM is either realigned from its reads, and then ge
      - ``RNA/reports/summary_RNA_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_RNA.txt`` and ``combined/plots/mapping_stats_<a>_RNA.pdf``
      - reads by size at each step: ``sRNA/reports/sizes_stats__<S>__<G>.txt``; all samples: ``combined/reports/summary_sizes_stats_<a>_sRNA.txt``, ``combined/plots/srna_sizes_stats_<a>_sRNA.pdf`` and ``srna_sizes_stats_zoom_<a>_sRNA.pdf``
      - ``mC/reports/summary_mC_<PE|SE>_mapping_stats_<S>__<G>.txt``; all samples: ``combined/reports/summary_mapping_stats_<a>_mC.txt`` and ``combined/plots/mapping_stats_<a>_mC.pdf``
-     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, in the mC table and plot
+     - ``mC/reports/summary_mC_SE_mapping_stats_<S>__<G>.txt``, always in the mC table, and in its plot only for a modBAM: a bedMethyl has no reads to count, so its row holds ``NA``
      - counted from the BAM, in its data type's table and plot, marked ``*``
    * - Conversion control
      - none
