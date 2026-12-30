@@ -74,12 +74,41 @@ def _rel_link(wildcards, input, output):
     not depend on where the results directory is mounted)."""
     return [os.path.relpath(i, os.path.dirname(o)) for i, o in zip(input, output)]
 
+# The server SRA reads come from first (read_source.py, option sra_source),
+# written when a run starts. Named in the shell text and in no param: the
+# choice reruns nothing.
+SRA_SOURCE_FILE = f"{RESULTS_DIR}/.epicc/{SOURCE_FILE}"
+
+def sra_runs_to_fetch(jobs):
+    """[(accession, paired), ...] of the SRA runs these jobs download. When
+    none does and a checkpoint is among them (`epicc output` of a heatmap),
+    they may be known only after it: those of the samples not trimmed yet."""
+    def sra(fetch):
+        runs = {}
+        for uid, paired in fetch:
+            seq_id, path = UID_SOURCE[uid]
+            if path == "SRA":
+                runs.update(dict.fromkeys((acc, paired) for acc in seq_id.split(",")))
+        return list(runs)
+    jobs = list(jobs)
+    runs = sra((job.wildcards.uid, job.rule.name == "fetch_reads_pe") for job in jobs
+               if job.rule.name in ("fetch_reads_pe", "fetch_reads_se"))
+    if not runs and any(job.is_checkpoint for job in jobs):
+        runs = sra((row["uid"], row["Read_layout"] == "PE") for _, row in samples.iterrows()
+                   if row["Sample_ID"] in TREE_TRIM and not os.path.isdir(TREE_TRIM[row["Sample_ID"]]))
+    return runs
+
+# A download's files, the tools' scratch included, go in a folder under the
+# results' .tmp/ even with use_node_tmpdir, as they can be too large for a
+# node's disk. This text makes it ($TMPDIR_JOB, and TMPDIR) and removes it on
+# exit, as shell.prefix does for the job's TMPDIR: in a subshell, so that the
+# job's own folder is still removed.
+FETCH_SCRATCH = _tmpdir_shell_prefix(RESULTS_DIR).format()
+
 rule fetch_reads_pe:
     output:
         fastq1 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R1.fastq.gz"),
         fastq2 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R2.fastq.gz")
-    params:
-        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
     resources:
         # Where the reads are, as resources, not params: a file moved (or a
         # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
@@ -92,17 +121,18 @@ rule fetch_reads_pe:
     retries: 3
     shell:
         """
-        bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
-            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
-            "{output.fastq1}" "{output.fastq2}" 2>&1 | tee -a "{log}"
-        rmdir "{params.scratch}" 2>/dev/null || true
+        (
+        {FETCH_SCRATCH}
+        SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+            bash {FETCH_READS} PE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
+            "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq1}" "{output.fastq2}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule fetch_reads_se:
     output:
         fastq0 = temp(f"{SAMPLES_DIR}/{{uid}}/raw__R0.fastq.gz")
-    params:
-        scratch = lambda wildcards: f"{SAMPLES_DIR}/{wildcards.uid}/scratch"
     resources:
         # Where the reads are, as resources, not params: a file moved (or a
         # copy deleted, UID_SOURCE) keeps its UID, and a changed param would
@@ -115,10 +145,13 @@ rule fetch_reads_se:
     retries: 3
     shell:
         """
-        bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
-            "{params.scratch}" {ENA_SCRIPT} "{wildcards.uid}" \\
-            "{output.fastq0}" 2>&1 | tee -a "{log}"
-        rmdir "{params.scratch}" 2>/dev/null || true
+        (
+        {FETCH_SCRATCH}
+        SRA_SOURCE_FILE="{SRA_SOURCE_FILE}" \\
+            bash {FETCH_READS} SE "{resources.seq_id}" "{resources.fastq_path}" {threads} \\
+            "$TMPDIR_JOB" {ENA_SCRIPT} "{wildcards.uid}" \\
+            "{output.fastq0}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule fastqc_raw:
@@ -347,7 +380,7 @@ rule align_rna:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         fastqs=({input.fastqs})
         if [[ "{params.swapped}" == True ]]; then
             printf "Input file order for RAMPAGE (R2 R1)\n"
@@ -397,7 +430,7 @@ rule align_rna:
         samtools index -@ {threads} "{output.bam}"
         printf "\nGetting some stats\n"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule count_rna:
@@ -424,7 +457,7 @@ rule count_rna:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         work=$(mktemp -d "$(dirname "{output.counts}")/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
         featureCounts -v 2>&1 | grep -v '^$'
@@ -457,7 +490,7 @@ rule count_rna:
                 }}')
         }} > "$work/counts.tab"
         mv "$work/counts.tab" "{output.counts}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 BISMARK_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{bdig}}"
@@ -486,7 +519,7 @@ rule align_bismark:
     conda: CONDA_ENV_MC
     shell:
         """
-        {{
+        (
         # Unset OMP_NUM_THREADS: Snakemake sets it to the thread count, but
         # bowtie2 uses it for internal parallelism, which conflicts with
         # bismark's own --multicore and gives near-zero mapping rates.
@@ -518,7 +551,7 @@ rule align_bismark:
         mv "$work/final.deduplication_report.txt" "{output.metrics_dedup}"
         mv "$work/final.deduplicated.nucleotide_stats.txt" "{output.nucleotide_stats}"
         mv "$work/final.deduplicated.bam" "{output.bam}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 EXTRACT_DIR = f"{SAMPLES_DIR}/{{bisdir}}/{{xdig}}"
@@ -555,7 +588,7 @@ rule extract_bismark:
     conda: CONDA_ENV_MC
     shell:
         """
-        {{
+        (
         rm -rf "$(dirname "{output.cx_report}")"/work.*
         work=$(mktemp -d "$(dirname "{output.cx_report}")/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
@@ -569,7 +602,7 @@ rule extract_bismark:
         mv "$work/final_splitting_report.txt" "{output.splitting_report}"
         mv "$work/final.M-bias.txt" "{output.mbias_report}"
         mv "$work/final.CX_report.txt.gz" "{output.cx_report}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # --- dmC (modBAM / bedMethyl) ---------------------------------------------
@@ -808,7 +841,7 @@ rule convert_dmc_cx:
     threads: 1
     shell:
         """
-        {{
+        (
         rm -rf "$(dirname "{output}")"/work.*
         work=$(mktemp -d "$(dirname "{output}")/work.XXXXXX")
         trap 'rm -rf "$work"' EXIT
@@ -820,7 +853,7 @@ rule convert_dmc_cx:
             mv "$work/cx.filtered" "$work/cx"
         fi
         sort -T "$work" -k1,1 -k2,2n "$work/cx" | pigz -p {threads} > "{output}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # --- sRNA (NEXTflex deduplication, structural-RNA depletion, ShortStack) ----
@@ -887,7 +920,7 @@ rule deduplicate_srna:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.reads}")
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -895,7 +928,7 @@ rule deduplicate_srna:
         seqkit rmdup -s -P "{input}" | seqkit subseq -r 5:-5 | seqkit seq -m {params.min_length} > "$work/deduplicated.fastq"
         cat "$work/deduplicated.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/deduplicated.fastq" > "{output.reads}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule deplete_structural_rnas:
@@ -915,7 +948,7 @@ rule deplete_structural_rnas:
     conda: CONDA_ENV_SRNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.reads}")
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -931,7 +964,7 @@ rule deplete_structural_rnas:
         fi
         cat "$work/filtered.fastq" | {SRNA_LENGTHS} > "{output.lengths}"
         pigz -p {threads} -c "$work/filtered.fastq" > "{output.reads}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # ShortStack 4.1.2 can set its cluster cutoff to 0 reads on a small library
@@ -963,7 +996,7 @@ rule map_srna:
     conda: CONDA_ENV_SRNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.bam}")
         rm -rf "$dir"/work.* "$dir/shortstack"
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -986,7 +1019,7 @@ rule map_srna:
         mv "$work/out/{wildcards.uid}_condensed.bam.csi" "{output.csi}"
         mv "$work/out/Results.txt" "{output.results}"
         mv "$work/out" "$dir/shortstack"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # --- a BAM of the sheet, used as it is ----------------------------------------
@@ -1091,7 +1124,7 @@ rule import_bam:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.bam}")
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -1115,7 +1148,7 @@ rule import_bam:
         fi
         samtools index -@ {threads} "{output.bam}" "{output.bai}"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule import_bismark_bam:
@@ -1139,7 +1172,7 @@ rule import_bismark_bam:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.bam}")
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -1156,7 +1189,7 @@ rule import_bismark_bam:
             {DMC_PLACE}
         fi
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule cluster_srna_bam:
@@ -1184,7 +1217,7 @@ rule cluster_srna_bam:
     conda: CONDA_ENV_SRNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.bam}")
         rm -rf "$dir"/work.* "$dir/shortstack"
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -1200,7 +1233,7 @@ rule cluster_srna_bam:
         samtools index -c "{output.bam}" -o "{output.csi}"
         mv "$work/out/Results.txt" "{output.results}"
         mv "$work/out" "$dir/shortstack"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule fastqc_srna_reads:

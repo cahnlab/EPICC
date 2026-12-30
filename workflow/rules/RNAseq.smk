@@ -450,7 +450,12 @@ rule call_all_DEGs:
         counts = f"{RESULTS_DIR}/RNA/DEG/counts__{{analysis_name}}__{{ref_genome}}.txt",
         genes = f"{RESULTS_DIR}/RNA/DEG/genes__{{analysis_name}}__{{ref_genome}}.txt"
     output:
-        rdata = temp(f"{RESULTS_DIR}/RNA/DEG/ReadyToPlot__{{analysis_name}}__{{ref_genome}}.RData"),
+        # Kept, not temp: `epicc output --plot-type rnaseq-histogram` reads it,
+        # and as a temp file it was gone after the run, so plotting a handful of
+        # genes reran edgeR for the whole analysis. It is small (a few hundred
+        # kB), and `deg_inputs.clear_comparison` removes it when the samples are
+        # no longer compared, so a stale one is never left behind.
+        rdata = f"{RESULTS_DIR}/RNA/DEG/ReadyToPlot__{{analysis_name}}__{{ref_genome}}.RData",
         unique_degs = f"{RESULTS_DIR}/RNA/DEG/unique_DEGs__{{analysis_name}}__{{ref_genome}}.txt",
         mds_plot = f"{RESULTS_DIR}/combined/plots/MDS_RNAseq_{{analysis_name}}_{{ref_genome}}.pdf",
         touch = f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{{analysis_name}}__{{ref_genome}}.done"
@@ -537,7 +542,7 @@ rule create_GO_database:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         rm -rf {output.godb}
         # gaf_file / gene_info_file may be HTTP(S) URLs: fetched to a temp file,
         # then read like a local one, gzipped or plain.
@@ -574,7 +579,7 @@ rule create_GO_database:
         ncbi_taxid=$(python3 -c "import json; print(json.load(open('{input.taxid_file}'))['ncbi_taxid'])")
         printf "Creating GO database for {params.ref_genome} (TaxId: $ncbi_taxid)\n"
         Rscript "{SCRIPTS_FOLDER}/R_build_GO_database.R" "{output.gaf}" "{output.geneinfo}" "{params.ref_genome}" "{params.genus}" "{params.species}" "$ncbi_taxid"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule perform_GO_on_target_file:

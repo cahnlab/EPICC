@@ -199,7 +199,7 @@ def other_value(path, value):
     special = {
         "keep_intermediates": "custom", "rna_deduplicate": "all", "chip_aligner": "chromap",
         "atac_aligner": "chromap", "chip_mapping_strategy": "custom", "atac_mapping_strategy": "custom",
-        "dmr_caller": "dmrcaller", "sample_registration": "offline", "pseudorep_control": "full",
+        "dmr_caller": "dmrcaller", "sample_registration": "offline", "sra_source": "sra", "pseudorep_control": "full",
         "atac_callpeaks.peaktype": "broad", "plot_theme": "presentation", "fingerprint_samples": 100000,
         "infernal_threshold": 0.001, "methylation_contexts": ["CG"], "plot_heatmaps": ["tss"],
         "plot_profiles": ["tes"], "srna_heatmap_sizes": [21, 22],

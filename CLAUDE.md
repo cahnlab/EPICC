@@ -114,6 +114,7 @@ Central sample-sheet logic lives in `workflow/scripts/sample_sheet.py`.
 
 **Shell.**
 - `shell.prefix` must keep `set -euo pipefail` at its head: registering a prefix turns Snakemake's strict mode off, and rule bodies end in `| tee`.
+- Only what bash 3.2 has, as macOS ships it: no `mapfile`, `declare -A` or `${x,,}`; an array that can be empty is `${a[@]+"${a[@]}"}`; a block with a `trap … EXIT` is `( … ) | tee`, not `{{ … }}`, whose trap never runs there (`tests/unit/test_bash_version.py`).
 - Scratch goes in `$TMPDIR`, never `/tmp`; the large scratch of STAR and Bismark goes in a `work.*` folder beside the outputs in the cache.
 - `samtools sort -T` goes under `$TMPDIR` or a fresh `work.*` folder: with a prefix already in use it exits 0 with reads missing.
 - Never glob on an open sample name (`PE__{name}*`): `X__ColCEN` is a prefix of `X__ColCEN_v2`.

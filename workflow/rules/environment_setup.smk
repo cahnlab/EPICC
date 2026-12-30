@@ -54,7 +54,7 @@ rule check_fasta:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         fasta_src="{params.fasta}"
         if [[ "$fasta_src" == http://* || "$fasta_src" == https://* ]]; then
             printf "\nDownloading fasta from URL: %s\n" "$fasta_src"
@@ -86,7 +86,7 @@ rule check_fasta:
             printf "\nExtension of fasta file unknown, should be .fasta(.gz) or .fa(.gz):\n %s\n" "$fasta_src"
             exit 1
         fi
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
         
 rule check_gff:
@@ -100,7 +100,7 @@ rule check_gff:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         gff_src="{params.gff}"
         if [[ "$gff_src" == http://* || "$gff_src" == https://* ]]; then
             printf "\nDownloading GFF from URL: %s\n" "$gff_src"
@@ -132,7 +132,7 @@ rule check_gff:
             printf "\nExtension of gff file unknown, should be .gff*(.gz):\n %s\n" "$gff_src"
             exit 1
         fi
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule check_gtf:
@@ -148,7 +148,7 @@ rule check_gtf:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         override="{params.gtf}"
         if [[ "$override" == http://* || "$override" == https://* ]]; then
             printf "\nDownloading GTF from URL: %s\n" "$override"
@@ -188,7 +188,7 @@ rule check_gtf:
                 exit 1
             fi
         fi
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
         
 rule check_chrom_sizes:
@@ -366,7 +366,7 @@ rule download_rfam:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         printf "Downloading Rfam {wildcards.rfam_release} covariance models and clan file\\n"
         mkdir -p "$(dirname {output.cm})"
         # Downloaded to a file and then decompressed, not piped, so a retried
@@ -380,7 +380,7 @@ rule download_rfam:
 
         printf "Pressing covariance model database\\n"
         cmpress -F {output.cm}
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # Named in build_structural_rna_db's shell text, never a param, so a moved
@@ -413,7 +413,7 @@ rule build_structural_rna_db:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         printf "Building structural RNA database for {wildcards.ref_genome} via Infernal\\n"
 
         workdir=$(mktemp -d)
@@ -582,7 +582,7 @@ rule build_structural_rna_db:
         fi
 
         printf "Structural RNA database built: %s\\n" "{output.structural_fa}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # build_structural_rna_db above annotates every Rfam family with cmscan, the
@@ -656,7 +656,7 @@ def alt_te_source(wildcards):
 # (check_te_file) and an alternative one given for a run (check_alt_te_file:
 # alt_te_file, `epicc --te-file`).
 TE_PREP_SHELL = """
-        {{
+        (
         te_src="{params.te_file}"
 
         # If URL, download first to a temp file, then treat as local
@@ -683,7 +683,7 @@ TE_PREP_SHELL = """
             printf "\nNot all the names of TEs are unique, as the next steps need. Remove redundant rows or add unique identifiers. Repeated names, for example:\n%s\n" "$repeated"
             exit 1
         fi
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule check_te_file:
@@ -791,7 +791,7 @@ checkpoint resolve_jaspar_group:
     conda: CONDA_ENV
     shell:
         """
-        {{
+        (
         report=$(mktemp --suffix=.taxonomy.json)
         err=$(mktemp --suffix=.taxonomy.err)
         trap 'rm -f "$report" "$err"' EXIT
@@ -820,11 +820,11 @@ checkpoint resolve_jaspar_group:
             fi
         fi
         python3 "{JASPAR_SCRIPT}" group {input.taxid_file} "$report" {output.group} "$source"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 JASPAR_DOWNLOAD_SHELL = """
-        {{
+        (
         tmpfile="{output.db}.dl.$$"
         trap 'rm -f "$tmpfile"' EXIT
         printf "Downloading JASPAR motifs: %s\\n" "{params.url}"
@@ -833,7 +833,7 @@ JASPAR_DOWNLOAD_SHELL = """
              --proto '=https,http' -o "$tmpfile" "{params.url}"
         python3 "{JASPAR_SCRIPT}" check "$tmpfile"
         mv "$tmpfile" {output.db}
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule download_jaspar_group:

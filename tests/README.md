@@ -125,6 +125,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_sample_name_globs.py` | No `rm`/`cp` in a rule globs on an open sample name |
 | `test_name_report.py` | `name_report.py`: copies of cache reports with the sample's names in; the report rules copy, not link |
 | `test_sort_temp_isolation.py` | `samtools sort` temp files go in the per-job `$TMPDIR` |
+| `test_read_source.py` | ENA or SRA first: the timing against a local server, the choice, and the fallback each way |
 | `test_download_retries.py` | Download retries: `ena_download.sh` against a local server, and `CURL_RETRY` |
 | `test_rule_commands.py` | samtools pipelines of `align_chip` and `align_rna` on synthetic SAM data |
 | `test_aligned_input.py` | BAM inputs: `aligned_input.py`, the fetch and import rules' shells, their checks and stats |
@@ -142,6 +143,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_te_files.py` | `te_files.py`: an alternative TE annotation never shares files with `te_file` |
 | `test_motif_settings.py` | `motif_params` and the `motifs` / `motifs_allreps` switches |
 | `test_motif_target_file.py` | `define_chipseq_target_file`: a motif input known only by the names the pipeline gives |
+| `test_bash_version.py` | The rules and scripts use nothing that bash 3.2, which macOS ships, lacks or does otherwise |
 | `test_printf_formats.py` | No rule puts text a user gives (a path, a URL) in the format of `printf` |
 | `test_region_files.py` | Region files with comments, blank lines, a header, names with spaces or gzipped: the lines a browser is asked for, and the browser and motif shells that read them |
 

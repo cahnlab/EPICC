@@ -934,7 +934,7 @@ rule calling_peaks_pe:
     conda: CONDA_ENV_CHIP
     shell:
         """
-        {{
+        (
         set -euo pipefail
         if [[ -n "{params.genomesize_override}" ]]; then
             gsize="{params.genomesize_override}"
@@ -994,7 +994,7 @@ rule calling_peaks_pe:
             exit 1
             ;;
         esac
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule calling_peaks_se:
@@ -1026,7 +1026,7 @@ rule calling_peaks_se:
     conda: CONDA_ENV_CHIP
     shell:
         """
-        {{
+        (
         set -euo pipefail
         if [[ -n "{params.genomesize_override}" ]]; then
             gsize="{params.genomesize_override}"
@@ -1082,7 +1082,7 @@ rule calling_peaks_se:
             exit 1
             ;;
         esac
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule idr_analysis_replicates:
@@ -1112,11 +1112,12 @@ rule idr_analysis_replicates:
         {{
         printf "\nLooping over each unique pair of biological replicates for {params.sname} to perform IDR with:\n"
         idr --version
-        # Build associative array mapping sample_id → peak prefix (pe/se/atac)
-        declare -A sid_pre
-        for entry in {params.sid_prefixes}; do
-            sid_pre[${{entry%%=*}}]=${{entry#*=}}
-        done
+        # The peak prefix (pe/se/atac) of a sample_id
+        peak_prefix() {{
+            for entry in {params.sid_prefixes}; do
+                if [[ "${{entry%%=*}}" == "$1" ]]; then printf "%s" "${{entry#*=}}"; fi
+            done
+        }}
         # Analysis-level prefix for merged/pseudo files
         if [[ "{params.env}" == "ATAC" ]]; then
             analysis_pre="peaks_atac"
@@ -1133,8 +1134,8 @@ rule idr_analysis_replicates:
         for pair in {params.replicate_pairs}; do
             rep1_sid=$(echo ${{pair}} | cut -d":" -f1)
             rep2_sid=$(echo ${{pair}} | cut -d":" -f2)
-            pre1=${{sid_pre[$rep1_sid]}}
-            pre2=${{sid_pre[$rep2_sid]}}
+            pre1=$(peak_prefix "$rep1_sid")
+            pre2=$(peak_prefix "$rep2_sid")
             file1="{config[output_dir]}/{params.env}/peaks/${{pre1}}__final__${{rep1_sid}}_peaks.{params.peaktype}Peak"
             file2="{config[output_dir]}/{params.env}/peaks/${{pre2}}__final__${{rep2_sid}}_peaks.{params.peaktype}Peak"
             outfile="{config[output_dir]}/{params.env}/peaks/idr_${{analysis_pre}}__{params.sname}__${{rep1_sid}}_vs_${{rep2_sid}}_peaks.{params.peaktype}Peak"

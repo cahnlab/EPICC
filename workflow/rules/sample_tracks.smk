@@ -59,7 +59,7 @@ rule track_coverage:
     conda: CONDA_ENV_CHIP
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output}")
         rm -rf "$dir"/work.coverage.*
         work=$(mktemp -d "$dir/work.coverage.XXXXXX")
@@ -74,7 +74,7 @@ rule track_coverage:
         deeptools --version
         bamCoverage -b "$bam" -o "$work/coverage.bw" -bs {params.binsize} -p {threads} {params.extra}
         mv "$work/coverage.bw" "{output}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # STAR's signal file for the multimap setting, as the env rules pick it.
@@ -105,7 +105,7 @@ rule track_rna_stranded:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.plus}")
         rm -rf "$dir"/work.stranded.*
         work=$(mktemp -d "$dir/work.stranded.XXXXXX")
@@ -127,7 +127,7 @@ rule track_rna_stranded:
         bash "{BG2BW}" "$work/$minus.bg" "{input.chrom_sizes}" "$work/minus.bw"
         mv "$work/plus.bw" "{output.plus}"
         mv "$work/minus.bw" "{output.minus}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule track_rna_unstranded:
@@ -146,7 +146,7 @@ rule track_rna_unstranded:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output}")
         rm -rf "$dir"/work.unstranded.*
         work=$(mktemp -d "$dir/work.unstranded.XXXXXX")
@@ -159,7 +159,7 @@ rule track_rna_unstranded:
         bedSort "$work/Signal.$signal.str1.out.bg" "$work/str1.bg"
         bash "{BG2BW}" "$work/str1.bg" "{input.chrom_sizes}" "$work/unstranded.bw"
         mv "$work/unstranded.bw" "{output}"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule track_srna:
@@ -180,7 +180,7 @@ rule track_srna:
     conda: CONDA_ENV_SRNA
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output.plus}")
         rm -rf "$dir"/work.{wildcards.size}nt.*
         work=$(mktemp -d "$dir/work.{wildcards.size}nt.XXXXXX")
@@ -190,7 +190,7 @@ rule track_srna:
             | samtools view -b -o "$work/sized.bam" -
         samtools index "$work/sized.bam"
         """ + SRNA_STRAND_TRACKS + """
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 MC_TRACK_FILES = [f"{c}{s}" for c in ("CG", "CHG", "CHH") for s in ("", "__plus", "__minus")]
@@ -217,7 +217,7 @@ rule track_mc:
     conda: CONDA_ENV_MC
     shell:
         """
-        {{
+        (
         dir=$(dirname "{output[0]}")
         rm -rf "$dir"/work.*
         work=$(mktemp -d "$dir/work.XXXXXX")
@@ -255,7 +255,7 @@ rule track_mc:
         for f in {MC_TRACK_FILES_SH}; do
             mv "$work/$f.bw" "$dir/$f.bw"
         done
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 # --- Links into results/<env>/tracks/ -----------------------------------------

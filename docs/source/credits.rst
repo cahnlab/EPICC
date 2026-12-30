@@ -121,6 +121,27 @@ Python packages used throughout: `pandas <https://pandas.pydata.org/>`__ and `Py
 
 R packages used throughout: `dplyr <https://dplyr.tidyverse.org/>`__, `tidyr <https://tidyr.tidyverse.org/>`__, `purrr <https://purrr.tidyverse.org/>`__, `stringr <https://stringr.tidyverse.org/>`__, `data.table <https://rdatatable.gitlab.io/data.table/>`__, `jsonlite <https://cran.r-project.org/package=jsonlite>`__, `scales <https://scales.r-lib.org/>`__, `RColorBrewer <https://cran.r-project.org/package=RColorBrewer>`__ and `gplots <https://cran.r-project.org/package=gplots>`__.
 
+.. _ref-figure-data:
+
+Data shown in this documentation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The example figures of :doc:`output` come from EPICC runs on published data. The line under each figure names the study its data come from.
+
+*Arabidopsis thaliana* (figures with ``suvhs`` or ``ColCEN`` in their name, and the MEME and MEME-ChIP screenshots):
+
+- ChIP-seq, RNA-seq and WGBS of the wild type and the *suvh1 suvh3* mutant (``suvh1_3``): Cahn et al. 2024, Genome Research, `doi:10.1101/gr.279379.124 <https://doi.org/10.1101/gr.279379.124>`__ (data: `PRJNA1065964 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1065964>`__)
+- WGBS of the *rdd* mutant: Stroud et al. 2013, Cell, `doi:10.1016/j.cell.2012.10.054 <https://doi.org/10.1016/j.cell.2012.10.054>`__ (data: `PRJNA172021 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA172021>`__)
+- WGBS of the *ros1* mutant: Xiao et al. 2019, Journal of Integrative Plant Biology, `doi:10.1111/jipb.12768 <https://doi.org/10.1111/jipb.12768>`__ (data: `PRJNA512882 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA512882>`__)
+- Small RNA-seq of the wild type and the *polIV* and *polV* mutants: Choudury et al. 2019, The Plant Cell, `doi:10.1105/tpc.18.00624 <https://doi.org/10.1105/tpc.18.00624>`__ (data: `PRJNA486517 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA486517>`__)
+- Genome: `Col-CEN <https://github.com/schatzlab/Col-CEN>`__ (``ColCEN``): Naish et al. 2021, Science, `doi:10.1126/science.abi7489 <https://doi.org/10.1126/science.abi7489>`__
+
+*Nematostella vectensis*, a sea anemone (figures with ``nvec`` in their name):
+
+- EM-seq, ATAC-seq, RNA-seq and nanopore methylation (dmC), with and without GSK3484862 (DNMT1 inhibitor): Xu et al. 2026, Nature Ecology & Evolution, `doi:10.1038/s41559-026-03090-6 <https://doi.org/10.1038/s41559-026-03090-6>`__ (data: `PRJNA1320626 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1320626>`__)
+- ChIP-seq of histone marks: Schwaiger et al. 2014, Genome Research, `doi:10.1101/gr.162529.113 <https://doi.org/10.1101/gr.162529.113>`__ (data: `PRJNA200689 <https://www.ncbi.nlm.nih.gov/bioproject/PRJNA200689>`__)
+- Genome: `jaNemVect1.1 <https://www.ncbi.nlm.nih.gov/datasets/genome/GCF_932526225.1/>`__ (GCF_932526225.1)
+
 Acknowledgements
 ----------------
 

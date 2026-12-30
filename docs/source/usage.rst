@@ -684,6 +684,19 @@ A registered local input that has since been deleted keeps its record, so removi
 
 ``uid_prefix_length`` (default 8) sets the UID length. Raise it only if registration reports two samples sharing a UID. The next run then renames the existing folders in ``sample_cache/``, the links into them and Snakemake's records of their steps, so nothing is redone. The rename is refused while another run on the same output folder is active or still starting, from whichever folder it was started. If a rename is stopped part-way, the next run finishes it, or undoes it if the old length was set back. ``epicc validate`` and other dry-runs rename nothing: they say how many folders the next run will rename.
 
+.. _ref-sra-downloads:
+
+Downloads of SRA runs
+---------------------
+
+The reads of an SRA run (``SRR…``, ``ERR…``, ``DRR…``) are kept by two servers, ENA in Europe and SRA in the United States. Which one is faster depends on where you are and on the day. When a run starts and has such reads to download, EPICC downloads from each server for about 10 seconds, says what it found, and uses the faster one for the whole run::
+
+   EPICC: ENA 1.5 MB/s, SRA 48.2 MB/s: SRA first
+
+ENA's files are ready to use, while SRA's have to be extracted and compressed, which takes more CPU and more temporary disk space. So SRA goes first only when it is over 3 times faster. Some runs can't be timed, because SRA keeps them on another of its servers: ENA then goes first, unless it doesn't answer. If a download fails, or SRA sends nothing for 2 minutes, the other server is used for that sample. The sample's log, ``fetch_pe.log`` or ``fetch_se.log`` in ``sample_cache/<UID>/logs/``, says where its reads came from.
+
+To choose yourself, set ``sra_source`` to ``ena`` or ``sra`` in the options file (default ``auto``). This is useful on a cluster where the node that starts EPICC and the nodes that download have different connections. Changing it never repeats a finished download.
+
 .. _ref-sample-cache:
 
 The per-sample cache
@@ -740,7 +753,7 @@ To use the cluster's own temporary space instead, pass ``--use-node-tmpdir`` or 
 
 So sending temporary files to a node's local disk, or to a less busy filesystem, is just ``export TMPDIR=...`` before the run. A step killed with ``SIGKILL`` leaves its folder there; ``epicc clean --tmp`` does not look outside the output folder.
 
-Some steps keep their temporary files elsewhere in either mode: STAR (index building and RNA-seq alignment) in the ``genomes/`` tree and the sample cache, Bismark in the sample cache. One folder is made and removed per step, which loads the project's filesystem with many small operations. If your administrators report this, ``use_node_tmpdir: true`` and a lower ``jobs:`` setting in the profile reduce it.
+Some steps keep their temporary files elsewhere in either mode: STAR (index building and RNA-seq alignment) in the ``genomes/`` tree and the sample cache, Bismark in the sample cache. Reads are always downloaded into ``<output_dir>/.tmp/``, since they can be too large for a node's disk. One folder is made and removed per step, which loads the project's filesystem with many small operations. If your administrators report this, ``use_node_tmpdir: true`` and a lower ``jobs:`` setting in the profile reduce it.
 
 Each temporary folder is removed when its step ends, failures included, but ``SIGKILL`` (a SLURM time limit, running out of memory, a node failure) skips that and leaves the folder. Remove such folders with:
 

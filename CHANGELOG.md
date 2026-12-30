@@ -32,6 +32,8 @@ Changes since 0.9.0.
 - BAM files are accepted for every assay, used as they are or aligned again from their reads (`--force-bam-realign`).
 - Local files are recognised by their content, so a moved file reruns nothing.
 - Interrupted or refused downloads are tried again.
+- A download that ENA cut is no longer damaged when it is resumed.
+- SRA reads come from the faster of ENA and SRA, timed when the run starts, and from the other one if it fails (`sra_source`).
 - An SRA run whose layout contradicts the sheet, or a sample without reads, stops the run with a clear message.
 - Trimming settings can be given per assay.
 - FastQC runs on every set of reads.
@@ -57,6 +59,7 @@ Changes since 0.9.0.
 
 ### RNA-seq and RAMPAGE
 
+- `epicc output --plot-type rnaseq-histogram` no longer reruns the whole differential expression analysis: the file it reads is kept with the other results.
 - Genes are counted with featureCounts, after duplicates are marked.
 - Duplicate removal is `none`, `pe` or `all`, single-end reads included.
 - Choice of the edgeR test and cutoffs (`deg_options`), and a volcano plot for each pair.
@@ -92,6 +95,7 @@ Changes since 0.9.0.
 - DMRcaller works on long-read samples with replicates, and keeps the cytosines that one of them lacks.
 - The automatic DMR threshold (`min_diff: auto`) is right whatever the order of the chromosomes.
 - `combine_mods: false` gives 5mC alone, and modkit is installed with the other tools.
+- CHH DMRs are called with metilene on segments of at most 1,000 cytosines (`dmr_thresholds.maxseg`), down from 10,000: samples with few differences took days. About a quarter of the CHH DMRs change, mostly in their boundaries; their number stays about the same.
 
 ### Plots
 
@@ -186,6 +190,8 @@ Changes since 0.9.0.
 - The user documentation is part of this repository, and is updated with each change.
 - Shorter README, a FAQ, and a page for contributors.
 - New figures from a full ColCEN run, one for each kind of plot, and examples of the plot options.
+- The output page shows its own example where it sent the reader to another data type: the RNA-seq and mC mapping stats, the sRNA differential clusters, the ChIP and ATAC UpSet plot and the mC PCA (some from a *Nematostella vectensis* run).
+- Each example figure of the output page names the study its data come from, with a link to the list of these studies on the credits page.
 - The repository moved to `cahnlab/EPICC`.
 
 ## 0.9.0

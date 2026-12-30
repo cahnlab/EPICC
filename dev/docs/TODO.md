@@ -41,6 +41,12 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Analysis
 
+#### Differential analysis design and reference
+
+* [ ] **Defer** Adding the option for the user to define a design for sample comparisons instead of all pairwise comparisons possible. This would include allowing more complex designs (2 factors, covariates, G + E + GxE, batch effect, ...). This requires proper design: choice of experimental design definition UI, making sure it’s robust to changes after an initial run, etc..
+
+* [ ] **Defer** Potentially included in the more complex point above, give the user the possibility to choose a reference sample (a single combination of levels, or one per level). By default, it could be "WT" or "control" (or "0"?) so that samples are shown vs WT instead of the possible control vs samp that can occur in alphabetical order.
+
 #### UMI handling (quantitative sequencing)
 
 * [ ] **Defer** (important functionality gap; can close big-refactor without it) The pipeline does not extract or use UMIs (unique molecular identifiers). This matters for any quantitative protocol that carries them — UMI-based RNA-seq/RAMPAGE, and dedup-dependent assays — where PCR/optical duplicates should be collapsed *by UMI*, not by coordinate. Until this lands, mRNA-seq read deduplication is OFF by default (`rna_deduplicate: none`; values `none`/`pe`/`all`), because coordinate-based dedup without UMIs biases quantification (drops genuine high-expression reads). Scope: an optional sample-sheet UMI spec (location/length, or a separate index read), UMI extraction at the trimming step (e.g. `umi_tools extract` / fastp `--umi`), and UMI-aware dedup post-alignment (e.g. `umi_tools dedup` or `picard UmiAwareMarkDuplicatesWithMateCigar`). RAMPAGE currently follows ENCODE coordinate+Mate2basesN dedup (no true UMI), which would also be revisited.
@@ -153,6 +159,17 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 #### Default behavior adapted to number of samples
 
 * [ ] **Defer** For all analysis or plotting which can include many samples, impose a threshold over which not to perform this analysis by default (which could still be forced with a specific flag). For example, do not perform heatmaps/metaplots on all genes if there are more than 20 samples in total. Suggest the list of analyses/plots to gate this way and a number of samples based on intensity of computation requirements for validation before installing these limitations.   
+
+#### Faster metilene
+
+* [ ] **Defer** Fix metilene's slow segmentation, report it upstream, then raise or drop the CHH cap (`dmr_thresholds.maxseg`).
+  * **Cause**: in `src/metseg.c`, `calcSingleDiffZabs` and `findMaxZ` fill and scan an N x N table of scores for a segment of N sites, and `segmenterSTK` does it again on what is left after each piece it sets aside.
+  * **Fix, tried on 0.2.9**: score from the cumulative sums without the table, and skip blocks of (start, end) whose upper bound is below the best score so far, keeping the first maximum as now. On ColCEN CHH, the output was identical on regions of the five chromosomes at a cap of 1000 (and of 2000 on Chr1), and 20,000 sites took 2 s rather than 15 s at 1000, 4 s rather than 56 s at 2000, and 15 s at 10000. Evan has the patch (80 lines).
+  * **Left to do**: a whole-genome run at 10000, CG and CHG, several replicates per group, and tests; then report it to the maintainers of 0.2.9 (https://gitlab.leibniz-fli.de/kriege/metilene) and of metilene3 (https://github.com/zzhu1372/metilene3), which has the same step. metilene is GPL-2.
+
+#### Choosing metilene's p-value correction
+
+* [ ] **Defer** Add an option for metilene's correction for multiple tests (`-c`: 1 Bonferroni, its default and what EPICC uses; 2 Benjamini-Hochberg). `dmr_thresholds.q_value` would then mean the same with both callers, as DMRcaller's is Benjamini-Hochberg. The option goes in `dmr_thresholds`, the checks, the builder and the docs, and the texts that name each caller's correction change with it.
 
 #### Speeding up bigwig conversion
 
