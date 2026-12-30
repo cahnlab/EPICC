@@ -21,9 +21,11 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
     4. Tag that commit `v1.0.0` (the version is in `epicc`, `pyproject.toml` and the recipe; a test keeps them equal).
     5. Submit a copy of the recipe to `bioconda/bioconda-recipes`, with the `sha256` of the tag's tarball in place of the zeros.
 
-* [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
-
 ## Deferred
+
+### Distribution
+
+* [ ] **Defer until after 1.0** (large, and it changes how EPICC installs) Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
 ### Testing
 
