@@ -256,6 +256,8 @@ case "$SRA" in
   fail) exit 3 ;;
   silent) silent ;;
   cut) mkdir "$out/$acc"; echo part > "$out/$acc/$acc.sra.tmp"; silent ;;
+  refs) mkdir "$out/$acc"; echo run > "$out/$acc/$acc.sra"; echo part > "$out/$acc/CM1.tmp"; silent ;;
+  verify) mkdir "$out/$acc"; echo run > "$out/$acc/$acc.sra"; sleep 6 ;;
   slow) mkdir "$out/$acc"; for i in 1 2 3 4 5 6; do echo part >> "$out/$acc/$acc.sra.tmp"; sleep 1; done ;;
 esac
 mkdir -p "$out/$acc"; echo run > "$out/$acc/$acc.sra"
@@ -267,7 +269,7 @@ while [[ $# -gt 1 ]]; do [[ "$1" == --outdir ]] && out="$2"; [[ "$1" == --temp ]
 echo big > "$tmp/fasterq.tmp"
 case "$SRA" in
   convert) sleep 300 & echo $! >> "$PIDS"; wait ;;
-  PE|slow) for m in 1 2; do echo "sra $acc $m" > "$out/${acc}_$m.fastq"; done ;;
+  PE|slow|verify) for m in 1 2; do echo "sra $acc $m" > "$out/${acc}_$m.fastq"; done ;;
   SE) echo "sra $acc" > "$out/$acc.fastq" ;;
 esac
 """
@@ -280,12 +282,15 @@ def _fetch(tmp_path, layout, first, ena, sra):
     for name, text in (("prefetch", PREFETCH), ("fasterq-dump", FASTERQ_DUMP)):
         (bindir / name).write_text(text)
         (bindir / name).chmod(0o755)
+    for name in ("setsid", "du"):                 # macOS has no setsid, and a du without GNU's options
+        (bindir / name).write_text("#!/bin/bash\nexit 127\n")
+        (bindir / name).chmod(0o755)
     (tmp_path / "ena.sh").write_text(ENA_TOOL)
     if first is not None:
         (tmp_path / "source").write_text(first)
     outs = [tmp_path / f"R{n}.gz" for n in ((1, 2) if layout == "PE" else (0,))]
     env = {"PATH": f"{bindir}:{Path(PIGZ).parent}:/usr/bin:/bin", "TMPDIR": str(tmp), "ENA": ena, "SRA": sra,
-           "SRA_STALL": "3", "SRA_CONVERT_STALL": "3", "PIDS": str(tmp_path / "pids"),
+           "SRA_STALL": "3", "SRA_LOCAL_STALL": "3" if sra == "convert" else "60", "PIDS": str(tmp_path / "pids"),
            "CALLS": str(tmp_path / "calls"), "SRA_SOURCE_FILE": str(tmp_path / "source")}
     res = subprocess.run(["bash", str(SCRIPTS / "fetch_reads.sh"), layout, "SRR1,SRR2", "SRA", "2",
                           str(tmp_path / "scratch"), str(tmp_path / "ena.sh"), "S", *map(str, outs)],
@@ -351,9 +356,11 @@ def _alive(pid):
 
 
 @need_pigz
-@pytest.mark.parametrize("sra,tool", [("silent", "prefetch"), ("cut", "prefetch"), ("convert", "fasterq-dump")])
+@pytest.mark.parametrize("sra,tool", [("silent", "prefetch"), ("cut", "prefetch"), ("refs", "prefetch"),
+                                      ("convert", "fasterq-dump")])
 def test_a_silent_sra_is_left_for_ena(tmp_path, sra, tool):
-    """Silent from the start, or after some data: the tool is stopped, with the
+    """Silent from the start, after some data, or on the reference sequences of
+    an aligned run; or a conversion that hangs: the tool is stopped, with the
     program it started, and ENA takes over."""
     res, reads, calls = _fetch(tmp_path, "PE", "sra\n", "ok", sra)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -364,9 +371,11 @@ def test_a_silent_sra_is_left_for_ena(tmp_path, sra, tool):
 
 
 @need_pigz
-def test_a_slow_sra_is_not_stopped(tmp_path):
-    """Longer than the limit in all, but never without data for that long."""
-    res, reads, calls = _fetch(tmp_path, "PE", "sra\n", "ok", "slow")
+@pytest.mark.parametrize("sra", ["slow", "verify"])
+def test_a_slow_sra_is_not_stopped(tmp_path, sra):
+    """Longer than the limit in all, but never without data for that long; or
+    a complete file that prefetch reads back to check, writing nothing."""
+    res, reads, calls = _fetch(tmp_path, "PE", "sra\n", "ok", sra)
     assert res.returncode == 0 and "stopped" not in res.stdout, res.stdout + res.stderr
     assert reads[0] == ["sra SRR1 1", "sra SRR2 1"] and calls == ["SRA SRR1", "SRA SRR2"]
 

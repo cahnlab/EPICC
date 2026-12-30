@@ -51,25 +51,40 @@ gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly; a file wi
 }
 
 # SRA's tools wait on a silent server for ten minutes or more, some for ever.
-# Each is stopped once the files in DIR haven't changed for that many seconds.
-SRA_STALL="${SRA_STALL:-120}"              # a download: as curl's --speed-time
-SRA_CONVERT_STALL="${SRA_CONVERT_STALL:-900}"  # a conversion, all local: only a slow disk stops it for long
+# Each is stopped once the files in DIR haven't changed for SRA_STALL seconds
+# (as curl's --speed-time). When the run's file in DIR/RUN is complete, what is
+# left is local work: prefetch reads the whole file back to check it, writing
+# nothing, then fasterq-dump converts it. Only a slow disk stops that for long,
+# so it gets SRA_LOCAL_STALL seconds.
+# No setsid and no du here: macOS lacks the first, and the second's options.
+SRA_STALL="${SRA_STALL:-120}"
+SRA_LOCAL_STALL="${SRA_LOCAL_STALL:-900}"
 running=""          # the process group of the tool, stopped with this script
 trap '[[ -z "$running" ]] || kill -TERM -- "-$running" 2>/dev/null || true' EXIT
-unless_stalled() {  # unless_stalled SECONDS DIR COMMAND...
-    local limit=$1 watched=$2 size last="" since=$SECONDS status=0
+downloaded() {  # downloaded DIR/RUN: under its final name, and nothing else under way
+    [[ -n "$(find "$1" -name '*.sra*' ! -name '*.tmp' ! -name '*.prf' ! -name '*.prt' ! -name '*.lock' 2>/dev/null)" &&
+       -z "$(find "$1" -name '*.tmp' 2>/dev/null)" ]]
+}
+unless_stalled() {  # unless_stalled DIR RUN COMMAND...
+    local watched=$1 run=$2 limit files last="" since=$SECONDS status=0
     shift 2
-    # A group of its own, as SRA's commands start a second program that would
-    # outlive them
-    setsid "$@" &
+    # A group of its own (set -m), as SRA's commands start a second program
+    # that would outlive them
+    set -m
+    "$@" </dev/null &
     running=$!
+    set +m
     while kill -0 "$running" 2>/dev/null; do
         sleep 1
-        # Bytes and blocks: a file given its full size at once still fills up
-        size=$(du -s --block-size=1 --apparent-size "$watched" 2>/dev/null; du -s --block-size=1 "$watched" 2>/dev/null) || true
-        if [[ "$size" != "$last" ]]; then
-            last=$size since=$SECONDS
-        elif (( SECONDS - since >= limit )); then
+        # Sizes and blocks: a file given its full size at once still fills up
+        files=$(ls -lnsR "$watched" 2>/dev/null) || true
+        if [[ "$files" != "$last" ]]; then
+            last=$files since=$SECONDS
+            continue
+        fi
+        limit=$SRA_STALL
+        (( SECONDS - since < limit )) || ! downloaded "$watched/$run" || limit=$SRA_LOCAL_STALL
+        if (( SECONDS - since >= limit )); then
             printf "%s stopped: no progress for %s s\n" "$1" "$limit"
             kill -TERM -- "-$running" 2>/dev/null || true
             sleep 2
@@ -113,9 +128,9 @@ from_sra() {
         # many small requests, many times slower. prefetch leaves out runs
         # above 20 GB without --max-size. It makes the folder $dir/$nb, with
         # the reference sequences of an aligned run beside it.
-        unless_stalled "$SRA_STALL" "$dir" \
+        unless_stalled "$dir" "$nb" \
             prefetch --max-size u --output-directory "$dir" "$nb" || return 1
-        unless_stalled "$SRA_CONVERT_STALL" "$dir" \
+        unless_stalled "$dir" "$nb" \
             fasterq-dump -e "$threads" --temp "$dir" --outdir "$dir" "$dir/$nb" || return 1
         # fasterq-dump writes <acc>_1/_2 for a paired run and <acc>.fastq
         # for a single-end one, so a Read_layout that contradicts the run
