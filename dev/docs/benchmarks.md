@@ -19,7 +19,7 @@ Memory and runtime tiers of `profiles/default/config.yaml` (threads are set per 
 | `low` | 1 GB | 1h | Stats, dispatchers |
 | `standard` | 2 GB | 2h | Index checks, links, light processing |
 | `light` | 4 GB | 8h | FastQC, fastp, streaming genome checks, JASPAR/TaxId lookups, R steps on count tables but the DEG calls |
-| `download` | 4 GB | 12h | Read downloads (ENA, fasterq-dump fallback, reads taken out of a BAM), BAM fetches |
+| `download` | 4 GB | 12h | Read downloads (ENA, SRA with prefetch and fasterq-dump, reads taken out of a BAM), BAM fetches |
 | `intermediate` | 8 GB | 4h | Read counting, sRNA tracks, UpSet plots |
 | `heavy` | 16 GB | 8h | Peak calling, merging, STAR index, mC bigwigs |
 | `heavier` | 32 GB | 8h | Alignment, coverage tracks |

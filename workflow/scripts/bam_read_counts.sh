@@ -13,10 +13,10 @@
 set -euo pipefail
 
 bam=$1 layout=$2
-first=()
+first=()    # may stay empty: "${first[@]}" alone is then an error under set -u before bash 4.4
 [[ "$layout" == PE ]] && first=(-f 0x40)
-total=$(samtools view -c "${first[@]}" -F 0x900 "$bam")
-mapped=$(samtools view -c "${first[@]}" -F 0x904 "$bam")
+total=$(samtools view -c ${first[@]+"${first[@]}"} -F 0x900 "$bam")
+mapped=$(samtools view -c ${first[@]+"${first[@]}"} -F 0x904 "$bam")
 multi=$(samtools view -F 0x804 -e 'flag.secondary || [NH] > 1' "$bam" | cut -f1 \
         | LC_ALL=C sort -u -S 512M -T "${TMPDIR:-/tmp}" | wc -l)
 echo "$total $mapped $multi"

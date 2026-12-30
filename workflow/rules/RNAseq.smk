@@ -543,7 +543,7 @@ rule create_GO_database:
     conda: CONDA_ENV_RNA
     shell:
         """
-        {{
+        (
         rm -rf {output.godb}
         # gaf_file / gene_info_file may be HTTP(S) URLs: fetched to a temp file,
         # then read like a local one, gzipped or plain.
@@ -580,7 +580,7 @@ rule create_GO_database:
         ncbi_taxid=$(python3 -c "import json; print(json.load(open('{input.taxid_file}'))['ncbi_taxid'])")
         printf "Creating GO database for {params.ref_genome} (TaxId: $ncbi_taxid)\n"
         Rscript "{params.script}" "{output.gaf}" "{output.geneinfo}" "{params.ref_genome}" "{params.genus}" "{params.species}" "$ncbi_taxid"
-        }} 2>&1 | tee -a "{log}"
+        ) 2>&1 | tee -a "{log}"
         """
 
 rule perform_GO_on_target_file:

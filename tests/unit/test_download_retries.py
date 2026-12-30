@@ -3,8 +3,9 @@
 EBI refuses connections in bursts (curl exit 7) and cuts long transfers
 (exit 56). curl's --retry covers neither, so ena_download.sh retries refused
 connections with --retry-connrefused and resumes a cut transfer with -C -,
-while a 404 (no FASTQ at ENA) must still fail at once so fetch_reads.sh goes
-straight to fasterq-dump. ena_download.sh runs here against a local server,
+from a little before the cut (ENA writes an error message there), while a 404
+(no FASTQ at ENA) must still fail at once so fetch_reads.sh goes straight to
+fasterq-dump. ena_download.sh runs here against a local server,
 with its host, delays and stall time swapped for the test's. The downloads
 with no fallback (Rfam, genome FASTA/GFF, dmC and read URLs) share CURL_RETRY,
 which retries every error: safe only when curl writes to a file, as a retried
@@ -30,6 +31,10 @@ SAMPLE_TREE = (REPO / "workflow" / "rules" / "sample_tree.smk").read_text()
 FETCH_READS = (REPO / "workflow" / "scripts" / "fetch_reads.sh").read_text()
 
 ACC = "SRR1234545"            # 7 digits: ENA's folder is SRR123/005/
+# What ENA wrote inside a file, before cutting it, on 2026-12-29
+ENA_ERROR = (b"<Error><Code>ConnectionClosedException</Code><Message>Premature end of Content-Length delimited "
+             b"message body</Message><ErrorMessage/><RequestId/></Error>")
+REDO = 100_000               # for ena_download.sh's redo_bytes, on files of 1 MB
 FILE_PATH = f"/vol1/fastq/SRR123/005/{ACC}/{ACC}.fastq.gz"
 
 
@@ -79,10 +84,12 @@ class _Server:
                         mode, outer.first = outer.first, None
                         if mode != "stall_empty":
                             self.wfile.write(body[: len(body) // 2])
+                            if mode == "error_text":
+                                self.wfile.write(ENA_ERROR)
                             self.wfile.flush()
                         if mode == "late_cut":
                             time.sleep(3)          # past a scaled 2 s --retry-max-time window
-                        elif mode != "cut":
+                        elif mode not in ("cut", "error_text"):
                             time.sleep(20)         # well past the test's 2 s stall time and curl's speed window
                         self.connection.close()
                         return
@@ -104,12 +111,13 @@ def _script_for(tmp_path, port, retry_max_time=120):
     shorter window for curl's own retries."""
     text = ENA_SCRIPT.read_text()
     for s in ("https://ftp.sra.ebi.ac.uk", "--retry-delay 10", "sleep 10",
-              "--speed-time 120", "--retry-max-time 120"):
+              "--speed-time 120", "--retry-max-time 120", "redo_bytes=1000000\n"):
         assert s in text, s
     text = (text.replace("https://ftp.sra.ebi.ac.uk", f"http://127.0.0.1:{port}")
                 .replace("--retry-delay 10", "--retry-delay 1")
                 .replace("sleep 10", "sleep 1")
                 .replace("--speed-time 120", "--speed-time 2")
+                .replace("redo_bytes=1000000\n", f"redo_bytes={REDO}\n")
                 .replace("--retry-max-time 120", f"--retry-max-time {retry_max_time}"))
     script = tmp_path / "ena_download.sh"
     script.write_text(text)
@@ -139,7 +147,24 @@ def test_refused_then_cut_transfer_is_resumed(tmp_path, payload):
     assert "Failed to connect" in res.stderr               # refused, then retried
     assert "curl exit 18), resuming, attempt 2" in res.stdout
     ranges = [r for _, r in srv.requests]
-    assert ranges[0] is None and ranges[1] == f"bytes={len(payload) // 2}-"
+    assert ranges[0] is None and ranges[1] == f"bytes={len(payload) // 2 - REDO}-"
+
+
+@pytest.mark.parametrize("size", [1_000_000, 1000])       # and one shorter than what is redone
+def test_error_text_in_a_cut_file_is_not_kept(tmp_path, size):
+    """ENA writes its error in the file, then cuts it: a download resumed after
+    that text has the right size and wrong bytes."""
+    data = gzip.compress(random.Random(0).randbytes(size))
+    srv = _Server(data, first="error_text")
+    srv.start()
+    time.sleep(0.3)
+    try:
+        res = _run(_script_for(tmp_path, srv.port), tmp_path / "out")
+    finally:
+        srv.stop()
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "resuming, attempt 2" in res.stdout
+    assert (tmp_path / "out" / f"{ACC}.fastq.gz").read_bytes() == data
 
 
 def test_stalled_transfer_with_data_is_resumed(tmp_path, payload):
@@ -156,7 +181,7 @@ def test_stalled_transfer_with_data_is_resumed(tmp_path, payload):
     assert (tmp_path / "out" / f"{ACC}.fastq.gz").read_bytes() == payload
     assert "curl exit 28), resuming" in res.stdout
     ranges = [r for _, r in srv.requests]
-    assert ranges[0] is None and ranges[1] == f"bytes={len(payload) // 2}-"
+    assert ranges[0] is None and ranges[1] == f"bytes={len(payload) // 2 - REDO}-"
 
 
 def test_stall_before_any_data_goes_to_the_fallback(tmp_path, payload):
