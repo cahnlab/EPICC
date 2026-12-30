@@ -37,7 +37,7 @@ fetch_url() {  # fetch_url URL DEST
 is_bam() {  # is_bam PATH: a BAM by its name (a URL's ?query and #fragment and SRA's .1 aside), any case
     local name="$1"
     if [[ "$name" == http://* || "$name" == https://* ]]; then name="${name%%[?#]*}"; fi
-    name="${name,,}"
+    name=$(tr '[:upper:]' '[:lower:]' <<< "$name")
     [[ "$name" == *.bam || "$name" =~ \.bam\.[0-9]+$ ]]
 }
 
@@ -183,7 +183,8 @@ if [[ "$fastq_path" == "SRA" ]]; then
     if [[ -s "${SRA_SOURCE_FILE:-}" ]]; then first=$(< "$SRA_SOURCE_FILE"); fi
     if [[ "$first" == sra ]]; then second=ena; else first=ena second=sra; fi
     if ! "from_$first"; then
-        printf "%s download failed, falling back to %s for %s %s\n" "${first^^}" "${second^^}" "$layout" "$label"
+        printf "%s download failed, falling back to %s for %s %s\n" \
+            "$(tr '[:lower:]' '[:upper:]' <<< "$first")" "$(tr '[:lower:]' '[:upper:]' <<< "$second")" "$layout" "$label"
         if ! "from_$second"; then
             printf "ERROR: %s could be downloaded from neither ENA nor SRA. %s\n" "$seq_id" "$problem"
             exit 1

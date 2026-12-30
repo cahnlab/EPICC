@@ -1212,8 +1212,10 @@ rule making_stranded_matrix_on_targetfile:
         # stranded ones are 'gN_nostrand', those of a file with none keep
         # 'gN'. merging_matrix gives the groups their region labels.
         python3 "{TARGET_REGIONS_SCRIPT}" split "{params.strand}" "$TMPDIR/regions" {params.groups} > "$TMPDIR/groups.tsv"
-        mapfile -t regions < <(cut -f1 "$TMPDIR/groups.tsv")
-        mapfile -t labels < <(cut -f2 "$TMPDIR/groups.tsv")
+        regions=() labels=()
+        while IFS=$'\t' read -r region label; do
+            regions+=("$region") labels+=("$label")
+        done < "$TMPDIR/groups.tsv"
         printf "Making {params.strand} strand {params.matrix} matrix for {params.env} {params.target_name} on {params.ref_genome} (${{#regions[@]}} region group(s))\n"
         if [[ "{params.env}" == "mC" ]]; then
             computeMatrix {params.base_mc} -R "${{regions[@]}}" -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs_mc} -b {params.before} -a {params.after} {params.middle} -p {threads} -o "$TMPDIR/matrix.gz"
