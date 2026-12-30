@@ -87,13 +87,18 @@ def _speed(rate):
 def compare(runs, measure=measure):
     """(source, message) from timing both servers on one of the runs,
     [(accession, paired), ...]: a run only one of them has says nothing about
-    the other's speed, so the next one is tried."""
+    the other's speed, so the next one is tried. An ENA that never answers goes
+    second even when SRA can't be timed: each job would wait for it."""
+    answered = False
     for accession, paired in runs[:MAX_RUNS]:
         ena = measure(ena_url(accession, paired))
+        answered = answered or ena != 0
         sra = None if ena is None else measure(sra_url(accession))
         if sra is not None:
             break
     else:
+        if not answered:
+            return "sra", "ENA no answer, SRA's Amazon server lacks these runs: SRA first"
         return "ena", "nothing to time that both ENA and SRA's Amazon server have: ENA first"
     source = "sra" if sra > SRA_ADVANTAGE * ena else "ena"
     note = ""

@@ -60,7 +60,9 @@ gz_append() {  # gz_append SRC DEST: gzip members concatenate cleanly; a file wi
 SRA_STALL="${SRA_STALL:-120}"
 SRA_LOCAL_STALL="${SRA_LOCAL_STALL:-900}"
 running=""          # the process group of the tool, stopped with this script
-trap '[[ -z "$running" ]] || kill -TERM -- "-$running" 2>/dev/null || true' EXIT
+# KILL, as prefetch goes on after a TERM while its server is silent; its files
+# are in SCRATCH, which the caller removes
+trap '[[ -z "$running" ]] || kill -KILL -- "-$running" 2>/dev/null || true' EXIT
 downloaded() {  # downloaded DIR/RUN: under its final name, and nothing else under way
     [[ -n "$(find "$1" -name '*.sra*' ! -name '*.tmp' ! -name '*.prf' ! -name '*.prt' ! -name '*.lock' 2>/dev/null)" &&
        -z "$(find "$1" -name '*.tmp' 2>/dev/null)" ]]
@@ -132,6 +134,7 @@ from_sra() {
             prefetch --max-size u --output-directory "$dir" "$nb" || return 1
         unless_stalled "$dir" "$nb" \
             fasterq-dump -e "$threads" --temp "$dir" --outdir "$dir" "$dir/$nb" || return 1
+        rm -rf "${dir:?}/$nb"         # converted: only its FASTQs are needed
         # fasterq-dump writes <acc>_1/_2 for a paired run and <acc>.fastq
         # for a single-end one, so a Read_layout that contradicts the run
         # would otherwise concatenate missing files into empty outputs. ENA may
@@ -183,6 +186,7 @@ if [[ "$fastq_path" == "SRA" ]]; then
     if [[ -s "${SRA_SOURCE_FILE:-}" ]]; then first=$(< "$SRA_SOURCE_FILE"); fi
     if [[ "$first" == sra ]]; then second=ena; else first=ena second=sra; fi
     if ! "from_$first"; then
+        rm -rf "$scratch/$first".* || true    # its files, before the other server's come
         printf "%s download failed, falling back to %s for %s %s\n" \
             "$(tr '[:lower:]' '[:upper:]' <<< "$first")" "$(tr '[:lower:]' '[:upper:]' <<< "$second")" "$layout" "$label"
         if ! "from_$second"; then

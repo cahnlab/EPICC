@@ -82,20 +82,21 @@ SRA_SOURCE_FILE = f"{RESULTS_DIR}/.epicc/{SOURCE_FILE}"
 def sra_runs_to_fetch(jobs):
     """[(accession, paired), ...] of the SRA runs these jobs download. When
     none does and a checkpoint is among them (`epicc output` of a heatmap),
-    the downloads may be known only after it: those of the samples not trimmed
-    yet."""
+    they may be known only after it: those of the samples not trimmed yet."""
+    def sra(fetch):
+        runs = {}
+        for uid, paired in fetch:
+            seq_id, path = UID_SOURCE[uid]
+            if path == "SRA":
+                runs.update(dict.fromkeys((acc, paired) for acc in seq_id.split(",")))
+        return list(runs)
     jobs = list(jobs)
-    fetch = [(job.wildcards.uid, job.rule.name == "fetch_reads_pe") for job in jobs
-             if job.rule.name in ("fetch_reads_pe", "fetch_reads_se")]
-    if not fetch and any(job.is_checkpoint for job in jobs):
-        fetch = [(row["uid"], row["Read_layout"] == "PE") for _, row in samples.iterrows()
-                 if row["Sample_ID"] in TREE_TRIM and not os.path.isdir(TREE_TRIM[row["Sample_ID"]])]
-    runs = {}
-    for uid, paired in fetch:
-        seq_id, path = UID_SOURCE[uid]
-        if path == "SRA":
-            runs.update(dict.fromkeys((acc, paired) for acc in seq_id.split(",")))
-    return list(runs)
+    runs = sra((job.wildcards.uid, job.rule.name == "fetch_reads_pe") for job in jobs
+               if job.rule.name in ("fetch_reads_pe", "fetch_reads_se"))
+    if not runs and any(job.is_checkpoint for job in jobs):
+        runs = sra((row["uid"], row["Read_layout"] == "PE") for _, row in samples.iterrows()
+                   if row["Sample_ID"] in TREE_TRIM and not os.path.isdir(TREE_TRIM[row["Sample_ID"]]))
+    return runs
 
 # A download's files, the tools' scratch included, go in a folder under the
 # results' .tmp/ even with use_node_tmpdir, as they can be too large for a
