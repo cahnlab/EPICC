@@ -50,6 +50,20 @@ def test_one_set_of_dependencies():
     assert norm(env) == {d for d in norm(recipe) if not d.startswith(("python>", "pyyaml"))}
 
 
+def test_tools_that_decide_the_results_have_one_version():
+    """One release gives the same results wherever its envs are built."""
+    tools = ("bowtie bowtie2 chromap star bismark mm2plus shortstack samtools bedtools fastp seqkit infernal gffread "
+             "subread macs2 seacr epic2 idr meme manorm metilene deeptools ont-modkit bioconductor-dmrcaller "
+             "bioconductor-edger bioconductor-limma bioconductor-topGO").split()
+    found = set()
+    for env in sorted((ROOT / "workflow" / "envs").glob("*.yaml")):
+        for name, version in re.findall(r"^  - ([\w.-]+)([^\s#]*)", env.read_text(), re.M):
+            if name in tools:
+                assert re.fullmatch(r"=\d[\w.]*", version), f"{env.name}: {name}{version}"
+                found.add(name)
+    assert found == set(tools)
+
+
 @pytest.fixture(scope="module")
 def prefix(tmp_path_factory):
     """A prefix filled by the recipe's build script, with a python of its own:

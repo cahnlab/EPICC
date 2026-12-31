@@ -349,6 +349,14 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 **Alternatives considered**: Downloading the release binary at run time: a rule and a folder of its own, and a network access from a compute node.
 
+### The tools that decide the results are pinned to the tested versions
+
+**Decision**: In `workflow/envs/`, the aligners, trimmer, peak and DMR callers, counters, read and interval tools, motif tools and the statistics packages (edgeR, limma, topGO, DMRcaller) are pinned to one version each (`bowtie2=2.5.5`), that of the ColCEN run of the 1.0 package. Snakemake is `>=9,<10` in `config/epicc-env.txt`, the recipe and `pyproject.toml`. Plotting packages, compression, file converters and the clients of public servers (`sra-tools`, `ncbi-datasets-cli`) stay free. To move a pin: change it, solve the env, run the test sets, and give it a changelog line; do it as part of a release.
+
+**Rationale**: The envs are built on each user's machine at the first run, so with free versions two installations of one release could give different results, and a new major version of a tool could break a release already out. A download client must follow its server, so an old one is the risk there.
+
+**Alternatives considered**: (1) Lock files with every package and build (`*.pin.txt`). Rejected for now: one per platform, to be made anew at each change, and a build removed upstream makes the env impossible to create. (2) Lower bounds only. Rejected: they let the results change without a change in EPICC. (3) The same samtools everywhere. Not possible now: epic2 needs an older htslib than samtools 1.25 does.
+
 ---
 
 ## Reference Genomes and Annotations

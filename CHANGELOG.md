@@ -200,7 +200,8 @@ Changes since 0.9.0.
 - Local runs keep within the memory of the machine.
 - Lower memory reservations for downloads and light steps.
 - Motif analysis has 24 hours on a cluster instead of 8, for large peak sets.
-- Snakemake older than version 9 is refused at the start.
+- Snakemake older than version 9 is refused at the start, and version 10 is not installed.
+- The aligners, peak callers, counting tools and statistics packages have fixed versions, those EPICC was tested with, so two installations of one release give the same results.
 
 ### Documentation
 

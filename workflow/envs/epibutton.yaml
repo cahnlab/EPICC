@@ -5,16 +5,16 @@ channels:
   - defaults
 dependencies:
   - pigz
-  - samtools
-  - fastqc
-  - fastp
-  - seqkit>=2.0.0   # NEXTflex v3 deduplication (deduplicate_srna): rmdup -P came in 2.0.0
+  - samtools=1.25
+  - fastqc=0.13.0
+  - fastp=1.4.0
+  - seqkit=2.14.0   # NEXTflex v3 deduplication (deduplicate_srna): rmdup -P came in 2.0.0
   - sra-tools>=3
-  - bedtools
-  - gffread
-  - infernal>=1.1
+  - bedtools=2.31.1
+  - gffread=0.12.9
+  - infernal=1.1.5
   - ncbi-datasets-cli
-  - deeptools>=4.0.0,<5
+  - deeptools=4.1.0
   - ucsc-bedgraphtobigwig
   - ucsc-bigwigtobedgraph
   - poppler

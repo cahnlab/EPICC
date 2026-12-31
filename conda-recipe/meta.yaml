@@ -38,7 +38,7 @@ requirements:
   run:
     # Snakemake 9 needs 3.11.
     - python >=3.11
-    - snakemake >=9.0
+    - snakemake >=9.0,<10
     - pyyaml
     - snakemake-executor-plugin-slurm
     # 0.6.1 strips SLURM_CONF from the inner srun's environment (fixed in 0.6.2).

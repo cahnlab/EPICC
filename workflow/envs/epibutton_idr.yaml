@@ -5,6 +5,6 @@ channels:
   - defaults
 dependencies:
   - numpy<=1.19
-  - idr
-  - bedtools
-  - meme>=5
+  - idr=2.0.4.2
+  - bedtools=2.31.1
+  - meme=5.5.9

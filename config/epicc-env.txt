@@ -1,4 +1,4 @@
-snakemake>=9
+snakemake>=9,<10
 snakemake-executor-plugin-slurm
 # jobstep 0.6.1 strips SLURM_CONF from the env it hands the inner srun, which
 # breaks every job on clusters where that variable is the only route to
