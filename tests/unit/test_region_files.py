@@ -118,14 +118,15 @@ def test_browser_values_of_each_region(tmp_path, name):
         out = SimpleNamespace(**{k: str(tmp_path / f"{k}.{number}") for k in (
             "filenames", "genes", "tes", "genes_density", "tes_density", "htstart", "htwidth", "name", "extras",
             "tempgenes", "templocus")},
-            temparray=str(tmp_path / f"a{number}.npz"), tempvalues=str(tmp_path / f"v{number}.tab"))
+            temparray=str(tmp_path / f"a{number}.npz"), tempvalues=str(tmp_path / f"v{number}.tab"),
+            trackfolder=str(tmp_path / f"tracks{number}"))
         proc = run(shell_of(
             "combined_analysis.smk", "prep_browser_on_region",
             input=SimpleNamespace(target_file=str(target), chrom_sizes="chrom.sizes", gff="g.gff",
                                   all_genes="genes.bed", TE_file="te.bed"),
             output=out, threads=1, log=str(tmp_path / "log"),
             params=SimpleNamespace(target_name="t", sample_keys="s__RNA", sample_table="table.txt",
-                                   trackfolder=str(tmp_path / f"tracks{number}"), regionID=f"line{number}",
+                                   regionID=f"line{number}",
                                    extra_tracks="", browser_scales="type", mc_scales="False",
                                    cg_scale=1, chg_scale=1, chh_scale=1),
         ).replace("< table.txt", "<<< $'s.bw\\ts__RNA\\tRNA'"), tmp_path)
@@ -158,6 +159,7 @@ def test_gtf_from_a_url(tmp_path):
         for name, ok in (("g.gtf", True), ("z.gtf.gz?download=1", True), ("g.txt", False)):
             script = shell_of("environment_setup.smk", "check_gtf", input=SimpleNamespace(gff="g.gff"),
                               output=SimpleNamespace(gtf="out.gtf"), threads=1, log="log", CURL_RETRY="--retry 0",
+                              SCRIPTS_FOLDER=REPO / "workflow" / "scripts",
                               params=SimpleNamespace(gtf=f"http://127.0.0.1:{server.server_address[1]}/{name}",
                                                      ref_genome="G"))
             proc = run(script, tmp_path)

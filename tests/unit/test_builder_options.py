@@ -319,11 +319,12 @@ class TestBuilderDeg:
         for key in ("srna_deg_fdr", "srna_deg_min_log2fc", "srna_deg_prior_count"):
             assert f'"{key}", "{key[5:]}", degSpecs().{key[9:]}, "RNA-seq"' in html
         assert '["", "same as RNA-seq"]' in html
+        assert '"srna_deg_normalization"' in html
         assert "cfg.deg_options = deg.deg_options;" in html
         assert "degFromConfig(cfg, configState);" in html
 
     def test_builder_keys_match_the_pipeline(self, html):
-        from deg_options import DEG_DEFAULTS, DEG_TESTS
+        from deg_options import DEG_DEFAULTS, DEG_TESTS, SRNA_DEFAULTS, SRNA_NORMALIZATIONS
         m = re.search(r'buildSelectRow\("Test:", "deg_test", (\[.*?\])', html)
         assert tuple(eval(m.group(1))) == DEG_TESTS
         m = re.search(r'deg_test: "(\w+)", deg_fdr: ([\d.]+), deg_min_log2fc: ([\d.]+), '
@@ -331,6 +332,9 @@ class TestBuilderDeg:
         assert (m.group(1), float(m.group(2)), float(m.group(3)), float(m.group(4))) == \
             (DEG_DEFAULTS["test"], DEG_DEFAULTS["fdr"], DEG_DEFAULTS["min_log2fc"],
              DEG_DEFAULTS["prior_count"])
+        m = re.search(r"function srnaNormalizations\(\) \{ return (\[.*?\]);", html)
+        assert tuple(eval(m.group(1))) == SRNA_NORMALIZATIONS
+        assert f'srna_deg_normalization: "{SRNA_DEFAULTS["normalization"]}"' in html
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")

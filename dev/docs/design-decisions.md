@@ -598,6 +598,14 @@ seqkit has no command that writes exact counts per read length (`seqkit watch` d
 
 **Alternatives considered**: (1) Fix `get_available_bam` in place, keeping the results-side copy for ChIP/ATAC. Rejected: other data types read their alignment from the cache, and a second route would keep the `copied__` path, `track_copied_chip` and `REPLICATE_TRACKS_IN_RESULTS` alive. (2) A global `aligned_bams` toggle with early checks, every row BAM or none (an earlier version of this PR). Dropped on review: it could not mix BAM and FASTQ samples, so adding BAMs to a finished run redid the samples already there. (3) Let the flag re-align every BAM sample, those already run included. Rejected: turning it on would silently redo finished samples; deleting a sample's cache folder does that on purpose. (4) Record each sample's route in the registration manifest when first planned. Rejected: a dry-run (`epicc validate`) or a failed first run would fix it; the cache's own files say what actually ran. (5) Realign or filter every BAM, as the pipeline does with reads. Rejected as the default: the point of giving a BAM is usually to keep one's own alignment; it is the flag. (6) Hand ShortStack the untagged BAM. Rejected: it breaks the joint run (above). (7) Check at import that an sRNA BAM holds one primary alignment per read. Rejected (decided: documented only). (8) Accept SAM and convert it (in a first version of this PR). Dropped on review. (9) Compare a local BAM with the genome's FASTA index at startup too (an earlier version). Dropped on review: the stale index after a `fasta_file` change (above); recording which `fasta_file` made an index would keep the early check, but is more machinery for the same result. (10) Leave imported samples out of the mapping-stats plot, or give them NA read counts. Dropped on review: a mixed run should show every sample, the pre-aligned ones marked.
 
+### BAM indexes are `.csi` files
+
+**Decision**: Every BAM index the pipeline makes is a `.csi` (`samtools index -c`), whatever the genome.
+
+**Rationale**: A `.bai` can't index past 512 Mb, so `samtools index` stopped on the chromosomes of wheat and barley, for every data type. With an enriched region at 701 Mb of an 800 Mb chromosome, `alignmentSieve`, `bamCompare`, epic2 (`--guess-bampe`), ShortTracks and modkit read a BAM through its `.csi`, and epic2 and MACS2 called the region. IGV opens them too.
+
+**Alternatives considered**: (1) `.csi` only for genomes with a long chromosome. Rejected: the outputs' names would depend on the genome, and the branch that users of large genomes take would be the one never tested. (2) Stopping at the start with a message. Rejected: large plant genomes are to be supported.
+
 ---
 
 ## Read Trimming and Alignment
@@ -918,6 +926,22 @@ The shell edit reruns every genome's scan once, which the Development Stage allo
 **Rationale**: With the qlf test and a 2-fold cutoff (#124), no pombe cluster on `all_genes` passes (lowest FDR 0.11), so neither file was written and the run looked as if the step had failed or been skipped; the post-run test asked for the table and failed on a complete run. A header-only table says the comparison ran and called nothing, and RNA-seq and sRNA now give the same files.
 
 **Alternatives considered**: (1) Leaving the files out and making the test accept their absence: a missing file can't be told from a step that never ran. (2) Writing `unique_DEGs.txt` header-only too: no step reads it, and the summary already shows that no cluster is unique; it was left as it is.
+
+### sRNA tracks in reads per million mapped reads of the library
+
+**Decision**: The per-size tracks (`track_srna`, `track_merged_srna`) are scaled to the mapped reads of the whole library, all sizes. ShortTracks still makes them, and its values are multiplied by the share of the mapped reads that have the track's size.
+
+**Rationale**: ShortTracks scales to the reads of the BAM it is given, which holds one size. A mutant that has lost its 24-nt siRNAs then got a 24-nt track as high as the wild type's, and the 21-nt and 24-nt tracks of one sample could not be compared.
+
+**Alternatives considered**: (1) Per million of the trimmed reads, as the size plots have it. Rejected: a BAM used as it is has no trimmed reads. (2) ShortTracks on the whole BAM with `--mode readlength`. Rejected: its sizes are fixed, and `srna_min_size` / `srna_max_size` are options.
+
+### Differential sRNA clusters: TMM by default, total mapped reads as an option
+
+**Decision**: `srna_deg_options.normalization` is `tmm` (default) or `mapped_reads`. The second gives edgeR the mapped reads of each library as `lib.size`, for the 1-CPM filter too, and no TMM factors. RNA-seq has TMM only. The user docs say when to use each.
+
+**Rationale**: TMM is edgeR's recommendation when more than half of the features don't change, which holds for most comparisons. It doesn't for mutants that lose most of their siRNAs. In a simulation of 5,000 clusters where 70% lost 90% of their reads, TMM called 5% of the lost clusters down and every unchanged one up; total mapped reads called all the lost ones down and 9% of the unchanged ones up. With 30% lost, both found every lost cluster.
+
+**Alternatives considered**: (1) Total mapped reads as the default. Rejected: TMM is the standard, and total counts are biased as well when the composition of the libraries changes. (2) Column sums of the cluster counts, without TMM. Rejected: the reads outside the kept clusters would be left out, and the tracks are scaled to all mapped reads. (3) Spike-ins. They alone measure absolute changes, but few libraries have them.
 
 ---
 
@@ -1293,7 +1317,7 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 
 **Status**: current; what the pipeline doesn't know is dropped at import and named ("An unknown option, sheet column or profile rule stops the run"), rather than kept.
 
-**Decision**: Every option of `config/epicc-options.yaml` has a field in the builder, except those a user should not change (the four preset mapping strategies, `rna_tracks.*.file_order`/`param_bg`, `heatmaps.*.base`/`base_mc`) and `alt_te_file`, which belongs to one run. About a hundred of the fields come from one table, `optionFields()`, which gives an option's path, type, default, bounds and help; the row, export, import and checks are derived from it. A field is exported only when it differs from the default. What an imported file holds without a field is kept as it is, exported unchanged and named after the import. A test fails when an option of the shipped file is neither a field nor on the list of exceptions, or when a default differs. Fields that few users need are in folded blocks, and a field that the current choices make useless (the other DMR caller's thresholds) is hidden. User-chosen Bowtie2 settings go in a `custom` mapping strategy, and the presets stay fixed.
+**Decision**: Every option of `config/epicc-options.yaml` has a field in the builder, except those a user should not change (the four preset mapping strategies, `rna_tracks.*.param_bg`, `heatmaps.*.base`/`base_mc`) and `alt_te_file`, which belongs to one run. About a hundred of the fields come from one table, `optionFields()`, which gives an option's path, type, default, bounds and help; the row, export, import and checks are derived from it. A field is exported only when it differs from the default. What an imported file holds without a field is kept as it is, exported unchanged and named after the import. A test fails when an option of the shipped file is neither a field nor on the list of exceptions, or when a default differs. Fields that few users need are in folded blocks, and a field that the current choices make useless (the other DMR caller's thresholds) is hidden. User-chosen Bowtie2 settings go in a `custom` mapping strategy, and the presets stay fixed.
 
 **Rationale**: Importing a file and exporting it lost 113 of 251 values without a word, among them the DMR caller, the Bismark options and the ATAC settings. Nothing tied the form to the options file, so each new option had to be remembered in four places (state, row, export, import), and one field ("Max insert length") was shown but never exported. A `custom` strategy needs no pipeline change, since a strategy is looked up by its name, and leaves `default` meaning the same thing in every project. A strategy's MAPQ is a number, `min_mapq`: the `filter` it replaces looked like samtools options, but only its `-q` number was read, so anything added to it was ignored without a word.
 
@@ -1367,6 +1391,14 @@ The peak and TSS plots, until then two near-identical scripts, are one, `R_Upset
 **Rationale**: `epicc` caps a local run at the machine's memory, and Snakemake starts only the jobs whose reservations fit together, so a 16 or 32 GB reservation let one download or one FastQC run at a time on a 32 GB laptop (S. pombe, 2026-12-21: 11 of 494 steps after an hour). On a cluster an oversized reservation waits longer in the queue. Measured on a 12.2 GB paired-end run, the largest peaks of the `light` rules are below 1 GB, except fastp (1.35 GB with 4 threads); 4 GB covers them with room, and covers a paired BAM of about 600 M unaligned reads (fewer aligned ones, whose records carry CIGAR and tags), which `samtools collate` holds 1/64 of at a time.
 
 **Alternatives considered**: (1) Reservations sized from the input, as `plotting_heatmap_on_targetfile` does (`heatmap_memory.py`): these rules' memory barely depends on it, except collate's, and a rule edit for each would touch the cache rules. (2) Lowering every one-thread rule: the plots and indices that grow with the data were measured only on S. pombe, which says little about large matrices or genomes. (3) 2 GB for the downloads, 2.5 times the ENA and fasterq-dump peak: a paired BAM of more than about 300 M reads would outgrow it. (4) The mC bigwigs and the DEG calls in `light`, as first proposed: pombe-sized inputs hid their growth, and measured at scale (`bedGraphToBigWig` about 3.3 GB for a whole human CHH track; the DEG heatmap 5.9 GB at 20,000 DEGs) they would outgrow 4 GB.
+
+### Memory by genome size for the index, alignment and DMR steps
+
+**Decision**: `workflow/scripts/genome_memory.py` works out `mem_mb` from the size of the genome's FASTA for every index build and alignment against the genome (STAR, Bowtie2, Bowtie, chromap, Bismark, mm2plus, ShortStack), `cache_mc_replicate_for_context`, `calibrate_dmr_min_diff` and `call_DMRs_for_pair_context`; `profiles/default` gives these a runtime only. `align_bismark` runs as many `--multicore` instances as its `mem_mb` has room for. The metilene driver and the calibration read one replicate in full at a time and join them by chromosome, which gives the same table with half the memory.
+
+**Rationale**: One request for all genomes was measured on *S. pombe* and *A. thaliana*. STAR allows itself 31 GB for a human index, against 16 GB asked for, and by the measured bytes per base Bismark at 8 instances needs about 55 GB on maize and 78 GB on human, against 32 GB asked for. Four replicates' CHH on maize need more than 100 GB for the DMRs even so, while a small genome needs 8 GB, not 64. The requests for large genomes are worked out from measurements on ColCEN and human chromosome 21, not measured on them. For wheat (14.5 Gb) `bowtie2-build` gets 104 GB, where it had 16. One limit stays: R can't hold more than 2^31 rows, and wheat has about twice as many CHH cytosines, so its CHH DMRs need the caches split by chromosome.
+
+**Alternatives considered**: (1) Larger tiers in the profile. Rejected: small genomes would wait in the queue for memory they don't use. (2) Streaming the metilene table from the CX reports without R. It would take next to no memory, but needs a join of reports whose chromosomes come in different orders; left for later.
 
 ---
 

@@ -92,6 +92,7 @@ class TestOutput:
             return types.SimpleNamespace(returncode=0)
 
         monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+        monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
         monkeypatch.chdir(tmp_path)
         assert epicc.cmd_output(args, []) == 0
         return seen

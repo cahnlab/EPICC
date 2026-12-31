@@ -98,7 +98,7 @@ class TestRelease:
     def tree(self, tmp_path, names, linked=True):
         adir = tmp_path / "sample_cache" / "sabc" / "t1" / "G" / "a1"
         adir.mkdir(parents=True)
-        for f in ("final.bam", "final.bam.bai", "align.txt"):
+        for f in ("final.bam", "final.bam.csi", "align.txt"):
             (adir / f).write_text("x")
         if linked:
             (adir / cache.LINKED).write_text("")
@@ -117,7 +117,7 @@ class TestRelease:
         adir, links = self.tree(tmp_path, ["a__G"])
         links[0].unlink()
         removed = self.release(tmp_path, adir, links)
-        assert sorted(Path(f).name for f in removed) == ["final.bam", "final.bam.bai"]
+        assert sorted(Path(f).name for f in removed) == ["final.bam", "final.bam.csi"]
         assert sorted(p.name for p in adir.iterdir()) == ["align.txt"]
 
     def test_keeps_bam_while_a_link_exists(self, tmp_path):

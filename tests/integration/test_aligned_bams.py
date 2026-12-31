@@ -334,13 +334,13 @@ def test_release_removes_the_cache_link_never_the_input(tmp_path):
     assert link.is_symlink() and cached == user_bam
     # Snakemake removes temp links once read; here, by hand
     link.unlink()
-    link.with_name(link.name + ".bai").unlink()
+    link.with_name(link.name + ".csi").unlink()
 
     report = f"{tmp_path}/results/ChIP/reports/flagstat_se__{sid}__Spombe.txt"
     res = run(report)
     assert res.returncode == 0, res.stderr[-3000:]
     assert f"Removed {imported} (keep_final_bams: false)" in res.stderr
-    assert not imported.is_symlink() and not imported.with_name("final.bam.bai").exists()
+    assert not imported.is_symlink() and not imported.with_name("final.bam.csi").exists()
     assert user_bam.exists()
 
     # The sample was run with its BAM used as it is: --force-bam-realign

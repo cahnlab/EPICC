@@ -157,13 +157,13 @@ def test_keep_final_bams_false_releases_the_tree_bam(tmp_path, sheets):
     link = tmp_path / "results" / "ChIP" / "mapped" / f"final__{OLD}__Spombe.bam"
     assert link.is_symlink() and (tree_bam.parent / "linked").exists()
     link.unlink()
-    link.with_name(link.name + ".bai").unlink()
+    link.with_name(link.name + ".csi").unlink()
 
     report = f"{tmp_path}/results/ChIP/reports/bt2_se__{OLD}__Spombe.txt"
     res = snakemake(tmp_path, a, "--", report, config=NOKEEP)
     assert res.returncode == 0, res.stderr[-3000:]
     assert f"Removed {tree_bam} (keep_final_bams: false)" in res.stderr
-    assert not tree_bam.exists() and not (tree_bam.parent / "final.bam.bai").exists()
+    assert not tree_bam.exists() and not (tree_bam.parent / "final.bam.csi").exists()
     assert (tree_bam.parent / "flagstat.txt").exists()
 
     stats = f"{tmp_path}/results/ChIP/reports/summary_ChIP_SE_mapping_stats_{OLD}__Spombe.txt"
@@ -259,7 +259,7 @@ def test_renamed_rna_sample_reuses_its_alignment(tmp_path, rna_sheets):
 
 
 def test_rnaseq_and_rampage_align_apart(tmp_path):
-    """Paired-end RAMPAGE swaps its mates and always deduplicates, so it
+    """Paired-end RAMPAGE always deduplicates, so it
     aligns under a different STAR digest from paired-end RNA-seq (the digest
     holds settings only, so samples with different reads compare)."""
     options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
@@ -277,10 +277,11 @@ def test_rnaseq_and_rampage_align_apart(tmp_path):
     assert len(rdigs) == 2
 
 
-def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
-    """The STAR digest's choices reach the align_rna command: RAMPAGE PE
-    swaps its mates and STAR marks its duplicates (NotMulti, with the 15
-    mate-2 bases); RNA-seq, under the default rna_deduplicate, does neither."""
+def test_rampage_keeps_mate_order_and_marks_duplicates(tmp_path):
+    """The STAR digest's choices reach the align_rna command: STAR
+    marks the duplicates of RAMPAGE PE (NotMulti, with the 15 mate-2 bases),
+    and not those of RNA-seq under the default rna_deduplicate. Both give
+    STAR read 1 first: RAMPAGE's 5' end, the TSS, is read 1's."""
     options = str(REPO_ROOT / "tests" / "integration" / "data" / "test_options_RNA.yaml")
     shells = {}
     for sid in ("WT_RNA_rep1", "WT_RAMPAGE_rep1"):
@@ -295,8 +296,10 @@ def test_rampage_swaps_mates_and_marks_duplicates(tmp_path):
         block = res.stdout.split("rule align_rna:", 1)[1].split("\nrule ", 1)[0]
         shells[sid] = block
     rampage, rnaseq = shells["WT_RAMPAGE_rep1"], shells["WT_RNA_rep1"]
-    assert '[[ "True" == True ]]' in rampage.split("Input file order")[0]
-    assert '[[ "False" == True ]]' in rnaseq.split("Input file order")[0]
+    for block in (rampage, rnaseq):
+        reads = re.search(r"fastqs=\((\S+) (\S+)\)", block).groups()
+        assert [re.search(r"__R([12])\.fastq", r).group(1) for r in reads] == ["1", "2"]
+        assert block.count("fastqs=(") == 1 and '--readFilesIn "${fastqs[@]}"' in block
     assert ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti "
             "--bamRemoveDuplicatesMate2basesN 15") in rampage
     assert "--bamRemoveDuplicatesMate2basesN" not in rnaseq
@@ -322,7 +325,7 @@ def test_rna_bam_is_released(tmp_path, rna_sheets):
     link = tmp_path / "results" / "RNA" / "mapped" / f"final__{RNA_OLD}__Spombe.bam"
     assert link.is_symlink() and (tree_bam.parent / "linked").exists()
     link.unlink()
-    link.with_name(link.name + ".bai").unlink()
+    link.with_name(link.name + ".csi").unlink()
 
     report = f"{tmp_path}/results/RNA/reports/star_se__{RNA_OLD}__Spombe.txt"
     res = snakemake(tmp_path, a, "--", report, config=NOKEEP)

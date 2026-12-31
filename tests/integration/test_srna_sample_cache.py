@@ -425,3 +425,18 @@ def test_dicer_range_of_shortstack_params_reaches_the_joint_run(tmp_path):
                config=("shortstack_params=--mmap u --dicermin 20 --dicermax 25",))
     assert out.count("--dicermin 20 --dicermax 25") >= 2  # per-sample and joint
     assert "-v m=20 -v n=25" in out
+
+
+def test_mapped_reads_are_counted_for_that_normalization_only(tmp_path):
+    with open(OPTIONS) as f:
+        name = re.search(r"^analysis_name: *\"?([^\"\s]+)", f.read(), re.M).group(1)
+    target = f"{tmp_path}/results/sRNA/chkpts/calling_differential_sRNA_clusters__{name}__{G}__on_new_clusters.done"
+    for normalization in ("tmm", "mapped_reads"):
+        extra = tmp_path / f"{normalization}.yaml"
+        extra.write_text(f"srna_deg_options:\n  normalization: {normalization}\n")
+        res = snakemake(tmp_path, SHEET, "--dry-run", "--printshellcmds",
+                        "--configfile", OPTIONS, str(extra), "--", target)
+        assert res.returncode == 0, res.stderr[-3000:]
+        assert re.search(rf"R_call_srna_DEGs\.R.* {normalization}$", res.stdout, re.M)
+        assert len(re.findall(r"^rule count_mapped_srna_reads:", res.stdout, re.M)) == (
+            5 if normalization == "mapped_reads" else 0)

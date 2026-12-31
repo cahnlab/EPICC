@@ -155,6 +155,8 @@ rule make_STAR_indices:
         # at startup, so we rm -rf before the call. Routing into the
         # genomes/ tree keeps temp work off any tmpfs/$TMPDIR.
         outtmpdir = f"{GENOMES_DIR}/{{ref_genome}}/STAR_index_tmp"
+    resources:
+        mem_mb = lambda wildcards, input, attempt: star_index_mem_mb(input.fasta, attempt)
     log:
         temp(os.path.join(RESULTS_DIR, "logs","STAR_index_{ref_genome}.log"))
     conda: CONDA_ENV_RNA
@@ -167,10 +169,12 @@ rule make_STAR_indices:
             nbases=$(python3 -c "import json; print(json.load(open('{input.genome_stats}'))['star_sa_index_nbases'])")
             star_idx="--genomeSAindexNbases $nbases"
         fi
+        # before the alignments: featureCounts would stop after them
+        python3 "{SCRIPTS_FOLDER}/normalize_gtf.py" --check "{input.gtf}"
         printf "\nBuilding STAR index directory for {wildcards.ref_genome} ($star_idx)\n"
         mkdir "{output.indices}"
         rm -rf "{params.outtmpdir}"
-        STAR --runThreadN {threads} --runMode genomeGenerate --genomeDir "{output.indices}" --genomeFastaFiles "{input.fasta}" --sjdbGTFfile "{input.gtf}" --outTmpDir "{params.outtmpdir}" $star_idx
+        STAR --runThreadN {threads} --runMode genomeGenerate --genomeDir "{output.indices}" --genomeFastaFiles "{input.fasta}" --sjdbGTFfile "{input.gtf}" --outTmpDir "{params.outtmpdir}" --limitGenomeGenerateRAM $(({resources.mem_mb} * 1000000)) $star_idx
         rm -rf "{params.outtmpdir}"
         }} 2>&1 | tee -a "{log}"
         """
@@ -267,10 +271,10 @@ rule dispatch_rna_alignment:
     # needs the LINKED marker).
     input:
         bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
-        bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai"
+        csi = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.csi"
     output:
         bam_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
-        bai_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
+        csi_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.csi", config.get('keep_final_bams', True)),
         touch = f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{{sample_name}}.done"
     params:
         target = _rel_link,
@@ -280,7 +284,7 @@ rule dispatch_rna_alignment:
         """
         targets=({params.target})
         ln -sfn "${{targets[0]}}" "{output.bam_file}"
-        ln -sfn "${{targets[1]}}" "{output.bai_file}"
+        ln -sfn "${{targets[1]}}" "{output.csi_file}"
         touch "{params.marker}"
         touch {output.touch}
         """
@@ -309,7 +313,7 @@ rule merging_rna_replicates:
         ]
     output:
         mergefile = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam", config.get('keep_merged_bams', False)),
-        mergebai = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam.bai", config.get('keep_merged_bams', False))
+        mergecsi = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam.csi", config.get('keep_merged_bams', False))
     params:
         sname = lambda wildcards: wildcards.sample_name
     log:
@@ -320,7 +324,7 @@ rule merging_rna_replicates:
         {{
         printf "\nMerging replicates of {params.sname}\n"
         samtools merge -u -@ {threads} - {input.bamfiles} | samtools sort -@ {threads} -T "$TMPDIR/merge.sort" -o {output.mergefile}
-        samtools index -@ {threads} {output.mergefile}
+        samtools index -c -@ {threads} {output.mergefile}
         }} 2>&1 | tee -a "{log}"
         """
 

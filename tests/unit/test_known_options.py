@@ -161,7 +161,8 @@ def test_the_flags_of_epicc_set_known_options():
     argv = ["output", "--plot-type", "heatmap", "--input-file", "a.bed", "--ref-genome", "G",
             "--dmr-min-diff", "CG=0.4", "--dmr-min-cytosines", "5", "--dmr-q-value", "0.01",
             "--deg-test", "treat", "--deg-fdr", "0.05", "--deg-min-log2fc", "1", "--srna-deg-test", "exact",
-            "--srna-deg-fdr", "0.05", "--srna-deg-min-log2fc", "1", "--chip-callpeaks-params", "x",
+            "--srna-deg-fdr", "0.05", "--srna-deg-min-log2fc", "1", "--srna-deg-normalization", "mapped_reads",
+            "--chip-callpeaks-params", "x",
             "--cut-broad-caller", "seacr", "--cut-narrow-caller", "macs2", "--heatmap-colors", "H3K9me2=Reds",
             "--browser-colors", "H3K9me2=red", "--browser-colors", "genes=red:blue", "--no-heatmap-profile",
             "--no-jaspar-pin-release", "--no-rfam-pin-release", "--force-bam-realign",
@@ -748,6 +749,15 @@ def test_the_regions_of_a_heatmap(shipped, value, ok):
 def test_a_trimming_setting_of_an_assay_is_one_value(shipped, option, assay, value):
     assert checked({option: {assay: value}}, shipped)[1] == [
         f"{option}.{assay} must be one value, got {value!r}"]
+
+
+@pytest.mark.parametrize("option", ["adapter1", "adapter2"])
+def test_an_empty_adapter_is_refused(shipped, option):
+    """fastp would run without it, and the reads keep their adapters."""
+    errors = checked({option: {"RNA": "", "PBAT": " "}}, shipped)[1]
+    assert [e.split(" is empty, which would leave the adapters")[0] for e in errors] == [
+        f"{option}.RNA", f"{option}.PBAT"]
+    assert checked({option: {"RNA": None, "PBAT": "auto"}}, shipped)[1] == []
 
 
 @pytest.mark.parametrize("option", [

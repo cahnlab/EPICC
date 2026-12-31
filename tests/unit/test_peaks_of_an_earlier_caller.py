@@ -19,7 +19,7 @@ TOOLS = {
     # what MACS2 writes, whatever the options asked for
     "macs2": '[[ "$1" == --version ]] && exit\nwhile (($#)); do case "$1" in -n) n=$2;; --outdir) o=$2;; esac; shift; done\n'
              + "".join(f'echo new > "$o/${{n}}_{s}"\n' for s in ("peaks.broadPeak", "peaks.xls", "peaks.gappedPeak")),
-    "epic2": '[[ "$1" == --version ]] && exit\nwhile (($#)); do [[ "$1" == --output ]] && o=$2; shift; done\n'
+    "epic2": '[[ "$1" == --version ]] && exit\necho "$@" > epic2.args\nwhile (($#)); do [[ "$1" == --output ]] && o=$2; shift; done\n'
              'printf "chr1\\t10\\t20\\t0.01\\t5\\t.\\t100\\t10\\t0.01\\t1\\n" > "$o"\n',
     "SEACR_1.3.sh": 'printf "chr1\\t10\\t20\\t100\\t10\\tchr1:12-15\\n" > "$5.$4.bed"\n',
     "samtools": "true\n", "bedtools": "cat > /dev/null\n",
@@ -60,4 +60,8 @@ def test_no_file_of_macs2_stays(tmp_path, layout, caller, args):
     assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
     assert out.exists() and other.read_text() == "old\n"
     left = {p.name[len(prefix) + 1:]: p.read_text() for p in peaks.iterdir() if p not in (out, other)}
+    if caller == "epic2":
+        # a pair counts once, and the BAM isn't filtered by MAPQ again
+        said = (tmp_path / "epic2.args").read_text()
+        assert "--mapq 0" in said and ("--guess-bampe" if layout == "pe" else "--filter-flag 1668") in said
     assert left == ({"peaks.xls": "new\n", "peaks.gappedPeak": "new\n"} if caller == "macs2" else {})

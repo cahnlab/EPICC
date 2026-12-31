@@ -17,6 +17,8 @@
 # call_DMRs_for_pair_context when dmr_thresholds.min_diff: "auto".
 
 suppressPackageStartupMessages(library(GenomicRanges))
+script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(script_dir, "methylation_rates.R"))
 
 args        <- commandArgs(trailingOnly = TRUE)
 context     <- args[1]
@@ -30,43 +32,19 @@ n2          <- length(reps2_paths)
 cat(sprintf("R_calibrate_dmr_min_diff.R: context=%s n1=%d n2=%d sigma_n=%.1f\n",
             context, n1, n2, sigma_n))
 
-reps1 <- lapply(reps1_paths, readRDS)
-reps2 <- lapply(reps2_paths, readRDS)
+all_reps <- lapply(c(reps1_paths, reps2_paths), read_rates)
+in_g1 <- seq_along(all_reps) <= n1
 
-# Compute per-position mean methylation rate for one group.
-# Uses the same packed-key union as R_call_DMRs_pair_metilene.R so dmC
-# inputs (where replicates may cover different position sets) work correctly.
-# chr_levels numbers the chromosomes in the keys, one numbering for both groups:
-# reports can list the same chromosomes in different orders.
-group_mean_rates <- function(reps, chr_levels) {
-    all_chr <- unlist(lapply(reps, function(gr) as.character(seqnames(gr))), use.names = FALSE)
-    all_pos <- unlist(lapply(reps, function(gr) start(gr)), use.names = FALSE)
-    keys <- match(all_chr, chr_levels) * 1e10 + all_pos
-    keep <- !duplicated(keys)
-    union_keys <- keys[keep]
-    ord <- order(match(all_chr[keep], chr_levels), all_pos[keep])
-    union_keys <- union_keys[ord]
-    rates <- lapply(reps, function(gr) {
-        gkeys <- match(as.character(seqnames(gr)), chr_levels) * 1e10 + start(gr)
-        m <- mcols(gr)
-        r <- m$readsM / m$readsN
-        r[m$readsN == 0] <- NA
-        r[match(union_keys, gkeys)]
-    })
-    list(keys = union_keys, mean = rowMeans(do.call(cbind, rates), na.rm = TRUE))
-}
+# Per position, the mean rate of the replicates that cover it, for one group.
+group_mean <- function(rates) rowMeans(do.call(cbind, rates), na.rm = TRUE)
 
-chr_levels <- unique(unlist(lapply(c(reps1, reps2), function(gr) as.character(unique(seqnames(gr)))),
-                            use.names = FALSE))
-g1 <- group_mean_rates(reps1, chr_levels)
-g2 <- group_mean_rates(reps2, chr_levels)
-
-# Differences at positions present in both groups.
-idx_in_g1 <- match(g2$keys, g1$keys)
-shared    <- !is.na(idx_in_g1)
-diffs     <- g1$mean[idx_in_g1[shared]] - g2$mean[shared]
-diffs     <- diffs[!is.na(diffs)]
-n_pos     <- length(diffs)
+# Differences at positions covered in both groups.
+diffs <- unlist(lapply(rates_chroms(all_reps), function(chrom) {
+    rates <- rates_on(all_reps, chrom)$rates
+    d <- group_mean(rates[in_g1]) - group_mean(rates[!in_g1])
+    d[!is.na(d)]
+}), use.names = FALSE)
+n_pos <- length(diffs)
 
 # Context defaults used as fallback when there are too few shared positions.
 context_defaults <- c(CG = 0.3, CHG = 0.2, CHH = 0.1)

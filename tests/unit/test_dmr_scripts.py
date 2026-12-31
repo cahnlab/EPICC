@@ -138,3 +138,21 @@ for (k in 1:3) {
     rows = [line.split("\t") for line in found.read_text().splitlines()[1:]]
     assert rows and all(11500 < int(r[1]) < int(r[2]) < 17300 for r in rows), rows
     assert sum(int(r[2]) - int(r[1]) for r in rows) > 4000
+
+
+@pytest.mark.parametrize("script", ["R_call_DMRs_pair_metilene.R", "R_call_DMRs_pair.R"])
+def test_a_hash_in_a_chromosome_name(tmp_path, script):
+    """Pangenomes name them B73#0#chr1: '#' starts no comment here."""
+    chrom = "B73#0#chr1"
+    rscript(tmp_path, code=f"""
+n <- 4000; p <- sample(c(0.05, 0.9), n, TRUE); q <- p; p[1001:1400] <- 0.05; q[1001:1400] <- 0.95
+for (k in 1:4) {{
+    g <- granges(rep("Chr1", n), seq_len(n) * 12, if (k <= 2) p else q, 12)
+    seqlevels(g) <- "Chr1"; seqlevels(g) <- "{chrom}"
+    saveRDS(g, sprintf("d%d.rds", k))
+}}""")
+    (tmp_path / "sizes").write_text(f"{chrom}\t60000\n")
+    rscript(tmp_path, SCRIPTS / script, 1, "CG", "sizes", "dmrs.txt", "counts.txt", 0.3, 5, 100, 0.01,
+            200, 50, 3, 300, 0.7, -1, 2, "d1.rds", "d2.rds", "d3.rds", "d4.rds")
+    rows = [line.split("\t") for line in (tmp_path / "dmrs.txt").read_text().splitlines()][1:]
+    assert rows and {r[0] for r in rows} == {chrom}

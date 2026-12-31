@@ -116,7 +116,7 @@ def _run_prepare(tmp_path, sam_text, chroms):
     out.mkdir()
     ns = dict(
         input=SimpleNamespace(bam=bam, fasta=tmp_path / "ref.fa", chrom_sizes=sizes),
-        output=SimpleNamespace(bam=out / "aligned.bam", bai=out / "aligned.bam.bai",
+        output=SimpleNamespace(bam=out / "aligned.bam", csi=out / "aligned.bam.csi",
                                counts=out / "read_counts.txt"),
         params=SimpleNamespace(preset="lr:hqae"), wildcards=SimpleNamespace(genome="g"),
         threads=1, log=tmp_path / "prepare.log", DMC_VALIDATE=REPO / "workflow" / "scripts" / "validate_dmc_input.py",
@@ -164,7 +164,7 @@ def test_many_contigs_and_unsorted_bam_are_claimed_sorted(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert "not coordinate-sorted, sorting it" in res.stdout
     assert not (out / "aligned.bam").is_symlink()
-    assert (out / "aligned.bam.bai").exists()
+    assert (out / "aligned.bam.csi").exists()
     assert (out / "read_counts.txt").read_text() == "total\tmapped\tq20\n4\t3\t2\n"
 
 

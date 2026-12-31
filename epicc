@@ -466,6 +466,23 @@ def _lock_present(repo):
     return locks.exists() and any(locks.iterdir())
 
 
+def _run_snakemake(cmd, cwd=None):
+    """Run a snakemake command and return its exit code.
+
+    On Ctrl-C, wait for it to end. The terminal sends the interrupt to
+    snakemake too, which then stops its jobs, cancels those on the cluster
+    and unlocks the folder; subprocess.run would kill it a quarter of a
+    second later, before it has done so.
+    """
+    proc = subprocess.Popen(cmd, cwd=cwd)
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:
+            print("\nEPICC: Stopping. Waiting for Snakemake to stop its jobs "
+                  "and unlock the folder.", file=sys.stderr)
+
+
 def report_lock_for_validate(repo, auto_unlock=False):
     """Tell a validate user that the next 'epicc run' will hit a lock.
 
@@ -520,11 +537,11 @@ def maybe_clear_stale_lock(args, extra_args, repo):
           file=sys.stderr)
     print("=" * 72, file=sys.stderr)
     cmd = build_snakemake_cmd(args, extra_args, unlock=True)
-    result = subprocess.run(cmd, cwd=str(run_dir))
+    returncode = _run_snakemake(cmd, cwd=str(run_dir))
     # Carrying on would only hit the lock again, with snakemake's
     # LockException hiding why the unlock itself failed.
-    if result.returncode != 0:
-        sys.exit(f"EPICC: --auto-unlock failed (exit code {result.returncode}); "
+    if returncode != 0:
+        sys.exit(f"EPICC: --auto-unlock failed (exit code {returncode}); "
                  "see the snakemake error above.")
 
 
@@ -921,6 +938,8 @@ def _collect_nested_overrides(args):
             val = getattr(args, f"{dest}_{key}", None)
             if val is not None:
                 nested.append((f"{block}.{key}", val))
+    if getattr(args, "srna_deg_normalization", None) is not None:
+        nested.append(("srna_deg_options.normalization", args.srna_deg_normalization))
 
     # Peak calling
     if getattr(args, "chip_callpeaks_params", None) is not None:
@@ -1922,18 +1941,18 @@ def cmd_run(args, extra_args):
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
 
     t0 = time.time()
-    result = subprocess.run(cmd)
+    returncode = _run_snakemake(cmd)
     elapsed = time.time() - t0
 
     print(file=sys.stderr)
-    if result.returncode == 0:
+    if returncode == 0:
         print(f"EPICC: Pipeline completed in {fmt_duration(elapsed)}.",
               file=sys.stderr)
         print("  Tip: Run 'epicc perf' to see the execution timing report.",
               file=sys.stderr)
     else:
         print(f"EPICC: Pipeline failed after {fmt_duration(elapsed)} "
-              f"(exit code {result.returncode}).", file=sys.stderr)
+              f"(exit code {returncode}).", file=sys.stderr)
         # A leftover lock means a prior run was killed, or this run was
         # refused because the directory is already locked. Point users at the
         # epicc subcommand rather than snakemake's raw `--unlock` suggestion.
@@ -1957,7 +1976,7 @@ def cmd_run(args, extra_args):
                 file=sys.stderr,
             )
 
-    return result.returncode
+    return returncode
 
 
 def _run_build_envs(args, extra_args):
@@ -1978,7 +1997,7 @@ def _run_build_envs(args, extra_args):
     cmd.append("--conda-create-envs-only")
     if args.verbose:
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
-    return subprocess.run(cmd).returncode
+    return _run_snakemake(cmd)
 
 
 def cmd_validate(args, extra_args):
@@ -2115,15 +2134,15 @@ def cmd_validate(args, extra_args):
         # the pipeline do" rather than the full DAG dump. On dry-run
         # failure, the captured output is dumped so the user can debug.
         if args.verbose:
-            result = subprocess.run(cmd)
-            if result.returncode == 0:
+            returncode = _run_snakemake(cmd)
+            if returncode == 0:
                 print("\nEPICC: Validation passed.", file=sys.stderr)
                 report_lock_for_validate(repo, getattr(args, "auto_unlock", False))
                 maybe_render_graphs(args, extra_args)
             else:
                 print(f"\nEPICC: Dry-run validation failed (exit code "
-                      f"{result.returncode}).", file=sys.stderr)
-                return result.returncode
+                      f"{returncode}).", file=sys.stderr)
+                return returncode
             if getattr(args, "build_envs", False):
                 return _run_build_envs(args, extra_args)
             return 0
@@ -2562,8 +2581,7 @@ def cmd_output(args, extra_args):
     if args.verbose:
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
 
-    result = subprocess.run(cmd)
-    return result.returncode
+    return _run_snakemake(cmd)
 
 
 def cmd_perf(args, extra_args):
@@ -2689,13 +2707,13 @@ def cmd_unlock(args, extra_args):
     cmd = ["snakemake", "--unlock"]
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
-    result = subprocess.run(cmd)
-    if result.returncode == 0:
+    returncode = _run_snakemake(cmd)
+    if returncode == 0:
         print("EPICC: Unlock complete.", file=sys.stderr)
     else:
-        print(f"EPICC: Unlock failed (exit code {result.returncode}).",
+        print(f"EPICC: Unlock failed (exit code {returncode}).",
               file=sys.stderr)
-    return result.returncode
+    return returncode
 
 
 def unused_conda_envs(conda_dir, env_files):
@@ -3405,6 +3423,15 @@ def add_deg_options(parser):
             help=f"Minimum |log2 fold change| for {what} "
                  f"(overrides {block}.min_log2fc; default: 1).",
         )
+    parser.add_argument(
+        "--srna-deg-normalization", dest="srna_deg_normalization",
+        choices=["tmm", "mapped_reads"], metavar="{tmm,mapped_reads}",
+        help="How edgeR scales the libraries for differential sRNA clusters "
+             "(overrides srna_deg_options.normalization). "
+             "tmm: when most clusters don't change between samples (default); "
+             "mapped_reads: by all mapped sRNA reads, when most may change, "
+             "as in siRNA mutants.",
+    )
 
 
 def add_analysis_options(parser):

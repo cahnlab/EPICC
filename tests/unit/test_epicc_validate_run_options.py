@@ -63,6 +63,7 @@ def _validate_cmds(monkeypatch, tmp_path, extra_argv, build_envs=False):
         return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     monkeypatch.chdir(tmp_path)
     assert epicc.cmd_validate(args, []) == 0
     return [c for c in cmds if c and Path(c[0]).name.startswith("snakemake")]
@@ -178,6 +179,7 @@ def test_graphs_follow_the_target(kind, flag, tmp_path, monkeypatch):
         return types.SimpleNamespace(returncode=0, stdout="digraph {}", stderr="")
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     assert epicc.render_graph(args, kind, flag, str(tmp_path / "g.dot")) == 0
     parsed = _snakemake_args(cmds[0])
     assert set(parsed.targets) == {"map_only"}
@@ -197,6 +199,7 @@ def test_a_graph_is_drawn_by_graphviz(tmp_path, monkeypatch):
         return types.SimpleNamespace(returncode=0, stdout="digraph {}", stderr="")
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     args = epicc.build_parser().parse_args(["validate", "--samples", "s.tsv"])
     monkeypatch.setattr(epicc.shutil, "which", lambda name: f"/usr/bin/{name}")
     assert epicc.render_graph(args, "dag", "--dag", str(tmp_path / "g.svg")) == 0

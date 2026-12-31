@@ -622,6 +622,8 @@ rule make_bt2_indices:
         indices = directory(f"{GENOMES_DIR}/{{ref_genome}}/bt2_index")
     log:
         temp(os.path.join(RESULTS_DIR, "logs","bowtie_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("bowtie2-build", input.fasta, attempt)
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -639,6 +641,8 @@ rule make_chromap_index:
         index = f"{GENOMES_DIR}/{{ref_genome}}/chromap_index/{{ref_genome}}.index"
     log:
         temp(os.path.join(RESULTS_DIR, "logs","chromap_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("chromap-build", input.fasta, attempt)
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -795,7 +799,7 @@ def final_bam_source(wildcards):
     """The replicate's BAM in the UID tree: its alignment, or the aligned
     BAM the sample sheet gives, imported (used as it is, import_bam)."""
     adir = tree_align_dir(wildcards.sample_name)
-    return {"bam": f"{adir}/final.bam", "bai": f"{adir}/final.bam.bai"}
+    return {"bam": f"{adir}/final.bam", "csi": f"{adir}/final.bam.csi"}
 
 def tree_logs(mapped_name):
     """The download, trim and alignment logs of a replicate, in the UID tree."""
@@ -817,19 +821,19 @@ rule dispatch_final_bam:
         unpack(final_bam_source)
     output:
         bam = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
-        bai = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
+        csi = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.csi", config.get('keep_final_bams', True)),
         touch = f"{RESULTS_DIR}/{{env}}/chkpts/map_{{env}}__{{sample_name}}.done"
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
         bam = lambda wildcards, input, output: os.path.relpath(input.bam, os.path.dirname(output.bam)),
-        bai = lambda wildcards, input, output: os.path.relpath(input.bai, os.path.dirname(output.bai)),
+        csi = lambda wildcards, input, output: os.path.relpath(input.csi, os.path.dirname(output.csi)),
         marker = lambda wildcards, input: os.path.join(os.path.dirname(input.bam), LINKED)
     localrule: True
     shell:
         """
         ln -sfn "{params.bam}" "{output.bam}"
-        ln -sfn "{params.bai}" "{output.bai}"
+        ln -sfn "{params.csi}" "{output.csi}"
         touch "{params.marker}"
         touch {output.touch}
         """
@@ -837,9 +841,9 @@ rule dispatch_final_bam:
 rule make_bigwig_chip:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
-        ipbai = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam.bai",
+        ipcsi = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam.csi",
         inputfile = chip_control_bam,
-        inputbai = lambda wildcards: chip_control_bam(wildcards) + ".bai"
+        inputcsi = lambda wildcards: chip_control_bam(wildcards) + ".csi"
     output:
         bigwigfile = f"{RESULTS_DIR}/{{env}}/tracks/FC__{{file_type}}__{{sample_name}}.bw"
     wildcard_constraints:
@@ -865,9 +869,9 @@ rule make_bigwig_chip:
 rule make_fingerprint_plot:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam",
-        ipbai = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.bai",
+        ipcsi = f"{RESULTS_DIR}/{{env}}/mapped/final__{{sample_name}}.bam.csi",
         inputfile = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/final__{assign_chip_input(wildcards)}.bam",
-        inputbai = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/final__{assign_chip_input(wildcards)}.bam.bai",
+        inputcsi = lambda wildcards: f"{RESULTS_DIR}/{wildcards.env}/mapped/final__{assign_chip_input(wildcards)}.bam.csi",
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json"
     output:
         pngplot = f"{RESULTS_DIR}/{{env}}/plots/Fingerprint__final__{{sample_name}}.png"
@@ -909,6 +913,9 @@ rule calling_peaks_pe:
     input:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
         inputfile = chip_control_bam,
+        # epic2 --guess-bampe reads them through their index
+        ipcsi = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam.csi",
+        inputcsi = lambda wildcards: chip_control_bam(wildcards) + ".csi",
         genome_stats = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/genome_stats.json",
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes",
     output:
@@ -963,7 +970,10 @@ rule calling_peaks_pe:
             efrac=$(python3 -c "import json; s=json.load(open('{input.genome_stats}')); print(s['effective_size']/s['total_bases'])")
             raw="$outdir/${{prefix}}.epic2.tsv"
             epic2 --version
-            epic2 -t {input.ipfile} -c {input.inputfile} \
+            # --guess-bampe: a pair is one fragment, not two reads. --mapq 0: the
+            # BAM holds what the mapping strategy keeps, and epic2 would drop
+            # the reads below 5 again.
+            epic2 -t {input.ipfile} -c {input.inputfile} --guess-bampe --mapq 0 \
                   --chromsizes {input.chrom_sizes} \
                   --effective-genome-fraction "$efrac" \
                   {params.caller_args} \
@@ -1055,7 +1065,10 @@ rule calling_peaks_se:
             efrac=$(python3 -c "import json; s=json.load(open('{input.genome_stats}')); print(s['effective_size']/s['total_bases'])")
             raw="$outdir/${{prefix}}.epic2.tsv"
             epic2 --version
-            epic2 -t {input.ipfile} -c {input.inputfile} \
+            # --mapq 0 as in calling_peaks_pe. 1668 is epic2's own 1540
+            # (unmapped, failed, duplicate) with the second mates, so that the
+            # pairs of a sample merged from PE and SE replicates count once.
+            epic2 -t {input.ipfile} -c {input.inputfile} --filter-flag 1668 --mapq 0 \
                   --chromsizes {input.chrom_sizes} \
                   --effective-genome-fraction "$efrac" \
                   {params.caller_args} \
@@ -1199,7 +1212,7 @@ rule merging_bam_replicates:
         ]
     output:
         mergefile = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/merged__{{sample_name}}.bam", config.get('keep_merged_bams', False)),
-        mergebai = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/merged__{{sample_name}}.bam.bai", config.get('keep_merged_bams', False))
+        mergecsi = maybe_temp(f"{RESULTS_DIR}/{{env}}/mapped/merged__{{sample_name}}.bam.csi", config.get('keep_merged_bams', False))
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
@@ -1212,7 +1225,7 @@ rule merging_bam_replicates:
         {{
         printf "\nMerging replicates of {params.sname}\n"
         samtools merge -u -@ {threads} - {input.bamfiles} | samtools sort -@ {threads} -T "$TMPDIR/merge.sort" -o {output.mergefile}
-        samtools index -@ {threads} {output.mergefile}
+        samtools index -c -@ {threads} {output.mergefile}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1233,9 +1246,9 @@ rule making_pseudo_replicates:
         temp_pseudo1 = temp(f"{RESULTS_DIR}/{{env}}/mapped/temp_pseudo1__{{sample_name}}.bam"),
         temp_pseudo2 = temp(f"{RESULTS_DIR}/{{env}}/mapped/temp_pseudo2__{{sample_name}}.bam"),
         pseudo1 = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo1__{{sample_name}}.bam"),
-        pseudo1_bai = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo1__{{sample_name}}.bam.bai"),
+        pseudo1_csi = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo1__{{sample_name}}.bam.csi"),
         pseudo2 = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo2__{{sample_name}}.bam"),
-        pseudo2_bai = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo2__{{sample_name}}.bam.bai")
+        pseudo2_csi = temp(f"{RESULTS_DIR}/{{env}}/mapped/pseudo2__{{sample_name}}.bam.csi")
     wildcard_constraints:
         env = "ChIP|ATAC"
     params:
@@ -1251,9 +1264,9 @@ rule making_pseudo_replicates:
 		samtools sort -@ {threads} -T "$TMPDIR/pseudo1.sort" -o {output.pseudo1} {output.temp_pseudo1}
 		samtools sort -@ {threads} -T "$TMPDIR/pseudo2.sort" -o {output.pseudo2} {output.temp_pseudo2}
         # Index alongside the BAM so downstream rules (e.g. atac_shift_bam,
-        # which calls alignmentSieve) can require a fresh .bai as input.
-        samtools index -@ {threads} {output.pseudo1}
-        samtools index -@ {threads} {output.pseudo2}
+        # which calls alignmentSieve) can require a fresh .csi as input.
+        samtools index -c -@ {threads} {output.pseudo1}
+        samtools index -c -@ {threads} {output.pseudo2}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1266,7 +1279,8 @@ rule matching_pseudo_replicate_control:
         ipfile = f"{RESULTS_DIR}/{{env}}/mapped/{{file_type}}__{{sample_name}}.bam",
         control = lambda wildcards: _call_control_bam(wildcards.env, assign_chip_input(wildcards))
     output:
-        bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/matchedctrl_{{file_type}}__{{sample_name}}.bam")
+        bamfile = temp(f"{RESULTS_DIR}/{{env}}/mapped/matchedctrl_{{file_type}}__{{sample_name}}.bam"),
+        csi = temp(f"{RESULTS_DIR}/{{env}}/mapped/matchedctrl_{{file_type}}__{{sample_name}}.bam.csi")
     wildcard_constraints:
         env = "ChIP",
         file_type = "pseudo1|pseudo2"
@@ -1281,6 +1295,7 @@ rule matching_pseudo_replicate_control:
         {{
         printf "\nSampling the control of {wildcards.sample_name} to the depth of its {wildcards.file_type}\n"
         bash {MATCH_CONTROL_SCRIPT} {input.ipfile} {input.control} {output.bamfile} {params.seed} {threads}
+        samtools index -c -@ {threads} {output.bamfile}
         }} 2>&1 | tee -a "{log}"
         """
 

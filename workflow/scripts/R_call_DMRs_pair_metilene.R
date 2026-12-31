@@ -15,6 +15,8 @@
 suppressPackageStartupMessages({
   library(GenomicRanges)
 })
+script_dir <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
+source(file.path(script_dir, "methylation_rates.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 threads         <- as.integer(args[1])
@@ -55,13 +57,6 @@ n2 <- length(reps2_paths)
 # config caps CHH at 1000 (dev/docs/design-decisions.md, DNA Methylation).
 p <- list(d = min_diff, m = min_cytosines, M = maxdist, v = valley, G = maxseg)
 
-# ---------------------------------------------------------------------------
-# Load per-replicate RDS caches and compute methylation rate per position
-# ---------------------------------------------------------------------------
-reps1 <- lapply(reps1_paths, readRDS)
-reps2 <- lapply(reps2_paths, readRDS)
-all_reps <- c(reps1, reps2)
-
 cat(sprintf("R_call_DMRs_pair_metilene.R: n1=%d n2=%d context=%s threads=%d\n",
             n1, n2, context, threads))
 
@@ -90,45 +85,10 @@ if (n1 < 2 || n2 < 2) {
   cat(msg, file = stderr())
 }
 
-# Compute the union of (chr, pos) across all replicates.
-#
-# Bismark-aligned samples have CX reports covering every genomic position
-# of the context, so all per-replicate caches have identical positions.
-# dmC samples come from `modkit pileup → bedMethyl → CX`, where bedMethyl
-# only contains positions with coverage — so different replicates have
-# different position sets. Take the union and pad missing positions with
-# NA, which metilene reads as "." (missing).
-#
-# Keep chr and pos as parallel vectors and dedupe via a packed numeric
-# key (chr_idx * 1e10 + pos). The earlier paste/strsplit/do.call(rbind)
-# pattern aborted R with SIGBUS on ~35M-key CHH inputs because rbind on
-# a list of millions of length-2 char vectors blows up internally. 1e10
-# is well above any plant chromosome length (<2e8) and well under 2^53,
-# so the packed keys remain exact in double precision.
-chr_list <- lapply(all_reps, function(gr) as.character(seqnames(gr)))
-pos_list <- lapply(all_reps, function(gr) start(gr))
-all_chr <- unlist(chr_list, use.names = FALSE)
-all_pos <- unlist(pos_list, use.names = FALSE)
-chr_levels <- unique(all_chr)
-all_keys_num <- match(all_chr, chr_levels) * 1e10 + all_pos
-keep <- !duplicated(all_keys_num)
-union_chr <- all_chr[keep]
-union_pos <- all_pos[keep]
-union_keys_num <- all_keys_num[keep]
-ord <- order(union_chr, union_pos)
-union_chr <- union_chr[ord]
-union_pos <- union_pos[ord]
-union_keys_num <- union_keys_num[ord]
-n_pos <- length(union_chr)
-
-# Per-replicate methylation rates aligned to the union of positions.
-rates <- lapply(all_reps, function(gr) {
-  rep_keys_num <- match(as.character(seqnames(gr)), chr_levels) * 1e10 + start(gr)
-  m <- mcols(gr)
-  rep_rate <- m$readsM / m$readsN
-  rep_rate[m$readsN == 0] <- NA
-  rep_rate[match(union_keys_num, rep_keys_num)]
-})
+# ---------------------------------------------------------------------------
+# Load per-replicate RDS caches: the methylation rate at each position
+# ---------------------------------------------------------------------------
+all_reps <- lapply(c(reps1_paths, reps2_paths), read_rates)
 
 # Metilene segfaults (SIGSEGV, exit 139) when a group has no usable value at
 # any position -- it still allocates and walks the per-group value arrays it
@@ -137,7 +97,7 @@ rates <- lapply(all_reps, function(gr) {
 # the failure names the sample instead of surfacing as a core dump.
 all_names <- c(paste0("g1_v", seq_len(n1)), paste0("g2_v", seq_len(n2)))
 all_paths <- c(reps1_paths, reps2_paths)
-usable <- vapply(rates, function(r) sum(!is.na(r)), numeric(1))
+usable <- vapply(all_reps, function(r) r$usable, numeric(1))
 if (any(usable == 0)) {
   dead <- which(usable == 0)
   stop(sprintf(
@@ -149,7 +109,7 @@ if (any(usable == 0)) {
            "no %s calls at all: list only the contexts its calls cover in ",
            "methylation_contexts (e.g. [\"CG\"]), or call the reads with an ",
            "all-context model (Dorado's 5mC_5hmC models)."),
-    context, length(dead), length(rates),
+    context, length(dead), length(all_reps),
     paste(all_names[dead], collapse = ", "),
     paste(all_paths[dead], collapse = ", "), context))
 }
@@ -164,26 +124,26 @@ pid <- Sys.getpid()
 input_tsv  <- file.path(tmpdir, sprintf("metilene_input_%s_%d.tsv",  context, pid))
 output_tsv <- file.path(tmpdir, sprintf("metilene_output_%s_%d.tsv", context, pid))
 
-# Build a data.frame keyed (chr, pos) with one column per replicate.
-input_df <- data.frame(
-  chr = union_chr,
-  pos = union_pos,
-  stringsAsFactors = FALSE
-)
-for (i in seq_along(rates)) {
-  rate_col <- rates[[i]]
-  rate_col_chr <- sprintf("%.4f", rate_col)
-  rate_col_chr[is.na(rate_col)] <- "."
-  input_df[[sample_names[i]]] <- rate_col_chr
-}
-
-# Header line (metilene -h: tab-separated; "chr\tpos\t<sample1>\t<sample2>\t...")
+# Header line (metilene -h: tab-separated; "chr\tpos\t<sample1>\t<sample2>\t..."),
+# then one chromosome at a time. metilene reads "." as missing.
 con <- file(input_tsv, "w")
 writeLines(paste(c("chr", "pos", sample_names), collapse = "\t"), con)
-write.table(input_df, con, sep = "\t",
-            row.names = FALSE, col.names = FALSE, quote = FALSE)
+n_pos <- 0
+for (chrom in rates_chroms(all_reps)) {
+  sites <- rates_on(all_reps, chrom)
+  columns <- lapply(sites$rates, function(rate) {
+    text <- sprintf("%.4f", rate)
+    text[is.na(rate)] <- "."
+    text
+  })
+  # %d: paste would write position 100000 as 1e+05
+  writeLines(do.call(paste, c(list(chrom, sprintf("%d", sites$pos)), columns, sep = "\t")), con)
+  n_pos <- n_pos + length(sites$pos)
+}
 close(con)
-cat(sprintf("Wrote metilene input: %s (%d positions, %d samples)\n",
+rm(all_reps)
+invisible(gc(verbose = FALSE))
+cat(sprintf("Wrote metilene input: %s (%.0f positions, %d samples)\n",
             input_tsv, n_pos, length(sample_names)))
 
 # ---------------------------------------------------------------------------
@@ -219,16 +179,17 @@ if (rc != 0) stop(sprintf("metilene failed (exit %d)", rc))
 # No header. start is 0-based, end is BED-style exclusive.
 out_cols <- c("Chr", "Start", "End", "qValue", "meth_diff",
               "n_cpgs", "pMWU", "p2D_KS", "mean_g1", "mean_g2")
-res <- tryCatch(
+# metilene writes nothing when it finds no segment. Chromosome names are taken
+# as they are: pangenomes have a '#' in them (B73#0#chr1).
+res <- if (file.size(output_tsv) == 0) {
+  cat("Note: metilene found no segment\n")
+  data.frame()
+} else {
   read.table(output_tsv, sep = "\t", header = FALSE,
-             col.names = out_cols, fill = TRUE, colClasses = c(Chr = "character"),
-             stringsAsFactors = FALSE),
-  error = function(e) {
-    cat(sprintf("Note: metilene output empty or unparseable (%s)\n",
-                conditionMessage(e)))
-    data.frame()
-  }
-)
+             col.names = out_cols, colClasses = c(Chr = "character"),
+             comment.char = "", quote = "", na.strings = character(0),
+             stringsAsFactors = FALSE)
+}
 
 # Post-hoc filters. metilene emits every candidate segment that clears the
 # segmentation-stage effect-size/CpG filters (-d/-m), but does NOT apply a

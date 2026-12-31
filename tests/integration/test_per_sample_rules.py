@@ -259,8 +259,8 @@ class TestMixedLayouts:
 
 
 class TestRnaIndex:
-    def test_dispatch_declares_the_bai(self, repo_root, tmp_path):
+    def test_dispatch_declares_the_csi(self, repo_root, tmp_path):
         opts, res = _multi_genome_setup(tmp_path, "RNA")
-        target = f"{res}/RNA/mapped/final__WT_RNA_rep1__{G1}.bam.bai"
+        target = f"{res}/RNA/mapped/final__WT_RNA_rep1__{G1}.bam.csi"
         (j,) = _by_rule(_plan(repo_root, opts, target), "dispatch_rna_alignment")
-        assert f"final__WT_RNA_rep1__{G1}.bam.bai" in _names(j["output"])
+        assert f"final__WT_RNA_rep1__{G1}.bam.csi" in _names(j["output"])

@@ -6,8 +6,6 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Performance/Resource Usage
 
-* [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
-
 * [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis. (Either)
   - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review.
 
@@ -155,6 +153,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [ ] **Defer** Help to free space in the sample cache. Nothing is removed automatically, on purpose: a sheet that no longer lists a sample doesn't mean its work is not wanted, and an old folder may belong to a project between two rounds of analysis. `epicc cache status` only reports sizes and users. If the cache grows too large in practice, consider a command that removes what the user names (a sample, a UID, a genome or settings no longer used), with the links pointing to it, never a rule based on age or on the current sheet.
 
 ### Performance/Resource Usage
+
+* [ ] **Defer until after 1.0** Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
 #### Default behavior adapted to number of samples
 

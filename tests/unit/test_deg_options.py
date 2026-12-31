@@ -20,35 +20,37 @@ SCRIPTS = REPO / "workflow" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from deg_inputs import clear_comparison, comparable  # noqa: E402
-from deg_options import DEG_DEFAULTS, deg_args, deg_settings  # noqa: E402
+from deg_options import DEG_DEFAULTS, SRNA_DEFAULTS, deg_args, deg_settings  # noqa: E402
 
 
 class TestSettings:
     def test_defaults(self):
         assert deg_settings({}) == {"test": "qlf", "fdr": 0.05, "min_log2fc": 1.0,
                                     "prior_count": 2.0}
-        assert deg_settings({}, "sRNA") == deg_settings({})
+        assert deg_settings({}, "sRNA") == {**deg_settings({}), "normalization": "tmm"}
 
     def test_shipped_options_are_the_defaults(self):
         cfg = yaml.safe_load((REPO / "config" / "epicc-options.yaml").read_text())
         assert deg_settings(cfg) == deg_settings({}, "RNA")
-        assert deg_settings(cfg, "sRNA") == deg_settings({})
+        assert deg_settings(cfg, "sRNA") == deg_settings({}, "sRNA")
         assert set(cfg["deg_options"]) == set(DEG_DEFAULTS)
+        assert cfg["srna_deg_options"] == SRNA_DEFAULTS
 
     def test_srna_follows_rna(self):
         cfg = {"deg_options": {"test": "treat", "min_log2fc": 0.5}}
-        assert deg_settings(cfg, "sRNA") == deg_settings(cfg, "RNA")
+        assert deg_settings(cfg, "sRNA") == {**deg_settings(cfg, "RNA"), "normalization": "tmm"}
 
     def test_srna_overrides_key_by_key(self):
         cfg = {"deg_options": {"test": "treat", "fdr": 0.1},
                "srna_deg_options": {"test": "exact", "min_log2fc": 2}}
         assert deg_settings(cfg, "sRNA") == {"test": "exact", "fdr": 0.1,
-                                             "min_log2fc": 2.0, "prior_count": 2.0}
+                                             "min_log2fc": 2.0, "prior_count": 2.0,
+                                             "normalization": "tmm"}
         assert deg_settings(cfg, "RNA")["test"] == "treat"
 
     def test_empty_and_null_blocks(self):
         assert deg_settings({"deg_options": None, "srna_deg_options": None}, "sRNA") == \
-            deg_settings({})
+            deg_settings({}, "sRNA")
         assert deg_settings({"srna_deg_options": {"fdr": None}}, "sRNA")["fdr"] == 0.05
 
     def test_test_name_is_case_insensitive(self):
@@ -74,6 +76,16 @@ class TestSettings:
         with pytest.raises(ValueError, match="srna_deg_options.test"):
             deg_settings({"srna_deg_options": {"test": "wald"}}, "sRNA")
 
+    def test_normalization_is_srna_s_own(self):
+        cfg = {"srna_deg_options": {"normalization": "Mapped_Reads"}}
+        assert deg_settings(cfg, "sRNA")["normalization"] == "mapped_reads"
+        assert "normalization" not in deg_settings(cfg, "RNA")
+        assert deg_settings({"srna_deg_options": {"normalization": None}}, "sRNA")["normalization"] == "tmm"
+        with pytest.raises(ValueError, match="srna_deg_options.normalization must be one of tmm, mapped_reads"):
+            deg_settings({"srna_deg_options": {"normalization": "rle"}}, "sRNA")
+        with pytest.raises(ValueError, match=r"deg_options: unknown key\(s\) normalization"):
+            deg_settings({"deg_options": {"normalization": "tmm"}})
+
     def test_not_a_mapping(self):
         with pytest.raises(ValueError, match="must be a mapping"):
             deg_settings({"deg_options": "qlf"})
@@ -83,6 +95,7 @@ class TestSettings:
 
     def test_args_order(self):
         assert deg_args(deg_settings({})) == ["qlf", "0.05", "1.0", "2.0"]
+        assert deg_args(deg_settings({}, "sRNA")) == ["qlf", "0.05", "1.0", "2.0", "tmm"]
 
 
 class TestRules:
@@ -162,11 +175,13 @@ class TestCli:
         opts.write_text(yaml.safe_dump({"deg_options": {"test": "qlf"},
                                         "srna_deg_options": {"min_log2fc": 2}}))
         monkeypatch.chdir(tmp_path)
-        args = _parse("--srna-deg-test", "exact", "--srna-deg-fdr", "0.1", "--deg-fdr", "0.01")
+        args = _parse("--srna-deg-test", "exact", "--srna-deg-fdr", "0.1", "--deg-fdr", "0.01",
+                      "--srna-deg-normalization", "mapped_reads")
         args.options = str(opts)
         args.te_file = None
         merged = yaml.safe_load(Path(epicc._prepare_options_file(args)).read_text())
-        assert merged["srna_deg_options"] == {"min_log2fc": 2, "test": "exact", "fdr": 0.1}
+        assert merged["srna_deg_options"] == {"min_log2fc": 2, "test": "exact", "fdr": 0.1,
+                                              "normalization": "mapped_reads"}
         assert merged["deg_options"] == {"test": "qlf", "fdr": 0.01}
         # and sRNA keeps following RNA for the key neither sets
         assert deg_settings(merged, "sRNA")["prior_count"] == deg_settings(merged, "RNA")["prior_count"]
@@ -446,7 +461,7 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
         path.write_text("old")
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts),
                            str(tmp_path / "samples.txt"), "an", "G", "tgt", str(regions),
-                           str(out), str(tmp_path / "genomes"), "qlf", "0.05", "1", "2"],
+                           str(out), str(tmp_path / "genomes"), "qlf", "0.05", "1", "2", "tmm"],
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
     deg = cluster_dir / "DEG_WT_vs_mut.txt"
@@ -463,6 +478,51 @@ def test_srna_deg_table_and_summary_always_written(tmp_path, differential, n):
     assert not any(path.exists() and path.read_bytes() == b"old" for path in optional)
     clear_comparison(out, "an", "G", "tgt")    # knows every file the script writes
     assert [p for p in out.rglob("*") if p.is_file()] == []
+
+
+@needs_deg_r
+def test_srna_normalization_for_a_mutant_without_sirnas(tmp_path):
+    """70% of the clusters lose 90% of their reads, at one sequencing depth:
+    TMM takes the loss for a smaller library and calls the unchanged clusters
+    up; by the mapped reads, the lost ones are down."""
+    import random
+    rnd = random.Random(4)
+    n, lost, depth = 500, 350, 200_000
+    libs = [(g, f"{g}__rep{r}") for g in ("WT", "mut") for r in (1, 2, 3)]
+    weight = [rnd.uniform(50, 500) for _ in range(n)]
+    cols = []
+    for g, _ in libs:
+        w = [x * (0.1 if g == "mut" and i < lost else 1) for i, x in enumerate(weight)]
+        mean = [x / sum(w) * depth * 0.5 if g == "WT" else x / sum(weight) * depth * 0.5 * 1.3
+                for x in w]    # the rest of the reads fall outside the clusters
+        cols.append([max(0, round(rnd.gauss(m, 0.12 * m + m ** 0.5))) for m in mean])
+    counts, table, regions = (tmp_path / f for f in ("counts.txt", "samples.txt", "regions.txt"))
+    counts.write_text("Name\t" + "\t".join(r for _, r in libs) + "\n" + "".join(
+        f"c{i}\t" + "\t".join(str(c[i]) for c in cols) + "\n" for i in range(n)))
+    regions.write_text("Chr\tStart\tStop\tName\n" + "".join(f"I\t{i}\t{i + 1}\tc{i}\n" for i in range(n)))
+
+    def called(normalization, mapped=True):
+        out = tmp_path / f"{normalization}{mapped}"
+        (out / "sRNA" / "clusters" / "an__G__on_t").mkdir(parents=True)
+        (out / "combined" / "plots").mkdir(parents=True)
+        table.write_text("Replicate\tSample\tColor" + "\tMapped_reads" * mapped + "\n" + "".join(
+            f"{r}\t{g}\t{1 if g == 'WT' else 2}" + f"\t{depth}" * mapped + "\n" for g, r in libs))
+        proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts), str(table), "an", "G",
+                               "t", str(regions), str(out), str(tmp_path), "qlf", "0.05", "1", "2", normalization],
+                              capture_output=True, text=True)
+        if proc.returncode:
+            return proc.stderr
+        deg = pd.read_csv(out / "sRNA/clusters/an__G__on_t/DEG_WT_vs_mut.txt", sep="\t")
+        ids = deg["Name"].str[1:].astype(int)
+        # UP: higher in the first sample, WT
+        return sum((ids < lost) & (deg["DEG"] == "UP")) / lost, sum((ids >= lost) & (deg["DEG"] == "DOWN")) / (n - lost)
+
+    down, up = called("mapped_reads")
+    assert down > 0.95 and up < 0.2, (down, up)
+    down, up = called("tmm")
+    assert down < 0.5 and up > 0.8, (down, up)
+    assert "no Mapped_reads column" in called("mapped_reads", mapped=False)
+    assert "unknown normalization: rle" in called("rle")
 
 
 @needs_deg_r
@@ -515,7 +575,7 @@ def test_rna_without_replicates(tmp_path, samples):
         f"{s}__rep1\t{s}\t{j}\n" for j, s in enumerate(samples, 1)))
     genes.write_text("GID\tChr\tStart\tStop\tStrand\tLength\n" + "".join(
         f"g{i}\tI\t{i}\t{i + 1}\t+\t1\n" for i in range(50)))
-    wanted.write_text("g3\ng7\tmine\n")
+    wanted.write_text("g3\ng7\tmine\nmisspelt\n")
     calls = [["R_call_DEGs.R", counts, table, "an", "G", genes, out, "qlf", "0.05", "1", "2"],
              ["R_plot_expression_level.R", "an", "G", wanted, "list", out]]
     said = ""
@@ -524,6 +584,11 @@ def test_rna_without_replicates(tmp_path, samples):
         assert proc.returncode == 0, proc.stderr[-3000:]
         said += proc.stdout
     assert said.count("WARNING: no sample has a replicate") == 1
+    assert "1 of the 3 genes" in proc.stderr and "left out: misspelt" in proc.stderr
+    wanted.write_text("gene:g3\n")
+    proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / calls[1][0]), *map(str, calls[1][1:4]), "none", str(out)],
+                          capture_output=True, text=True)
+    assert proc.returncode != 0 and "None of the 1 genes" in proc.stderr
     made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}
     assert made == {"RNA/DEG/unique_DEGs__an__G.txt", "RNA/DEG/ReadyToPlot__an__G.RData",
                     "combined/plots/MDS_RNAseq_an_G.pdf", "RNA/plots/plot_expression__an__G__list.pdf"}
@@ -539,7 +604,7 @@ def test_srna_without_replicates(tmp_path):
     table.write_text("Replicate\tSample\tColor\nWT__rep1\tWT\t1\nmut__rep1\tmut\t2\n")
     regions.write_text("Chr\tStart\tStop\tName\n" + "".join(f"I\t{i}\t{i + 1}\tr{i}\n" for i in range(9)))
     proc = subprocess.run([RSCRIPT_DEG, str(SCRIPTS / "R_call_srna_DEGs.R"), str(counts), str(table), "an", "G", "tgt",
-                           str(regions), str(out), str(tmp_path), "qlf", "0.05", "1", "2"], capture_output=True, text=True)
+                           str(regions), str(out), str(tmp_path), "qlf", "0.05", "1", "2", "tmm"], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr[-3000:]
     assert "WARNING: no sample has a replicate" in proc.stdout and "no differential clusters" in proc.stdout
     made = {str(p.relative_to(out)) for p in out.rglob("*") if p.is_file()}

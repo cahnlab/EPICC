@@ -254,14 +254,24 @@ def test_ids_are_written_as_they_are(tmp_path, rules, rule):
     body = text[text.index(f"rule {rule}:"):]
     body = body[body.index("    run:\n") + len("    run:\n"):]
     out = {k: str(tmp_path / k) for k in ("rna_samples", "rna_counts", "genes", "srna_samples", "srna_counts")}
+    # by the library's name, whatever the order of the sheet
+    reads = [tmp_path / f"mapped_reads__{m}.txt" for m in sorted(libs["mapped_name"])]
+    total = {m: 100 + i for i, m in enumerate(libs["mapped_name"])}
+    for m, path in zip(sorted(total), reads):
+        path.write_text(f"{total[m]}\n")
     exec(textwrap.dedent(body[:body.index("\nrule ")]), {
         "samples": libs, "RESULTS_DIR": str(tmp_path), "params": SimpleNamespace(ref_genome="G", strand="reverse"),
-        "input": SimpleNamespace(count_file=str(counts)), "output": SimpleNamespace(**out),
+        "input": SimpleNamespace(count_file=str(counts), mapped_reads=reads), "Path": Path,
+        "srna_libraries": lambda genome: sorted(libs["mapped_name"]), "output": SimpleNamespace(**out),
         "wildcards": SimpleNamespace(analysis_name="an", ref_genome="G"), "clear_comparison": clear_comparison,
         "comparable": comparable, "edger_samples": edger_samples, "rna_tables": rna_tables,
         "srna_counts": srna_counts, "write_table": write_table})
     written = [Path(out[k]) for k in ("rna_counts", "genes", "srna_counts") if Path(out[k]).exists()]
     assert len(written) == (2 if rules == "RNAseq.smk" else 1)
+    if rules == "smallRNA.smk":
+        table = pd.read_csv(out["srna_samples"], sep="\t")
+        name_of = edger_samples(libs)[1]
+        assert list(table["Mapped_reads"]) == [total[name_of[r]] for r in table["Replicate"]]
     for table in written:
         ids = [line.split("\t")[0] for line in table.read_text().splitlines()[1:]]
         assert [i for i in ids if not i.startswith("N_")] == IDS, table.name

@@ -109,7 +109,7 @@ The four trailing columns (``IP_target``, ``Control``, ``Peak_type``, ``Comments
 
 - **Genome**: Reference genome name (e.g. ``ColCEN``, ``Spombe``). Must match an entry under ``genomes:`` in the options file, and follow :ref:`the rules for names <ref-names>`. To map the same reads to several references, comma-separate them (e.g. ``B73,W22``); see :ref:`Mapping one sample to several genomes <ref-multi-genome>`.
 
-- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``), so two different samples must not give the same label: ``genotype:WT_a,tissue:b`` and ``genotype:WT,tissue:a_b`` stop the run. Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
+- **Levels**: Comma-separated ``factor:level`` pairs describing experimental conditions (e.g. ``genotype:WT,tissue:leaf``). All samples in the file must use the same factor names, in the same order. Each factor is given once. Factor names and levels must not contain ``=``. The level values (not the factor names) are joined with ``_`` to form the label used in analysis-level file names (e.g. ``WT_leaf``), so two different samples must not give the same label: ``genotype:WT_a,tissue:b`` and ``genotype:WT,tissue:a_b`` stop the run. Give control samples (Input, WCE, IgG) meaningful Levels too, since Levels determine how samples are grouped. At least one ``factor:level`` pair is required. In the builder, each factor is a column and you enter only the level (e.g. ``WT`` in the ``genotype`` column); the builder writes the pairs during export (see :ref:`"Samples" <ref-builder-samples>`).
 
 - **Replicate_ID**: Replicate identifier (e.g. ``rep1``, ``B``). All samples sharing the same ``Assay``, ``Levels``, ``IP_target`` and ``Genome`` are considered replicates and will be grouped for downstream analysis. Control replicates are grouped the same way, the peak type aside: one Input serves broad and narrow IPs at once, but a CUT&RUN IgG and a CUT&Tag IgG with the same ``Levels`` stay two controls.
 
@@ -475,7 +475,7 @@ An aligned BAM used as it is:
 - per data type:
 
   - ChIP-seq and ATAC-seq: tracks, peaks and the rest come from the BAM as it is, without the MAPQ filter and duplicate removal EPICC applies to its own alignments.
-  - RNA-seq and RAMPAGE: gene counts from featureCounts on the BAM, and tracks from STAR, which counts an alignment without an ``NH`` tag as unique; give BAMs that carry ``NH`` (STAR, HISAT2 and most RNA aligners write it). A paired-end RAMPAGE BAM must have its mates in the order EPICC aligns them, read 2 first, so that mate 1 is the read whose 5' end marks the TSS. Nothing in a BAM tells the two orders apart.
+  - RNA-seq and RAMPAGE: gene counts from featureCounts on the BAM, and tracks from STAR, which counts an alignment without an ``NH`` tag as unique; give BAMs that carry ``NH`` (STAR, HISAT2 and most RNA aligners write it). A paired-end RAMPAGE BAM must have read 1 as mate 1, as EPICC aligns them: it is the read whose 5' end marks the TSS. Nothing in a BAM tells the two orders apart.
   - sRNA: clusters from ShortStack on the BAM, which places multi-mapped reads as your aligner did. Give one primary alignment per read: alignments flagged secondary are ignored, but an aligner that writes extra alignments as further primary records (bowtie 1 with ``-k`` or ``-a``) has each one counted as a read.
   - Bisulfite mC: the BAM must come from Bismark (the methylation extractor reads its ``XM``, ``XR`` and ``XG`` tags; a BAM without them stops). Deduplicate it first (``deduplicate_bismark``) if it should be.
 
@@ -484,7 +484,7 @@ An aligned BAM used as it is:
 Trimming
 ^^^^^^^^
 
-``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and ``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter set to ``"auto"`` is detected by fastp. Each block can also name an assay (``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies to that assay's samples, and the others keep their data type's value. For example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from ChIP-seq's:
+``quality_threshold``, ``min_read_length``, ``trim_front``, ``adapter1`` and ``adapter2`` set the fastp trimming for each data type: ``ChIP`` (which also covers CUT&RUN and CUT&Tag), ``RNA``, ``mC``, ``sRNA`` and ``ATAC``. An adapter set to ``"auto"`` is detected by fastp. An empty one (``""``) stops the run, since the adapters would stay in the reads: to take the default, delete the line. Each block can also name an assay (``CUT_RUN``, ``CUT_TAG``, ``PBAT``, ``RAMPAGE``, ...). That entry then applies to that assay's samples, and the others keep their data type's value. For example, CUT&Tag libraries are Tn5-tagmented, so their adapters can differ from ChIP-seq's:
 
 .. code-block:: yaml
 
@@ -522,7 +522,7 @@ Coverage tracks
 Each sample gets bigwig coverage tracks.
 
 - ``chip_tracks`` and ``atac_tracks`` set the bin size (``binsize``, default 1 bp) and the deeptools options (``params``). For ChIP-seq, CUT&RUN and CUT&Tag these are the options of ``bamCompare``, which makes the log2FC tracks (IP over control). The coverage track of each replicate, which the PCA also reads, is made by ``bamCoverage`` with the same options, except the few that only ``bamCompare`` has. By default the tracks are CPM-normalised (counts per million mapped reads, so that samples sequenced to different depths can be compared), with reads extended to 300 bp. ATAC tracks are made by ``bamCoverage`` and are CPM-normalised by default.
-- ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``). The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE. ``file_order`` and ``param_bg`` are internal; leave them as they are.
+- ``rna_tracks`` sets, for ``RNAseq`` and ``RAMPAGE`` separately, the library strandedness (``strandedness``: ``reverse``, ``forward`` or ``unstranded``) and whether multi-mapping reads count (``multimap``: ``multiple`` or ``unique``). The defaults are ``reverse`` for RNA-seq (dUTP and TruSeq Stranded kits) and ``forward`` for RAMPAGE. ``param_bg`` is internal; leave it as it is.
 
 RNA-seq duplicates
 ^^^^^^^^^^^^^^^^^^
@@ -592,7 +592,19 @@ A gene is called when its FDR is at most ``fdr`` and its absolute log2 fold chan
 
 edgeR learns how much libraries vary from replicates, so at least one sample needs two of them. When no sample has a replicate, the run says so at the start and skips the comparison: you still get the tracks, the counts and the table of gene expression, but no DEGs, none of their plots, and no GO analysis of them. To have them, add a second replicate of at least one sample.
 
-``srna_deg_options`` takes the same keys for differential sRNA clusters, which need replicates too. Any key it leaves out follows ``deg_options``. On the command line (``epicc run``, ``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``.
+``srna_deg_options`` takes the same keys for differential sRNA clusters, which need replicates too. Any key it leaves out follows ``deg_options``. It also has a key of its own, ``normalization``: how edgeR makes libraries of different sequencing depths comparable.
+
+.. code-block:: yaml
+
+   srna_deg_options:
+     normalization: "tmm"   # tmm | mapped_reads
+
+- ``tmm`` (default): edgeR's usual method (TMM). Use it when most clusters should not change between your samples, for example between tissues or treatments with moderate effects.
+- ``mapped_reads``: scales each library by all its mapped small RNA reads. Use it when most clusters may change in the same direction, as in mutants that lose their siRNAs (*rdr2*, *dcl3*, Pol IV). There, ``tmm`` takes the loss for a difference in sequencing depth: lost clusters are missed, and unchanged ones look increased.
+
+With ``mapped_reads``, when one kind of small RNA is lost, the others make up more of the library and can look slightly increased. Treat small increases in such mutants with caution. Only spike-ins, added when the libraries are made, measure absolute changes, and EPICC does not use them.
+
+On the command line (``epicc run``, ``validate`` and ``output``): ``--deg-test``, ``--deg-fdr``, ``--deg-min-log2fc``, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``, ``--srna-deg-normalization``.
 
 .. _ref-srna-processing:
 
@@ -843,7 +855,11 @@ Each rule is bound to a resource tier in the ``set-resources:`` block of ``profi
 
 Cluster profiles override these values: ``set-resources:`` and ``set-threads:`` in a cluster profile take precedence over the workflow profile, so site-specific tuning is additive. ``--set-resources`` and ``--set-threads`` given after ``--`` on the command line are added the same way, over the cluster profile's.
 
-Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`epicc run <ref-running-pipeline>`).
+Some jobs size their work from the memory they are given. The ChIP-seq and ATAC-seq alignment job (``align_chip``) sorts with what its ``mem_mb`` leaves after the aligner; when that is too little, its log warns and names the ``mem_mb`` to give it. The Bismark alignment (``align_bismark``) runs as many copies of Bowtie2 as its memory has room for, up to its number of threads; its log says when it runs fewer.
+
+Steps that hold the genome, or a value for each of its cytosines, in memory have no ``mem_mb`` in the profile. EPICC works it out from the size of the genome: every index build and alignment, and the methylation differences (``cache_mc_replicate_for_context``, ``calibrate_dmr_min_diff`` and ``call_DMRs_for_pair_context``). On a genome of 2 to 3 Gb this can be more than 100 GB for CHH methylation, and on one of 15 Gb (wheat) about 180 GB for STAR. A ``mem_mb`` you set for one of them in your cluster profile is used instead.
+
+A local run caps every job's ``mem_mb`` at the machine's memory (see :ref:`epicc run <ref-running-pipeline>`).
 
 Profiles
 --------
@@ -1161,8 +1177,8 @@ RNA-seq and differential expression
 ``rna_tracks.RNAseq.multimap`` and ``rna_tracks.RAMPAGE.multimap``
    Default: ``"multiple"``. Whether coverage tracks count multi-mapping reads (``multiple``) or only unique ones (``unique``).
 
-``rna_tracks.<assay>.file_order`` and ``rna_tracks.<assay>.param_bg``
-   Default: see ``config/epicc-options.yaml``. Internal settings of the RNA-seq and RAMPAGE tracks. Leave them as they are.
+``rna_tracks.<assay>.param_bg``
+   Default: see ``config/epicc-options.yaml``. An internal setting of the RNA-seq and RAMPAGE tracks. Leave it as it is.
 
 ``rna_deduplicate``
    Default: ``none``. Marks duplicate reads in RNA-seq: ``none``, ``pe`` (paired-end samples) or ``all``. See `RNA-seq duplicates`_.
@@ -1180,7 +1196,10 @@ RNA-seq and differential expression
    Default: ``2``. The shrinkage of the fold changes drawn on volcano plots.
 
 ``srna_deg_options``
-   Default: ``{}`` (same as ``deg_options``). The same keys, for differential sRNA clusters. A key left out follows ``deg_options``.
+   The keys of ``deg_options``, for differential sRNA clusters. A key left out (the default) follows ``deg_options``.
+
+``srna_deg_options.normalization``
+   Default: ``"tmm"``. How edgeR scales the sRNA libraries: ``tmm`` when most clusters don't change between samples, or ``mapped_reads`` (all mapped reads) when most may, as in siRNA mutants. See `Differential expression`_.
 
 DNA methylation
 ---------------

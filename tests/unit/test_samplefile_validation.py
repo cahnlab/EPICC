@@ -114,6 +114,14 @@ class TestLevelsReservedChars:
         assert "must not contain '='" in str(excinfo.value)
         assert "[X] Row #1 's1'" in str(excinfo.value)
 
+    def test_a_factor_given_twice(self):
+        """levels_to_label keeps one level a factor: these two samples would
+        be one, `leaf`, and merge as replicates."""
+        df = pd.DataFrame([_row(s, "RNAseq", "SRR1", Levels=f"g:{g},g:leaf") for s, g in (("s1", "WT"), ("s2", "mut"))])
+        with pytest.raises(ValueError) as excinfo:
+            check_table(df)
+        assert "[X] Row #1 's1': factor 'g' is given twice in Levels" in str(excinfo.value)
+
     def test_plain_levels_pass(self):
         df = pd.DataFrame([_row("s1", "RNAseq", "SRR1",
                                 Levels="genotype:WT-1,tissue:leaf.2")])

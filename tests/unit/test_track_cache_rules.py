@@ -150,12 +150,15 @@ def _srna_shell(text, name):
     """An sRNA track rule's shell with SRNA_STRAND_TRACKS put in."""
     body = _rule(text, name)
     expr = body[body.index("shell:\n") + len("shell:\n"):body.rindex('"""') + 3]
-    strands = re.search(r'^SRNA_STRAND_TRACKS = (""".*?""")', SRNA, re.M | re.S).group(1)
-    return eval(expr.strip(), {"SRNA_STRAND_TRACKS": ast.literal_eval(strands)})
+    parts = {}
+    for const in ("SRNA_COUNT_READS", "SRNA_STRAND_TRACKS"):
+        text = re.search(rf'^{const} = ((?:\w+ \+ )?""".*?""")', SRNA, re.M | re.S).group(1)
+        parts[const] = eval(text, dict(parts))
+    return eval(expr.strip(), parts)
 
 
-def _srna_job(bam, sizes, plus, minus, size, log, **more):
-    return dict(input=SimpleNamespace(bam=bam, bai=f"{bam}.bai", chrom_sizes=sizes),
+def _srna_job(bam, sizes, plus, minus, size, log, whole="", **more):
+    return dict(input=SimpleNamespace(bam=bam, csi=f"{bam}.csi", chrom_sizes=sizes, whole=whole),
                 output=SimpleNamespace(plus=plus, minus=minus),
                 wildcards=SimpleNamespace(size=size, **more), log=log, BG2BW=BG2BW)
 
@@ -166,12 +169,12 @@ def _merged_srna(tmp_path, bam, sizes, size, out):
     out.mkdir()
     sized = out / f"sized__{size}nt__S.bam"
     ns = dict(input=SimpleNamespace(bamfile=bam),
-              output=SimpleNamespace(filtered_file=sized, index_file=f"{sized}.bai"),
+              output=SimpleNamespace(filtered_file=sized, index_file=f"{sized}.csi"),
               params=SimpleNamespace(sample_name="S", size=size), threads=1, log=out / "f.log")
     res = _run(_shell(SRNA, "filter_size_srna_sample").format(**ns), tmp_path)
     assert res.returncode == 0, res.stdout + res.stderr
     (out / "tmp").mkdir()
-    ns = _srna_job(sized, sizes, out / "plus.bw", out / "minus.bw", size, out / "t.log", sample_name="S")
+    ns = _srna_job(sized, sizes, out / "plus.bw", out / "minus.bw", size, out / "t.log", whole=bam, sample_name="S")
     res = _run(_srna_shell(SRNA, "track_merged_srna").format(**ns), out / "tmp")
     assert res.returncode == 0, res.stdout + res.stderr
 
@@ -193,7 +196,49 @@ def test_srna_tracks_match_the_results_rules(tmp_path, size):
     for s in ("plus", "minus"):
         assert _bedgraph(wdir / f"{size}nt__{s}.bw") == _bedgraph(merged / f"{s}.bw"), s
     if size == 21:
-        assert "chr1\t49\t70\t3" in _bedgraph(wdir / "21nt__minus.bw")
+        # 2 of the 5 mapped reads, whatever their size, not of the 3 of 21 nt
+        assert "chr1\t49\t70\t200000" in _bedgraph(wdir / "21nt__minus.bw")
+
+
+def _condensed(tmp_path, name, reads):
+    """A BAM as ShortStack writes it: XW is the reads a line stands for."""
+    sam = tmp_path / f"{name}.sam"
+    sam.write_text("@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:chr2\tLN:500\n" + "".join(
+        f"r_Cd{i}_{n}\t{4 if pos is None else 0}\t{'*' if pos is None else 'chr1'}\t{pos or 0}\t"
+        f"{'0' if pos is None else '255'}\t{'*' if pos is None else f'{size}M'}\t*\t0\t0\t"
+        f"{'A' * size}\t*\tXW:i:{n}\n" for i, (pos, size, n) in enumerate(reads)))
+    bam = tmp_path / f"{name}.bam"
+    subprocess.run(["samtools", "view", "-b", "-o", str(bam), str(sam)], check=True)
+    subprocess.run(["samtools", "index", "-c", str(bam)], check=True)
+    return bam
+
+
+@need_srna
+def test_srna_tracks_are_per_million_mapped_reads_of_the_library(tmp_path):
+    """A mutant without its 24-nt siRNAs shows it: scaled to the reads of one
+    size, both tracks would be as high. Unmapped reads count for nothing."""
+    sizes, height = _sizes(tmp_path), {}
+    for name, sirna in (("WT", 600), ("mut", 6)):
+        bam = _condensed(tmp_path, name, [(10, 21, 400), (80, 24, sirna), (None, 24, 5000)])
+        for size in (21, 24):
+            out = tmp_path / f"{name}{size}"
+            (out / "logs").mkdir(parents=True)
+            ns = _srna_job(bam, sizes, out / "plus.bw", out / "minus.bw", size, out / "logs" / "t.log")
+            res = _run(_srna_shell(TRACKS, "track_srna").format(**ns), tmp_path)
+            assert res.returncode == 0, res.stdout + res.stderr
+            height[name, size] = max(float(x.split("\t")[3]) for x in _bedgraph(out / "plus.bw").splitlines())
+    want = {("WT", 21): 4e5, ("WT", 24): 6e5, ("mut", 21): 400 / 406 * 1e6, ("mut", 24): 6 / 406 * 1e6}
+    assert height == pytest.approx(want, rel=1e-3)
+
+
+@need_srna
+def test_mapped_reads_of_a_library(tmp_path):
+    """The library size of srna_deg_options.normalization: mapped_reads."""
+    bam = _condensed(tmp_path, "WT", [(10, 21, 400), (80, 24, 600), (None, 24, 5000)])
+    res = _run(_srna_shell(SRNA, "count_mapped_srna_reads").format(
+        input=SimpleNamespace(bamfile=bam), output=tmp_path / "n.txt", log=tmp_path / "n.log"), tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert (tmp_path / "n.txt").read_text() == "1000\n"
 
 
 @need_srna
@@ -320,7 +365,7 @@ def test_coverage_track_matches_the_results_rules(tmp_path, env):
     extra = "--normalizeUsing RPKM" if env == "ATAC" else ""
     wdir = tmp_path / "w"
     (wdir / "logs").mkdir(parents=True)
-    ns = dict(input=SimpleNamespace(bam=bam, bai=f"{bam}.bai"), output=wdir / "coverage.bw", threads=1,
+    ns = dict(input=SimpleNamespace(bam=bam, csi=f"{bam}.csi"), output=wdir / "coverage.bw", threads=1,
               params=SimpleNamespace(shift="true" if env == "ATAC" else "false", binsize=10, extra=extra),
               ATAC_SHIFT_SCRIPT=SCRIPTS / "atac_shift.sh",
               log=wdir / "logs" / "coverage.log")

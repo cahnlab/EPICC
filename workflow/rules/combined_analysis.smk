@@ -1220,8 +1220,10 @@ rule making_stranded_matrix_on_targetfile:
             computeMatrix {params.base} -R "${{regions[@]}}" -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs} -b {params.before} -a {params.after} {params.middle} -p {threads} -o "$TMPDIR/matrix.gz"
         fi
         # computeMatrix names each group after its BED file, here a scratch
-        # file: give it its group name.
-        computeMatrixOperations relabel -m "$TMPDIR/matrix.gz" --groupLabels "${{labels[@]}}" -o {output.matrix}
+        # file: give it its group name. Not with computeMatrixOperations
+        # relabel, which fails on a matrix with no region: --skipZeros can
+        # drop every region of a pass.
+        python3 "{MATRIX_GROUP_ORDER_SCRIPT}" --name "$TMPDIR/matrix.gz" "{output.matrix}" "${{labels[@]}}"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1244,18 +1246,25 @@ rule merging_matrix:
     shell:
         """
         {{
-        nfile=$(echo {input} | wc -w)
-        if [[ ${{nfile}} -eq 1 ]]; then
-            merged={input}
-        else
+        inputs=({input})
+        merged="${{inputs[0]}}"
+        if [[ ${{#inputs[@]}} -gt 1 ]]; then
             printf "\nMerging stranded matrices aligned by {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
             # The passes arrive with their groups named g1, g2, ... after the
             # target files (making_stranded_matrix_on_targetfile): rbind folds
             # the plus and minus halves of a group, which share its name, into
             # one, and keeps each 'gN_nostrand' group apart -- regions whose
             # strand is '.' or '?', for which sense is undefined.
-            computeMatrixOperations rbind -m {input} -o "$TMPDIR/merged.gz"
-            merged="$TMPDIR/merged.gz"
+            # A pass with no region left is not given to rbind, which fails on it.
+            python3 "{MATRIX_GROUP_ORDER_SCRIPT}" --with-regions {input} > "$TMPDIR/passes.txt"
+            passes=()
+            while IFS= read -r m; do passes+=("$m"); done < "$TMPDIR/passes.txt"
+            if [[ ${{#passes[@]}} -gt 1 ]]; then
+                computeMatrixOperations rbind -m ${{passes[@]+"${{passes[@]}}"}} -o "$TMPDIR/merged.gz"
+                merged="$TMPDIR/merged.gz"
+            elif [[ ${{#passes[@]}} -eq 1 ]]; then
+                merged="${{passes[0]}}"
+            fi
         fi
         # rbind lists groups in order of first appearance, so a group with no
         # plus-strand region would come last: put them back in target-file
@@ -1459,6 +1468,10 @@ rule prep_browser_on_region:
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
+        # The files that filenames and extras name. An output, and an input of
+        # the plot, which leaves it: a new label or color plots the browser
+        # again from what was extracted once.
+        trackfolder = directory(f"{RESULTS_DIR}/combined/matrix/tracks_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}"),
         tempgenes = temp(f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt"),
         templocus = temp(f"{RESULTS_DIR}/combined/matrix/locus_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed"),
         temparray = temp(f"{RESULTS_DIR}/combined/matrix/array__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.npz"),
@@ -1469,7 +1482,6 @@ rule prep_browser_on_region:
         # joined on at plot time by make_single_loci_browser_plot.
         sample_keys = lambda wildcards: define_key_for_plots(wildcards, "keys"),
         sample_table = lambda wildcards: define_key_for_plots(wildcards, "table"),
-        trackfolder = lambda wildcards: f"{RESULTS_DIR}/combined/matrix/tracks_{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}",
         regionID = lambda wildcards: wildcards.regionID,
         # One "label<TAB>color<TAB>path" line per extra track; labels can't
         # hold tabs, quotes or '$' (normalize_extra_tracks), so this is safe
@@ -1544,7 +1556,7 @@ rule prep_browser_on_region:
         
         printf "Testing if all bw have data in this region\n"
         filelist2=()
-        rm -rf "{params.trackfolder}" && mkdir "{params.trackfolder}"
+        mkdir -p "{output.trackfolder}"
 
         ### Extra user BED tracks, clipped to the locus. Clipped, not just
         # filtered (no -u): Gviz draws the union of every track's range, so one
@@ -1559,7 +1571,7 @@ rule prep_browser_on_region:
         while IFS=$'\t' read -r label color src; do
             [[ -z "${{src}}" ]] && continue
             n=$(( n + 1 ))
-            path="{params.trackfolder}/extra_${{n}}.bed"
+            path="{output.trackfolder}/extra_${{n}}.bed"
             zcat -f "${{src}}" \
                 | awk -F"\t" -v OFS="\t" '/^(#|track|browser)/ {{next}} $2 !~ /^[0-9]+$/ {{next}} {{print $1,$2,$3,(NF>=4 ? $4 : ".")}}' \
                 | bedtools intersect -a stdin -b {output.templocus} > "${{path}}"
@@ -1568,7 +1580,7 @@ rule prep_browser_on_region:
         done <<< "{params.extra_tracks}"
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}_empty"
+            path="{output.trackfolder}/${{key}}_empty"
             bigWigToBedGraph -chrom=${{chr}} -start=${{start}} -end=${{end}} ${{bw}} "${{path}}.bg"
             if [[ -s "${{path}}.bg" ]]; then
                 printf "${{key}} has data on ${{chr}}:${{start}}-${{end}}\n"
@@ -1595,7 +1607,7 @@ rule prep_browser_on_region:
         col=3
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}"
+            path="{output.trackfolder}/${{key}}"
             printf "Making bw for ${{key}}\n"
             col=$(( col + 1 ))
             # the reverse strand of a stranded track, drawn below the axis
@@ -1612,13 +1624,13 @@ rule prep_browser_on_region:
         printf "Name\tPath\tYmin\tYmax\n" > {output.filenames}
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}"
+            path="{output.trackfolder}/${{key}}"
             if [[ {params.browser_scales} == "sample" ]]; then
                 ymin=$(cat "${{path}}.bedGraph" | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
                 ymax=$(cat "${{path}}.bedGraph" | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
             elif [[ {params.browser_scales} == "type" ]]; then
-                ymin=$(cat {params.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
-                ymax=$(cat {params.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
+                ymin=$(cat {output.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
+                ymax=$(cat {output.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
             fi
             if [[ {params.mc_scales} == "True" ]]; then
                 if [[ ${{mark}} == "mCG" ]]; then
@@ -1640,7 +1652,7 @@ rule prep_browser_on_region:
             fi
             printf "${{key}}\t${{path}}.bw\t${{ymin}}\t${{ymax}}\n" >> {output.filenames}
         done < {params.sample_table}
-        rm -f {params.trackfolder}/*.bedGraph
+        rm -f {output.trackfolder}/*.bedGraph
         
         }} 2>&1 | tee -a "{log}" 
         """
@@ -1655,7 +1667,8 @@ rule make_single_loci_browser_plot:
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
-        extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt"
+        extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
+        trackfolder = f"{RESULTS_DIR}/combined/matrix/tracks_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}"
     output:
         browser_plot = temp(f"{RESULTS_DIR}/combined/plots/single_browser__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.pdf")
     params:
@@ -1664,8 +1677,7 @@ rule make_single_loci_browser_plot:
         display = lambda wildcards: define_key_for_plots(wildcards, "browser_display"),
         # Outline and fill of the genes and TEs tracks (browser_colors).
         annotation_colours = " ".join(shlex.quote(c[f]) for c in BROWSER_ANNOTATION_COLOURS.values()
-                                      for f in ("line", "fill")),
-        trackfolder = lambda wildcards: f"{RESULTS_DIR}/combined/matrix/tracks_{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}"
+                                      for f in ("line", "fill"))
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "single_browser_{target_name}_{regionID}"))
     conda: CONDA_ENV
@@ -1690,7 +1702,6 @@ rule make_single_loci_browser_plot:
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
         Rscript "{SCRIPTS_FOLDER}/R_browser_plot.R" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"
-        rm -rf {params.trackfolder}
         }} 2>&1 | tee -a "{log}"
         """
 

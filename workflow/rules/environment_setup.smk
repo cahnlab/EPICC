@@ -150,18 +150,19 @@ rule check_gtf:
         """
         (
         override="{params.gtf}"
+        raw=$(mktemp) tmpfile="" gff=""
+        trap 'rm -f "$raw" "$tmpfile" "$gff"' EXIT
         if [[ "$override" == http://* || "$override" == https://* ]]; then
             printf "\nDownloading GTF from URL: %s\n" "$override"
             tmpfile=$(mktemp --suffix=.gtf.dl)
-            trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
                  {CURL_RETRY} --connect-timeout 30 \
                  --proto '=https,http' -o "$tmpfile" "$override"
             url_path="${{override%%\\?*}}"
             if [[ "$url_path" == *.gtf.gz ]]; then
-                pigz -p {threads} -dc "$tmpfile" > {output.gtf}
+                pigz -p {threads} -dc "$tmpfile" > "$raw"
             elif [[ "$url_path" == *.gtf ]]; then
-                cat "$tmpfile" > {output.gtf}
+                cat "$tmpfile" > "$raw"
             else
                 printf "\nExtension of downloaded GTF unknown, should be .gtf(.gz): %s\n" "$override"
                 exit 1
@@ -172,22 +173,27 @@ rule check_gtf:
                 exit 1
             elif [[ "$override" == *.gtf.gz ]]; then
                 printf "\nGzipped gtf file found: %s\n" "$override"
-                pigz -p {threads} -dc "$override" > {output.gtf}
+                pigz -p {threads} -dc "$override" > "$raw"
             elif [[ "$override" == *.gtf ]]; then
                 printf "\nUnzipped gtf file found: %s\n" "$override"
-                cp "$override" {output.gtf}
+                cp "$override" "$raw"
             else
                 printf "\nExtension of gtf file unknown, should be .gtf(.gz):\n %s\n" "$override"
                 exit 1
             fi
         else
             printf "\nDeriving GTF from GFF for {params.ref_genome} using gffread\n"
-            gffread -T {input.gff} -o {output.gtf}
-            if [[ ! -s {output.gtf} ]]; then
+            # gffread stops on GFF3's '?' strand, and without --force-exons
+            # writes no exon, so no count, for a gene with CDS lines only
+            gff=$(mktemp)
+            awk -F"\t" -v OFS="\t" '$7 == "?" {{$7 = "."}} 1' {input.gff} > "$gff"
+            gffread -T --force-exons "$gff" -o "$raw"
+            if [[ ! -s "$raw" ]]; then
                 printf "\nERROR: gffread produced empty GTF from {input.gff}. Supply a GTF explicitly via gtf_file.\n"
                 exit 1
             fi
         fi
+        python3 "{SCRIPTS_FOLDER}/normalize_gtf.py" "$raw" {output.gtf}
         ) 2>&1 | tee -a "{log}"
         """
         

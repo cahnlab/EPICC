@@ -187,6 +187,8 @@ rule make_bismark_indices:
         limthreads = lambda wildcards, threads: max(1, threads // 2)
     log:
         temp(os.path.join(RESULTS_DIR, "logs","bismark_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("bismark-build", input.fasta, attempt)
     conda: CONDA_ENV_MC
     shell:
         """
@@ -614,6 +616,9 @@ else:
             rds = f"{RESULTS_DIR}/mC/pools/per_rep/{{rep_sid}}__{{mc_context}}.rds"
         wildcard_constraints:
             mc_context = "CG|CHG|CHH"
+        resources:
+            mem_mb = lambda wildcards, attempt: cx_cache_mem_mb(
+                _genome_fasta(wildcards.rep_sid.rsplit("__", 1)[1]), wildcards.mc_context, attempt)
         log:
             temp(return_log_mc("{rep_sid}", "cache_mc", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -644,6 +649,10 @@ else:
         params:
             sigma_n = config.get('dmr_thresholds', {}).get('sigma_n', 3.0),
             n1      = lambda wildcards: len(rep_rds_for_group(wildcards.sample1, wildcards.mc_context)),
+        resources:
+            mem_mb = lambda wildcards, input, attempt: dmr_mem_mb(
+                _genome_fasta(wildcards.sample1.rsplit("__", 1)[1]), wildcards.mc_context,
+                len(input.reps1) + len(input.reps2), attempt=attempt)
         log:
             temp(return_log_mc("{sample1}__vs__{sample2}", "DMR_calib", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -701,6 +710,10 @@ else:
             maxdist        = get_dmr_threshold('maxdist'),
             valley         = lambda wildcards: get_dmr_threshold('valley',        wildcards.mc_context),
             maxseg         = lambda wildcards: get_dmr_threshold('maxseg',        wildcards.mc_context),
+        resources:
+            mem_mb = lambda wildcards, input, attempt: dmr_mem_mb(
+                _genome_fasta(wildcards.sample1.rsplit("__", 1)[1]), wildcards.mc_context,
+                len(input.reps1) + len(input.reps2), config.get('dmr_caller', 'metilene'), attempt)
         log:
             temp(return_log_mc("{sample1}__vs__{sample2}", "DMRs", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -786,10 +799,10 @@ rule link_dmc_aligned:
     # Under keep_dmc_intermediates: the aligned modBAM, for IGV or modkit.
     input:
         bam = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam",
-        bai = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam.bai"
+        csi = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam.csi"
     output:
         bam = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam",
-        bai = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.bai"
+        csi = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.csi"
     wildcard_constraints:
         sample_name = _DMC_WC
     params:
@@ -799,7 +812,7 @@ rule link_dmc_aligned:
         """
         targets=({params.target})
         ln -sfn "${{targets[0]}}" "{output.bam}"
-        ln -sfn "${{targets[1]}}" "{output.bai}"
+        ln -sfn "${{targets[1]}}" "{output.csi}"
         """
 
 rule link_dmc_pileup:

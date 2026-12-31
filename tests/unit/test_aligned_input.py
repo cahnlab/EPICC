@@ -310,7 +310,7 @@ def _fetch(tmp_path, source):
 def _import(tmp_path, rule, inp, kind, layout):
     out = tmp_path / "imp"
     out.mkdir(exist_ok=True)
-    output = SimpleNamespace(bam=out / "final.bam", bai=out / "final.bam.bai",
+    output = SimpleNamespace(bam=out / "final.bam", csi=out / "final.bam.csi",
                              metrics_flag=out / "flagstat.txt")
     ns = dict(input=SimpleNamespace(bam=inp, fai=_fai(tmp_path)), output=output,
               params=SimpleNamespace(kind=kind, layout=layout), wildcards=SimpleNamespace(uid="s0000", genome="g"),
@@ -374,7 +374,7 @@ def test_import_places_a_sorted_bam(tmp_path):
     assert res.returncode == 0, res.stdout + res.stderr
     assert "used as it is" in res.stdout
     assert out.bam.is_symlink() and out.bam.resolve() == bam.resolve()
-    assert out.bai.exists() and "3 + 0 mapped" in out.metrics_flag.read_text()
+    assert out.csi.exists() and "3 + 0 mapped" in out.metrics_flag.read_text()
 
 
 @need_samtools

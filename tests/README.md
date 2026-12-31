@@ -76,6 +76,7 @@ One line per file, grouped by area. Each file's docstring says more.
 |------|---------------|
 | `test_epicc_analysis_name.py` | `--analysis-name` on `run` / `validate`, carried to the unlock call |
 | `test_epicc_auto_unlock.py` | `run --auto-unlock`, and `validate` accepting the flag without unlocking |
+| `test_epicc_interrupt.py` | Ctrl-C: `epicc` waits until Snakemake has stopped its jobs and unlocked the folder |
 | `test_epicc_config_merge.py` | Passthrough `--config` merged into epicc's single `--config` block |
 | `test_epicc_cwd_paths.py` | Relative path arguments resolved against the caller's directory |
 | `test_epicc_missing_files.py` | A sample sheet or options file that is missing or a folder stops each subcommand with one line |
@@ -168,6 +169,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 | `test_deg_options.py` | `deg_options` / `srna_deg_options`, their flags, and the edgeR helpers in `deg_common.R` |
 | `test_names_read_by_r.py` | Names that look like numbers, logicals or missing values stay text in the R scripts, and numbers go by number in the statistics plots; one colour per sample; the sRNA DEG log |
 | `test_gene_expression_rpkm.py` | `R_gene_expression_rpkm.R` and the DEG scripts' counts-column selection |
+| `test_normalize_gtf.py` | `normalize_gtf.py`: exons without a `gene_id`, Ensembl's `gene:` names, and the check before the STAR index |
 | `test_rna_dedup_mode.py` | `rna_deduplicate` modes and the flag |
 | `test_go_gene_names.py` | `R_GO_analysis.R`: gene names of the annotation, gene lists with or without a header, every GO term of a gene, analyses with no enriched term or one, no file left from an earlier run, a user's list with no gene of the background (or an empty background, or every gene of it) stopping with a message naming both files |
 
@@ -210,6 +212,7 @@ The behavioural suites run in node (`tests/unit/js/*.js`) and skip where node is
 |------|---------------|
 | `test_heatmap.py` | `R_heatmap.R` / `plot_heatmap.R`: resampling, row order, z limits, region groups |
 | `test_heatmap_memory.py` | `heatmap_memory.py`: the heatmap rule's matrix-sized `mem_mb` |
+| `test_genome_memory.py` | `genome_memory.py`: `mem_mb` by genome size for the index, alignment and DMR steps, and the Bismark instances it has room for |
 | `test_profile.py` | `R_profile.R` / `plot_profile.R`: panel ranges and lines of the profiles |
 | `test_plot_scales.py` | `plot_scales.R`: heatmap and profile limits per column |
 | `test_config_validation_plot_ranges.py` | `plot_ranges_spec` and `range_for` |

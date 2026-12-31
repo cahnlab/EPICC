@@ -225,6 +225,7 @@ def test_the_flags_reach_snakemake_once_each(tmp_path, monkeypatch):
         return types.SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     monkeypatch.chdir(tmp_path)
     assert epicc.cmd_output(args, []) == 0
     cmd = seen["cmd"]
@@ -266,6 +267,7 @@ class TestLabelAndInput:
             returncode = 0
 
         monkeypatch.setattr(epicc.subprocess, "run", lambda cmd, *a, **k: calls.append(cmd) or Done())
+        monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **k: calls.append(cmd) or 0)
         monkeypatch.chdir(tmp_path)
         assert epicc.cmd_output(args, []) == 0
         return calls[-1][-1].rsplit("/", 1)[-1].split("__")[0]

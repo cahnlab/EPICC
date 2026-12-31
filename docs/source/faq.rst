@@ -196,7 +196,7 @@ See :ref:`Sample registration <ref-sample-registration>` and the ``Read_files`` 
 A run stopped or was interrupted. How do I restart it?
 ------------------------------------------------------
 
-Run the same command again. Finished steps are kept, and steps that were interrupted are redone.
+Run the same command again. Finished steps are kept, and steps that were interrupted are redone. To stop a run yourself, press ``Ctrl-C`` once and wait: EPICC stops its jobs, those on the cluster included, and unlocks the folder.
 
 If EPICC refuses to start because the folder is locked, make sure no other run is active in it, then run ``epicc unlock``, or add ``--auto-unlock`` to your command.
 

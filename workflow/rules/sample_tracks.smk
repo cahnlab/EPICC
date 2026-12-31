@@ -45,7 +45,7 @@ rule track_coverage:
     # (the shifted BAM is scratch here; peak calling shifts its own).
     input:
         bam = f"{SAMPLES_DIR}/{{chipdir}}/final.bam",
-        bai = f"{SAMPLES_DIR}/{{chipdir}}/final.bam.bai"
+        csi = f"{SAMPLES_DIR}/{{chipdir}}/final.bam.csi"
     output:
         f"{SAMPLES_DIR}/{{chipdir}}/{{wdig}}/coverage.bw"
     wildcard_constraints:
@@ -186,9 +186,10 @@ rule track_srna:
         work=$(mktemp -d "$dir/work.{wildcards.size}nt.XXXXXX")
         trap 'rm -rf "$work"' EXIT
         printf "Getting stranded coverage of {wildcards.size}nt reads\n"
-        samtools view -h "{input.bam}" | awk -v n={wildcards.size} '(length($10) == n) || $1 ~ /^@/' \
+        samtools view -h -F 4 "{input.bam}" | awk -v n={wildcards.size} '(length($10) == n) || $1 ~ /^@/' \
             | samtools view -b -o "$work/sized.bam" -
-        samtools index "$work/sized.bam"
+        samtools index -c "$work/sized.bam"
+        whole=("{input.bam}")
         """ + SRNA_STRAND_TRACKS + """
         ) 2>&1 | tee -a "{log}"
         """

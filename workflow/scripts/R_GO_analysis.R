@@ -60,7 +60,9 @@ clearGO<-function(name) {
 	}
 }
 
+# genelist: a 0/1 factor over the background, 1 for the genes of the list
 getGO<-function(genelist, target, ont, name) {
+	listGenes<-names(genelist)[genelist == 1]
 	GOdata<-new("topGOdata", 
 				ontology = ont, 
 				allGenes = genelist,
@@ -79,7 +81,7 @@ getGO<-function(genelist, target, ont, name) {
 		mutate(classicFisher = classicFisher %>% str_replace(pattern= "< *1e-30", replacement = "1e-30") %>% as.numeric())
 	sigTerms<-tab$GO.ID
 	genesInTerms<-genesInTerm(GOdata, sigTerms)
-	genesInTerms2<-map(genesInTerms, ~ intersect(.x, myInterestedGenes) %>% paste(collapse = ","))
+	genesInTerms2<-map(genesInTerms, ~ intersect(.x, listGenes) %>% paste(collapse = ","))
 	tab2<-tab %>% 
 		left_join(tibble(GO.ID = names(genesInTerms2), GID = genesInTerms2) %>% 
 		tidyr::unnest(GID), by = "GO.ID")

@@ -43,12 +43,10 @@ adapter2:
 # RNA parameters
 rna_tracks:
   RNAseq:
-    file_order: "rnaseq"
     param_bg: "--outWigType bedGraph"
     strandedness: "reverse"
     multimap: "multiple"
   RAMPAGE:
-    file_order: "rampage"
     param_bg: "--outWigType bedGraph read1_5p"
     strandedness: "forward"
     multimap: "multiple"

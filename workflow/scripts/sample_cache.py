@@ -115,7 +115,7 @@ def release_cached(entries, results_dir):
     """Delete the cache files behind links Snakemake removed as temp files.
 
     entries maps a file in the cache (an alignment's final.bam, a CX report)
-    to this run's results-side links to it. The file goes, with a .bai beside
+    to this run's results-side links to it. The file goes, with a .csi beside
     it (logs and reports stay), only when
       - a link to it was made at some point (the link rule leaves the LINKED
         marker in its directory), so a file made by a run that failed before
@@ -139,7 +139,7 @@ def release_cached(entries, results_dir):
             elsewhere = _linked_targets(results_dir)
         if os.path.realpath(target) in elsewhere:
             continue
-        for f in (target, target + ".bai", os.path.join(folder, LINKED)):
+        for f in (target, target + ".csi", os.path.join(folder, LINKED)):
             if os.path.lexists(f):
                 os.remove(f)
                 if not f.endswith(LINKED):

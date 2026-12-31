@@ -25,12 +25,12 @@ def test_every_occurrence_is_replaced():
 
 
 def test_longest_first_and_never_rewritten():
-    # final.bam is inside final.bam.bai; and a replacement holding another
+    # final.bam is inside final.bam.csi; and a replacement holding another
     # OLD (trim__R1.fastq.gz in trim__X__R1.fastq.gz's neighbour) is not
     # rewritten again
-    pairs = [("final.bam", "final__X__G.bam"), ("final.bam.bai", "index"),
+    pairs = [("final.bam", "final__X__G.bam"), ("final.bam.csi", "index"),
              ("R1", "R1_again"), ("trim__R1", "trim__X__R1")]
-    out = nr.substitute(b"final.bam final.bam.bai trim__R1 R1", pairs)
+    out = nr.substitute(b"final.bam final.bam.csi trim__R1 R1", pairs)
     assert out == b"final__X__G.bam index trim__X__R1 R1_again"
 
 
