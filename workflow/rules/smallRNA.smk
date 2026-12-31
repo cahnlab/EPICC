@@ -2,7 +2,7 @@ import shutil
 from scripts.deg_inputs import clear_comparison, comparable, edger_samples, srna_counts, write_table
 
 def return_log_smallrna(sample_name, step, size):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
+    return os.path.join(RESULTS_DIR, "sRNA","logs",f"tmp__{sample_name}__{step}__{size}.log")
 
 def bt1_indices(ref_genome):
     """ShortStack's Bowtie1 index of a genome: the large index only if
@@ -147,7 +147,7 @@ rule make_bt2_indices_for_structural_RNAs:
         # structural_rna_source: the genome's own FASTA, or an Rfam release
         source = r"fafile|rfam_\d+\.\d+"
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "structural_RNA_bt2_index_{ref_genome}_{source}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs", "structural_RNA_bt2_index_{ref_genome}_{source}.log"))
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -181,7 +181,9 @@ rule make_bowtie1_indices:
     output:
         indices = multiext(f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa", ".1.ebwt", ".2.ebwt", ".3.ebwt", ".4.ebwt", ".rev.1.ebwt", ".rev.2.ebwt")
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","bt1_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","bt1_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("bowtie-build", input.fasta, attempt)
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -197,7 +199,9 @@ rule make_bowtie1_indices_large:
     output:
         indices = multiext(f"{GENOMES_DIR}/{{ref_genome}}/{{ref_genome}}.fa", ".1.ebwtl", ".2.ebwtl", ".3.ebwtl", ".4.ebwtl", ".rev.1.ebwtl", ".rev.2.ebwtl")
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","large_bt1_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","large_bt1_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("bowtie-build", input.fasta, attempt)
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -284,7 +288,7 @@ rule make_srna_size_stats:
     input:
         unpack(srna_size_stats_inputs),
         bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
-        baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
+        csifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
     output:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
     wildcard_constraints:
@@ -341,7 +345,7 @@ rule make_srna_size_stats_imported:
     # prepping_srna_sizes_stats marks the sample pre-aligned.
     input:
         bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
-        baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
+        csifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
     output:
         report = f"{RESULTS_DIR}/sRNA/reports/sizes_stats__{{sample_name}}.txt"
     wildcard_constraints:
@@ -367,10 +371,10 @@ rule make_srna_size_stats_imported:
 rule filter_size_srna_sample:
     input:
         bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam",
-        baifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
+        csifile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam.csi"
     output:
         filtered_file = temp(f"{RESULTS_DIR}/sRNA/mapped/sized__{{size}}nt__{{sample_name}}.bam"),
-        index_file = temp(f"{RESULTS_DIR}/sRNA/mapped/sized__{{size}}nt__{{sample_name}}.bam.bai")
+        index_file = temp(f"{RESULTS_DIR}/sRNA/mapped/sized__{{size}}nt__{{sample_name}}.bam.csi")
     params:
         sample_name = lambda wildcards: wildcards.sample_name,
         size = lambda wildcards: wildcards.size
@@ -381,8 +385,8 @@ rule filter_size_srna_sample:
         """
         {{
         printf "Filtering only {params.size} nucleotides sRNAs for {params.sample_name}\n"
-        samtools view -h {input.bamfile} | awk -v n={params.size} '(length($10) == n) || $1 ~ /^@/' | samtools view -bS - > {output.filtered_file}
-        samtools index -@ {threads} {output.filtered_file}
+        samtools view -h -F 4 {input.bamfile} | awk -v n={params.size} '(length($10) == n) || $1 ~ /^@/' | samtools view -bS - > {output.filtered_file}
+        samtools index -c -@ {threads} {output.filtered_file}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -393,7 +397,7 @@ rule merging_srna_replicates:
     output:
         tempfile = temp(f"{RESULTS_DIR}/sRNA/mapped/temp__{{size}}nt__{{sample_name}}.bam"),
         mergefile = temp(f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam"),
-        indexfile = temp(f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.bai")
+        indexfile = temp(f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.csi")
     params:
         sname = lambda wildcards: wildcards.sample_name,
         size = lambda wildcards: wildcards.size
@@ -406,20 +410,40 @@ rule merging_srna_replicates:
         printf "\nMerging replicates of {params.sname} {params.size}\n"
         samtools merge -@ {threads} {output.tempfile} {input.bamfiles}
         samtools sort -@ {threads} -T "$TMPDIR/merge.sort" -o {output.mergefile} {output.tempfile}
-        samtools index -@ {threads} {output.mergefile}
+        samtools index -c -@ {threads} {output.mergefile}
         }} 2>&1 | tee -a "{log}"
         """
 
-# The two strands of "$work/sized.bam", the reads of one size, as bigwigs
-# (track_merged_srna, and track_srna in sample_tracks.smk).
-SRNA_STRAND_TRACKS = """ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
+# The mapped reads of a condensed BAM: one stands for as many as its XW tag
+# says, one without the tag (a BAM not made by ShortStack) for itself.
+SRNA_COUNT_READS = """count_reads() {{
+            samtools view -F 0x904 "$1" | awk '{{w = 1; for (i = 12; i <= NF; i++) if ($i ~ /^XW:i:/) {{w = substr($i, 6); break}}; n += w}} END {{printf "%.0f\\n", n}}'
+        }}
+        """
+
+# The two strands of "$work/sized.bam", the mapped reads of one size, as bigwigs
+# (track_merged_srna, and track_srna in sample_tracks.smk), in reads per
+# million mapped reads of the library, all sizes: "${whole[@]}" are the
+# condensed BAMs those reads come from. ShortTracks scales to the BAM it is
+# given, a million reads of that size, which hides the loss of a whole size
+# class and gives sizes that don't compare; "scale" undoes it.
+SRNA_STRAND_TRACKS = SRNA_COUNT_READS + """sized=$(count_reads "$work/sized.bam")
+        total=0
+        for bam in "${{whole[@]}}"; do
+            n=$(count_reads "$bam")
+            total=$((total + n))
+        done
+        scale=$(awk -v s="$sized" -v t="$total" 'BEGIN {{printf "%.10g", (t > 0 ? s / t : 0)}}')
+        printf "%s of the %s mapped reads are {wildcards.size}nt long\\n" "$sized" "$total"
+        ShortTracks --mode simple --stranded --bamfile "$work/sized.bam"
         # Each strand on its own: ShortTracks writes no bigwig for a strand
         # with no reads at this size, and the other strand may still have
         # some. ShortTracks also writes chromosomes with reads only, so both
         # tracks are re-derived through the padding converter.
         for s in p m; do
             if [[ -f "$work/sized_$s.bw" ]]; then
-                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.bg"
+                bigWigToBedGraph "$work/sized_$s.bw" "$work/$s.raw.bg"
+                awk -F"\\t" -v OFS="\\t" -v f="$scale" '{{print $1, $2, $3, $4 * f}}' "$work/$s.raw.bg" > "$work/$s.bg"
             else
                 printf "No %s-strand reads at {wildcards.size}nt: all-zero track\n" "$s"
                 : > "$work/$s.bg"
@@ -441,7 +465,9 @@ rule track_merged_srna:
     # As track_srna (sample_tracks.smk), from the replicates merged at one size.
     input:
         bam = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam",
-        bai = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.bai",
+        csi = f"{RESULTS_DIR}/sRNA/mapped/merged__{{size}}nt__{{sample_name}}.bam.csi",
+        whole = lambda wildcards: [f"{RESULTS_DIR}/sRNA/mapped/{sid}/clean__{sid}_condensed.bam"
+                                   for sid in get_replicate_sample_ids(wildcards.sample_name, samples)],
         chrom_sizes = lambda wildcards: f"{GENOMES_DIR}/{parse_sample_name(wildcards.sample_name)['Genome']}/chrom.sizes"
     output:
         plus = f"{RESULTS_DIR}/sRNA/tracks/{{sample_name}}__{{size}}nt__plus.bw",
@@ -459,8 +485,9 @@ rule track_merged_srna:
         {{
         printf "Getting stranded coverage for {wildcards.sample_name} {wildcards.size}nt\n"
         ln -s "$(realpath "{input.bam}")" "$TMPDIR/sized.bam"
-        ln -s "$(realpath "{input.bai}")" "$TMPDIR/sized.bam.bai"
+        ln -s "$(realpath "{input.csi}")" "$TMPDIR/sized.bam.csi"
         work="$TMPDIR"
+        whole=({input.whole})
         """ + SRNA_STRAND_TRACKS + """
         }} 2>&1 | tee -a "{log}"
         """
@@ -544,9 +571,28 @@ rule collect_srna_target_results:
         if not comparable(samples[(samples['env'] == 'sRNA') & (samples['Genome'] == wildcards.ref_genome)]):
             clear_comparison(RESULTS_DIR, wildcards.analysis_name, wildcards.ref_genome, wildcards.target_name)
 
+rule count_mapped_srna_reads:
+    # The library size of srna_deg_options.normalization: mapped_reads, the
+    # total the tracks are scaled to.
+    input:
+        bamfile = f"{RESULTS_DIR}/sRNA/mapped/{{sample_name}}/clean__{{sample_name}}_condensed.bam"
+    output:
+        temp(f"{RESULTS_DIR}/sRNA/mapped/mapped_reads__{{sample_name}}.txt")
+    log:
+        temp(return_log_smallrna("{sample_name}", "count_mapped_reads", "all"))
+    conda: CONDA_ENV_SRNA
+    shell:
+        """
+        {{
+        """ + SRNA_COUNT_READS + """count_reads "{input.bamfile}" > "{output}"
+        }} 2>&1 | tee -a "{log}"
+        """
+
 rule prep_files_for_differential_srna_clusters:
-    input: 
-        count_file = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/Counts.txt"        
+    input:
+        count_file = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/Counts.txt",
+        mapped_reads = lambda wildcards: [f"{RESULTS_DIR}/sRNA/mapped/mapped_reads__{name}.txt"
+                                          for name in srna_libraries(wildcards.ref_genome)] if SRNA_DEG_BY_MAPPED_READS else []
     output:
         srna_samples = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/samples_for_edgeR.txt",
         srna_counts = f"{RESULTS_DIR}/sRNA/clusters/{{analysis_name}}__{{ref_genome}}__on_{{target_name}}/counts_for_edgeR.txt"
@@ -561,6 +607,10 @@ rule prep_files_for_differential_srna_clusters:
         # ('{Sample_ID}__{Genome}'); they are renamed to the Replicate names.
         filtered_samples = samples[ (samples['env'] == 'sRNA') & (samples['Genome'] == params.ref_genome) ]
         sRNA_samples, mapped = edger_samples(filtered_samples)
+        if input.mapped_reads:
+            reads = {name: int(Path(f).read_text())
+                     for name, f in zip(srna_libraries(params.ref_genome), input.mapped_reads)}
+            sRNA_samples["Mapped_reads"] = [reads[mapped[r]] for r in sRNA_samples["Replicate"]]
         write_table(sRNA_samples, output.srna_samples)
         write_table(srna_counts(input.count_file, sRNA_samples, mapped), output.srna_counts)
 
@@ -572,7 +622,6 @@ rule call_all_differential_srna_clusters:
         mdsplot = f"{RESULTS_DIR}/combined/plots/MDS_sRNA_{{analysis_name}}_{{ref_genome}}__on_{{target_name}}.pdf",
         touch = f"{RESULTS_DIR}/sRNA/chkpts/calling_differential_sRNA_clusters__{{analysis_name}}__{{ref_genome}}__on_{{target_name}}.done"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_srna_DEGs.R"),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name,
@@ -585,7 +634,7 @@ rule call_all_differential_srna_clusters:
         """
         {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
+        Rscript "{SCRIPTS_FOLDER}/R_call_srna_DEGs.R" "{input.srna_counts}" "{input.srna_samples}" "{params.analysis_name}" "{params.ref_genome}" "{params.target_name}" "{params.region_file}" "{config[output_dir]}" "{config[genome_dir]}" {params.deg}
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """

@@ -28,7 +28,8 @@ reps1_paths     <- args[17:(16 + n1)]
 reps2_paths     <- args[(17 + n1):length(args)]
 n2 <- length(reps2_paths)
 
-chromsizes <- read.table(chromsizes_path, col.names = c("chr", "length"), colClasses = c("character", "numeric"))
+chromsizes <- read.table(chromsizes_path, sep = "\t", comment.char = "", quote = "", na.strings = character(0),
+                         col.names = c("chr", "length"), colClasses = c("character", "numeric"))
 chrs <- GRanges(seqnames = chromsizes$chr,
                 ranges   = IRanges(start = 1, end = chromsizes$length))
 

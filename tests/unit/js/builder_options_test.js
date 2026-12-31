@@ -71,6 +71,17 @@ test("blank CUT&x fields export no entry", () => {
   }
 });
 
+test("a cleared field exports no entry, so takes EPICC's default", () => {
+  const st = baseState();
+  st.adapter1_RNA = " ";
+  st.quality_threshold_ATAC = "";
+  ["ChIP", "RNA", "mC", "sRNA", "ATAC"].forEach((a) => { st["trim_front_" + a] = ""; });
+  const out = plain(H("trimmingToConfig")(st));
+  assert.deepStrictEqual(Object.keys(out.adapter1), ["ChIP", "mC", "sRNA", "ATAC"]);
+  assert.deepStrictEqual(Object.keys(out.quality_threshold), ["ChIP", "RNA", "mC", "sRNA"]);
+  assert.ok(!("trim_front" in out));
+});
+
 test("CUT&Tag entries export typed: numbers as numbers", () => {
   const st = baseState();
   st.adapter1_CUT_TAG = " CTGTCTCTTATACACATCT ";
@@ -282,10 +293,10 @@ test("deg_options always exported; srna_deg_options only what is set", () => {
                srna_deg_test: "", srna_deg_fdr: "", srna_deg_min_log2fc: "", srna_deg_prior_count: "" };
   let out = plain(H("degToConfig")(st));
   assert.deepStrictEqual(out, { deg_options: { test: "qlf", fdr: 0.05, min_log2fc: 1, prior_count: 2 },
-                                srna_deg_options: {} });
+                                srna_deg_options: { normalization: "tmm" } });
   st.srna_deg_test = "exact"; st.srna_deg_min_log2fc = "2";
   out = plain(H("degToConfig")(st));
-  assert.deepStrictEqual(out.srna_deg_options, { test: "exact", min_log2fc: 2 });
+  assert.deepStrictEqual(out.srna_deg_options, { test: "exact", min_log2fc: 2, normalization: "tmm" });
 });
 
 test("DEG import fills both blocks and clears unset sRNA fields", () => {
@@ -296,7 +307,9 @@ test("DEG import fills both blocks and clears unset sRNA fields", () => {
   assert.strictEqual(st.srna_deg_test, "exact");
   assert.strictEqual(st.srna_deg_fdr, "");
   const back = plain(H("degToConfig")(Object.assign({ deg_min_log2fc: 1, deg_prior_count: 2 }, st)));
-  assert.deepStrictEqual(back.srna_deg_options, { test: "exact" });
+  assert.deepStrictEqual(back.srna_deg_options, { test: "exact", normalization: "tmm" });
+  H("degFromConfig")({ srna_deg_options: { normalization: "mapped_reads" } }, st);
+  assert.deepStrictEqual(plain(H("degToConfig")(st)).srna_deg_options, { normalization: "mapped_reads" });
 });
 
 // --- heatmaps / profiles drawn ------------------------------------------------------

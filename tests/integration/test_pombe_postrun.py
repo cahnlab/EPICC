@@ -220,9 +220,9 @@ class TestChIPOutputs:
         """Every ChIP per-replicate BAM and BAI exists and is non-empty."""
         for sample in CHIP_PER_REP_BAMS:
             bam = RESULTS / "ChIP" / "mapped" / f"final__{sample}.bam"
-            bai = RESULTS / "ChIP" / "mapped" / f"final__{sample}.bam.bai"
+            csi = RESULTS / "ChIP" / "mapped" / f"final__{sample}.bam.csi"
             assert _file_exists_nonempty(bam), f"Missing or empty: {bam}"
-            assert _file_exists_nonempty(bai), f"Missing or empty: {bai}"
+            assert _file_exists_nonempty(csi), f"Missing or empty: {csi}"
 
     def test_merged_bams_exist(self, results_exist):
         """Merged BAMs are temp() — verify via downstream FC bigwigs instead."""
@@ -283,9 +283,9 @@ class TestRNAOutputs:
         """RNA per-replicate BAMs + BAIs exist."""
         for sample in RNA_PER_REP:
             bam = RESULTS / "RNA" / "mapped" / f"final__{sample}.bam"
-            bai = RESULTS / "RNA" / "mapped" / f"final__{sample}.bam.bai"
+            csi = RESULTS / "RNA" / "mapped" / f"final__{sample}.bam.csi"
             assert _file_exists_nonempty(bam), f"Missing or empty: {bam}"
-            assert _file_exists_nonempty(bai), f"Missing or empty: {bai}"
+            assert _file_exists_nonempty(csi), f"Missing or empty: {csi}"
 
     def test_merged_bams(self, results_exist):
         """Merged BAMs are temp() — verify via downstream strand bigwigs."""

@@ -352,6 +352,23 @@ class TestLocksRecordsAndLinks:
         assert os.readlink(uid / "G" / "g1" / "rel") == "../missing"
         assert os.readlink(uid / "G" / "g1" / "genome.fa") == str(tmp_path / "gone.fa")
 
+    def test_repoint_a_name_that_holds_another_file(self, tmp_path):
+        """Two BAMs whose names were swapped: neither link dangles, and each
+        leads to the other sample's reads."""
+        a, b = tmp_path / "a.bam", tmp_path / "b.bam"
+        links = {}
+        for uid, was, now in (("sa", a, b), ("sb", b, a)):
+            (tmp_path / "sample_cache" / uid).mkdir(parents=True)
+            links[uid] = tmp_path / "sample_cache" / uid / "aligned_input.bam"
+            links[uid].symlink_to(was)
+            now.write_text(uid)
+        before = os.lstat(links["sa"]).st_mtime_ns
+        for uid, now in (("sa", b), ("sb", a)):
+            assert ur.repoint_moved(str(links[uid].parent), str(now)) == [str(links[uid])]
+            assert links[uid].read_text() == uid
+            assert ur.repoint_moved(str(links[uid].parent), str(now)) == []
+        assert os.lstat(links["sa"]).st_mtime_ns == before
+
 
 class TestRekeyFiles:
     def test_bam_kinds_follow_the_rename(self, tmp_path):

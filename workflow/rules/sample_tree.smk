@@ -261,7 +261,7 @@ rule align_chip:
         fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa"
     output:
         bam = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam",
-        bai = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam.bai",
+        csi = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/final.bam.csi",
         metrics_map = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/align.txt",
         metrics_dup = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/markdup.txt",
         metrics_flag = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/flagstat.txt"
@@ -279,6 +279,9 @@ rule align_chip:
         sort_note = lambda wildcards, input, resources, threads: sort_note(*_align_sort_args(wildcards, input, resources, threads))
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{adig}}/logs/align.log"
+    resources:
+        mem_mb = lambda wildcards, attempt: step_mem_mb(
+            _settings(wildcards.adig, "tool"), _genome_fasta(wildcards.genome), attempt)
     conda: CONDA_ENV_CHIP
     shell:
         """
@@ -344,7 +347,7 @@ rule align_chip:
             | samtools sort -@ {params.sort_threads} -m {params.sort_mem} -T "$TMPDIR/sorted.sort" -o "$sorted_bam"
         fi
         samtools markdup -r -s -f "{output.metrics_dup}" -@ {threads} "$sorted_bam" "{output.bam}"
-        samtools index -@ {threads} "{output.bam}"
+        samtools index -c -@ {threads} "{output.bam}"
         printf "\nGetting some stats\n"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
         rm -f "$sorted_bam"
@@ -352,6 +355,10 @@ rule align_chip:
         """
 
 RNA_ALIGN_DIR = f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{rdig}}"
+
+def _genome_fasta(genome):
+    # what genome_memory.py sizes a step by
+    return f"{GENOMES_DIR}/{genome}/{genome}.fa"
 
 rule align_rna:
     # RNA-seq and RAMPAGE: STAR, then duplicate marking
@@ -366,15 +373,16 @@ rule align_rna:
         index = f"{GENOMES_DIR}/{{genome}}/STAR_index"
     output:
         bam = f"{RNA_ALIGN_DIR}/final.bam",
-        bai = f"{RNA_ALIGN_DIR}/final.bam.bai",
+        csi = f"{RNA_ALIGN_DIR}/final.bam.csi",
         metrics_map = f"{RNA_ALIGN_DIR}/align.txt",
         metrics_flag = f"{RNA_ALIGN_DIR}/flagstat.txt"
     params:
         layout = lambda wildcards: _settings(wildcards.rdig, "layout"),
         options = lambda wildcards: _settings(wildcards.rdig, "options"),
-        swapped = lambda wildcards: _settings(wildcards.rdig, "mates_swapped"),
         dedup = lambda wildcards: _settings(wildcards.rdig, "dedup"),
         dedup_extra = lambda wildcards: _settings(wildcards.rdig, "dedup_extra")
+    resources:
+        mem_mb = lambda wildcards, attempt: star_align_mem_mb(_genome_fasta(wildcards.genome), attempt)
     log:
         f"{RNA_ALIGN_DIR}/logs/align.log"
     conda: CONDA_ENV_RNA
@@ -382,10 +390,6 @@ rule align_rna:
         """
         (
         fastqs=({input.fastqs})
-        if [[ "{params.swapped}" == True ]]; then
-            printf "Input file order for RAMPAGE (R2 R1)\n"
-            fastqs=("${{fastqs[1]}}" "${{fastqs[0]}}")
-        fi
         printf "\nMapping {params.layout} reads to {wildcards.genome} with STAR version:\n"
         STAR --version
         # A fresh one per attempt: STAR wants its --outTmpDir not to exist,
@@ -427,7 +431,7 @@ rule align_rna:
             printf "\nDeduplication disabled\n"
             mv "$work/sorted.bam" "{output.bam}"
         fi
-        samtools index -@ {threads} "{output.bam}"
+        samtools index -c -@ {threads} "{output.bam}"
         printf "\nGetting some stats\n"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
         ) 2>&1 | tee -a "{log}"
@@ -514,6 +518,9 @@ rule align_bismark:
         options = lambda wildcards: _settings(wildcards.bdig, "options"),
         genome_folder = lambda wildcards, input: os.path.dirname(input.index),
         limthreads = lambda wildcards, threads: max(1, threads // 2)
+    resources:
+        mem_mb = lambda wildcards, threads, attempt: bismark_mem_mb(
+            _genome_fasta(wildcards.genome), max(1, threads // 2), _settings(wildcards.bdig, "options"), attempt)
     log:
         f"{BISMARK_DIR}/logs/align.log"
     conda: CONDA_ENV_MC
@@ -529,16 +536,19 @@ rule align_bismark:
         trap 'rm -rf "$work"' EXIT
         fastqs=({input.fastqs})
         printf "\nAligning {params.layout} reads to {wildcards.genome} with bismark/bowtie2\n"
+        # Each instance runs two bowtie2 processes (four with
+        # --non_directional), each with its own copy of the index.
+        instances=$(python3 "{SCRIPTS_FOLDER}/genome_memory.py" bismark-instances "{params.genome_folder}/{wildcards.genome}.fa" {resources.mem_mb} {params.limthreads} {params.options})
         # No --gzip: bismark rejects it in PBAT mode, and it only affects
         # temp files.
         if [[ "{params.layout}" == PE ]]; then
-            bismark --genome "{params.genome_folder}" {params.options} --local --multicore {params.limthreads} \
+            bismark --genome "{params.genome_folder}" {params.options} --local --multicore "$instances" \
                 -o "$work" --temp_dir "$work" -1 "${{fastqs[0]}}" -2 "${{fastqs[1]}}"
             aligned="$work/trim__R1_bismark_bt2_pe.bam"
             mv "$work/trim__R1_bismark_bt2_PE_report.txt" "{output.metrics_map}"
             dedup_mode=-p
         else
-            bismark --genome "{params.genome_folder}" {params.options} --local --multicore {params.limthreads} \
+            bismark --genome "{params.genome_folder}" {params.options} --local --multicore "$instances" \
                 -o "$work" --temp_dir "$work" "${{fastqs[0]}}"
             aligned="$work/trim__R0_bismark_bt2.bam"
             mv "$work/trim__R0_bismark_bt2_SE_report.txt" "{output.metrics_map}"
@@ -679,14 +689,15 @@ rule prepare_modbam:
     # the reference (names and lengths) and it is coordinate-sorted, sorted
     # into the cache when it is not, else realigned with mm2plus (methylation
     # tags kept). Read counts for the stats file are taken here, while the BAM
-    # exists.
+    # exists. -I 100G keeps mm2plus's index in one part: over its default 8 Gb
+    # (wheat) it aligns to one part at a time and writes a BAM without a header.
     input:
         bam = f"{SAMPLES_DIR}/{{uid}}/input.bam",
         fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa",
         chrom_sizes = f"{GENOMES_DIR}/{{genome}}/chrom.sizes"
     output:
         bam = f"{MODBAM_DIR}/aligned.bam",
-        bai = f"{MODBAM_DIR}/aligned.bam.bai",
+        csi = f"{MODBAM_DIR}/aligned.bam.csi",
         counts = f"{MODBAM_DIR}/read_counts.txt"
     wildcard_constraints:
         genome = "[^/]+"
@@ -694,6 +705,8 @@ rule prepare_modbam:
         preset = lambda wildcards: _settings(wildcards.mdig, "preset")
     log:
         f"{MODBAM_DIR}/logs/prepare.log"
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("mm2plus", input.fasta, attempt)
     conda: CONDA_ENV_MC
     shell:
         """
@@ -727,7 +740,7 @@ rule prepare_modbam:
         fi
         if [[ "$realign" == true ]]; then
             samtools fastq -T MM,ML "{input.bam}" \
-                | mm2plus -ax {params.preset} -t {threads} -y "{input.fasta}" - \
+                | mm2plus -ax {params.preset} -I 100G -t {threads} -y "{input.fasta}" - \
                 | samtools sort -@ {threads} -T "$TMPDIR/align.sort" -o "{output.bam}" -
         elif printf '%s\n' "$header" | awk -F'\t' '$1 == "@HD" {{for (i = 2; i <= NF; i++) if ($i == "SO:coordinate") found = 1}} END {{exit !found}}'; then
             printf "BAM is already aligned to {wildcards.genome} and sorted, using it as it is\n"
@@ -737,7 +750,7 @@ rule prepare_modbam:
             printf "BAM is aligned to {wildcards.genome} but not coordinate-sorted, sorting it\n"
             samtools sort -@ {threads} -T "$TMPDIR/claim.sort" -o "{output.bam}" "{input.bam}"
         fi
-        samtools index -@ {threads} "{output.bam}" "{output.bai}"
+        samtools index -c -@ {threads} "{output.bam}" "{output.csi}"
         # total and mapped from the index (no pass over the reads; it counts
         # every record, as samtools view -c does), MAPQ >= 20 in one pass
         read total mapped < <(samtools idxstats "{output.bam}" | awk '{{m += $3; u += $4}} END {{print m + u, m}}')
@@ -749,7 +762,7 @@ rule prepare_modbam:
 rule summarize_modbam:
     input:
         bam = f"{MODBAM_DIR}/aligned.bam",
-        bai = f"{MODBAM_DIR}/aligned.bam.bai"
+        csi = f"{MODBAM_DIR}/aligned.bam.csi"
     output:
         f"{MODBAM_DIR}/summary.txt"
     wildcard_constraints:
@@ -765,7 +778,7 @@ rule summarize_modbam:
 rule pileup_modbam:
     input:
         bam = f"{MODBAM_DIR}/aligned.bam",
-        bai = f"{MODBAM_DIR}/aligned.bam.bai",
+        csi = f"{MODBAM_DIR}/aligned.bam.csi",
         fasta = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa"
     output:
         f"{MODBAM_DIR}/{{pdig}}/pileup.bedmethyl.gz"
@@ -852,7 +865,9 @@ rule convert_dmc_cx:
             awk -F'\\t' -v p='^({params.contexts})$' '$6 ~ p' "$work/cx" > "$work/cx.filtered"
             mv "$work/cx.filtered" "$work/cx"
         fi
-        sort -T "$work" -k1,1 -k2,2n "$work/cx" | pigz -p {threads} > "{output}"
+        # sort takes half of the machine's memory unless told; bytes, not the
+        # locale's order, which is several times slower
+        LC_ALL=C sort -S "$(({resources.mem_mb} / 2))M" -T "$work" -k1,1 -k2,2n "$work/cx" | pigz -p {threads} > "{output}"
         ) 2>&1 | tee -a "{log}"
         """
 
@@ -993,6 +1008,8 @@ rule map_srna:
         dn_mirna = lambda wildcards: "--dn_mirna" if _settings(wildcards.kdig, "dn_mirna") else ""
     log:
         f"{SAMPLES_DIR}/{{uid}}/{{tdig}}/{{genome}}/{{kdig}}/logs/shortstack.log"
+    resources:
+        mem_mb = lambda wildcards, attempt: step_mem_mb("shortstack", _genome_fasta(wildcards.genome), attempt)
     conda: CONDA_ENV_SRNA
     shell:
         """
@@ -1032,7 +1049,7 @@ rule map_srna:
 # trimming and alignment as FASTQs do.
 #
 #   {uid}/aligned_input.bam                  the input: a link or a download (temp)
-#   {uid}/{genome}/{gdig}/final.bam(.bai)    ChIP, ATAC, RNA (counts.tab, tracks
+#   {uid}/{genome}/{gdig}/final.bam(.csi)    ChIP, ATAC, RNA (counts.tab, tracks
 #                                            beside it) and sRNA (tagged for
 #                                            ShortStack), coordinate-sorted
 #   {uid}/{genome}/{gdig}/{kdig}/condensed.bam   sRNA clusters (cluster_srna_bam)
@@ -1112,7 +1129,7 @@ rule import_bam:
         fai = f"{GENOMES_DIR}/{{genome}}/{{genome}}.fa.fai"
     output:
         bam = f"{BAM_IMPORT_DIR}/final.bam",
-        bai = f"{BAM_IMPORT_DIR}/final.bam.bai",
+        csi = f"{BAM_IMPORT_DIR}/final.bam.csi",
         metrics_flag = f"{BAM_IMPORT_DIR}/flagstat.txt"
     wildcard_constraints:
         genome = "[^/]+"
@@ -1146,7 +1163,7 @@ rule import_bam:
             samtools sort -@ {threads} -T "$work/sort" -o "$work/final.bam" "$in"
             mv "$work/final.bam" "{output.bam}"
         fi
-        samtools index -@ {threads} "{output.bam}" "{output.bai}"
+        samtools index -c -@ {threads} "{output.bam}" "{output.csi}"
         samtools flagstat -@ {threads} "{output.bam}" > "{output.metrics_flag}"
         ) 2>&1 | tee -a "{log}"
         """

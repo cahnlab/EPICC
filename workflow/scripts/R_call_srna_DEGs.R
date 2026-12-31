@@ -15,7 +15,18 @@ genecount<-read.delim(args[1], header = TRUE, row.names = "Name", check.names = 
                       colClasses = c(Name = "character"), na.strings = character(0))
 targets<-deg_read_targets(args[2])
 genecount<-deg_counts(genecount, targets)
-filtered<-deg_filter(genecount, "regions")
+
+# How the libraries are scaled to each other (srna_deg_options.normalization):
+# by TMM factors on the counts, or by all the mapped reads of each library
+# (Mapped_reads of the samples table). The counts stay raw either way.
+normalization<-args[13]
+if (!normalization %in% c("tmm", "mapped_reads")) stop("unknown normalization: ", normalization)
+lib_size<-NULL
+if (normalization == "mapped_reads") {
+	lib_size<-targets$Mapped_reads
+	if (is.null(lib_size)) stop("no Mapped_reads column in ", args[2])
+}
+filtered<-deg_filter(genecount, "regions", lib_size)
 
 samples<-as.factor(targets$Sample)
 reps<-as.factor(targets$Replicate)
@@ -30,9 +41,10 @@ filename<-args[6]
 output_dir<-args[7]
 genome_dir<-args[8]
 
-# Test and cutoffs from srna_deg_options (args 9-12: test fdr min_log2fc prior_count)
+# Test and cutoffs from srna_deg_options (args 9-12: test fdr min_log2fc prior_count; 13: normalization)
 deg<-deg_settings_from_args(args, 9)
-cat(paste0("Calling differential sRNA clusters with ", deg_describe(deg), "\n"))
+cat(paste0("Calling differential sRNA clusters with ", deg_describe(deg), ", libraries scaled by ",
+           c(tmm = "TMM", mapped_reads = "their mapped reads")[[normalization]], "\n"))
 
 # Written only when there is something to show: those of an earlier run would
 # stay without
@@ -56,8 +68,8 @@ if ( is_te_file || filename %in% c(paste0(output_dir,"/combined/bedfiles/",refge
 
 # EdgeR analysis
 
-y<-DGEList(counts=filtered, group = samples)
-y<-calcNormFactors(y)
+y<-DGEList(counts=filtered, group = samples, lib.size = lib_size)
+if (normalization == "tmm") y<-calcNormFactors(y)
 
 deg_mds_pages(y, paste0(output_dir,"/combined/plots/MDS_sRNA_",analysisname,"_",refgenome,"__on_",targetname,".pdf"), color_samples, reps, "region")
 

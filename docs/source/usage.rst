@@ -15,7 +15,7 @@ Before you start, you need:
 - EPICC installed, with the ``epicc`` command on your PATH (see :doc:`installation`);
 - a sample file, ``my_samples.tsv``, listing your samples, and an options file, ``my_options.yaml``, with your settings and reference genomes (see :doc:`configuration`; the `EPICC builder <https://cahnlab.github.io/EPICC/>`__ makes both).
 
-Type the commands below in a terminal, in the EPICC folder.
+Type the commands below in a terminal: in the EPICC folder if you cloned EPICC, or in the folder of your project if you installed it with conda.
 
 1. **Check your files.** This reads both files, reports any mistake, and works out every step of the analysis without running any:
 
@@ -37,7 +37,7 @@ Type the commands below in a terminal, in the EPICC folder.
 
       epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
 
-   See :ref:`epicc run <ref-running-pipeline>`, and :ref:`epicc init-profile <ref-epicc-init-profile>` to set up a cluster profile.
+   With EPICC installed by conda, make a profile first with :ref:`epicc init-profile <ref-epicc-init-profile>`, and give its name in place of ``profiles/slurm``. See also :ref:`epicc run <ref-running-pipeline>`.
 
 3. **Read the results** in the ``results/`` folder (see :doc:`output`).
 
@@ -76,7 +76,7 @@ The ``epicc`` command
    * - ``perf``
      - Report how long each step of a run took.
 
-``epicc <subcommand> --help`` lists the options of each.
+``epicc <subcommand> --help`` lists the options of each. ``epicc --version`` shows the version of EPICC and, in a clone, the commit it is at.
 
 **File paths.** A file named on the command line (``--options``, ``--samples``, ``--output-dir``, ``--input-file``, ...) is looked for from the folder you type the command in. A file named inside the options file (``sample_file``, ``output_dir``, the genome ``*_file`` fields) is looked for from the EPICC folder, as are the defaults (``results``, ``genomes``); with a copy of EPICC installed by conda, from the folder you type the command in. ``--profile`` is passed on as it is, since it can be the name of a profile. Absolute paths (starting with ``/``) work everywhere.
 
@@ -163,7 +163,7 @@ On a SLURM cluster:
 
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
 
-On a UGE cluster (``qsub``), use ``--profile profiles/uge``. With a profile made by ``epicc init-profile``, give its name (``--profile mycluster``). Read and adapt the profile to your cluster before the first run (see :ref:`epicc init-profile <ref-epicc-init-profile>`).
+On a UGE cluster (``qsub``), use ``--profile profiles/uge``. These two folders are found only in a clone. With EPICC installed by conda, make a profile first with ``epicc init-profile slurm mycluster`` (or ``uge``), and give its name: ``--profile mycluster``. Read and adapt the profile to your cluster before the first run (see :ref:`epicc init-profile <ref-epicc-init-profile>`).
 
 Start cluster runs from a login or development node, not from inside a job: ``epicc`` stays running to send the jobs and follow them. A run can take hours, so write its messages to a file and keep it running in the background:
 
@@ -203,7 +203,7 @@ These options change a setting of the options file for one run, without editing 
 
 - Aligners: ``--chip-aligner {bowtie2,chromap}``, ``--atac-aligner {bowtie2,chromap}``, ``--chip-mapping-strategy STRATEGY``, ``--atac-mapping-strategy STRATEGY`` (``default``, ``repeat``, ``repeatall``, ``all``).
 - What the analysis includes: ``--full-analysis`` / ``--no-full-analysis``, ``--te-analysis`` / ``--no-te-analysis``, ``--go`` / ``--no-go``, ``--heatmaps KINDS`` and ``--profiles KINDS`` (which heatmaps and metaplots to draw: ``all``, ``none``, or some of ``regions,tss,tes``).
-- RNA-seq: ``--rna-deduplicate {none,pe,all}`` (the flag alone means ``pe``) / ``--no-rna-deduplicate``; ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` for differentially expressed genes, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc`` for sRNA clusters.
+- RNA-seq: ``--rna-deduplicate {none,pe,all}`` (the flag alone means ``pe``) / ``--no-rna-deduplicate``; ``--deg-test {qlf,treat,exact}``, ``--deg-fdr FDR``, ``--deg-min-log2fc L`` for differentially expressed genes, and ``--srna-deg-test``, ``--srna-deg-fdr``, ``--srna-deg-min-log2fc``, ``--srna-deg-normalization {tmm,mapped_reads}`` for sRNA clusters.
 - Methylation: ``--methylation-contexts CONTEXTS`` (for example ``CG``; default ``CG,CHG,CHH``), ``--dmr-caller {metilene,dmrcaller}``, ``--dmr-min-diff SPEC`` (``auto``, one number for all contexts such as ``0.2``, or ``CG=0.3,CHG=0.2,CHH=0.1``), ``--dmr-min-cytosines N``, ``--dmr-q-value Q``, ``--dmr-sigma-n N``.
 - Peak calling: ``--chip-callpeaks-params STR`` (MACS2 parameters for ChIP-seq), ``--cut-broad-caller {epic2,seacr,macs2}``, ``--cut-narrow-caller {seacr,macs2}``, ``--pseudorep-control {matched,halves,full}`` (see :ref:`Peak calling <ref-peak-calling>`).
 - Databases: ``--jaspar-db VALUE`` or ``--jaspar-db GENOME1=VALUE1,GENOME2=VALUE2`` and ``--[no-]jaspar-pin-release`` for motifs (see :ref:`Finding motifs <ref-motifs-usage>`); ``--[no-]rfam-pin-release`` for structural RNAs (see :ref:`Small RNA processing <ref-srna-processing>`).
@@ -721,10 +721,21 @@ The data files named after your samples in ``results/<env>/`` (for example ``map
 
 With ``keep_final_bams: false`` (set under ``keep_intermediates: custom``, or with ``none``), the ``final__`` links in ``results/`` are removed once peaks, tracks and merging are done, and at the end of a successful run the BAMs behind them are deleted from the cache. A renamed sample still gets its tracks from the cache, but a step that reads its BAM again (peak calling, merging) aligns it again. A BAM is kept while any ``final__`` link in ``results/`` still points at it, and a BAM from a run that failed before linking it is kept for the next run; a failed run deletes nothing. ``keep_cx_reports: false`` does the same for the Bismark CX reports, and the aligned dmC BAMs are removed unless ``keep_dmc_intermediates`` is set.
 
+.. _ref-software-environments:
+
 Software environments
 ---------------------
 
 The conda environments of the steps are defined in ``workflow/envs/`` and installed by Snakemake into ``.snakemake/conda/`` the first time a step needs them (see :ref:`Installing the software before a run <ref-build-envs>` to install them all at once). After an update of EPICC, environments no step uses any more stay there; ``epicc clean --conda-envs`` removes them. The SLURM profile sets ``conda-cleanup-pkgs: tarballs``, which removes the downloaded package archives once each environment is installed.
+
+With EPICC installed by conda, that ``.snakemake/conda/`` is in the folder you start ``epicc`` from, so each project gets environments of its own, several GB each time. To share them between projects, name one folder for them, on a disk every computer of your cluster can read. Snakemake reads it from ``SNAKEMAKE_CONDA_PREFIX``:
+
+.. code-block:: bash
+
+   export SNAKEMAKE_CONDA_PREFIX=/path/to/epicc_envs
+   echo "export SNAKEMAKE_CONDA_PREFIX=/path/to/epicc_envs" >> ~/.bashrc
+
+The second line keeps the setting for the next sessions. Fill the folder once, before starting several projects: run ``epicc validate --build-envs`` with the samples of one of them, and wait for it to finish. Two runs that install the same environment at the same time can remove each other's unfinished files. An update of EPICC may bring new environments: do the same after it. ``epicc clean --conda-envs`` does not clean this shared folder.
 
 .. _ref-tmpdir-routing:
 

@@ -329,11 +329,13 @@ PLACED_NAMES = ("input.bam", "input.bedmethyl.gz", "aligned_input.bam",
 
 
 def repoint_moved(uid_dir, target, depth=3):
-    """Point every link of PLACED_NAMES under uid_dir (to `depth` levels)
-    left dangling by a moved input at target, its own times kept (repoint).
-    The content key keeps a moved file's UID, so those links are all it
-    takes. Only dangling links to an absolute path outside the sample cache
-    are touched. Returns them."""
+    """Point every link of PLACED_NAMES under uid_dir (to `depth` levels) that
+    leads elsewhere at target, the sample's input now, its own times kept
+    (repoint). The content key keeps a moved file's UID, so those links are
+    all it takes. A link that isn't dangling counts too: the old path may hold
+    another file by now (two inputs whose names were swapped, or a name used
+    again), another sample's data. Only links to an absolute path outside the
+    sample cache are touched. Returns them."""
     done = []
     root = os.path.realpath(uid_dir)
     cache = os.path.dirname(root)
@@ -344,10 +346,11 @@ def repoint_moved(uid_dir, target, depth=3):
             if name not in PLACED_NAMES:
                 continue
             path = os.path.join(here, name)
-            if not os.path.islink(path) or os.path.exists(path):
+            if not os.path.islink(path):
                 continue
             old = os.readlink(path)
-            if not os.path.isabs(old) or old == target or old.startswith(cache + os.sep):
+            if (not os.path.isabs(old) or old.startswith(cache + os.sep)
+                    or os.path.realpath(old) == os.path.realpath(target)):
                 continue
             repoint(path, target)
             done.append(path)

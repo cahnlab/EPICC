@@ -341,12 +341,10 @@ upset_n_intersections: 30 # intersections drawn on each UpSet page, 1 to 500
 # RNA parameters
 rna_tracks:
   RNAseq:
-    file_order: "rnaseq"
     param_bg: "--outWigType bedGraph"
     strandedness: "reverse" # default for stranded RNAseq libraries. Use "unstranded" if libraries do not keep strand information
     multimap: "multiple" # change to 'unique' if you only want uniquely mapped reads
   RAMPAGE:
-    file_order: "rampage"
     param_bg: "--outWigType bedGraph read1_5p"
     strandedness: "forward" # default for stranded RAMPAGE libraries. Use "unstranded" if libraries do not keep strand information
     multimap: "multiple" # change to 'unique' if you only want uniquely mapped reads
@@ -465,7 +463,7 @@ dmr_thresholds:
 
 # Differential expression (edgeR) between every pair of sample groups.
 # deg_options applies to RNA-seq genes; srna_deg_options to sRNA clusters,
-# where every key left out follows deg_options.
+# where test, fdr, min_log2fc and prior_count follow deg_options if left out.
 deg_options:
   # qlf:   quasi-likelihood F-test (glmQLFit + glmQLFTest), then the
   #        |log2FC| cutoff below. Recommended.
@@ -479,7 +477,12 @@ deg_options:
   min_log2fc: 1      # minimum |log2 fold change| (1 = 2-fold)
   prior_count: 2     # prior count for the shrunk log2FC drawn on volcano
                      # plots (edgeR predFC); tables keep the tested logFC
-srna_deg_options: {} # e.g. {test: "exact", min_log2fc: 2}
+srna_deg_options:
+  # How edgeR scales the libraries to each other:
+  # tmm:          when most clusters don't change between the samples.
+  # mapped_reads: by all mapped sRNA reads of each library, when most clusters
+  #               may change, as in mutants that lose their siRNAs (rdr2, dcl3).
+  normalization: "tmm"
 
 # Whether to use the custom version of the script to call DMRs
 custom_script_dmrs: false # true will use workflow/scripts/R_call_DMRs_custom.R which explore different options to call DMRs (more time and resource intensive)

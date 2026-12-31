@@ -3,12 +3,13 @@ name = "epicc"
 version = "1.0.0"
 description = "EPICC — Epigenetic Pipeline for Integrative Chromatin Characterization"
 readme = "README.md"
-requires-python = ">=3.9"
+# Snakemake 9 needs 3.11.
+requires-python = ">=3.11"
 # Runtime Python dependencies only. Bioinformatics tools (bowtie2, STAR,
 # bismark, etc.) are managed via per-rule conda environments in workflow/envs/.
 # The snakemake conda environment is bootstrapped from config/epicc-env.txt.
 dependencies = [
-    "snakemake>=9.0",
+    "snakemake>=9.0,<10",
     "snakemake-executor-plugin-slurm",
     # 0.6.1 strips SLURM_CONF from the inner srun's environment (fixed in 0.6.2).
     "snakemake-executor-plugin-slurm-jobstep!=0.6.1",

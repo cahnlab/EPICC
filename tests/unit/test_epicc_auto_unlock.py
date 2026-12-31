@@ -75,6 +75,7 @@ def test_failed_unlock_stops_the_run(args, tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 1)
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     with pytest.raises(SystemExit) as exc:
         epicc.maybe_clear_stale_lock(args, [], tmp_path)
     assert "--auto-unlock failed" in str(exc.value)
@@ -84,7 +85,7 @@ def test_failed_unlock_stops_the_run(args, tmp_path, monkeypatch):
 def test_no_unlock_without_flag(args, tmp_path, monkeypatch):
     args.auto_unlock = False
     monkeypatch.setattr(epicc, "_lock_present", lambda repo: True)
-    monkeypatch.setattr(epicc.subprocess, "run",
+    monkeypatch.setattr(epicc, "_run_snakemake",
                         lambda *a, **k: pytest.fail("unlock ran"))
     epicc.maybe_clear_stale_lock(args, [], tmp_path)
 
@@ -123,6 +124,7 @@ def _validate_env(tmp_path, monkeypatch, *flags, locked=True):
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     args = epicc.build_parser().parse_args(
         ["validate", "--options", str(options), "--samples", str(samples),
          "--cores", "1", *flags])

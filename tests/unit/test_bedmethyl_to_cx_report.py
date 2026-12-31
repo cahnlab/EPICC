@@ -52,16 +52,16 @@ from bedmethyl_to_cx_report import (  # noqa: E402
 if _stubbed:
     del sys.modules["pysam"]
 
-# 0-based: C at 2 is CG, C at 6 is CHG (CAG), C at 10 is CHH (CAT).
+# 0-based: C at 2 is CG, C at 6 is CHG (CAG), C at 11 is CHH (CAT).
 SEQ = "AACGTTCAGTTCATTAA"
-CG_POS, CHG_POS, CHH_POS = 2, 6, 10
+CG_POS, CHG_POS, CHH_POS = 2, 6, 11
 
 
-def _row(pos, n_mod, n_canon, code="m"):
+def _row(pos, n_mod, n_canon, code="m", strand="+"):
     cov = n_mod + n_canon
     # chrom start end code score strand tstart tend color Nvalid frac Nmod Ncanon ...
     return "\t".join(map(str, [
-        "chr1", pos, pos + 1, code, cov, "+", pos, pos + 1, "255,0,0",
+        "chr1", pos, pos + 1, code, cov, strand, pos, pos + 1, "255,0,0",
         cov, round(100 * n_mod / cov, 2) if cov else 0, n_mod, n_canon, 0, 0, 0, 0, 0,
     ]))
 
@@ -113,6 +113,19 @@ def test_all_context_data_passes(tmp_path, fasta):
     covered = convert_bedmethyl_to_cx_report(
         bm, fasta, str(tmp_path / "o.cx"), require_contexts=["CG", "CHG", "CHH"])
     assert covered == {"CG": 1, "CHG": 1, "CHH": 1}
+
+
+def test_positions_without_a_reference_c_are_left_out(tmp_path, fasta, capsys):
+    """modkit without a motif also writes positions where only the reads have
+    a C (a SNP, a sequencing error): not cytosines of the genome."""
+    rows = [_row(0, 1, 9), _row(CG_POS, 5, 5), _row(CG_POS, 9, 0, strand="-"), _row(3, 4, 6, strand="-"),
+            _row(3, 9, 0), _row(CHG_POS, 1, 3, strand="."), _row(8, 2, 2, strand="."), _row(9, 9, 9, strand=".")]
+    out = tmp_path / "o.cx"
+    convert_bedmethyl_to_cx_report(_bedmethyl(tmp_path, rows), fasta, str(out))
+    assert [line.split("\t")[1:6] for line in out.read_text().splitlines()] == [
+        ["3", "+", "5", "5", "CG"], ["4", "-", "4", "6", "CG"], ["7", "+", "1", "3", "CHG"],
+        ["9", "-", "2", "2", "CHG"]]
+    assert "Skipped 4 positions" in capsys.readouterr().err
 
 
 def test_zero_coverage_row_does_not_count(tmp_path, fasta, capsys):

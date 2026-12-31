@@ -6,6 +6,7 @@ paths:
   - "/workflow/scripts/bedgraph_to_bigwig.sh"
   - "/workflow/scripts/split_by_chrom.awk"
   - "/workflow/scripts/to_ascii.py"
+  - "/workflow/scripts/normalize_gtf.py"
 ---
 
 # Genome preparation, region files and downloads
@@ -19,6 +20,7 @@ paths:
 
 - `workflow/scripts/region_beds.py` (named in the shell text, `REGION_BEDS_SCRIPT`) writes the gene BEDs (`prep_region_file`: `<G>__protein_coding_genes.bed`, `<G>__all_genes.bed`, column 4 the GFF's whole attributes; all genes are the types with "gene" in them, protein-coding ones those with a CDS under them, every `Parent` followed, whatever their type but `NOT_CODING`, or the types `gene` and `protein_coding_gene`, with a warning, when no gene of the whole annotation has a CDS) and the TE BED (`TE_PREP_SHELL`; `te_file` is a BED or a GFF3, told by its content, gzipped or not; the name is the GFF3's `ID=`). It splits on tabs only; genes on sequences missing from `chrom.sizes` are left out with a warning (`bedtools sort -g` and `closest -g` refuse them), and no gene on the genome is an error; a TE BED is cut to six columns, without header, comment and `track` lines, 0 for a score that isn't a number. Whatever reads these files splits on tabs and, in R, has `quote = ""`: names hold spaces and quotes.
 - `get_annotations_for_bedfile` gives a region on a sequence without genes the category `No_gene`, distance and GID `NA` (bedtools closest writes `.` and -1); the categories and their colours are `upset_category_colors` (`upset_common.R`).
+- `check_gtf` makes the GTF with `gffread -T --force-exons` (a gene with CDS lines only gets exons from them), after turning a `?` strand into `.`, on which gffread stops. `normalize_gtf.py` then gives exons without `gene_id` the one of their transcript and takes Ensembl's `gene:` off the gene_ids, as the gene BEDs have them. It only warns about a GTF without exons or with an exon of no gene, which ChIP-seq doesn't need; `make_STAR_indices` runs it with `--check` and stops there, before featureCounts would after the alignments.
 - An `alt_te_file` (set by `--te-file`) replaces `te_file` for the run but never shares its files: it is prepared as `<G>__TE_file_<tag>.bed` by `check_alt_te_file` and analysed as target `all_TEs_<tag>`, the tag from its file name (`workflow/scripts/te_files.py`, which also falls back to a path hash when a different file already holds the tag). Every TE output names its target, so switching annotations between runs reruns nothing and overwrites nothing. Code that consumes the TE file goes through `te_bed_for` / `te_target_for` / `te_suffix_from_target`, never a literal `__TE_file.bed` or `all_TEs`. `check_te_file` and `check_alt_te_file` share `TE_PREP_SHELL`.
 
 ## Bigwigs

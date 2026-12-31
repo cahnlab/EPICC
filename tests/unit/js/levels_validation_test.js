@@ -24,6 +24,9 @@ vm.createContext(ctx);
 vm.runInContext(extract("levelsPairIssue"), ctx);
 const levelsPairIssue = ctx.levelsPairIssue;
 
+vm.runInContext(extract("parseLevels") + extract("repeatedFactor"), ctx);
+const repeatedFactor = ctx.repeatedFactor;
+
 let passed = 0, failed = 0;
 function check(desc, cond) {
   if (cond) { passed++; } else { failed++; console.log("FAIL: " + desc); }
@@ -38,6 +41,8 @@ check("'=' in level rejected", levelsPairIssue("genotype", "WT=1") === EQ);
 check("'=' in factor rejected", levelsPairIssue("geno=type", "WT") === EQ);
 check("empty level", levelsPairIssue("genotype", "") === EMPTY);
 check("blank factor", levelsPairIssue("  ", "WT") === EMPTY);
+check("a factor given twice", repeatedFactor("g:WT, t:x,g:leaf") === "g");
+check("factors given once", repeatedFactor("g:WT,t:WT") === "" && repeatedFactor("") === "");
 check("empty wins over '='", levelsPairIssue("=", "") === EMPTY);
 
 console.log(passed + " passed, " + failed + " failed");

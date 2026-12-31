@@ -96,7 +96,7 @@ GenTable <- function(..., topNodes) {
 }
 genesInTerm <- function(data, terms) setNames(lapply(terms, function(x) c("g1", "g2")), terms)
 calculateSimMatrix <- function(...) NULL
-analysisname <- "A"; refgenome <- "G"; dbname <- "db"; myInterestedGenes <- "g1"
+analysisname <- "A"; refgenome <- "G"; dbname <- "db"
 geneid2GO <- data.frame(GID = c("g1", "g1", "g2"), GO = c("GO:1", "GO:2", "GO:1"))
 """
 
@@ -110,7 +110,7 @@ def test_tables_of_none_one_or_two_terms(tmp_path, pvalues, terms):
     folder = tmp_path / "RNA" / "GO"
     folder.mkdir(parents=True)
     out = run_r(tmp_path, f'{TOPGO}\npvalues <- setNames(c({pvalues}), c("GO:1", "GO:2"))\noutput_dir <- "{tmp_path}"\n'
-                          f'{functions}\ngetGO(NULL, data.frame(GID = "g1"), "BP", "UP_in_WT")')
+                          f'{functions}\ngetGO(factor(c(g1 = 1, g2 = 0)), data.frame(GID = "g1"), "BP", "UP_in_WT")')
     tables = {p.name.rsplit("_", 1)[1]: [line.split("\t") for line in p.read_text().splitlines()]
               for p in folder.iterdir()}
     if not terms:
@@ -118,6 +118,8 @@ def test_tables_of_none_one_or_two_terms(tmp_path, pvalues, terms):
         return
     assert [row[0] for row in tables["GOs.txt"][1:]] == terms
     assert sorted(row[1] for row in tables["GIDs.txt"][1:]) == terms
+    # the genes of the term that are in the list (g1), not all of the term's
+    assert "g1" in tables["GOs.txt"][1] and not any("g2" in cell for row in tables["GOs.txt"][1:] for cell in row)
 
 
 @pytest.mark.skipif(not _has_packages(), reason="no Rscript with dplyr and stringr")

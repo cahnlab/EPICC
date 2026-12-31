@@ -119,26 +119,28 @@ def test_counts_of_a_single_end_bam_have_no_first_mate_filter(tmp_path):
 
 def test_each_region_group_of_a_matrix_keeps_its_file_and_label(tmp_path):
     """The loop that reads target_regions.py's table into computeMatrix's -R and
-    the relabelling's --groupLabels, on a folder with a space in its name."""
+    the names given to its groups, on a folder with a space in its name."""
     rules = (REPO / "workflow/rules/combined_analysis.smk").read_text()
     rule = rules[rules.index("rule making_stranded_matrix_on_targetfile:"):rules.index("rule merging_matrix:")]
     shell = eval(re.search(r'shell:\s+(""".*?""")', rule, re.S).group(1))
     tools, scratch = tmp_path / "bin", tmp_path / "my tmp"
     tools.mkdir()
     scratch.mkdir()
-    for name in ("computeMatrix", "computeMatrixOperations"):
-        (tools / name).write_text(f'#!/usr/bin/env bash\nprintf "%s|" {name} "$@" >> "$CALLS"; echo >> "$CALLS"\n')
-        (tools / name).chmod(0o755)
-    (tools / "python3").write_text('#!/bin/sh\nprintf "%s/r1.bed\\tg1\\n%s/r2.bed\\tg2_nostrand\\n" "$4" "$4"\n')
+    record = 'printf "%s|" "${0##*/}" "$@" >> "$CALLS"; echo >> "$CALLS"\n'
+    (tools / "computeMatrix").write_text("#!/usr/bin/env bash\n" + record)
+    (tools / "computeMatrix").chmod(0o755)
+    (tools / "python3").write_text('#!/usr/bin/env bash\nif [[ "$2" == --name ]]; then ' + record.strip() + "; exit; fi\n"
+                                   'printf "%s/r1.bed\\tg1\\n%s/r2.bed\\tg2_nostrand\\n" "$4" "$4"\n')
     (tools / "python3").chmod(0o755)
     params = SimpleNamespace(strand="plus", groups="", matrix="tss", env="ChIP", target_name="T", ref_genome="G",
                              base="reference-point", base_mc="", sample_keys="s1", bs=10, bs_mc=10, before=100,
                              after=100, middle="")
     cmd = shell.format(params=params, input=SimpleNamespace(bigwigs="a.bw"), threads=1, log=tmp_path / "log",
-                       output=SimpleNamespace(matrix="m.gz"), TARGET_REGIONS_SCRIPT="target_regions.py")
+                       output=SimpleNamespace(matrix="m.gz"), TARGET_REGIONS_SCRIPT="target_regions.py",
+                       MATRIX_GROUP_ORDER_SCRIPT="matrix_group_order.py")
     calls = tmp_path / "calls"
     subprocess.run(["bash", "-c", "set -euo pipefail\n" + cmd], check=True, cwd=tmp_path,
                    env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "TMPDIR": str(scratch), "CALLS": str(calls)})
     matrix, relabel = calls.read_text().splitlines()
     assert f"|-R|{scratch}/regions/r1.bed|{scratch}/regions/r2.bed|-S|" in matrix
-    assert "|--groupLabels|g1|g2_nostrand|-o|" in relabel
+    assert relabel.endswith("|m.gz|g1|g2_nostrand|")

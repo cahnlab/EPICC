@@ -15,7 +15,14 @@ Rows are streamed: when the groups are already in order only the header
 changes, and otherwise each group is spooled to its own temporary file. A
 matrix whose groups and names need no change is copied as it is.
 
+The matrix may have no region at all (computeMatrix --skipZeros can drop
+every one), which merging_matrix refuses with the reason.
+
 Usage: matrix_group_order.py IN.gz OUT.gz NAME=LABEL [NAME=LABEL ...]
+       matrix_group_order.py --name IN.gz OUT.gz NAME [NAME ...]
+           name the groups, in the matrix's order (one matrix of one pass)
+       matrix_group_order.py --with-regions IN.gz [IN.gz ...]
+           print the matrices that have a region
 """
 
 import gzip
@@ -72,7 +79,30 @@ def reorder(src, dst, renames):
                     shutil.copyfileobj(part, out)
 
 
+def name_groups(src, dst, names):
+    """`names` for the groups of the matrix, in its order."""
+    header = _header(src)
+    if len(names) != len(header["group_labels"]):
+        raise ValueError(f"{len(names)} names for {len(header['group_labels'])} matrix groups")
+    header["group_labels"] = names
+    with gzip.open(src, "rt") as fh, gzip.open(dst, "wt") as out:
+        fh.readline()
+        out.write("@" + json.dumps(header, separators=(",", ":")) + "\n")
+        shutil.copyfileobj(fh, out)
+
+
+def has_regions(src):
+    return _header(src)["group_boundaries"][-1] > 0
+
+
 def main(argv):
+    if argv[:1] == ["--name"] and len(argv) >= 4:
+        name_groups(argv[1], argv[2], argv[3:])
+        return 0
+    if argv[:1] == ["--with-regions"]:
+        for path in filter(has_regions, argv[1:]):
+            print(path)
+        return 0
     if len(argv) < 3:
         print(__doc__, file=sys.stderr)
         return 2
@@ -83,6 +113,11 @@ def main(argv):
             print(f"ERROR: expected NAME=LABEL, got {item!r}", file=sys.stderr)
             return 2
         renames.append((name, label))
+    if not has_regions(argv[0]):
+        print("[X] No region has any signal in these samples (computeMatrix --skipZeros, in base of the "
+              "heatmap options, leaves out regions without any), so there is nothing to plot. Check that the "
+              "regions are on chromosomes the samples have reads on.", file=sys.stderr)
+        return 1
     reorder(argv[0], argv[1], renames)
     return 0
 

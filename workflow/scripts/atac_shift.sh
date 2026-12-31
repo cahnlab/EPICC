@@ -39,7 +39,7 @@ threads=${4:-1}
             if (span > 0) print $1, $2, $3, $4, $5, span "M", "*", 0, 0, "*", "*"
         }'
 } | samtools sort -@ "$threads" -T "$prefix" -o "$out" -
-samtools index -@ "$threads" "$out"
+samtools index -c -@ "$threads" "$out"
 n=$(samtools view -c -@ "$threads" "$out")
 printf "Shifted %s alignments\n" "$n"
 if (( n == 0 )); then

@@ -611,7 +611,7 @@ Output tree
 	├── logs/	# Log files
 	├── mapped/	# Each replicate's condensed BAM and ShortStack output
 	├── reports/	# QC reports (fastp, FastQC) and size statistics
-	└── tracks/	# Bigwigs: plus and minus strand CPM for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt)
+	└── tracks/	# Bigwigs: plus and minus strand for each replicate and merged replicates per sample, for each size class (default, 21, 22, 23, 24 nt), in reads per million mapped reads of all sizes, so sizes and samples compare
 
 
 Mapping statistics
@@ -653,7 +653,7 @@ Mapping statistics
 Cluster and Differential Expression analysis
 ++++++++++++++++++++++++++++++++++++++++++++
 
-Counts from ShortStack; analysis performed with EdgeR.
+Counts from ShortStack; analysis performed with edgeR. For mutants that lose most of their siRNAs, set ``srna_deg_options.normalization`` to ``mapped_reads`` (see :ref:`Configuration <configuration>`).
 
 - ShortStack analysis on each replicate::
 

@@ -93,7 +93,7 @@ _TRIMMED = _keys("ChIP RNA mC sRNA ATAC CUT_RUN CUT_TAG RNAseq RAMPAGE WGBS WGBS
 _CONTEXTS = _keys("CG CHG CHH")
 _DEG = _keys("test fdr min_log2fc prior_count")
 _MATRIX = _keys("base bs base_mc bs_mc before middle after")
-_RNA_TRACKS = _keys("file_order param_bg strandedness multimap")
+_RNA_TRACKS = _keys("param_bg strandedness multimap")
 _BISMARK = _keys("map_pe map_se process_pe process_se")
 
 # Every option, nested as in the options file. A key mapped to None is an
@@ -132,7 +132,7 @@ KNOWN_OPTIONS = {
     "dmr_thresholds": {"min_diff": _CONTEXTS, "valley": _CONTEXTS, "maxseg": _CONTEXTS,
                        **_keys("sigma_n min_cytosines q_value min_size bin_size min_gap "
                                "min_reads maxdist")},
-    "deg_options": _DEG, "srna_deg_options": _DEG,
+    "deg_options": _DEG, "srna_deg_options": {**_DEG, "normalization": None},
     "custom_script_dmrs": None,
     "dmc_methylation": {"alignment": _keys("preset"), "pileup": _keys("combine_mods")},
     "nextflex_v3_deduplication": None,
@@ -1051,7 +1051,6 @@ CHOICES = {
     "cut_callpeaks.seacr_threshold": ("stringent", "relaxed"),
     "atac_callpeaks.peaktype": ("narrow", "broad"),
     "dmr_caller": ("metilene", "dmrcaller"),
-    "rna_tracks.*.file_order": ("rnaseq", "rampage"),
     "rna_tracks.*.strandedness": ("reverse", "forward", "unstranded"),
     "rna_tracks.*.multimap": ("multiple", "unique"),
     "heatmaps_scales": ("type", "sample", "default", "shared"),
@@ -1222,6 +1221,11 @@ def value_errors(config, shipped):
                 errors.append(f"{at} must be {_number_wanted(spec)}, got {block[key]!r}")
             else:
                 block[key] = number
+    for path in (f"adapter1.{ANY}", f"adapter2.{ANY}"):
+        for block, key, at in given(path):
+            if not str(block[key]).strip():
+                errors.append(f"{at} is empty, which would leave the adapters in the reads; give the adapter's "
+                              "sequence or \"auto\", or delete the line for EPICC's default")
     contexts = config.get("methylation_contexts")
     if contexts is not None and (not isinstance(contexts, list) or not contexts
                                  or any(c not in ("CG", "CHG", "CHH") for c in contexts)):

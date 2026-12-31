@@ -1178,6 +1178,13 @@ function controlChainError(control, rows) {
     + "'. A control may have its own Control (dual-role), but that one must not.";
 }
 
+// The first factor that Levels names twice, or "": the second level would take
+// the first one's place, and different samples would merge as replicates.
+function repeatedFactor(str) {
+  var names = (parseLevels(str) || []).map(function(p) { return p.factor; }).filter(Boolean);
+  return names.filter(function(n, i) { return names.indexOf(n) < i; })[0] || "";
+}
+
 // Why a factor:level pair is invalid, or "" if it is fine. '=' is reserved:
 // labels built from levels reach the UpSet plots as label=type pairs.
 function levelsPairIssue(factor, level) {
@@ -2317,7 +2324,13 @@ function runValidation() {
       }
     }
 
-    // Levels / Factor validation
+    // Levels / Factor validation. An imported row's own text: the factor
+    // columns have room for one level of each factor.
+    var twice = repeatedFactor(row.Levels);
+    if (twice)
+      addIssue(cellIssues, errors, rowKey, factors.length ? factorField(twice) : "Levels", "[X] Row #" + rowNum
+        + " '" + sid + "': factor '" + twice + "' is given twice in Levels"
+        + (factors.length ? "; correct the sheet and import it again" : ""));
     if (factors.length > 0) {
       // Validate each factor field individually
       for (var fi = 0; fi < factors.length; fi++) {
@@ -3586,9 +3599,11 @@ var configState = {
   adapter2_RNA: "auto",
   rna_strandedness: "reverse",
   // Differential expression (edgeR): deg_options for genes; the srna_* fields
-  // are srna_deg_options, "" = same as RNA-seq (no entry exported).
+  // are srna_deg_options, "" = same as RNA-seq (no entry exported);
+  // normalization is sRNA's own.
   deg_test: "qlf", deg_fdr: 0.05, deg_min_log2fc: 1, deg_prior_count: 2,
   srna_deg_test: "", srna_deg_fdr: "", srna_deg_min_log2fc: "", srna_deg_prior_count: "",
+  srna_deg_normalization: "tmm",
   rna_multimap: "multiple",
   rampage_strandedness: "forward",
   rampage_multimap: "multiple",
@@ -5028,15 +5043,13 @@ function buildConfigForm() {
     mappingStrategyHelp()));
   appendCustomStrategy(chipBody, "chip_mapping_strategy");
   chipBody.appendChild(buildOptionRow("chip_tracks.binsize"));
-  chipBody.appendChild(buildTextRow("Bigwig parameters:", "chip_tracks_params",
-    "--scaleFactorsMethod None --normalizeUsing CPM --extendReads 300"));
+  chipBody.appendChild(buildTextRow("Bigwig parameters:", "chip_tracks_params", "none"));
   chipBody.appendChild(buildToggleRow("Fingerprint plots:", "chip_fingerprint_plots",
     "Fingerprint QC plots will be generated", "Fingerprint plots skipped (saves time)"));
   chipBody.appendChild(buildOptionRow("fingerprint_samples"));
 
   chipBody.appendChild(el("h3", { textContent: "Peak calling: ChIP-seq" }));
-  chipBody.appendChild(buildTextRow("MACS2 parameters:", "chip_callpeaks_params",
-    "--keep-dup all --nomodel", "ChIP-seq samples are always called with MACS2."));
+  chipBody.appendChild(buildTextRow("MACS2 parameters:", "chip_callpeaks_params", "none", "ChIP-seq samples are always called with MACS2."));
 
   chipBody.appendChild(el("h3", { textContent: "Peak calling: CUT&RUN and CUT&Tag" }));
   chipBody.appendChild(buildSelectRow("Broad caller:", "cut_callpeaks_broad_caller",
@@ -5045,7 +5058,7 @@ function buildConfigForm() {
   chipBody.appendChild(buildSelectRow("Narrow caller:", "cut_callpeaks_narrow_caller",
     ["seacr", "macs2"],
     "Peak caller for CUT&RUN/CUT&Tag narrow marks (TFs, sharp marks). \"seacr\" (default) is tuned for the low background of CUT& data; \"macs2\" is the general fallback."));
-  chipBody.appendChild(buildTextRow("epic2 parameters:", "cut_epic2_params", "--bin-size 150 --gaps-allowed 2"));
+  chipBody.appendChild(buildTextRow("epic2 parameters:", "cut_epic2_params", "none"));
   chipBody.appendChild(buildSelectRow("SEACR normalisation:", "cut_seacr_norm",
     [["norm", "norm"], ["non", "non (no normalisation)"]],
     "\"norm\" (default) scales the control to the target before comparing them; SEACR "
@@ -5053,10 +5066,9 @@ function buildConfigForm() {
     + "spike-in), and EPICC gives SEACR raw coverage. \"non\" (SEACR's own keyword for no "
     + "normalisation) compares them as they are."));
   chipBody.appendChild(buildSelectRow("SEACR threshold:", "cut_seacr_threshold", ["stringent", "relaxed"]));
-  chipBody.appendChild(buildTextRow("MACS2 parameters (PE):", "cut_macs2_params_pe", "--keep-dup all --nomodel",
+  chipBody.appendChild(buildTextRow("MACS2 parameters (PE):", "cut_macs2_params_pe", "none",
     "Used only where MACS2 is the CUT&RUN/CUT&Tag caller."));
-  chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se",
-    "--keep-dup all --nomodel --shift -75 --extsize 150"));
+  chipBody.appendChild(buildTextRow("MACS2 parameters (SE):", "cut_macs2_params_se", "none"));
 
   chipBody.appendChild(el("h3", { textContent: "Pseudo-replicates: ChIP-seq, CUT&RUN and CUT&Tag" }));
   chipBody.appendChild(buildSelectRow("Pseudo-replicate control:", "pseudorep_control",
@@ -5221,8 +5233,7 @@ function buildConfigForm() {
     "Current Rfam release: a new release reruns the Rfam scan of each genome, then depletion "
     + "and ShortStack for its sRNA samples. Ignore this if every genome sets its own "
     + "structural RNA FASTA."));
-  srnaBody.appendChild(buildTextRow("ShortStack parameters:", "shortstack_params",
-    "--mmap u --dicermin 21 --dicermax 24",
+  srnaBody.appendChild(buildTextRow("ShortStack parameters:", "shortstack_params", "none",
     "Passed to ShortStack; its --dicermin/--dicermax also set the cluster size classes"));
   srnaBody.appendChild(buildToggleRow("De novo miRNA discovery", "shortstack_dn_mirna",
     "ShortStack will search for novel miRNAs \uD83D\uDD2C",
@@ -5281,6 +5292,10 @@ function buildConfigForm() {
   srnaBody.appendChild(buildInheritRow("FDR cutoff:", "srna_deg_fdr", "deg_fdr", degSpecs().fdr, "RNA-seq"));
   srnaBody.appendChild(buildInheritRow("Min |log2 fold change|:", "srna_deg_min_log2fc", "deg_min_log2fc", degSpecs().min_log2fc, "RNA-seq"));
   srnaBody.appendChild(buildInheritRow("Volcano shrinkage (prior count):", "srna_deg_prior_count", "deg_prior_count", degSpecs().prior_count, "RNA-seq"));
+  srnaBody.appendChild(buildSelectRow("Normalization:", "srna_deg_normalization",
+    [["tmm", "TMM"], ["mapped_reads", "total mapped reads"]],
+    "\"TMM\" (default): when most clusters don't change between the samples. \"total mapped reads\": "
+    + "when most may change, as in mutants that lose their siRNAs (rdr2, dcl3), where TMM hides the loss."));
   srnaDet.appendChild(srnaBody);
   container.appendChild(srnaDet);
 
@@ -5611,8 +5626,9 @@ function degSpecs() {
   return { test: { values: ["qlf", "treat", "exact"] }, fdr: { above: 0, max: 1 },
            min_log2fc: { min: 0 }, prior_count: { above: 0 } };
 }
+function srnaNormalizations() { return ["tmm", "mapped_reads"]; }   // srna_deg_options only
 function degValueError(key, value) {
-  var spec = degSpecs()[key], text = String(value).trim();
+  var spec = key === "normalization" ? { values: srnaNormalizations() } : degSpecs()[key], text = String(value).trim();
   if (!spec.values) return numberError(text, spec);
   return spec.values.indexOf(text.toLowerCase()) >= 0 ? "" : "one of " + spec.values.join(", ");
 }
@@ -5696,10 +5712,12 @@ function trimmingToConfig(state) {
     envs.concat(assays).forEach(function(a) {
       var raw = state[key + "_" + a];
       var v = String(raw == null ? "" : raw).trim();
-      if (v === "" && assays.indexOf(a) >= 0) return;
-      block[a] = numeric[key] && v !== "" && !isNaN(Number(v)) ? Number(v) : v;
+      // Blank: left out, so it takes its data type's value (an assay) or
+      // EPICC's default, the gray text (a data type).
+      if (v === "") return;
+      block[a] = numeric[key] && !isNaN(Number(v)) ? Number(v) : v;
     });
-    out[key] = block;
+    if (Object.keys(block).length) out[key] = block;
   });
   return out;
 }
@@ -6147,8 +6165,8 @@ function unshownDefaults() {
     "bt2_mapping_strategy.repeat": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", min_mapq: 10 },
     "bt2_mapping_strategy.repeatall": { map_pe: "--very-sensitive --no-mixed --no-discordant --k 100 --end-to-end", map_se: "--very-sensitive --k 100 --end-to-end", min_mapq: 0 },
     "bt2_mapping_strategy.all": { map_pe: "--end-to-end --maxins 1500", map_se: "--end-to-end", min_mapq: 0 },
-    "rna_tracks.RNAseq": { file_order: "rnaseq", param_bg: "--outWigType bedGraph" },
-    "rna_tracks.RAMPAGE": { file_order: "rampage", param_bg: "--outWigType bedGraph read1_5p" },
+    "rna_tracks.RNAseq": { param_bg: "--outWigType bedGraph" },
+    "rna_tracks.RAMPAGE": { param_bg: "--outWigType bedGraph read1_5p" },
     "heatmaps.regions": { base: "scale-regions --missingDataAsZero --skipZeros", base_mc: "scale-regions" },
     "heatmaps.tss": { base: "reference-point --referencePoint TSS --missingDataAsZero --skipZeros",
       base_mc: "reference-point --referencePoint TSS", middle: "" },
@@ -6448,6 +6466,7 @@ function degToConfig(state) {
     var sv = String(state["srna_deg_" + k] == null ? "" : state["srna_deg_" + k]).trim();
     if (sv !== "") srna[k] = k === "test" || isNaN(Number(sv)) ? sv : Number(sv);
   });
+  srna.normalization = state.srna_deg_normalization || "tmm";
   return { deg_options: rna, srna_deg_options: srna };
 }
 
@@ -6466,6 +6485,8 @@ function degFromConfig(cfg, state) {
     if (rna && typeof rna === "object" && rna[k] != null) state["deg_" + k] = rna[k];
     state["srna_deg_" + k] = srna && typeof srna === "object" && srna[k] != null ? String(srna[k]) : "";
   });
+  state.srna_deg_normalization = srna && typeof srna === "object" && srna.normalization != null
+    ? String(srna.normalization).trim().toLowerCase() : "tmm";
 }
 
 // Color-map names the R heatmaps know (workflow/scripts/plot_colormaps.json;
@@ -6588,7 +6609,7 @@ function heatmapColorsFromConfig(map) {
 // The keys of the blocks that the form imports whole.
 function blockKeys() {
   var deg = ["test", "fdr", "min_log2fc", "prior_count"];
-  var out = { deg_options: deg, srna_deg_options: deg, plot_order: ["group_by", "samples", "marks"],
+  var out = { deg_options: deg, srna_deg_options: deg.concat("normalization"), plot_order: ["group_by", "samples", "marks"],
               structural_rna_classes: ["filter", "keep"], "dmr_thresholds.min_diff": ["CG", "CHG", "CHH"] };
   trimmingKeys().forEach(function(k) { out[k] = ["ChIP", "RNA", "mC", "sRNA", "ATAC"].concat(trimmingAssays()); });
   return out;
@@ -6662,6 +6683,14 @@ function refusedOptionsInConfig(cfg) {
     cfg[l[0]].forEach(function(v) {
       if (l[1].indexOf(v) < 0) {
         lines.push(l[0] + ", " + v + ": not one of " + l[1].join(", ") + ", which the pipeline refuses");
+      }
+    });
+  });
+  ["adapter1", "adapter2"].forEach(function(key) {
+    Object.keys(isMapping(cfg[key]) ? cfg[key] : {}).forEach(function(k) {
+      if (typeof cfg[key][k] === "string" && !cfg[key][k].trim()) {
+        lines.push(key + "." + k + ": empty, which would leave the adapters in the reads; give the sequence or "
+          + "\"auto\", or leave the line out for the default");
       }
     });
   });
@@ -7984,7 +8013,6 @@ function menuWords() {
     "cut_callpeaks.seacr_norm": ["norm", "non"],
     "cut_callpeaks.seacr_threshold": ["stringent", "relaxed"],
     "pseudorep_control": ["matched", "halves", "full"],
-    "rna_tracks.RNAseq.file_order": ["rnaseq", "rampage"], "rna_tracks.RAMPAGE.file_order": ["rnaseq", "rampage"],
     "rna_tracks.RNAseq.strandedness": strands, "rna_tracks.RAMPAGE.strandedness": strands,
     "rna_tracks.RNAseq.multimap": multimap, "rna_tracks.RAMPAGE.multimap": multimap,
     "heatmaps_scales": ["type", "sample", "default", "shared"],

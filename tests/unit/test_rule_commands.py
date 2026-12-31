@@ -153,7 +153,7 @@ def run_align_rna_se(sam_path, out_bam, metrics_flag, threads=1):
     """Execute align_rna's post-STAR steps (no dedup): sort → index → flagstat."""
     cmds = [
         f"samtools sort -@ {threads} {sam_path} -o {out_bam}",
-        f"samtools index -@ {threads} {out_bam}",
+        f"samtools index -c -@ {threads} {out_bam}",
         f"samtools flagstat -@ {threads} {out_bam} > {metrics_flag}",
     ]
     for cmd in cmds:
@@ -221,7 +221,7 @@ def se_rna_outputs():
 
         yield {
             "bam": out_bam,
-            "bai": Path(str(out_bam) + ".bai"),
+            "csi": Path(str(out_bam) + ".csi"),
             "metrics_flag": metrics_flag,
             "tmpdir": tmpdir,
         }
@@ -311,8 +311,8 @@ class TestAlignRnaSE:
 
     def test_bai_exists(self, se_rna_outputs):
         """BAI index file exists."""
-        bai = se_rna_outputs["bai"]
-        assert bai.exists() and bai.stat().st_size > 0
+        csi = se_rna_outputs["csi"]
+        assert csi.exists() and csi.stat().st_size > 0
 
     def test_flagstat_valid(self, se_rna_outputs):
         """Flagstat output contains expected summary lines."""

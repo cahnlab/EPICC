@@ -80,15 +80,15 @@ def define_final_atac_output(ref_genome):
 
 rule atac_shift_bam:
     input:
-        # alignmentSieve requires an indexed input BAM; depend on the .bai
+        # alignmentSieve requires an indexed input BAM; depend on the .csi
         # explicitly so Snakemake (re)builds it via the producing rule
         # (dispatch_final_bam / merging_bam_replicates / making_pseudo_replicates)
         # whenever the BAM itself changes.
         bamfile = f"{RESULTS_DIR}/ATAC/mapped/{{file_type}}__{{sample_name}}.bam",
-        bambai = f"{RESULTS_DIR}/ATAC/mapped/{{file_type}}__{{sample_name}}.bam.bai"
+        bamcsi = f"{RESULTS_DIR}/ATAC/mapped/{{file_type}}__{{sample_name}}.bam.csi"
     output:
         shifted_bam = maybe_temp(f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam", config.get('keep_shifted_bams', False)),
-        shifted_bai = maybe_temp(f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.bai", config.get('keep_shifted_bams', False))
+        shifted_csi = maybe_temp(f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.csi", config.get('keep_shifted_bams', False))
     wildcard_constraints:
         file_type = "final|merged|pseudo1|pseudo2"
     params:
@@ -166,7 +166,7 @@ rule calling_peaks_atac:
 rule track_merged_atac:
     input:
         bamfile = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam",
-        bai = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.bai"
+        csi = f"{RESULTS_DIR}/ATAC/mapped/shifted_{{file_type}}__{{sample_name}}.bam.csi"
     output:
         bigwig = f"{RESULTS_DIR}/ATAC/tracks/coverage__{{file_type}}__{{sample_name}}.bw"
     wildcard_constraints:

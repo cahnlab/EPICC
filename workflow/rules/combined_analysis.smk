@@ -23,7 +23,7 @@ except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
 def return_log_combined(analysis_name, genome, types):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
+    return os.path.join(RESULTS_DIR, "combined","logs",f"tmp__{analysis_name}__{genome}__{types}.log")
 
 def heatmap_target_files():
     """heatmap_target_file as a list: one path, or several (`epicc output
@@ -249,9 +249,9 @@ def define_samples_for_upset(wildcards, string):
 def define_upset_script(wildcards):
     globenv = wildcards.env
     if globenv in ["all_chip", "ChIP", "ATAC", "RAMPAGE"]:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_regions.R")
+        script = "R_Upset_plot_regions.R"
     elif globenv == "sRNA":
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_Upset_plot_clusters.R")
+        script = "R_Upset_plot_clusters.R"
 
     return script
 
@@ -894,13 +894,12 @@ rule plotting_mapping_stats:
         plot = f"{RESULTS_DIR}/combined/plots/mapping_stats_{{analysis_name}}_{{env}}.pdf"
     params:
         analysis_name = lambda wildcards: wildcards.analysis_name,
-        script=os.path.join(REPO_FOLDER,"workflow","scripts","R_mapping_stats.R")
     log:
         temp(return_log_combined("{analysis_name}", "{env}", "plot_mapping_stats"))
     conda: CONDA_ENV
     shell:
         """
-        Rscript "{params.script}" "{input.summary_stats}" "{params.analysis_name}" "{output.plot}"
+        Rscript "{SCRIPTS_FOLDER}/R_mapping_stats.R" "{input.summary_stats}" "{params.analysis_name}" "{output.plot}"
         """
         
 ###
@@ -931,13 +930,12 @@ rule plotting_peak_stats:
     params:
         analysis_name = lambda wildcards: wildcards.analysis_name,
         env = lambda wildcards: wildcards.env,
-        script=os.path.join(REPO_FOLDER,"workflow","scripts","R_peak_stats.R")
     log:
         temp(return_log_combined("{analysis_name}", "{env}", "plot_peak_stats"))
     conda: CONDA_ENV
     shell:
         """
-        Rscript "{params.script}" "{input.summary_stats}" "{params.analysis_name}" "{output.plot}" "{params.env}"
+        Rscript "{SCRIPTS_FOLDER}/R_peak_stats.R" "{input.summary_stats}" "{params.analysis_name}" "{output.plot}" "{params.env}"
         """
 
 ###
@@ -976,7 +974,6 @@ rule plotting_srna_sizes_stats:
         plot2 = f"{RESULTS_DIR}/combined/plots/srna_sizes_stats_zoom_{{analysis_name}}_{{env}}.pdf"
     params:
         analysis_name = lambda wildcards: wildcards.analysis_name,
-        script=os.path.join(REPO_FOLDER,"workflow","scripts","R_sizes_stats.R"),
         zoommin=config['srna_min_size'],
         zoommax=config['srna_max_size']
     log:
@@ -984,7 +981,7 @@ rule plotting_srna_sizes_stats:
     conda: CONDA_ENV
     shell:
         """
-        Rscript "{params.script}" "{input.summary_stats}" "{params.analysis_name}" "{params.zoommin}" "{params.zoommax}" "{output.plot1}" "{output.plot2}"
+        Rscript "{SCRIPTS_FOLDER}/R_sizes_stats.R" "{input.summary_stats}" "{params.analysis_name}" "{params.zoommin}" "{params.zoommax}" "{output.plot1}" "{output.plot2}"
         """
 
 ###
@@ -1149,7 +1146,7 @@ rule plotting_upset_regions:
         # the script swaps in the plot labels, so a label change reruns only
         # this plot.
         {{
-        Rscript "{params.script}" "{input.mergedfile}" "{input.annotatedfile}" "{params.env}" "{params.types}" "{params.label_types}" "{params.relabel}" "{output.plot}" "{params.n_intersections}" "{params.allreps}" "{params.require_all_reps}" "{params.sample_groups}"
+        Rscript "{SCRIPTS_FOLDER}/{params.script}" "{input.mergedfile}" "{input.annotatedfile}" "{params.env}" "{params.types}" "{params.label_types}" "{params.relabel}" "{output.plot}" "{params.n_intersections}" "{params.allreps}" "{params.require_all_reps}" "{params.sample_groups}"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1223,8 +1220,10 @@ rule making_stranded_matrix_on_targetfile:
             computeMatrix {params.base} -R "${{regions[@]}}" -S {input.bigwigs} --samplesLabel {params.sample_keys} -bs {params.bs} -b {params.before} -a {params.after} {params.middle} -p {threads} -o "$TMPDIR/matrix.gz"
         fi
         # computeMatrix names each group after its BED file, here a scratch
-        # file: give it its group name.
-        computeMatrixOperations relabel -m "$TMPDIR/matrix.gz" --groupLabels "${{labels[@]}}" -o {output.matrix}
+        # file: give it its group name. Not with computeMatrixOperations
+        # relabel, which fails on a matrix with no region: --skipZeros can
+        # drop every region of a pass.
+        python3 "{MATRIX_GROUP_ORDER_SCRIPT}" --name "$TMPDIR/matrix.gz" "{output.matrix}" "${{labels[@]}}"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1247,18 +1246,25 @@ rule merging_matrix:
     shell:
         """
         {{
-        nfile=$(echo {input} | wc -w)
-        if [[ ${{nfile}} -eq 1 ]]; then
-            merged={input}
-        else
+        inputs=({input})
+        merged="${{inputs[0]}}"
+        if [[ ${{#inputs[@]}} -gt 1 ]]; then
             printf "\nMerging stranded matrices aligned by {params.matrix} for {params.env} {params.target_name} on {params.ref_genome}\n"
             # The passes arrive with their groups named g1, g2, ... after the
             # target files (making_stranded_matrix_on_targetfile): rbind folds
             # the plus and minus halves of a group, which share its name, into
             # one, and keeps each 'gN_nostrand' group apart -- regions whose
             # strand is '.' or '?', for which sense is undefined.
-            computeMatrixOperations rbind -m {input} -o "$TMPDIR/merged.gz"
-            merged="$TMPDIR/merged.gz"
+            # A pass with no region left is not given to rbind, which fails on it.
+            python3 "{MATRIX_GROUP_ORDER_SCRIPT}" --with-regions {input} > "$TMPDIR/passes.txt"
+            passes=()
+            while IFS= read -r m; do passes+=("$m"); done < "$TMPDIR/passes.txt"
+            if [[ ${{#passes[@]}} -gt 1 ]]; then
+                computeMatrixOperations rbind -m ${{passes[@]+"${{passes[@]}}"}} -o "$TMPDIR/merged.gz"
+                merged="$TMPDIR/merged.gz"
+            elif [[ ${{#passes[@]}} -eq 1 ]]; then
+                merged="${{passes[0]}}"
+            fi
         fi
         # rbind lists groups in order of first appearance, so a group with no
         # plus-strand region would come last: put them back in target-file
@@ -1299,7 +1305,6 @@ rule joining_all_matrix:
         target_name = lambda wildcards: wildcards.target_name,
         matrix = lambda wildcards: wildcards.matrix_param,
         args = lambda wildcards, input: " ".join(f"--{k} {v}" for k, v in input.items()),
-        script = os.path.join(REPO_FOLDER, "workflow", "scripts", "matrix_join_all.py")
     log:
         temp(return_log_combined("{analysis_name}", "all_{ref_genome}", "joining_{matrix_param}_{target_name}"))
     conda: CONDA_ENV
@@ -1307,7 +1312,7 @@ rule joining_all_matrix:
         """
         {{
         printf "Joining most and mC {params.matrix} matrices for all {params.target_name} on {params.ref_genome}\n"
-        python3 "{params.script}" -o {output} {params.args}
+        python3 "{SCRIPTS_FOLDER}/matrix_join_all.py" -o {output} {params.args}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1322,7 +1327,6 @@ rule computing_matrix_scales:
         target_name = lambda wildcards: wildcards.target_name,
         matrix = lambda wildcards: wildcards.matrix_param,
         scales = config['heatmaps_scales'],
-        scales_script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_matrix_scales.R"),
         cg_scale = config['heat_mcg'],
         chg_scale = config['heat_mchg'],
         chh_scale = config['heat_mchh']
@@ -1336,7 +1340,7 @@ rule computing_matrix_scales:
         # (heatmaps_scales: type = one range per mark; sample = one per column;
         # default, shared = an empty file), from the matrix (plot_scales.R).
         printf "Getting scales ({params.scales}) for {params.matrix} matrix for {params.env} {params.target_name} on {params.ref_genome}\n"
-        Rscript "{params.scales_script}" {input.matrix} "{params.scales}" \
+        Rscript "{SCRIPTS_FOLDER}/R_matrix_scales.R" {input.matrix} "{params.scales}" \
             "{params.cg_scale}" "{params.chg_scale}" "{params.chh_scale}" \
             {output.params_heatmap}
         }} 2>&1 | tee -a "{log}"
@@ -1358,8 +1362,6 @@ rule plotting_heatmap_on_targetfile:
         average = config['profiles_scale'],
         sort = config['heatmaps_sort_options'],
         display = lambda wildcards: define_key_for_plots(wildcards, "display"),
-        sample_labeller = os.path.join(REPO_FOLDER, "workflow", "scripts", "matrix_sample_labels.py"),
-        heatmap_script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_heatmap.R"),
         theme = PLOT_THEME_JSON
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "plot_heatmap_{matrix_param}_{target_name}"))
@@ -1374,7 +1376,7 @@ rule plotting_heatmap_on_targetfile:
         # Labels, colours and data types, one row per matrix column in plot
         # order (plot_order), looked up by the column keys.
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
-        python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
+        python3 "{SCRIPTS_FOLDER}/matrix_sample_labels.py" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
         # ComplexHeatmap, a heatmap per matrix column in one row order: z
         # limits per column from computing_matrix_scales (by key), colours and
@@ -1382,7 +1384,7 @@ rule plotting_heatmap_on_targetfile:
         # the size it is drawn (rows averaged down to the pixel rows), and the
         # top profiles from the curves Profile__ draws. In the all env the rows
         # sort on the non-mC columns.
-        Rscript "{params.heatmap_script}" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" \
+        Rscript "{SCRIPTS_FOLDER}/R_heatmap.R" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" \
             "{params.scales}" "{params.average}" "{params.sort}" {input.params_heatmap} \
             {output.plot} {output.sorted_regions} "$TMPDIR/plot_theme.json"
         }} 2>&1 | tee -a "{log}"
@@ -1403,8 +1405,6 @@ rule plotting_profile_on_targetfile:
         scales = config['heatmaps_scales'],
         average = config['profiles_scale'],
         display = lambda wildcards: define_key_for_plots(wildcards, "display"),
-        sample_labeller = os.path.join(REPO_FOLDER, "workflow", "scripts", "matrix_sample_labels.py"),
-        profile_script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_profile.R"),
         theme = PLOT_THEME_JSON
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "plot_profile_{matrix_param}_{target_name}"))
@@ -1417,7 +1417,7 @@ rule plotting_profile_on_targetfile:
         # (plot_order), looked up by the column keys (key, label, colour,
         # track, series, type).
         printf '%s\n' "{params.display}" > "$TMPDIR/display.tsv"
-        python3 "{params.sample_labeller}" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
+        python3 "{SCRIPTS_FOLDER}/matrix_sample_labels.py" {input.matrix} "$TMPDIR/display.tsv" > "$TMPDIR/columns.tsv"
         printf '%s\n' {params.theme:q} > "$TMPDIR/plot_theme.json"
         # Profile__ (a panel per column, a row per mark or sample),
         # Profile_pergroup__ (a panel per region group, colour = sample and
@@ -1426,7 +1426,7 @@ rule plotting_profile_on_targetfile:
         # from the matrix. The y-limits are computed from the curves drawn
         # (plot_scales.R). heat_mcg & co. only set heatmap colour ranges, so
         # this rule doesn't take them: changing one reruns no profile.
-        Rscript "{params.profile_script}" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" "{params.scales}" "{params.average}" {output.plot1} {output.plot2} {output.plot3} "$TMPDIR/plot_theme.json"
+        Rscript "{SCRIPTS_FOLDER}/R_profile.R" {input.matrix} "$TMPDIR/columns.tsv" "{params.matrix}" "{params.env}" "{params.scales}" "{params.average}" {output.plot1} {output.plot2} {output.plot3} "$TMPDIR/plot_theme.json"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -1468,6 +1468,10 @@ rule prep_browser_on_region:
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
+        # The files that filenames and extras name. An output, and an input of
+        # the plot, which leaves it: a new label or color plots the browser
+        # again from what was extracted once.
+        trackfolder = directory(f"{RESULTS_DIR}/combined/matrix/tracks_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}"),
         tempgenes = temp(f"{RESULTS_DIR}/combined/matrix/genes_in_locus__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt"),
         templocus = temp(f"{RESULTS_DIR}/combined/matrix/locus_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.bed"),
         temparray = temp(f"{RESULTS_DIR}/combined/matrix/array__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.npz"),
@@ -1478,7 +1482,6 @@ rule prep_browser_on_region:
         # joined on at plot time by make_single_loci_browser_plot.
         sample_keys = lambda wildcards: define_key_for_plots(wildcards, "keys"),
         sample_table = lambda wildcards: define_key_for_plots(wildcards, "table"),
-        trackfolder = lambda wildcards: f"{RESULTS_DIR}/combined/matrix/tracks_{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}",
         regionID = lambda wildcards: wildcards.regionID,
         # One "label<TAB>color<TAB>path" line per extra track; labels can't
         # hold tabs, quotes or '$' (normalize_extra_tracks), so this is safe
@@ -1553,7 +1556,7 @@ rule prep_browser_on_region:
         
         printf "Testing if all bw have data in this region\n"
         filelist2=()
-        rm -rf "{params.trackfolder}" && mkdir "{params.trackfolder}"
+        mkdir -p "{output.trackfolder}"
 
         ### Extra user BED tracks, clipped to the locus. Clipped, not just
         # filtered (no -u): Gviz draws the union of every track's range, so one
@@ -1568,7 +1571,7 @@ rule prep_browser_on_region:
         while IFS=$'\t' read -r label color src; do
             [[ -z "${{src}}" ]] && continue
             n=$(( n + 1 ))
-            path="{params.trackfolder}/extra_${{n}}.bed"
+            path="{output.trackfolder}/extra_${{n}}.bed"
             zcat -f "${{src}}" \
                 | awk -F"\t" -v OFS="\t" '/^(#|track|browser)/ {{next}} $2 !~ /^[0-9]+$/ {{next}} {{print $1,$2,$3,(NF>=4 ? $4 : ".")}}' \
                 | bedtools intersect -a stdin -b {output.templocus} > "${{path}}"
@@ -1577,7 +1580,7 @@ rule prep_browser_on_region:
         done <<< "{params.extra_tracks}"
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}_empty"
+            path="{output.trackfolder}/${{key}}_empty"
             bigWigToBedGraph -chrom=${{chr}} -start=${{start}} -end=${{end}} ${{bw}} "${{path}}.bg"
             if [[ -s "${{path}}.bg" ]]; then
                 printf "${{key}} has data on ${{chr}}:${{start}}-${{end}}\n"
@@ -1604,7 +1607,7 @@ rule prep_browser_on_region:
         col=3
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}"
+            path="{output.trackfolder}/${{key}}"
             printf "Making bw for ${{key}}\n"
             col=$(( col + 1 ))
             # the reverse strand of a stranded track, drawn below the axis
@@ -1621,13 +1624,13 @@ rule prep_browser_on_region:
         printf "Name\tPath\tYmin\tYmax\n" > {output.filenames}
         while read bw key mark
         do
-            path="{params.trackfolder}/${{key}}"
+            path="{output.trackfolder}/${{key}}"
             if [[ {params.browser_scales} == "sample" ]]; then
                 ymin=$(cat "${{path}}.bedGraph" | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
                 ymax=$(cat "${{path}}.bedGraph" | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
             elif [[ {params.browser_scales} == "type" ]]; then
-                ymin=$(cat {params.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
-                ymax=$(cat {params.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
+                ymin=$(cat {output.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=9999}} {{if ($4<a) a=$4;}} END {{if (a<0) b=a*1.2; else b=a*0.8; print b}}')
+                ymax=$(cat {output.trackfolder}/*__${{mark}}.bedGraph | awk 'BEGIN {{a=-9999}} {{if ($4>a) a=$4;}} END {{if (a>0) b=a*1.2; else b=a*0.8; print b}}')
             fi
             if [[ {params.mc_scales} == "True" ]]; then
                 if [[ ${{mark}} == "mCG" ]]; then
@@ -1649,7 +1652,7 @@ rule prep_browser_on_region:
             fi
             printf "${{key}}\t${{path}}.bw\t${{ymin}}\t${{ymax}}\n" >> {output.filenames}
         done < {params.sample_table}
-        rm -f {params.trackfolder}/*.bedGraph
+        rm -f {output.trackfolder}/*.bedGraph
         
         }} 2>&1 | tee -a "{log}" 
         """
@@ -1664,18 +1667,17 @@ rule make_single_loci_browser_plot:
         name = f"{RESULTS_DIR}/combined/matrix/name__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htstart = f"{RESULTS_DIR}/combined/matrix/highlight_start__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
         htwidth = f"{RESULTS_DIR}/combined/matrix/highlight_width__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
-        extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt"
+        extras = f"{RESULTS_DIR}/combined/matrix/extra_tracks__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.txt",
+        trackfolder = f"{RESULTS_DIR}/combined/matrix/tracks_{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}"
     output:
         browser_plot = temp(f"{RESULTS_DIR}/combined/plots/single_browser__{{target_name}}__{{regionID}}__{{env}}__{{analysis_name}}__{{ref_genome}}.pdf")
     params:
         regionID = lambda wildcards: wildcards.regionID,
         title = lambda wildcards: f"{RESULTS_DIR}/combined/plots/single_browser__{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}.pdf",
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_browser_plot.R"),
         display = lambda wildcards: define_key_for_plots(wildcards, "browser_display"),
         # Outline and fill of the genes and TEs tracks (browser_colors).
         annotation_colours = " ".join(shlex.quote(c[f]) for c in BROWSER_ANNOTATION_COLOURS.values()
-                                      for f in ("line", "fill")),
-        trackfolder = lambda wildcards: f"{RESULTS_DIR}/combined/matrix/tracks_{wildcards.target_name}__{wildcards.regionID}__{wildcards.env}__{wildcards.analysis_name}__{wildcards.ref_genome}"
+                                      for f in ("line", "fill"))
     log:
         temp(return_log_combined("{analysis_name}", "{env}_{ref_genome}", "single_browser_{target_name}_{regionID}"))
     conda: CONDA_ENV
@@ -1699,8 +1701,7 @@ rule make_single_loci_browser_plot:
             END {{for (k in t) if (!(k in done)) {{print "No label for browser track " k > "/dev/stderr"; bad = 1}}
                  if (bad) exit 1}}' \
             {input.filenames} "$TMPDIR/display.tsv" > "$TMPDIR/filenames.tsv"
-        Rscript "{params.script}" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"
-        rm -rf {params.trackfolder}
+        Rscript "{SCRIPTS_FOLDER}/R_browser_plot.R" "$TMPDIR/filenames.tsv" "{input.genes}" "{input.tes}" "${{name}}" "{params.title}" "{input.htstart}" "{input.htwidth}" "{input.extras}" {params.annotation_colours} "{input.genes_density}" "{input.tes_density}"
         }} 2>&1 | tee -a "{log}"
         """
 

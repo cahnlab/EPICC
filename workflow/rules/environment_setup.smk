@@ -1,5 +1,5 @@
 def return_log_env(ref_genome, step):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"logs",f"tmp_{step}_{ref_genome}.log")
+    return os.path.join(RESULTS_DIR, "logs",f"tmp_{step}_{ref_genome}.log")
 
 # Retry flags for curl downloads into a file: Rfam, genome FASTA/GFF, dmC
 # inputs (sample_tree.smk) and, written out the same, fetch_reads.sh's URL
@@ -34,7 +34,7 @@ rule prepare_reference:
         logs = lambda wildcards: [ return_log_env(wildcards.ref_genome, step) for step in ["fasta", "gff", "gtf", "chrom_sizes", "genome_stats", "taxid", "region_file"] ]
     output:
         chkpt = f"{RESULTS_DIR}/combined/chkpts/ref__{{ref_genome}}.done",
-        log = os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","ref_prep__{ref_genome}.log")
+        log = os.path.join(RESULTS_DIR, "logs","ref_prep__{ref_genome}.log")
     localrule: True
     shell:
         """
@@ -150,18 +150,19 @@ rule check_gtf:
         """
         (
         override="{params.gtf}"
+        raw=$(mktemp) tmpfile="" gff=""
+        trap 'rm -f "$raw" "$tmpfile" "$gff"' EXIT
         if [[ "$override" == http://* || "$override" == https://* ]]; then
             printf "\nDownloading GTF from URL: %s\n" "$override"
             tmpfile=$(mktemp --suffix=.gtf.dl)
-            trap 'rm -f "$tmpfile"' EXIT
             curl --fail --silent --show-error --location --max-redirs 5 \
                  {CURL_RETRY} --connect-timeout 30 \
                  --proto '=https,http' -o "$tmpfile" "$override"
             url_path="${{override%%\\?*}}"
             if [[ "$url_path" == *.gtf.gz ]]; then
-                pigz -p {threads} -dc "$tmpfile" > {output.gtf}
+                pigz -p {threads} -dc "$tmpfile" > "$raw"
             elif [[ "$url_path" == *.gtf ]]; then
-                cat "$tmpfile" > {output.gtf}
+                cat "$tmpfile" > "$raw"
             else
                 printf "\nExtension of downloaded GTF unknown, should be .gtf(.gz): %s\n" "$override"
                 exit 1
@@ -172,22 +173,27 @@ rule check_gtf:
                 exit 1
             elif [[ "$override" == *.gtf.gz ]]; then
                 printf "\nGzipped gtf file found: %s\n" "$override"
-                pigz -p {threads} -dc "$override" > {output.gtf}
+                pigz -p {threads} -dc "$override" > "$raw"
             elif [[ "$override" == *.gtf ]]; then
                 printf "\nUnzipped gtf file found: %s\n" "$override"
-                cp "$override" {output.gtf}
+                cp "$override" "$raw"
             else
                 printf "\nExtension of gtf file unknown, should be .gtf(.gz):\n %s\n" "$override"
                 exit 1
             fi
         else
             printf "\nDeriving GTF from GFF for {params.ref_genome} using gffread\n"
-            gffread -T {input.gff} -o {output.gtf}
-            if [[ ! -s {output.gtf} ]]; then
+            # gffread stops on GFF3's '?' strand, and without --force-exons
+            # writes no exon, so no count, for a gene with CDS lines only
+            gff=$(mktemp)
+            awk -F"\t" -v OFS="\t" '$7 == "?" {{$7 = "."}} 1' {input.gff} > "$gff"
+            gffread -T --force-exons "$gff" -o "$raw"
+            if [[ ! -s "$raw" ]]; then
                 printf "\nERROR: gffread produced empty GTF from {input.gff}. Supply a GTF explicitly via gtf_file.\n"
                 exit 1
             fi
         fi
+        python3 "{SCRIPTS_FOLDER}/normalize_gtf.py" "$raw" {output.gtf}
         ) 2>&1 | tee -a "{log}"
         """
         
@@ -362,7 +368,7 @@ rule download_rfam:
     wildcard_constraints:
         rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_{rfam_release}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_rfam_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -596,7 +602,7 @@ rule download_rfam_family_table:
     wildcard_constraints:
         rfam_release = r"\d+\.\d+"
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_rfam_family_table_{rfam_release}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_rfam_family_table_{rfam_release}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -621,7 +627,6 @@ rule select_structural_rna_classes:
         rfam_release = r"\d+\.\d+"
     params:
         selection = STRUCTURAL_RNA_SELECTION,
-        script = os.path.join(REPO_FOLDER, "workflow", "scripts", "rfam_classes.py")
     log:
         return_log_env("{ref_genome}", "structural_rna_select_rfam{rfam_release}")
     conda: CONDA_ENV
@@ -629,7 +634,7 @@ rule select_structural_rna_classes:
         """
         {{
         printf "Selecting Rfam classes for {wildcards.ref_genome} structural RNA depletion\\n"
-        python {params.script} --family-table {input.family} --tblout {input.tblout} \
+        python {SCRIPTS_FOLDER}/rfam_classes.py --family-table {input.family} --tblout {input.tblout} \
             --selection "{params.selection}" --out-bed {output.bed}
         if [[ -s {output.bed} ]]; then
             bedtools getfasta -fi {input.fasta} -bed {output.bed} \
@@ -788,7 +793,7 @@ checkpoint resolve_jaspar_group:
     params:
         name = lambda wildcards: _taxon_name(wildcards.ref_genome)
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "jaspar_group__{ref_genome}.log")
+        os.path.join(RESULTS_DIR, "logs", "jaspar_group__{ref_genome}.log")
     conda: CONDA_ENV
     shell:
         """
@@ -845,7 +850,7 @@ rule download_jaspar_group:
     params:
         url = lambda wildcards: _jaspar.url_from_group_file(wildcards.jaspar_file)
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
     conda: CONDA_ENV
     shell:
         JASPAR_DOWNLOAD_SHELL
@@ -858,7 +863,7 @@ rule download_jaspar_url:
     params:
         url = lambda wildcards: JASPAR_URLS[wildcards.jaspar_file]
     log:
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
+        os.path.join(RESULTS_DIR, "logs", "download_jaspar__{jaspar_file}.log")
     conda: CONDA_ENV
     shell:
         JASPAR_DOWNLOAD_SHELL

@@ -161,7 +161,7 @@ def test_released_bam_is_not_needed_for_tracks_or_counts(tmp_path):
                f"{tmp_path}/results/{counts.format(sid=old)}")
     fake_cache(tmp_path, out)
     for p in outputs(out):
-        if p.endswith("/final.bam") or p.endswith("/final.bam.bai"):
+        if p.endswith("/final.bam") or p.endswith("/final.bam.csi"):
             local(tmp_path, p).unlink()
     out = plan(tmp_path, tag, renamed_sheet(tmp_path, tag, row, old, new),
                f"{tmp_path}/results/{track.format(sid=new)}",

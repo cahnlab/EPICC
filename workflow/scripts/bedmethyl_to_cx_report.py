@@ -9,7 +9,8 @@ Only 5mC calls (column 4 == 'm') are retained. Other modification types
 row per position and column 4 is 'C' — these rows are kept as-is.
 
 When the bedMethyl has combined-strand data (strand column == '.'), the
-strand is inferred from the reference: if the base at the position is C
+strand is inferred from the reference. A row whose strand is given is kept
+only if the reference has a C on that strand. For combined strands: if the base at the position is C
 on the forward strand, the call is assigned to '+'; if it is G (i.e. a
 C on the reverse strand), the call is assigned to '-'. Note that for CpG
 sites produced with --combine-strands, each position appears only once
@@ -220,12 +221,14 @@ def convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
                 n_skipped_no_ref += 1
                 continue
 
-            # Infer strand from reference when bedMethyl has combined strands
-            if strand == '.':
-                strand = infer_strand_from_reference(chrom_seq, start)
-                if strand is None:
-                    n_skipped_strand += 1
-                    continue
+            # The strand the reference has a C on; None for neither. modkit
+            # without a motif also writes positions where only reads have a C
+            # (a SNP, a sequencing error): those are no cytosine of the genome.
+            ref_strand = infer_strand_from_reference(chrom_seq, start)
+            if ref_strand is None or strand not in ('.', ref_strand):
+                n_skipped_strand += 1
+                continue
+            strand = ref_strand
 
             # Get context and trinucleotide from cached sequence
             context, trinuc = get_context_and_trinuc_from_seq(chrom_seq, chrom_len, start, strand)
@@ -245,7 +248,7 @@ def convert_bedmethyl_to_cx_report(input_file, reference_file, output_file,
     if n_skipped_mod:
         print(f"Skipped {n_skipped_mod:,} non-5mC rows (e.g. 5hmC)", file=sys.stderr)
     if n_skipped_strand:
-        print(f"Skipped {n_skipped_strand:,} positions where reference base was neither C nor G", file=sys.stderr)
+        print(f"Skipped {n_skipped_strand:,} positions where the reference has no C on the row's strand", file=sys.stderr)
     if n_skipped_no_ref:
         print(f"Skipped {n_skipped_no_ref:,} positions on chromosomes absent from the reference", file=sys.stderr)
     print("Covered calls per context: "

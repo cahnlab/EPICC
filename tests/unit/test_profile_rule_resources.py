@@ -245,12 +245,12 @@ class TestPassthroughPerRule:
         args = epicc.build_parser().parse_args(
             ["validate", "--samples", str(REPO / "tests/integration/data/test_samples_ChIP.tsv"),
              "--options", str(REPO / "tests/integration/data/test_options_ChIP.yaml"), "--cores", "1"])
-        cmd = epicc.build_snakemake_cmd(args, ["--set-resources", "align_chip:runtime=60"], dry_run=True)
+        cmd = epicc.build_snakemake_cmd(args, ["--set-resources", "trim_reads_pe:runtime=60"], dry_run=True)
         assert "--set-resources" not in cmd
         wp = Path(cmd[cmd.index("--workflow-profile") + 1])
         merged = yaml.safe_load((wp / "config.yaml").read_text())
-        assert merged["set-resources"]["align_chip"]["runtime"] == 60
-        assert "mem_mb" in merged["set-resources"]["align_chip"]
+        assert merged["set-resources"]["trim_reads_pe"]["runtime"] == 60
+        assert "mem_mb" in merged["set-resources"]["trim_reads_pe"]
 
     def test_kept_without_a_workflow_profile_folder(self, tmp_path, monkeypatch):
         """With no workflow profile folder to copy, they stay for Snakemake."""
@@ -310,18 +310,23 @@ class TestUnknownRules:
 
 def test_shipped_workflow_profile_reservations():
     """Every rule of profiles/default gets memory and a runtime from its tier
-    (plotting_heatmap_on_targetfile sizes its memory itself), and the
+    (those of `sized` work out their memory themselves), and the
     download and light tiers keep the reservations measured for them, so a
     local run capped at a laptop's memory runs several at once. The mC tracks
     (heavy) and the DEG calls (single) stay off light: measured at scale,
     they grow with the whole track and with the DEG count squared."""
     cfg = yaml.safe_load((REPO / "profiles" / "default" / "config.yaml").read_text())
     res = cfg["set-resources"]
+    sized = {"plotting_heatmap_on_targetfile", "make_STAR_indices", "align_rna", "align_bismark",
+             "cache_mc_replicate_for_context", "calibrate_dmr_min_diff", "call_DMRs_for_pair_context",
+             "make_bt2_indices", "make_chromap_index", "align_chip", "make_bismark_indices", "prepare_modbam",
+             "make_bowtie1_indices", "make_bowtie1_indices_large", "map_srna"}
     for rule, r in res.items():
         assert "runtime" in r, rule
-        if rule != "plotting_heatmap_on_targetfile":
+        if rule not in sized:
             assert isinstance(r.get("mem_mb"), int), rule
-    assert "mem_mb" not in res["plotting_heatmap_on_targetfile"]
+    for rule in sized:
+        assert "mem_mb" not in res[rule], rule
     for rule in ("fetch_reads_pe", "fetch_reads_se", "fetch_aligned_input"):
         assert res[rule] == {"mem_mb": 4000, "runtime": "12h"}, rule
     for rule in ("fastqc_raw", "fastqc_trimmed", "fastqc_srna_reads", "trim_reads_pe",

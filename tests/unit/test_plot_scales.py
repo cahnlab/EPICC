@@ -167,8 +167,9 @@ def run_scales_rule(matrix, workdir, mode):
     shell = re.search(r'shell:\s*"""(.*?)"""', smk, re.S).group(1)
     out = workdir / "params_heatmap.txt"
     script = shell.format(
+        SCRIPTS_FOLDER=SCRIPTS,
         params=SimpleNamespace(ref_genome="G", env="most", target_name="T", matrix="regions",
-                               scales=mode, scales_script=SCRIPTS / "R_matrix_scales.R",
+                               scales=mode,
                                cg_scale=MC[0], chg_scale=MC[1], chh_scale=MC[2]),
         input=SimpleNamespace(matrix=matrix), output=SimpleNamespace(params_heatmap=out),
         log=workdir / "rule.log")

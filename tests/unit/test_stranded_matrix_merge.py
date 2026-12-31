@@ -113,6 +113,7 @@ def _matrices(tmp_path, bigwig, files, target_name="target", region_labels=None,
         out = tmp_path / f"matrix__{p}.gz"
         _bash(_render(body, {
             "TARGET_REGIONS_SCRIPT": str(SCRIPTS / "target_regions.py"),
+            "MATRIX_GROUP_ORDER_SCRIPT": str(SCRIPTS / "matrix_group_order.py"),
             "params.strand": p, "params.groups": groups, "params.matrix": "regions",
             "params.env": "ChIP", "params.target_name": target_name,
             "params.ref_genome": "G", "params.base": base,
@@ -131,6 +132,38 @@ def _matrices(tmp_path, bigwig, files, target_name="target", region_labels=None,
         "params.renames": " ".join(shlex.quote(f"{n}={lab}") for n, lab in renames),
     }), tmp_path)
     return final, passes
+
+
+@pytest.fixture
+def left_half(tmp_path):
+    """Signal on the first half of the chromosome only."""
+    (tmp_path / "chrom.sizes").write_text("chr1\t100000\n")
+    (tmp_path / "l.bg").write_text("chr1\t0\t50000\t1\n")
+    subprocess.run(["bedGraphToBigWig", "l.bg", "chrom.sizes", "l.bw"], cwd=tmp_path, check=True)
+    return tmp_path / "l.bw"
+
+
+SKIP = "scale-regions -m 500 --missingDataAsZero --skipZeros"
+
+
+@pytest.mark.parametrize("silent", ["+", "-", "."])
+def test_a_strand_without_signal(tmp_path, left_half, silent):
+    """--skipZeros drops every region of one pass: the others are plotted."""
+    strands = ["+", "-", "."]
+    bed = _bed(tmp_path / "a.bed", [f"chr1\t{70000 if s == silent else 1000 * (i + 1)}\t"
+                                    f"{71000 if s == silent else 1000 * (i + 1) + 500}\tr{i}\t0\t{s}"
+                                    for i, s in enumerate(strands)])
+    final, passes = _matrices(tmp_path, left_half, [bed], base=SKIP)
+    assert len(passes) == 3
+    assert sorted(_region_names(final)) == [f"r{i}" for i, s in enumerate(strands) if s != silent]
+    header = _read_header(final)
+    assert header["group_boundaries"][-1] == 2 and "g1" not in header["group_labels"]
+
+
+def test_no_region_with_signal_says_so(tmp_path, left_half):
+    bed = _bed(tmp_path / "a.bed", ["chr1\t70000\t71000\tr\t0\t+", "chr1\t80000\t81000\ts\t0\t-"])
+    with pytest.raises(AssertionError, match="No region has any signal in these samples"):
+        _matrices(tmp_path, left_half, [bed], base=SKIP)
 
 
 def _bed(path, lines):

@@ -76,6 +76,7 @@ def test_auto_unlock_passes_override(files, tmp_path, monkeypatch):
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     epicc.maybe_clear_stale_lock(args, [], tmp_path)
     assert "--unlock" in calls[0]
     assert _name_given(calls[0]) == "myrun"
@@ -117,6 +118,7 @@ def test_validate_summary_shows_override(files, tmp_path, monkeypatch, capsys):
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     monkeypatch.setattr(epicc.subprocess, "run", fake_run)
+    monkeypatch.setattr(epicc, "_run_snakemake", lambda cmd, **kw: fake_run(cmd, **kw).returncode)
     args = _parse("validate", files, "--analysis-name", "myrun")
     assert epicc.cmd_validate(args, []) == 0
     err = capsys.readouterr().err

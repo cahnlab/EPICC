@@ -6,19 +6,24 @@ A finished item is removed from this file, and gets a short line in `CHANGELOG.m
 
 ### Performance/Resource Usage
 
-* [ ] Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
-
 * [ ] Do a full code review of the complete workflow with parallel subagents, and identify any potential inefficiencies for all sample type analysis rules and the combined analysis. (Either)
   - Stays open until every other Pending item is done, except the Bioconda distribution; then do a final full review.
 
 ### Distribution (Evan)
 
 * [~] **High priority** Prepare for bioconda distribution - sticking point: snakemake execution profiles, investigate snakemake default search paths for these profiles, update README with information on how users can adapt to their cluster. **Done**: Added `epicc init-profile TYPE [NAME]` subcommand (copies bundled profile template to `~/.config/snakemake/<name>/config.yaml`, the XDG path Snakemake searches when `--profile <name>` is used). `find_repo_root()` now detects conda-installed layout (`$PREFIX/share/epicc/`); all command handlers skip `os.chdir(repo)` in installed mode and inject `--snakefile` so Snakemake finds the workflow without needing CWD = repo root. `check_profile_placeholders()` resolves XDG-named profiles. README cluster-setup section updated with both setup paths (init-profile and in-place edit). Packaging infrastructure: `pyproject.toml` (metadata + note on pip-install gap), `conda-recipe/meta.yaml` (Bioconda-ready recipe skeleton). Remaining gap: pip wheel install requires renaming `epicc` → `epicc.py` for `console_scripts`; deferred until Bioconda submission is confirmed working.
-  - Remaining blockers for a Bioconda submission: no `v1.0.0` tag exists, so the recipe's source tarball URL 404s and its `sha256` can't match anything yet — tag the release, then fill in the real hash and run `conda-build`/`bioconda-utils lint` on the recipe.
-
-* [ ] Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
+  - The recipe builds, passes its tests and `bioconda-utils lint`, and installs from a local channel. Left, in this order:
+    1. The final full code review (above), on the release branch: from 1.0 on, option names, sheet columns and results have to stay compatible.
+    2. A short SLURM run from a package built of the final code. The S. pombe test ran to the end from the package, its folder read-only too, with local jobs, and a 12-sample ColCEN run on SLURM, but from a build older than the last fixes.
+    3. Prepare the commit to tag, since the release has the files as they are there: give the changelog's "Unreleased (1.0)" its date, remove the "not out yet" notes of `README.md` and `docs/source/installation.rst`, and revise "Development Stage" in `CLAUDE.md`.
+    4. Tag that commit `v1.0.0` (the version is in `epicc`, `pyproject.toml` and the recipe; a test keeps them equal).
+    5. Submit a copy of the recipe to `bioconda/bioconda-recipes`, with the `sha256` of the tag's tarball in place of the zeros.
 
 ## Deferred
+
+### Distribution
+
+* [ ] **Defer until after 1.0** (large, and it changes how EPICC installs) Lift the Snakemake-internal conda env dependencies (`workflow/envs/*.yaml`: `epibutton`, `epibutton_chip`, `epibutton_idr`, `epibutton_mc`, `epibutton_plots`, `epibutton_rnaseq`) into top-level `run:` dependencies of the conda package, so the bioinformatics tools install with `epicc` instead of being built per rule on first use. Open questions: the envs deliberately conflict (macs2/deeptools in chip, `numpy<=1.19` for idr, the `setuptools<71` pin for epic2), so they likely can't collapse into one solve and may need to stay separate; the ~32 GiB footprint; whether bioconda accepts the resulting dependency set; and what replaces `epicc validate --build-envs` and the `--sdm conda` rule envs.
 
 ### Testing
 
@@ -148,6 +153,8 @@ N.B. we'll work on plotting improvements in a separate branch after the Big Refa
 * [ ] **Defer** Help to free space in the sample cache. Nothing is removed automatically, on purpose: a sheet that no longer lists a sample doesn't mean its work is not wanted, and an old folder may belong to a project between two rounds of analysis. `epicc cache status` only reports sizes and users. If the cache grows too large in practice, consider a command that removes what the user names (a sample, a UID, a genome or settings no longer used), with the links pointing to it, never a rule based on age or on the current sheet.
 
 ### Performance/Resource Usage
+
+* [ ] **Defer until after 1.0** Test ColCEN datasets on different clusters (Elzar, Genotoul) to extract and compare performance (Jon).
 
 #### Default behavior adapted to number of samples
 

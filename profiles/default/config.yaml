@@ -57,7 +57,8 @@ max_resources: &max
 # parallelizes per-context. Plant-genome runs with multiple replicates
 # routinely overshoot the 32G *max budget once MulticoreParam is
 # registered (each worker holds a slice). Doubled to 64G; bump further
-# in a site profile if needed (large mammalian runs may need >100G).
+# in a site profile if needed (large mammalian runs may need >100G). For the
+# parameter sweep only: call_DMRs_for_pair_context asks by genome size.
 dmr_resources: &dmr
   mem_mb: 64000
   runtime: "2d"
@@ -118,9 +119,9 @@ set-resources:
   import_bismark_bam: *heavy
   cluster_srna_bam: *heavier
   # ChIPseq
-  make_bt2_indices: *heavy
-  make_chromap_index: *heavy
-  align_chip: *heavier
+  make_bt2_indices: {runtime: "24h"}
+  make_chromap_index: {runtime: "8h"}
+  align_chip: {runtime: "8h"}
   make_mapping_stats_pe: *low
   make_mapping_stats_se: *low
   make_imported_mapping_stats: *standard
@@ -151,8 +152,8 @@ set-resources:
   # per-replicate tracks in the sample cache (sample_tracks.smk)
   track_coverage: *heavier   # ChIP; ATAC shifts first
   # mC
-  make_bismark_indices: *heavy
-  align_bismark: *max
+  make_bismark_indices: {runtime: "24h"}
+  align_bismark: {runtime: "2d"}  # mem_mb comes from the genome size (genome_memory.py), as do those below without a tier
   extract_bismark: *max
   dispatch_mc_alignment: *standard
   link_mc_bam: *standard
@@ -164,26 +165,29 @@ set-resources:
   # billion sites) and more for larger plant genomes
   track_merged_mc: *heavy
   track_mc: *heavy
-  cache_mc_replicate_for_context: *heavy
-  calibrate_dmr_min_diff: *heavy
-  call_DMRs_for_pair_context: *dmr
+  cache_mc_replicate_for_context: {runtime: "8h"}
+  calibrate_dmr_min_diff: {runtime: "8h"}
+  call_DMRs_for_pair_context: {runtime: "2d"}
   call_DMRs_pairwise: *dmr  # only with custom_script_dmrs: true
   # dmC
   fetch_dmc_input: *download
   import_bedmethyl: *low
-  prepare_modbam: *max
+  prepare_modbam: {runtime: "2d"}
   make_mc_stats_dmc: *heavy
   make_mc_stats_imported: *heavy
   summarize_modbam: *heavy
   pileup_modbam: *heavier
-  convert_dmc_cx: *standard
+  # one chromosome's sequence, then a sort with half of its memory
+  convert_dmc_cx:
+    <<: *intermediate
+    runtime: "12h"
   dispatch_dmc: *standard
   link_dmc_aligned: *standard
   link_dmc_pileup: *standard
   dmc_summary: *standard
   # RNAseq
-  make_STAR_indices: *heavy
-  align_rna: *heavier
+  make_STAR_indices: {runtime: "8h"}  # mem_mb from the genome size, as align_rna's
+  align_rna: {runtime: "8h"}
   count_rna: *intermediate   # three featureCounts passes (one per strandedness)
   dispatch_rna_alignment: *standard
   make_rna_stats_pe: *low
@@ -206,15 +210,16 @@ set-resources:
   deduplicate_srna: *standard
   make_bt2_indices_for_structural_RNAs: *heavy
   deplete_structural_rnas: *heavy
-  make_bowtie1_indices: *single
-  make_bowtie1_indices_large: *single
-  map_srna: *heavier
+  make_bowtie1_indices: {runtime: "24h"}
+  make_bowtie1_indices_large: {runtime: "24h"}
+  map_srna: {runtime: "8h"}
   dispatch_srna_alignment: *standard
   fastqc_srna_reads: *light
   make_cluster_bedfiles: *low
   make_srna_size_stats: *standard
   make_srna_size_stats_imported: *standard
   filter_size_srna_sample: *standard
+  count_mapped_srna_reads: *low
   merging_srna_replicates: *standard
   track_merged_srna: *intermediate
   track_srna: *intermediate
@@ -328,7 +333,7 @@ set-threads:
   make_mc_stats_imported: 4
   summarize_modbam: 4
   pileup_modbam: 8
-  convert_dmc_cx: 1   # rule is single-threaded (Python script); mem/runtime still comes from *standard
+  convert_dmc_cx: 1   # rule is single-threaded (Python script); its sort too
   dispatch_dmc: 1   # links (local jobs)
   link_dmc_aligned: 1
   link_dmc_pileup: 1
@@ -367,6 +372,7 @@ set-threads:
   make_srna_size_stats: 4
   make_srna_size_stats_imported: 1
   filter_size_srna_sample: 4
+  count_mapped_srna_reads: 1
   merging_srna_replicates: 4
   track_merged_srna: 4
   track_srna: 4

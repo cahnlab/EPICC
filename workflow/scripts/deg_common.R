@@ -1,7 +1,7 @@
 # edgeR testing shared by R_call_DEGs.R (genes) and R_call_srna_DEGs.R
 # (sRNA clusters). The settings come from deg_options / srna_deg_options
 # (workflow/scripts/deg_options.py) as four trailing script arguments:
-# test fdr min_log2fc prior_count.
+# test fdr min_log2fc prior_count (sRNA has a fifth, normalization).
 #
 #   qlf    glmQLFit + glmQLFTest; a DEG has FDR <= fdr and |logFC| >= min_log2fc
 #   treat  glmQLFit + glmTreat(lfc = min_log2fc); a DEG has FDR <= fdr (the
@@ -70,9 +70,10 @@ deg_counts <- function(counts, targets) {
   counts[, targets$Replicate, drop = FALSE]
 }
 
-# The features with more than one count per million in at least two libraries.
+# The features with more than one count per million in at least two libraries,
+# a million of `lib_size` (one per library), else of the counts themselves.
 # Stops, naming them, on libraries without a count, which edgeR can't scale.
-deg_filter <- function(counts, what) {
+deg_filter <- function(counts, what, lib_size = NULL) {
   with_counts <- function(x) {
     empty <- colnames(x)[colSums(x) == 0]
     if (length(empty) > 0) {
@@ -81,7 +82,7 @@ deg_filter <- function(counts, what) {
     }
     x
   }
-  kept <- counts[rowSums(cpm(with_counts(counts)) > 1) >= 2, , drop = FALSE]
+  kept <- counts[rowSums(cpm(as.matrix(with_counts(counts)), lib.size = lib_size) > 1) >= 2, , drop = FALSE]
   if (nrow(kept) == 0) {
     stop("none of the ", nrow(counts), " ", what, " has more than one count per million in two ",
          "libraries: there is nothing to compare.", call. = FALSE)

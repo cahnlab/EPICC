@@ -23,6 +23,15 @@ Across data types, EPICC draws heatmaps, metaplots, genome browser shots, UpSet 
 
 ## Installation
 
+From release 1.0 on, with conda (the package is not out yet):
+
+```bash
+conda create -n epicc -y -c conda-forge -c bioconda epicc
+conda activate epicc
+```
+
+From a clone of this repository, for the latest changes or to develop EPICC, and until release 1.0:
+
 ```bash
 git clone https://github.com/cahnlab/EPICC.git
 cd EPICC

@@ -43,7 +43,7 @@ NO_FIELD = {
     **{f"bt2_mapping_strategy.{s}.{k}": "preset"
        for s in ("default", "repeat", "repeatall", "all") for k in ("map_pe", "map_se", "min_mapq")},
     # Fixed parts of the commands, which the pipeline's other steps rely on.
-    **{f"rna_tracks.{a}.{k}": "fixed" for a in ("RNAseq", "RAMPAGE") for k in ("file_order", "param_bg")},
+    **{f"rna_tracks.{a}.param_bg": "fixed" for a in ("RNAseq", "RAMPAGE")},
     **{f"heatmaps.{k}.{b}": "fixed" for k in ("regions", "tss", "tes") for b in ("base", "base_mc")},
     "heatmaps.tss.middle": "no body to scale",
     "heatmaps.tes.middle": "no body to scale",
@@ -207,7 +207,7 @@ def other_value(path, value):
         "plot_order.group_by": "sample", "plot_order.samples": "sheet", "plot_order.marks": "sheet",
         "heatmap_target_file": ["a.bed", "b.bed"], "heatmap_target_labels": ["one"],
         "browser_extra_tracks": [{"file": "p.bed", "label": "P", "color": "#112233"}, "q.bed"],
-        "srna_deg_options": {"test": "exact"}, "browser_colors": {"H3K9me2": "red"},
+        "browser_colors": {"H3K9me2": "red"},
         "heatmaps.regions.middle": "-m 3000", "motif_params.streme_nmotifs": 5, "motif_params.max_width": 25,
         "dmr_thresholds.min_diff.CG": 0.25, "heat_mcg": 80, "heat_mchg": 50, "heat_mchh": 20,
         "fixed_mcg": 90, "fixed_mchg": 70, "fixed_mchh": 12.5,
@@ -215,9 +215,9 @@ def other_value(path, value):
         "cut_callpeaks.broad_caller": "macs2", "cut_callpeaks.narrow_caller": "macs2",
         "cut_callpeaks.seacr_norm": "non", "cut_callpeaks.seacr_threshold": "relaxed",
         "rna_tracks.RNAseq.strandedness": "forward", "rna_tracks.RAMPAGE.strandedness": "unstranded",
-        "rna_tracks.RNAseq.file_order": "rampage", "rna_tracks.RAMPAGE.file_order": "rnaseq",
         "rna_tracks.RNAseq.multimap": "unique", "rna_tracks.RAMPAGE.multimap": "unique", "browser_scales": "type",
-        "deg_options.test": "treat", "shortstack_params": "--mmap f --dicermin 20 --dicermax 24",
+        "deg_options.test": "treat", "srna_deg_options.normalization": "mapped_reads",
+        "shortstack_params": "--mmap f --dicermin 20 --dicermax 24",
     }
     if name in special:
         return special[name]

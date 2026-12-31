@@ -404,6 +404,17 @@ import gzip  # noqa: E402
 _SMK = _REPO_ROOT / "workflow" / "rules" / "combined_analysis.smk"
 
 
+def test_the_extracted_tracks_stay_for_the_next_plot():
+    """A new color or order plots the browser again without extracting again,
+    so the plot takes the folder as an input and leaves it."""
+    text = _SMK.read_text()
+    prep = text[text.index("rule prep_browser_on_region:"):text.index("rule make_single_loci_browser_plot:")]
+    plot = text[text.index("rule make_single_loci_browser_plot:"):text.index("rule merge_region_browser_plots:")]
+    folder = re.search(r"trackfolder = directory\((f\".*?\")\)", prep).group(1)
+    assert f"trackfolder = {folder}" in plot[:plot.index("output:")]
+    assert "rm -rf" not in plot
+
+
 def _render_extras_block(trackfolder, extras_out, locus, extra_tracks):
     """Cut the extra-track block out of prep_browser_on_region, expanded like Snakemake."""
     text = _SMK.read_text()
@@ -413,7 +424,7 @@ def _render_extras_block(trackfolder, extras_out, locus, extra_tracks):
     body = body[body.index("### Extra user BED tracks"):]
     body = body[: body.index('done <<< "{params.extra_tracks}"') + len('done <<< "{params.extra_tracks}"')]
     for placeholder, value in (
-        ("{params.trackfolder}", str(trackfolder)),
+        ("{output.trackfolder}", str(trackfolder)),
         ("{output.extras}", str(extras_out)),
         ("{output.templocus}", str(locus)),
         ("{params.extra_tracks}", extra_tracks),

@@ -42,6 +42,8 @@ from scripts.rfam_classes import (
     selection_label as rfam_selection_label,
 )
 from scripts.heatmap_memory import heatmap_mem_mb
+from scripts.genome_memory import (
+    bismark_mem_mb, cx_cache_mem_mb, dmr_mem_mb, star_align_mem_mb, star_index_mem_mb, step_mem_mb)
 from scripts.sort_memory import align_sort_plan, sort_note
 from scripts.plot_order import plot_order_spec, plot_order_warnings
 from scripts.deg_options import deg_settings, deg_args
@@ -263,11 +265,13 @@ if workflow.is_main_process:
 
 # ---------------------------------------------------------------------------
 # Differential expression (edgeR): deg_options for genes, srna_deg_options for
-# sRNA clusters (each key it leaves out follows deg_options)
+# sRNA clusters (each key it leaves out follows deg_options; normalization is
+# its own)
 # ---------------------------------------------------------------------------
 try:
     DEG_ARGS_RNA = deg_args(deg_settings(config, "RNA"))
     DEG_ARGS_SRNA = deg_args(deg_settings(config, "sRNA"))
+    SRNA_DEG_BY_MAPPED_READS = deg_settings(config, "sRNA")["normalization"] == "mapped_reads"
 except ValueError as e:
     sys.exit(f"ERROR: {e}")
 
@@ -295,6 +299,11 @@ REPO_FOLDER = os.path.abspath(config.get("repo_folder") or os.path.join(workflow
 if not os.path.isdir(REPO_FOLDER):
     raise FileNotFoundError(f"Repository folder not found: {REPO_FOLDER}\nUpdate the options file!")
 
+
+# The scripts are named in the rules' shell text through this, never in params
+# or inputs, which Snakemake compares with the earlier run's: a new version of
+# EPICC installed in another environment, or a moved clone, reruns nothing.
+SCRIPTS_FOLDER = os.path.join(REPO_FOLDER, "workflow", "scripts")
 
 def resolve_repo_data(path):
     """Resolve a bundled-data path against REPO_FOLDER (installed-mode aware).
@@ -893,9 +902,6 @@ def _star_settings(row):
             # counts.tab in the same directory: featureCounts on final.bam
             # (count_rna), so they follow the duplicate marking
             "counts": FEATURECOUNTS_OPTIONS + (" -p --countReadPairs" if layout == "PE" else ""),
-            # RAMPAGE reads its 5' tag from mate 2, so its mates go in swapped
-            "mates_swapped": layout == "PE" and
-                             config["rna_tracks"][row["Assay"]]["file_order"] == "rampage",
             # False, or the tool that marks duplicates on the sorted BAM
             "dedup": dedup,
             "dedup_extra": ("--bamRemoveDuplicatesType UniqueIdenticalNotMulti"
@@ -1004,7 +1010,8 @@ def _track_settings(row):
         return {"stranded": dict(star, track="stranded", strandedness=rt["strandedness"]),
                 "unstranded": dict(star, track="unstranded")}
     if env == "sRNA":
-        return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded")}
+        return {"srna": dict(st, tool="ShortTracks", mode="simple --stranded",
+                             per_million="mapped reads, all sizes")}
     return {"mc": dict(st, tool="bedGraphToBigWig", contexts=get_methylation_contexts())}
 
 def _track_links(row, tdirs):
@@ -1156,9 +1163,10 @@ UID_SOURCE.update({_u: next((_s for _s in _srcs if source_present(_s[1])), _srcs
                    for _u, _srcs in _UID_SOURCES.items()})
 # The cache places a local input as a link to its real path (the fetched
 # input, and an import or modBAM claimed as it is: DMC_PLACE). A file moved
-# since keeps its UID (its content), so links it left dangling are pointed
+# since keeps its UID (its content), so links that lead elsewhere are pointed
 # at its new place, their own times kept: otherwise the import, and
-# everything after it, would run again. Dry-runs too, so that they plan
+# everything after it, would run again, or, with another file at the old
+# place, read that one's data. Dry-runs too, so that they plan
 # what the run will do; nothing a run reads is a dangling link.
 if workflow.is_main_process and not UNLOCKING:
     _moved = []

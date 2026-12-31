@@ -63,7 +63,7 @@ PHASE_MAP = {
     "make_rna_stats": "QC", "make_mc_stats": "QC", "make_peak_stats": "QC", "make_srna_size": "QC",
     "prepping_": "QC", "copy_": "QC", "fastqc_": "QC", "summarize_modbam": "QC", "dmc_summary": "QC",
     "has_header": "QC", "is_stranded": "QC",
-    "filter_size_srna": "sRNA", "analyze_all_srna": "sRNA", "collect_srna": "sRNA",
+    "filter_size_srna": "sRNA", "count_mapped_srna": "sRNA", "analyze_all_srna": "sRNA", "collect_srna": "sRNA",
     "make_cluster": "sRNA", "combine_cluster": "sRNA",
     "deduplicate_srna": "sRNA", "count_srna_trimmed_lengths": "sRNA",
     "prepare_reference": "Setup", "check_": "Setup", "compute_genome_stats": "Setup",

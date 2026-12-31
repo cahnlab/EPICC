@@ -262,6 +262,13 @@ def check_table(tab, check_paths=True, sheet=None):
                         f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
                         f"Levels entry '{pair}' must not contain '='"
                     )
+                # the second level would take the first one's place, and
+                # samples that differ in the first would merge as replicates
+                if factor.strip() and factor.strip() in factor_names:
+                    errors.append(
+                        f"[X] Row #{i} '{_cell(row, 'Sample_ID')}': "
+                        f"factor '{factor.strip()}' is given twice in Levels"
+                    )
                 factor_names.append(factor.strip())
         # Samples with one label are replicates of one another, in every file
         # name and plot

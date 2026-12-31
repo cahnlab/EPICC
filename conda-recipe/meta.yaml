@@ -1,3 +1,6 @@
+# The recipe submitted to Bioconda (recipes/epicc/meta.yaml in
+# bioconda/bioconda-recipes). Submit a copy with the sha256 of the release's
+# tarball; the one here stays a placeholder, since the tarball holds this file.
 {% set name = "epicc" %}
 {% set version = "1.0.0" %}
 
@@ -7,19 +10,23 @@ package:
 
 source:
   url: https://github.com/cahnlab/EPICC/archive/refs/tags/v{{ version }}.tar.gz
-  sha256: 33dc671840723cacd3e21f27e81ff1ea15ede0583e600fb99aa2e9c40ecf2c3c
+  sha256: "0000000000000000000000000000000000000000000000000000000000000000"
 
 build:
   number: 0
   noarch: generic
+  run_exports:
+    - {{ pin_subpackage(name|lower, max_pin="x") }}
   script: |
-    mkdir -p "${PREFIX}/bin" "${PREFIX}/share/epicc"
+    mkdir -p "${PREFIX}/bin" "${PREFIX}/share/epicc/dev"
     install -m 755 epicc "${PREFIX}/bin/epicc"
     # Whole directories are copied recursively, so any file added under data/
     # (bundled reference data) is included automatically — no per-file listing.
-    cp -r workflow config profiles data scripts dev "${PREFIX}/share/epicc/"
-    # tools/ (epicc-builder.html) is optional but useful
-    cp -r tools "${PREFIX}/share/epicc/"
+    # tools/ holds the builder, as it was at this release.
+    cp -r workflow config profiles data tools "${PREFIX}/share/epicc/"
+    # The one file of dev/ a command uses (epicc perf). The rest of dev/,
+    # scripts/ and tests/ are for working on EPICC, in a clone.
+    cp dev/profile_snakemake_log.py "${PREFIX}/share/epicc/dev/"
 
 requirements:
   # No host: section — this is a noarch: generic package whose build script is
@@ -29,8 +36,9 @@ requirements:
   # from conda-forge), which makes the package uninstallable. Runtime Python
   # is declared under run: below.
   run:
-    - python >=3.9
-    - snakemake >=9.0
+    # Snakemake 9 needs 3.11.
+    - python >=3.11
+    - snakemake >=9.0,<10
     - pyyaml
     - snakemake-executor-plugin-slurm
     # 0.6.1 strips SLURM_CONF from the inner srun's environment (fixed in 0.6.2).
@@ -43,10 +51,15 @@ requirements:
 
 test:
   commands:
+    - epicc --version
     - epicc --help
     - epicc run --help
     - epicc validate --help
     - epicc init-profile --help
+    # epicc runs from its files in share/epicc, which --help doesn't read.
+    - test -f "${PREFIX}/share/epicc/workflow/Snakefile"
+    - test -f "${PREFIX}/share/epicc/config/epicc-options.yaml"
+    - test -f "${PREFIX}/share/epicc/profiles/default/config.yaml"
 
 about:
   home: https://github.com/cahnlab/EPICC
@@ -64,3 +77,4 @@ about:
 extra:
   recipe-maintainers:
     - joncahn
+    - eernst

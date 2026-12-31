@@ -41,11 +41,19 @@ This file lists the GO terms of each gene, one line per gene and term. EPICC rea
 - column 6: the GO term (e.g. ``GO:0006355``);
 - column 10: the evidence code (e.g. ``IEA``).
 
-The other columns can hold anything, or be empty. This is the layout of TAIR's GO annotation file for Arabidopsis (``ATH_GO_GOSLIM.txt``), from which ``data/ColCEN_infoGO.tab.gz`` was made:
+The other columns can hold anything, or be empty. This is the layout of TAIR's GO annotation file for Arabidopsis (``ATH_GO_GOSLIM.txt``):
 
 .. code-block:: text
 
    AT1G01010  locus:2200935  AT1G01010  acts upstream of or within  regulation of DNA-templated transcription  GO:0006355  7461  P  other metabolic processes  ISS  ...
+
+EPICC's own ``data/ColCEN_infoGO.tab.gz`` was made from that file, with only the three columns filled in.
+
+The commands below write in a folder named ``data``. Make it first, in the folder you start ``epicc`` from (a clone already has it):
+
+.. code-block:: bash
+
+   mkdir -p data
 
 GO annotations can be downloaded from the `Gene Ontology <https://geneontology.org/docs/download-go-annotations/>`__, from NCBI, or from a community resource for your species (e.g. `TAIR <https://www.arabidopsis.org/>`__ for Arabidopsis, `MaizeGDB <https://www.maizegdb.org/>`__ for maize).
 
@@ -101,7 +109,7 @@ Count the genes that have a GO term and are found in the gene information file:
    tail -n +2 data/MyGenome_genes_info.tab | cut -f4 | sort -u > all_genes.txt
    comm -12 go_genes.txt all_genes.txt | wc -l
 
-The count should be close to the number of genes with a GO term (``wc -l < go_genes.txt``). For the ColCEN files in ``data/``, 28104 of the 31033 genes with a GO term are found. If the count is 0 or much lower, the IDs differ between the files: compare a few lines of each (``head go_genes.txt all_genes.txt``), for example for a prefix, a suffix such as a transcript number (``.1``), or a different naming system.
+The count should be close to the number of genes with a GO term (``wc -l < go_genes.txt``). For the ColCEN files that come with EPICC, 28104 of the 31033 genes with a GO term are found. If the count is 0 or much lower, the IDs differ between the files: compare a few lines of each (``head go_genes.txt all_genes.txt``), for example for a prefix, a suffix such as a transcript number (``.1``), or a different naming system.
 
 Step 4: add the files to the options file
 +++++++++++++++++++++++++++++++++++++++++

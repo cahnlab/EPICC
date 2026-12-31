@@ -294,9 +294,9 @@ def test_rename_through_the_pipeline_link_rules(tmp_path):
     # onsuccess releases the renamed tree BAM behind them (release_cached;
     # a target job's temp outputs are kept, so the removal is done here).
     import sample_cache
-    links = [bam, Path(f"{bam}.bai")]
+    links = [bam, Path(f"{bam}.csi")]
     for f in links:
         f.unlink()
     assert sample_cache.release_cached({str(tree_bam): [str(f) for f in links]},
-                                       str(out)) == [str(tree_bam), f"{tree_bam}.bai"]
+                                       str(out)) == [str(tree_bam), f"{tree_bam}.csi"]
     assert not tree_bam.exists()

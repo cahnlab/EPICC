@@ -187,7 +187,7 @@ def test_aligned_modbam_is_released_unless_kept(tmp_path, sheets):
     res = snakemake(tmp_path, a, "--", cx_link(tmp_path, MODBAM))
     assert res.returncode == 0, res.stderr[-3000:]
     assert f"Removed {bam} (keep_dmc_intermediates: false)" in res.stderr
-    assert not bam.exists() and not (bam.parent / "aligned.bam.bai").exists()
+    assert not bam.exists() and not (bam.parent / "aligned.bam.csi").exists()
     assert pileup.exists() and cx.exists() and (bam.parent / "read_counts.txt").exists()
     cg = plan(tmp_path, a, cx_link(tmp_path, MODBAM), config=('methylation_contexts=["CG"]',))
     assert jobs(cg) == {"convert_dmc_cx", "dispatch_dmc"}, cg

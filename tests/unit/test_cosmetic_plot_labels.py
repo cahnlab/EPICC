@@ -261,7 +261,7 @@ def _scales(tmp_path, mode, keys, values):
     script = _fill(body, {
         "{output.params_heatmap}": str(heatmap),
         "{input.matrix}": str(matrix), "{log}": str(tmp_path / "log"),
-        "{params.scales_script}": str(REPO / "workflow" / "scripts" / "R_matrix_scales.R"),
+        "{SCRIPTS_FOLDER}": str(REPO / "workflow" / "scripts"),
         "{params.scales}": mode,
         "{params.matrix}": "tss", "{params.env}": "ChIP", "{params.target_name}": "genes",
         "{params.ref_genome}": "G", "{params.cg_scale}": "1", "{params.chg_scale}": "1",

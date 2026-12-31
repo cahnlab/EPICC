@@ -196,7 +196,7 @@ See :ref:`Sample registration <ref-sample-registration>` and the ``Read_files`` 
 A run stopped or was interrupted. How do I restart it?
 ------------------------------------------------------
 
-Run the same command again. Finished steps are kept, and steps that were interrupted are redone.
+Run the same command again. Finished steps are kept, and steps that were interrupted are redone. To stop a run yourself, press ``Ctrl-C`` once and wait: EPICC stops its jobs, those on the cluster included, and unlocks the folder.
 
 If EPICC refuses to start because the folder is locked, make sure no other run is active in it, then run ``epicc unlock``, or add ``--auto-unlock`` to your command.
 
@@ -218,6 +218,8 @@ To run EPICC without your computer, start it on a cluster or a server you reach 
    cd EPICC
    conda activate epicc
    epicc run --options my_options.yaml --samples my_samples.tsv --profile profiles/slurm
+
+With EPICC installed by conda, give the name of the profile you made with ``epicc init-profile`` in place of ``profiles/slurm``, here and below, and skip ``cd EPICC``: start from your project folder.
 
 Press ``Ctrl-b``, then ``d``, to leave the run in the background, then log out and turn off your computer. Later, ``ssh my-cluster`` and ``tmux attach -t epicc`` show the run again. A cluster may have several login nodes: come back to the one you started from (``hostname`` shows its name).
 
@@ -325,7 +327,7 @@ See :doc:`development` and :ref:`License <ref-license>`.
 Where do I report a bug or ask a question?
 ------------------------------------------
 
-Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
+Open an issue on the `EPICC GitHub repository <https://github.com/cahnlab/EPICC/issues>`__. Include the version of EPICC (``epicc --version``), the command you ran, the error message, and the log of the failed job (its path is in the error message). Contributions are welcome as pull requests (see :doc:`development`).
 
 See :doc:`help` for preparing Gene Ontology files and a structural RNA file for a new genome.
 

@@ -51,7 +51,7 @@ def conversion_control_names(sample_name, direct=False):
     return "" if direct and not given else " ".join(names)
 
 def return_log_mc(sample_name, step, paired):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
+    return os.path.join(RESULTS_DIR, "mC","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
 
 def is_dmc_sample(sample_name):
@@ -85,13 +85,13 @@ def rep_rds_for_group(group_name, mc_context):
 
 
 def call_dmrs_pair_script():
-    """Resolve the per-(pair, context) DMR-call script based on dmr_caller config.
+    """The file name of the per-(pair, context) DMR-call script, by dmr_caller.
 
     Both scripts share the same CLI signature, so the rule's shell line
-    is identical regardless of caller — only the script path differs.
+    is identical regardless of caller — only the script differs.
     """
     script = {"metilene": "R_call_DMRs_pair_metilene.R", "dmrcaller": "R_call_DMRs_pair.R"}
-    return os.path.join(REPO_FOLDER, "workflow", "scripts", script[config["dmr_caller"]])
+    return script[config["dmr_caller"]]
 
 
 # min_diff per context for the parameter sweep, which has no "auto" mode.
@@ -186,7 +186,9 @@ rule make_bismark_indices:
     params:
         limthreads = lambda wildcards, threads: max(1, threads // 2)
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","bismark_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","bismark_index_{ref_genome}.log"))
+    resources:
+        mem_mb = lambda wildcards, input, attempt: step_mem_mb("bismark-build", input.fasta, attempt)
     conda: CONDA_ENV_MC
     shell:
         """
@@ -331,7 +333,7 @@ rule make_mc_stats_pe:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_PE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -366,7 +368,7 @@ rule make_mc_stats_se:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_SE__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         MC_STATS_SHELL
@@ -398,7 +400,7 @@ rule make_mc_stats_imported:
     log:
         # kept, under a plain name, as the other mC stats logs (it holds the
         # warning when listed conversion controls have no call)
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_{layout}__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         """
@@ -435,7 +437,6 @@ rule merging_mc_replicates:
         mergefile = temp(f"{RESULTS_DIR}/mC/methylcall/{{sample_name}}.merged.CX_report.txt.gz")
     params:
         sname = lambda wildcards: wildcards.sample_name,
-        merge_cx = os.path.join(REPO_FOLDER, "workflow", "scripts", "merge_cx_reports.sh")
     log:
         temp(return_log_mc("{sample_name}", "merging_reps", ""))
     conda: CONDA_ENV_MC
@@ -443,7 +444,7 @@ rule merging_mc_replicates:
         """
         {{
         printf "\nMerging replicates of {params.sname}\n"
-        bash "{params.merge_cx}" {threads} "{output.mergefile}" {input.report_files}
+        bash "{SCRIPTS_FOLDER}/merge_cx_reports.sh" {threads} "{output.mergefile}" {input.report_files}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -467,7 +468,6 @@ rule track_merged_mc:
         # data for. Contexts NOT in the list still get an empty placeholder
         # bigwig (downstream rules require all three .bw outputs to exist).
         contexts = " ".join(get_methylation_contexts()),
-        bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
         temp(return_log_mc("{sample_name}", "bigwig", ""))
     conda: CONDA_ENV_MC
@@ -534,9 +534,9 @@ rule track_merged_mc:
             # what keeps deeptools 4 from aborting computeMatrix with "The
             # passed chromosome (Chr2) was incorrect" on a track that happens
             # to have no calls on some chromosome.
-            bash "{params.bg2bw}" "$outdir/${{sname}}__${{context}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}.bw"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "$outdir/${{sname}}__${{context}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}.bw"
             for strand in plus minus; do
-                bash "{params.bg2bw}" "$outdir/${{sname}}__${{context}}__${{strand}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}__${{strand}}.bw"
+                bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "$outdir/${{sname}}__${{context}}__${{strand}}.bedGraph" {input.chrom_sizes} "$outdir/${{sname}}__${{context}}__${{strand}}.bw"
             done
         done
 
@@ -564,7 +564,6 @@ if config.get('custom_script_dmrs', False):
         output:
             dmr_summary = f"{RESULTS_DIR}/mC/DMRs/summary__{{sample1}}__vs__{{sample2}}__DMRs.txt"
         params:
-            script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_call_DMRs_custom.R"),
             contexts = ",".join(get_methylation_contexts()),
             sample1 = lambda wildcards: wildcards.sample1,
             sample2 = lambda wildcards: wildcards.sample2,
@@ -589,7 +588,7 @@ if config.get('custom_script_dmrs', False):
             """
             {{
             printf "running DMRcaller for {params.sample1} vs {params.sample2}\n"
-            Rscript "{params.script}" "{threads}" "{input.chrom_sizes}" "{params.contexts}" "{params.sample1}" "{params.sample2}" "{params.nb_sample1}" "{params.nb_sample2}" "{config[output_dir]}" "{params.min_cytosines}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" "{params.min_diff_spec}" {input.sample1} {input.sample2}
+            Rscript "{SCRIPTS_FOLDER}/R_call_DMRs_custom.R" "{threads}" "{input.chrom_sizes}" "{params.contexts}" "{params.sample1}" "{params.sample2}" "{params.nb_sample1}" "{params.nb_sample2}" "{config[output_dir]}" "{params.min_cytosines}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" "{params.min_diff_spec}" {input.sample1} {input.sample2}
             }} 2>&1 | tee -a "{log}"
             """
 else:
@@ -617,8 +616,9 @@ else:
             rds = f"{RESULTS_DIR}/mC/pools/per_rep/{{rep_sid}}__{{mc_context}}.rds"
         wildcard_constraints:
             mc_context = "CG|CHG|CHH"
-        params:
-            script = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_cache_mc_replicate_for_context.R")
+        resources:
+            mem_mb = lambda wildcards, attempt: cx_cache_mem_mb(
+                _genome_fasta(wildcards.rep_sid.rsplit("__", 1)[1]), wildcards.mc_context, attempt)
         log:
             temp(return_log_mc("{rep_sid}", "cache_mc", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -626,7 +626,7 @@ else:
             """
             {{
             printf "Caching %s for context %s\n" "{wildcards.rep_sid}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{wildcards.mc_context}" "{output.rds}" "{input.cx_report}"
+            Rscript "{SCRIPTS_FOLDER}/R_cache_mc_replicate_for_context.R" "{wildcards.mc_context}" "{output.rds}" "{input.cx_report}"
             }} 2>&1 | tee -a "{log}"
             """
 
@@ -647,9 +647,12 @@ else:
         wildcard_constraints:
             mc_context = "CG|CHG|CHH"
         params:
-            script  = os.path.join(REPO_FOLDER, "workflow", "scripts", "R_calibrate_dmr_min_diff.R"),
             sigma_n = config.get('dmr_thresholds', {}).get('sigma_n', 3.0),
             n1      = lambda wildcards: len(rep_rds_for_group(wildcards.sample1, wildcards.mc_context)),
+        resources:
+            mem_mb = lambda wildcards, input, attempt: dmr_mem_mb(
+                _genome_fasta(wildcards.sample1.rsplit("__", 1)[1]), wildcards.mc_context,
+                len(input.reps1) + len(input.reps2), attempt=attempt)
         log:
             temp(return_log_mc("{sample1}__vs__{sample2}", "DMR_calib", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -657,7 +660,7 @@ else:
             """
             {{
             printf "Calibrating min_diff for %s vs %s (%s)\n" "{wildcards.sample1}" "{wildcards.sample2}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{wildcards.mc_context}" "{output.json}" "{params.sigma_n}" "{params.n1}" {input.reps1} {input.reps2}
+            Rscript "{SCRIPTS_FOLDER}/R_calibrate_dmr_min_diff.R" "{wildcards.mc_context}" "{output.json}" "{params.sigma_n}" "{params.n1}" {input.reps1} {input.reps2}
             }} 2>&1 | tee -a "{log}"
             """
 
@@ -707,6 +710,10 @@ else:
             maxdist        = get_dmr_threshold('maxdist'),
             valley         = lambda wildcards: get_dmr_threshold('valley',        wildcards.mc_context),
             maxseg         = lambda wildcards: get_dmr_threshold('maxseg',        wildcards.mc_context),
+        resources:
+            mem_mb = lambda wildcards, input, attempt: dmr_mem_mb(
+                _genome_fasta(wildcards.sample1.rsplit("__", 1)[1]), wildcards.mc_context,
+                len(input.reps1) + len(input.reps2), config.get('dmr_caller', 'metilene'), attempt)
         log:
             temp(return_log_mc("{sample1}__vs__{sample2}", "DMRs", "{mc_context}"))
         conda: CONDA_ENV_MC
@@ -714,7 +721,7 @@ else:
             """
             {{
             printf "running %s for %s vs %s (%s)\n" "{params.caller}" "{wildcards.sample1}" "{wildcards.sample2}" "{wildcards.mc_context}"
-            Rscript "{params.script}" "{threads}" "{wildcards.mc_context}" "{input.chrom_sizes}" "{output.dmrs}" "{output.counts}" \
+            Rscript "{SCRIPTS_FOLDER}/{params.script}" "{threads}" "{wildcards.mc_context}" "{input.chrom_sizes}" "{output.dmrs}" "{output.counts}" \
               "{params.min_diff}" "{params.min_cytosines}" "{params.bin_size}" "{params.q_value}" "{params.min_gap}" "{params.min_size}" "{params.min_reads}" \
               "{params.maxdist}" "{params.valley}" "{params.maxseg}" \
               "{params.n1}" {input.reps1} {input.reps2}
@@ -792,10 +799,10 @@ rule link_dmc_aligned:
     # Under keep_dmc_intermediates: the aligned modBAM, for IGV or modkit.
     input:
         bam = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam",
-        bai = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam.bai"
+        csi = lambda wildcards: f"{dmc_dirs(wildcards.sample_name)['mdir']}/aligned.bam.csi"
     output:
         bam = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam",
-        bai = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.bai"
+        csi = f"{RESULTS_DIR}/mC/dmc/aligned__{{sample_name}}.bam.csi"
     wildcard_constraints:
         sample_name = _DMC_WC
     params:
@@ -805,7 +812,7 @@ rule link_dmc_aligned:
         """
         targets=({params.target})
         ln -sfn "${{targets[0]}}" "{output.bam}"
-        ln -sfn "${{targets[1]}}" "{output.bai}"
+        ln -sfn "${{targets[1]}}" "{output.csi}"
         """
 
 rule link_dmc_pileup:
@@ -882,7 +889,7 @@ rule make_mc_stats_dmc:
     log:
         # kept, under a plain name (tmp__ logs are scratch): it holds the
         # warning when listed conversion controls have no call
-        os.path.join(REPO_FOLDER, RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
+        os.path.join(RESULTS_DIR, "mC", "logs", "mapping_stats_dmC__{sample_name}.log")
     conda: CONDA_ENV_MC
     shell:
         """

@@ -17,7 +17,7 @@ def compared(rows, ref_genome, assay, skipped):
     return False
 
 def return_log_rna(sample_name, step, paired):
-    return os.path.join(REPO_FOLDER, RESULTS_DIR,"RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
+    return os.path.join(RESULTS_DIR, "RNA","logs",f"tmp__{sample_name}__{step}__{paired}.log")
 
 def define_RNA_input_for_degs(ref_genome):
     filtered_samples = samples[(samples['Assay'] == 'RNAseq') & (samples['Genome'] == ref_genome)]
@@ -155,8 +155,10 @@ rule make_STAR_indices:
         # at startup, so we rm -rf before the call. Routing into the
         # genomes/ tree keeps temp work off any tmpfs/$TMPDIR.
         outtmpdir = f"{GENOMES_DIR}/{{ref_genome}}/STAR_index_tmp"
+    resources:
+        mem_mb = lambda wildcards, input, attempt: star_index_mem_mb(input.fasta, attempt)
     log:
-        temp(os.path.join(REPO_FOLDER, RESULTS_DIR,"logs","STAR_index_{ref_genome}.log"))
+        temp(os.path.join(RESULTS_DIR, "logs","STAR_index_{ref_genome}.log"))
     conda: CONDA_ENV_RNA
     shell:
         """
@@ -167,10 +169,12 @@ rule make_STAR_indices:
             nbases=$(python3 -c "import json; print(json.load(open('{input.genome_stats}'))['star_sa_index_nbases'])")
             star_idx="--genomeSAindexNbases $nbases"
         fi
+        # before the alignments: featureCounts would stop after them
+        python3 "{SCRIPTS_FOLDER}/normalize_gtf.py" --check "{input.gtf}"
         printf "\nBuilding STAR index directory for {wildcards.ref_genome} ($star_idx)\n"
         mkdir "{output.indices}"
         rm -rf "{params.outtmpdir}"
-        STAR --runThreadN {threads} --runMode genomeGenerate --genomeDir "{output.indices}" --genomeFastaFiles "{input.fasta}" --sjdbGTFfile "{input.gtf}" --outTmpDir "{params.outtmpdir}" $star_idx
+        STAR --runThreadN {threads} --runMode genomeGenerate --genomeDir "{output.indices}" --genomeFastaFiles "{input.fasta}" --sjdbGTFfile "{input.gtf}" --outTmpDir "{params.outtmpdir}" --limitGenomeGenerateRAM $(({resources.mem_mb} * 1000000)) $star_idx
         rm -rf "{params.outtmpdir}"
         }} 2>&1 | tee -a "{log}"
         """
@@ -267,10 +271,10 @@ rule dispatch_rna_alignment:
     # needs the LINKED marker).
     input:
         bam = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam",
-        bai = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.bai"
+        csi = lambda wildcards: f"{tree_align_dir(wildcards.sample_name)}/final.bam.csi"
     output:
         bam_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam", config.get('keep_final_bams', True)),
-        bai_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.bai", config.get('keep_final_bams', True)),
+        csi_file = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/final__{{sample_name}}.bam.csi", config.get('keep_final_bams', True)),
         touch = f"{RESULTS_DIR}/RNA/chkpts/map_RNA__{{sample_name}}.done"
     params:
         target = _rel_link,
@@ -280,7 +284,7 @@ rule dispatch_rna_alignment:
         """
         targets=({params.target})
         ln -sfn "${{targets[0]}}" "{output.bam_file}"
-        ln -sfn "${{targets[1]}}" "{output.bai_file}"
+        ln -sfn "${{targets[1]}}" "{output.csi_file}"
         touch "{params.marker}"
         touch {output.touch}
         """
@@ -309,7 +313,7 @@ rule merging_rna_replicates:
         ]
     output:
         mergefile = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam", config.get('keep_merged_bams', False)),
-        mergebai = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam.bai", config.get('keep_merged_bams', False))
+        mergecsi = maybe_temp(f"{RESULTS_DIR}/RNA/mapped/merged__{{sample_name}}.bam.csi", config.get('keep_merged_bams', False))
     params:
         sname = lambda wildcards: wildcards.sample_name
     log:
@@ -320,7 +324,7 @@ rule merging_rna_replicates:
         {{
         printf "\nMerging replicates of {params.sname}\n"
         samtools merge -u -@ {threads} - {input.bamfiles} | samtools sort -@ {threads} -T "$TMPDIR/merge.sort" -o {output.mergefile}
-        samtools index -@ {threads} {output.mergefile}
+        samtools index -c -@ {threads} {output.mergefile}
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -340,7 +344,6 @@ rule track_merged_rna_stranded:
         param_bg = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['param_bg'],
         strandedness = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['strandedness'],
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
-        bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
         temp(return_log_rna("{sample_name}", "making_bigwig", ""))
     conda: CONDA_ENV_RNA
@@ -362,11 +365,11 @@ rule track_merged_rna_stranded:
         bedSort ${{bed1}} "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg"
         bedSort ${{bed2}} "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg"
         if [[ "{params.strandedness}" == "forward" ]]; then
-            bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_plus}"
-            bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg" "{input.chrom_sizes}" "{output.bw_minus}"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_plus}"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg" "{input.chrom_sizes}" "{output.bw_minus}"
         elif [[ "{params.strandedness}" == "reverse" ]]; then
-            bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_minus}"
-            bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg" "{input.chrom_sizes}" "{output.bw_plus}"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_minus}"
+            bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str2.out.bg" "{input.chrom_sizes}" "{output.bw_plus}"
         fi
         # Anchored on the delimiter STAR puts after the prefix: bg_<name>_* also
         # matched another sample named <name>_<more> (a second genome, say).
@@ -388,7 +391,6 @@ rule track_merged_rna_unstranded:
         sample_name = lambda wildcards: wildcards.sample_name,
         param_bg = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['param_bg'],
         multimap = lambda wildcards: config['rna_tracks'][parse_sample_name(wildcards.sample_name)['sample_type']]['multimap'],
-        bg2bw = os.path.join(REPO_FOLDER, "workflow", "scripts", "bedgraph_to_bigwig.sh")
     log:
         temp(return_log_rna("{sample_name}", "making_bigwig", ""))
     conda: CONDA_ENV_RNA
@@ -405,7 +407,7 @@ rule track_merged_rna_unstranded:
             bed1="{config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Signal.Unique.str1.out.bg"
         fi
         bedSort ${{bed1}} "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg"
-        bash "{params.bg2bw}" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_unstranded}"
+        bash "{SCRIPTS_FOLDER}/bedgraph_to_bigwig.sh" "{config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.sorted.str1.out.bg" "{input.chrom_sizes}" "{output.bw_unstranded}"
         # Anchored on the delimiter STAR puts after the prefix: bg_<name>_* also
         # matched another sample named <name>_<more> (a second genome, say).
         rm -rf {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Signal.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}_Log.* {config[output_dir]}/RNA/tracks/bg_{params.sample_name}__STARtmp {config[output_dir]}/RNA/tracks/{params.sample_name}_Signal.*
@@ -462,7 +464,6 @@ rule call_all_DEGs:
         mds_plot = f"{RESULTS_DIR}/combined/plots/MDS_RNAseq_{{analysis_name}}_{{ref_genome}}.pdf",
         touch = f"{RESULTS_DIR}/RNA/chkpts/calling_DEGs__{{analysis_name}}__{{ref_genome}}.done"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_call_DEGs.R"),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         deg = DEG_ARGS_RNA
@@ -473,7 +474,7 @@ rule call_all_DEGs:
         """
         {{
         printf "running edgeR for all samples in {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.genes}" "{config[output_dir]}" {params.deg}
+        Rscript "{SCRIPTS_FOLDER}/R_call_DEGs.R" "{input.counts}" "{input.samples}" "{params.analysis_name}" "{params.ref_genome}" "{input.genes}" "{config[output_dir]}" {params.deg}
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """
@@ -488,7 +489,6 @@ rule gather_gene_expression_rpkm:
     output:
         rpkm = f"{RESULTS_DIR}/RNA/DEG/genes_rpkm__{{analysis_name}}__{{ref_genome}}.txt"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_gene_expression_rpkm.R"),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome
     log:
@@ -498,7 +498,7 @@ rule gather_gene_expression_rpkm:
         """
         {{
         printf "Gathering gene expression levels (RPKM) for samples from {params.analysis_name} mapping to {params.ref_genome}\n"
-        Rscript "{params.script}" "{input.counts}" "{input.samples}" "{input.genes}" "{output.rpkm}"
+        Rscript "{SCRIPTS_FOLDER}/R_gene_expression_rpkm.R" "{input.counts}" "{input.samples}" "{input.genes}" "{output.rpkm}"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -509,7 +509,6 @@ rule plot_expression_levels:
     output:
         plot = f"{RESULTS_DIR}/RNA/plots/plot_expression__{{analysis_name}}__{{ref_genome}}__{{target_name}}.pdf"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_plot_expression_level.R"),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
         target_name = lambda wildcards: wildcards.target_name
@@ -520,7 +519,7 @@ rule plot_expression_levels:
         """
         {{
         printf "running plot expression levels for %s (from {params.analysis_name} and {params.ref_genome})\n" "{input.target_file}"
-        Rscript "{params.script}" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{params.target_name}" "{config[output_dir]}"
+        Rscript "{SCRIPTS_FOLDER}/R_plot_expression_level.R" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{params.target_name}" "{config[output_dir]}"
         }} 2>&1 | tee -a "{log}"
         """
 
@@ -532,12 +531,16 @@ rule create_GO_database:
         gaf = f"{GENOMES_DIR}/{{ref_genome}}/GO/{{dbname}}_gaf_file.tab",
         geneinfo = f"{GENOMES_DIR}/{{ref_genome}}/GO/{{dbname}}_gene_info.tab"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_build_GO_database.R"),
         ref_genome = lambda wildcards: wildcards.ref_genome,
         species = lambda wildcards: go_setting(wildcards.ref_genome, 'species'),
         genus = lambda wildcards: go_setting(wildcards.ref_genome, 'genus'),
-        gaffile = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gaf_file')),
-        geneinfofile = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gene_info_file'))
+        gaffile = lambda wildcards: go_setting(wildcards.ref_genome, 'gaf_file'),
+        geneinfofile = lambda wildcards: go_setting(wildcards.ref_genome, 'gene_info_file')
+    resources:
+        # Where the two files of the params are: in the EPICC folder for those
+        # of data/, a place that must not rerun the job when it changes.
+        gaf_place = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gaf_file')),
+        geneinfo_place = lambda wildcards: resolve_repo_data(go_setting(wildcards.ref_genome, 'gene_info_file'))
     log:
         temp(return_log_rna("{ref_genome}", "build_GO", "{dbname}"))
     conda: CONDA_ENV_RNA
@@ -547,8 +550,8 @@ rule create_GO_database:
         rm -rf {output.godb}
         # gaf_file / gene_info_file may be HTTP(S) URLs: fetched to a temp file,
         # then read like a local one, gzipped or plain.
-        gaf_src="{params.gaffile}"
-        geneinfo_src="{params.geneinfofile}"
+        gaf_src="{resources.gaf_place}"
+        geneinfo_src="{resources.geneinfo_place}"
         gaf_tmp="" ; geneinfo_tmp=""
         trap 'rm -f "$gaf_tmp" "$geneinfo_tmp" 2>/dev/null || true' EXIT
         if [[ "$gaf_src" == http://* || "$gaf_src" == https://* ]]; then
@@ -579,7 +582,7 @@ rule create_GO_database:
         fi
         ncbi_taxid=$(python3 -c "import json; print(json.load(open('{input.taxid_file}'))['ncbi_taxid'])")
         printf "Creating GO database for {params.ref_genome} (TaxId: $ncbi_taxid)\n"
-        Rscript "{params.script}" "{output.gaf}" "{output.geneinfo}" "{params.ref_genome}" "{params.genus}" "{params.species}" "$ncbi_taxid"
+        Rscript "{SCRIPTS_FOLDER}/R_build_GO_database.R" "{output.gaf}" "{output.geneinfo}" "{params.ref_genome}" "{params.genus}" "{params.species}" "$ncbi_taxid"
         ) 2>&1 | tee -a "{log}"
         """
 
@@ -593,7 +596,6 @@ rule perform_GO_on_target_file:
     output:
         touch = f"{RESULTS_DIR}/RNA/GO/TopGO__{{analysis_name}}__{{ref_genome}}__{{target_name}}.done"
     params:
-        script = os.path.join(REPO_FOLDER,"workflow","scripts","R_GO_analysis.R"),
         dbname = lambda wildcards: os.path.basename(get_go_database(wildcards.ref_genome)),
         analysis_name = config['analysis_name'],
         ref_genome = lambda wildcards: wildcards.ref_genome,
@@ -605,7 +607,7 @@ rule perform_GO_on_target_file:
         """
         {{
         printf "running GO analysis for %s (from {params.analysis_name} and {params.ref_genome})\n" "{input.target_file}"
-        Rscript "{params.script}" "{params.dbname}" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{input.background_file}" "{params.target_name}" "{config[output_dir]}" "{config[genome_dir]}"
+        Rscript "{SCRIPTS_FOLDER}/R_GO_analysis.R" "{params.dbname}" "{params.analysis_name}" "{params.ref_genome}" "{input.target_file}" "{input.background_file}" "{params.target_name}" "{config[output_dir]}" "{config[genome_dir]}"
         touch {output.touch}
         }} 2>&1 | tee -a "{log}"
         """

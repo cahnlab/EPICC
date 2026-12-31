@@ -100,6 +100,17 @@ class TestCheckSnakemakeVersion:
     def test_the_command_is_the_documented_one(self, page):
         assert self.DOCUMENTED in (Path(__file__).resolve().parents[2] / page).read_text()
 
+    @pytest.mark.parametrize("installed, command", [
+        (False, DOCUMENTED), (True, "conda create -n epicc -y -c conda-forge -c bioconda epicc")])
+    @pytest.mark.parametrize("found", ["7.32.4", None])
+    def test_the_command_fits_the_install(self, fake_snakemake, monkeypatch, installed, command, found):
+        """A conda package's user has no config/epicc-env.txt at hand."""
+        monkeypatch.setattr(epicc, "_is_installed_mode", lambda: installed)
+        fake_snakemake(found, path="/fake/env/bin/snakemake" if found else None)
+        with pytest.raises(SystemExit) as exc:
+            epicc.check_snakemake_version()
+        assert str(exc.value).endswith("  " + command)
+
     def test_current_version_passes(self, fake_snakemake):
         fake_snakemake("9.21.0")
         epicc.check_snakemake_version()   # must not raise

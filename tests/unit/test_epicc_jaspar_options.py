@@ -213,6 +213,7 @@ class TestOutputChecksTheMotifDatabase:
         monkeypatch.chdir(tmp_path)  # cmd_output changes directory; put it back after
         ran = []
         monkeypatch.setattr(epicc.subprocess, "run", lambda *a, **k: ran.append(a))
+        monkeypatch.setattr(epicc, "_run_snakemake", lambda *a, **k: ran.append(a))
         args = epicc.build_parser().parse_args(
             ["output", "--plot-type", "motifs", "--input-file", str(bed),
              "--plot-label", "tgt", "--ref-genome", "hg38", "--options", str(opts)])

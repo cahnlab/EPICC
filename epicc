@@ -13,6 +13,7 @@ Usage:
     epicc perf [--single | LOGFILE] [--html FILE]
     epicc clean [--intermediates] [--conda-envs] [--logs] [--all]
     epicc init-profile TYPE [NAME] [--force]
+    epicc --version
 
 For a dry-run, prefer ``epicc validate`` (parses the config + sample sheet
 and surfaces a concise summary) or pass --dry-run through to snakemake
@@ -36,6 +37,10 @@ Snakemake pipeline for ChIP-seq, ATAC-seq, RNA-seq, small RNA-seq, bisulfite
 methylC-seq, and direct methylation from long-read sequencing.
 """
 
+# The release: pyproject.toml and conda-recipe/meta.yaml give the same one
+# (tests/unit/test_packaging.py).
+VERSION = "1.0.0"
+
 DEFAULT_OPTIONS = "config/epicc-options.yaml"
 DEFAULT_PROFILE = "profiles/slurm"
 DEFAULT_WORKFLOW_PROFILE = "profiles/default"
@@ -44,6 +49,7 @@ DEFAULT_WORKFLOW_PROFILE = "profiles/default"
 # workflow additionally calls min_version("9.0").
 MIN_SNAKEMAKE = (9, 0, 0)
 CREATE_ENV = "conda create -n epicc -y -c conda-forge -c bioconda --file config/epicc-env.txt"
+CREATE_ENV_INSTALLED = "conda create -n epicc -y -c conda-forge -c bioconda epicc"
 
 # Subcommands that always run snakemake, whose version is checked first. The
 # others need less: `init-profile`, `perf`, and `clean` or `cache status` given
@@ -77,6 +83,41 @@ def parse_version(text):
     return tuple(nums + [0] * (3 - len(nums)))
 
 
+def version_text():
+    """What `epicc --version` prints: the release and, in a git clone, the
+    commit, since a clone is rarely exactly at a release."""
+    text = f"epicc {VERSION}"
+    repo = Path(__file__).resolve().parent
+    if (repo / ".git").exists():
+        # A git hook sets these to its own repository, and they win over -C.
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")}
+        try:
+            commit = subprocess.run(
+                ["git", "-C", str(repo), "describe", "--always", "--dirty", "--exclude", "*"],
+                capture_output=True, text=True, timeout=30, check=True, env=env,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            commit = ""   # no git here, or a clone it won't read
+        if commit:
+            text += f" (commit {commit})"
+    return text
+
+
+class _VersionAction(argparse.Action):
+    """`--version`, asking git only when the flag is given."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(version_text())
+        parser.exit()
+
+
+def _create_env_command():
+    """How to build the epicc environment: a conda package has no use for the
+    clone's list of dependencies."""
+    return CREATE_ENV_INSTALLED if _is_installed_mode() else CREATE_ENV
+
+
 def check_snakemake_version():
     """Fail early if the snakemake on PATH is too old to run this workflow.
 
@@ -93,7 +134,7 @@ def check_snakemake_version():
             "Error: snakemake not found on PATH. Activate the epicc conda "
             "environment first:\n"
             "    conda activate epicc\n"
-            "  To build it:  " + CREATE_ENV
+            "  To build it:  " + _create_env_command()
         )
 
     try:
@@ -127,7 +168,7 @@ def check_snakemake_version():
             "  environment names are case-sensitive, so 'EPICC' and 'epicc' are\n"
             "  different environments. Check which one is active:\n"
             "    conda activate epicc && snakemake --version\n"
-            "  To rebuild:  " + CREATE_ENV
+            "  To rebuild:  " + _create_env_command()
         )
 
 
@@ -252,20 +293,27 @@ def sweep_tmp_dirs(tmp_root, min_age_hours, active_jobs, host=None,
     return reclaimable, skipped
 
 
+def _script_dir():
+    return Path(__file__).resolve().parent
+
+
+def _installed_folder():
+    """The pipeline's files of a conda/pip install, or None: share/epicc beside
+    the bin folder this script is in. Not looked for from sys.prefix, which is
+    another environment's when its python3 comes first on PATH, or when epicc
+    is started by its path without its environment."""
+    if (_script_dir() / "workflow" / "Snakefile").exists():
+        return None   # a clone
+    share = _script_dir().parent / "share" / "epicc"
+    return share if (share / "workflow" / "Snakefile").exists() else None
+
+
 def find_repo_root():
-    """Find the repository root (directory containing workflow/Snakefile)."""
-    # Start from the script's own location (git-clone install)
-    script_dir = Path(__file__).resolve().parent
-    if (script_dir / "workflow" / "Snakefile").exists():
-        return script_dir
-    # Conda/pip install: workflow files at $PREFIX/share/epicc/
-    share = Path(sys.prefix) / "share" / "epicc"
-    if (share / "workflow" / "Snakefile").exists():
-        return share
-    # Fall back to cwd
-    cwd = Path.cwd()
-    if (cwd / "workflow" / "Snakefile").exists():
-        return cwd
+    """The folder with workflow/Snakefile: the clone this script is in, else an
+    install's share/epicc, else the current folder (a copy of the script)."""
+    for folder in (_script_dir(), _installed_folder(), Path.cwd()):
+        if folder and (folder / "workflow" / "Snakefile").exists():
+            return folder
     sys.exit(
         "Error: Cannot find EPICC pipeline (workflow/Snakefile).\n"
         "Run this command from the pipeline directory, or ensure the epicc "
@@ -274,19 +322,10 @@ def find_repo_root():
 
 
 def _is_installed_mode():
-    """True when epicc is running from a conda/pip install, not a git clone.
-
-    Git-clone mode: the epicc script sits in the repository root, adjacent to
-    workflow/Snakefile. Installed mode: the script is in $PREFIX/bin/ and the
-    workflow lives in $PREFIX/share/epicc/. Also returns False when the user
-    runs epicc from the repo's CWD (supports running the script by path from
-    a different location during development).
-    """
-    if (Path(__file__).resolve().parent / "workflow" / "Snakefile").exists():
-        return False
-    if (Path.cwd() / "workflow" / "Snakefile").exists():
-        return False
-    return True
+    """True when epicc works with the files of a conda/pip install
+    (_installed_folder), whatever the folder it is started from holds: the run
+    then stays in that folder. A clone's runs move to the clone."""
+    return _installed_folder() is not None
 
 
 def is_url(path):
@@ -427,6 +466,23 @@ def _lock_present(repo):
     return locks.exists() and any(locks.iterdir())
 
 
+def _run_snakemake(cmd, cwd=None):
+    """Run a snakemake command and return its exit code.
+
+    On Ctrl-C, wait for it to end. The terminal sends the interrupt to
+    snakemake too, which then stops its jobs, cancels those on the cluster
+    and unlocks the folder; subprocess.run would kill it a quarter of a
+    second later, before it has done so.
+    """
+    proc = subprocess.Popen(cmd, cwd=cwd)
+    while True:
+        try:
+            return proc.wait()
+        except KeyboardInterrupt:
+            print("\nEPICC: Stopping. Waiting for Snakemake to stop its jobs "
+                  "and unlock the folder.", file=sys.stderr)
+
+
 def report_lock_for_validate(repo, auto_unlock=False):
     """Tell a validate user that the next 'epicc run' will hit a lock.
 
@@ -481,11 +537,11 @@ def maybe_clear_stale_lock(args, extra_args, repo):
           file=sys.stderr)
     print("=" * 72, file=sys.stderr)
     cmd = build_snakemake_cmd(args, extra_args, unlock=True)
-    result = subprocess.run(cmd, cwd=str(run_dir))
+    returncode = _run_snakemake(cmd, cwd=str(run_dir))
     # Carrying on would only hit the lock again, with snakemake's
     # LockException hiding why the unlock itself failed.
-    if result.returncode != 0:
-        sys.exit(f"EPICC: --auto-unlock failed (exit code {result.returncode}); "
+    if returncode != 0:
+        sys.exit(f"EPICC: --auto-unlock failed (exit code {returncode}); "
                  "see the snakemake error above.")
 
 
@@ -882,6 +938,8 @@ def _collect_nested_overrides(args):
             val = getattr(args, f"{dest}_{key}", None)
             if val is not None:
                 nested.append((f"{block}.{key}", val))
+    if getattr(args, "srna_deg_normalization", None) is not None:
+        nested.append(("srna_deg_options.normalization", args.srna_deg_normalization))
 
     # Peak calling
     if getattr(args, "chip_callpeaks_params", None) is not None:
@@ -1883,18 +1941,18 @@ def cmd_run(args, extra_args):
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
 
     t0 = time.time()
-    result = subprocess.run(cmd)
+    returncode = _run_snakemake(cmd)
     elapsed = time.time() - t0
 
     print(file=sys.stderr)
-    if result.returncode == 0:
+    if returncode == 0:
         print(f"EPICC: Pipeline completed in {fmt_duration(elapsed)}.",
               file=sys.stderr)
         print("  Tip: Run 'epicc perf' to see the execution timing report.",
               file=sys.stderr)
     else:
         print(f"EPICC: Pipeline failed after {fmt_duration(elapsed)} "
-              f"(exit code {result.returncode}).", file=sys.stderr)
+              f"(exit code {returncode}).", file=sys.stderr)
         # A leftover lock means a prior run was killed, or this run was
         # refused because the directory is already locked. Point users at the
         # epicc subcommand rather than snakemake's raw `--unlock` suggestion.
@@ -1918,7 +1976,7 @@ def cmd_run(args, extra_args):
                 file=sys.stderr,
             )
 
-    return result.returncode
+    return returncode
 
 
 def _run_build_envs(args, extra_args):
@@ -1939,7 +1997,7 @@ def _run_build_envs(args, extra_args):
     cmd.append("--conda-create-envs-only")
     if args.verbose:
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
-    return subprocess.run(cmd).returncode
+    return _run_snakemake(cmd)
 
 
 def cmd_validate(args, extra_args):
@@ -2076,15 +2134,15 @@ def cmd_validate(args, extra_args):
         # the pipeline do" rather than the full DAG dump. On dry-run
         # failure, the captured output is dumped so the user can debug.
         if args.verbose:
-            result = subprocess.run(cmd)
-            if result.returncode == 0:
+            returncode = _run_snakemake(cmd)
+            if returncode == 0:
                 print("\nEPICC: Validation passed.", file=sys.stderr)
                 report_lock_for_validate(repo, getattr(args, "auto_unlock", False))
                 maybe_render_graphs(args, extra_args)
             else:
                 print(f"\nEPICC: Dry-run validation failed (exit code "
-                      f"{result.returncode}).", file=sys.stderr)
-                return result.returncode
+                      f"{returncode}).", file=sys.stderr)
+                return returncode
             if getattr(args, "build_envs", False):
                 return _run_build_envs(args, extra_args)
             return 0
@@ -2523,8 +2581,7 @@ def cmd_output(args, extra_args):
     if args.verbose:
         print(f"  Command: {' '.join(cmd)}", file=sys.stderr)
 
-    result = subprocess.run(cmd)
-    return result.returncode
+    return _run_snakemake(cmd)
 
 
 def cmd_perf(args, extra_args):
@@ -2650,13 +2707,13 @@ def cmd_unlock(args, extra_args):
     cmd = ["snakemake", "--unlock"]
     if _is_installed_mode():
         cmd += ["--snakefile", str(repo / "workflow" / "Snakefile")]
-    result = subprocess.run(cmd)
-    if result.returncode == 0:
+    returncode = _run_snakemake(cmd)
+    if returncode == 0:
         print("EPICC: Unlock complete.", file=sys.stderr)
     else:
-        print(f"EPICC: Unlock failed (exit code {result.returncode}).",
+        print(f"EPICC: Unlock failed (exit code {returncode}).",
               file=sys.stderr)
-    return result.returncode
+    return returncode
 
 
 def unused_conda_envs(conda_dir, env_files):
@@ -3366,6 +3423,15 @@ def add_deg_options(parser):
             help=f"Minimum |log2 fold change| for {what} "
                  f"(overrides {block}.min_log2fc; default: 1).",
         )
+    parser.add_argument(
+        "--srna-deg-normalization", dest="srna_deg_normalization",
+        choices=["tmm", "mapped_reads"], metavar="{tmm,mapped_reads}",
+        help="How edgeR scales the libraries for differential sRNA clusters "
+             "(overrides srna_deg_options.normalization). "
+             "tmm: when most clusters don't change between samples (default); "
+             "mapped_reads: by all mapped sRNA reads, when most may change, "
+             "as in siRNA mutants.",
+    )
 
 
 def add_analysis_options(parser):
@@ -3570,6 +3636,8 @@ def build_parser():
         description=DESCRIPTION,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--version", action=_VersionAction, nargs=0,
+                        help="Show the version of EPICC and exit")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # --- run ---

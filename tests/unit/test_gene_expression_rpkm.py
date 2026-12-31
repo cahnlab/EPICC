@@ -213,7 +213,7 @@ def test_srna_deg_columns_by_replicate_name(tmp_path):
     res = subprocess.run(
         [RSCRIPT, str(SRNA_DEG_SCRIPT), str(tmp_path / "counts.txt"), str(tmp_path / "samples.txt"),
          "test", "G", "t", str(tmp_path / "Results.txt"), str(out), str(tmp_path / "genomes"),
-         "qlf", "0.05", "1", "2"],
+         "qlf", "0.05", "1", "2", "tmm"],
         capture_output=True, text=True)
     assert res.returncode == 0, res.stderr[-3000:]
     logfc = _logfc(cluster_dir / "FC_WT_vs_mut.txt", "Name")
@@ -230,7 +230,7 @@ def test_deg_missing_replicate_column(tmp_path, script):
         else [str(tmp_path / "x"), str(tmp_path)]
     res = subprocess.run(
         [RSCRIPT, str(script), str(tmp_path / "counts.txt"), str(tmp_path / "samples.txt"),
-         "test", "G", *extra, "qlf", "0.05", "1", "2"],
+         "test", "G", *extra, "qlf", "0.05", "1", "2", "tmm"],
         capture_output=True, text=True)
     assert res.returncode != 0
     assert "no counts column for replicate(s): WT__rep2" in res.stderr
